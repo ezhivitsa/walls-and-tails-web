@@ -37,13 +37,13 @@ export class BoardRenderer {
 
   /** Renders the paper grain backdrop and the 6x6 hand-drawn torus grid. */
   render(layout: ViewportLayout): void {
-    this.pen.withFrame(layout.dpr, layout.width, layout.height, () => {
-      this.pen.drawPaperGrain(
-        layout.width,
-        layout.height,
-        BOARD_SEEDS.paperGrain,
-        BOARD_THEME.paperGrain,
-      );
+    this.pen.withFrame(layout, () => {
+      this.pen.drawPaperGrain({
+        width: layout.width,
+        height: layout.height,
+        seed: BOARD_SEEDS.paperGrain,
+        color: BOARD_THEME.paperGrain,
+      });
       this.drawGrid(layout);
     });
   }

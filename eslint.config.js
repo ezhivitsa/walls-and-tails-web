@@ -14,6 +14,9 @@ export default defineConfig([
       ecmaVersion: 2022,
       globals: globals.browser,
     },
+    rules: {
+      'max-params': ['error', 3],
+    },
   },
   {
     files: ['playwright.config.ts'],

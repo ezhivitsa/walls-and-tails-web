@@ -8,6 +8,19 @@ import {
   type SketchStroke,
 } from './strokeGeometry';
 
+export interface FrameBounds {
+  readonly dpr: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface PaperGrainOptions {
+  readonly width: number;
+  readonly height: number;
+  readonly seed: number;
+  readonly color: string;
+}
+
 /** Computes the unit normal perpendicular to a stroke at vertex index i. */
 function vertexNormal(
   points: readonly SketchPoint[],
@@ -45,12 +58,8 @@ export class SketchPen {
    * Configures the HiDPI transform, clears the frame transparently, executes
    * the drawing callback, and restores canvas state unconditionally.
    */
-  withFrame(
-    dpr: number,
-    width: number,
-    height: number,
-    draw: () => void,
-  ): void {
+  withFrame(frame: FrameBounds, draw: () => void): void {
+    const { dpr, width, height } = frame;
     this.ctx.save();
     try {
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -64,12 +73,8 @@ export class SketchPen {
   /**
    * Scatters faint deterministic paper grain speckles across the drawing area.
    */
-  drawPaperGrain(
-    width: number,
-    height: number,
-    seed: number,
-    color: string,
-  ): void {
+  drawPaperGrain(options: PaperGrainOptions): void {
+    const { width, height, seed, color } = options;
     const rand = createSeededRandom(seed);
     const grainCount = Math.min(260, Math.round((width * height) / 4200));
 
