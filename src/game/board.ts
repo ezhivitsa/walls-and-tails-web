@@ -1,3 +1,13 @@
+/**
+ * Pure 6x6 torus board topology and undirected wall graph logic.
+ *
+ * The board wraps around on both axes, producing 36 cells (`0..35`) and 72
+ * canonical undirected wall edges (`0..71`, stored as TOP or RIGHT per cell).
+ * Wall placement enforces two invariants so no board becomes unwinnable:
+ * 1. Every cell touches at most `MAX_WALLS_PER_CELL` (2) active walls.
+ * 2. All 36 cells stay reachable in a single connected component (verified via
+ *    iterative DFS over the remaining open edges).
+ */
 import { FIELD_COLS, FIELD_ROWS } from '../constants';
 import {
   DIRECTIONS,
@@ -8,7 +18,9 @@ import {
 } from './types';
 
 export const BOARD_CELL_COUNT = FIELD_ROWS * FIELD_COLS;
+/** Each of the 36 torus cells owns two canonical edges (TOP and RIGHT). */
 export const TOTAL_WALL_COUNT = BOARD_CELL_COUNT * 2;
+/** Degree cap per cell so every cell always keeps at least two open sides. */
 export const MAX_WALLS_PER_CELL = 2;
 
 const DIRECTION_DELTAS: Record<Direction, CellCoord> = {
@@ -61,6 +73,7 @@ function wrapIndex(value: number, size: number): number {
   if (!Number.isInteger(value)) {
     throw new RangeError(`Expected integer grid index, got ${value}`);
   }
+  // Double-modulo converts negative JS remainders (e.g. -1 % 6 === -1) into 5.
   return ((value % size) + size) % size;
 }
 
@@ -80,6 +93,7 @@ function cellIndex(cell: CellCoord): number {
 
 /** Computes a flat 0..71 index for a canonical undirected wall edge. */
 function wallIndex(wall: WallEdge): number {
+  // Packs TOP at even indices and RIGHT at odd indices for Uint8Array lookup.
   return cellIndex(wall) * 2 + (wall.side === WallSide.TOP ? 0 : 1);
 }
 
@@ -133,10 +147,12 @@ export function wallForStep(cell: CellCoord, direction: Direction): WallEdge {
     case 'RIGHT':
       return { row: origin.row, col: origin.col, side: WallSide.RIGHT };
     case 'DOWN': {
+      // BOTTOM of origin is canonicalized as TOP of the cell directly below it.
       const next = stepCell(origin, 'DOWN');
       return { row: next.row, col: next.col, side: WallSide.TOP };
     }
     case 'LEFT': {
+      // LEFT of origin is canonicalized as RIGHT of the cell to its left.
       const next = stepCell(origin, 'LEFT');
       return { row: next.row, col: next.col, side: WallSide.RIGHT };
     }
@@ -245,6 +261,7 @@ function pushOpenNeighbors(
  */
 function isConnectedInMask(blocked: Uint8Array, extraBlockedIdx = -1): boolean {
   const visited = new Uint8Array(BOARD_CELL_COUNT);
+  // Start DFS at cell (0, 0); the board is connected iff all 36 cells hit.
   const stack: number[] = [0];
   visited[0] = 1;
   let visitedCount = 1;
@@ -268,6 +285,7 @@ function isCandidateInMask(blocked: Uint8Array, candidate: WallEdge): boolean {
     return false;
   }
 
+  // Reject immediately if either adjacent cell already touches 2 active walls.
   const [cellA, cellB] = getWallEndpoints(candidate);
   if (
     countCellWallsInMask(blocked, cellA) >= MAX_WALLS_PER_CELL ||
@@ -276,6 +294,7 @@ function isCandidateInMask(blocked: Uint8Array, candidate: WallEdge): boolean {
     return false;
   }
 
+  // Test connectivity with candidateIdx temporarily closed via extraBlockedIdx.
   return isConnectedInMask(blocked, candidateIdx);
 }
 
@@ -378,6 +397,7 @@ export function removeRandomWalls(
     return walls;
   }
 
+  // Deduplicate first so aliased duplicates cannot consume two removal slots.
   const remaining = dedupeCanonicalWalls(walls);
   const removals = Math.min(requested, remaining.length);
   for (let i = 0; i < removals; i += 1) {

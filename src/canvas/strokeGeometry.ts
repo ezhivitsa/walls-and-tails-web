@@ -1,3 +1,11 @@
+/**
+ * Layer 2 of the Canvas pipeline: pure procedural hand-drawn stroke geometry.
+ *
+ * Generates variable-width polyline strokes (`SketchStroke[]`) for line
+ * segments and circles using a deterministic Mulberry32 PRNG so ink looks
+ * hand-drawn on notebook paper yet stays pixel-identical across redraws.
+ * Contains zero DOM or Canvas2D dependencies so all math is Bun unit-testable.
+ */
 export type RandomFn = () => number;
 
 export type NumericRange = readonly [min: number, max: number];
@@ -101,6 +109,7 @@ interface StrokeBuildContext {
  * over-trace drift, and localized multi-pass retracing.
  */
 export const DEFAULT_INK_RECIPE: InkRecipe = {
+  // Number of low-frequency control points for hand sway and pen pressure.
   swayNodeCount: 6,
   pressureNodeCount: 7,
   pressureRange: [0.52, 1.48],
@@ -109,6 +118,7 @@ export const DEFAULT_INK_RECIPE: InkRecipe = {
   fineJitterScale: 0.28,
   minWidth: 0.45,
   primaryAlpha: 0.84,
+  // Lighter full-length second pass that drifts slightly around the main ink.
   overtrace: {
     startRange: [0.01, 0.04],
     endRange: [0.96, 1.0],
@@ -116,6 +126,7 @@ export const DEFAULT_INK_RECIPE: InkRecipe = {
     wobbleScale: 1.35,
     alpha: 0.34,
   },
+  // Short overlapping strokes simulating spots traced over multiple times.
   retrace: {
     spanRange: [0.24, 0.58],
     minSegments: 8,
@@ -130,6 +141,8 @@ export const DEFAULT_INK_RECIPE: InkRecipe = {
  * hand-drawn strokes remain identical across redraws and screenshot tests.
  */
 export function createSeededRandom(seed: number): RandomFn {
+  // Coerce to uint32; each call advances the 32-bit Weyl/Mulberry32 mixer and
+  // divides by 2^32 to produce a uniform float in [0, 1).
   let state = seed >>> 0;
   return () => {
     state += 0x6d2b79f5;
@@ -166,6 +179,7 @@ function sampleSmoothNoise(values: readonly number[], t: number): number {
   const scaled = clamped * (values.length - 1);
   const index = Math.min(Math.floor(scaled), values.length - 2);
   const frac = scaled - index;
+  // Cosine easing gives zero slope at control points, avoiding sharp kinks.
   const smoothFrac = (1 - Math.cos(frac * Math.PI)) / 2;
   const start = values[index] ?? 0;
   const end = values[index + 1] ?? start;
@@ -222,6 +236,7 @@ function buildSinglePass(
     return { points: [{ x: from.x, y: from.y, width: baseWidth }], alpha };
   }
 
+  // Unit normal perpendicular to the segment direction for lateral wobble.
   const nx = -dy / length;
   const ny = dx / length;
   const profile = samplePassNoiseProfile(pass, rand);
@@ -374,6 +389,7 @@ function buildSingleCirclePass(
     return { points: [{ x: cx, y: cy, width: baseWidth }], alpha };
   }
 
+  // Slight +/-3% independent axis stretch mimics imperfect freehand loops.
   const profile = samplePassNoiseProfile(pass, rand);
   const scaleX = 1 + (rand() - 0.5) * 0.06;
   const scaleY = 1 + (rand() - 0.5) * 0.06;
@@ -385,6 +401,7 @@ function buildSingleCirclePass(
     const sway = sampleSmoothNoise(profile.swayNodes, localT) * wobble;
     const fineJitter = (rand() - 0.5) * wobble * recipe.fineJitterScale;
     const radialOffset = profile.baseOffset + sway + fineJitter;
+    // Clamp radii positive so heavy wobble never inverts small circles.
     const rx = Math.max(0.5, radius * scaleX + radialOffset);
     const ry = Math.max(0.5, radius * scaleY + radialOffset);
     const pressure = sampleSmoothNoise(profile.pressureNodes, localT);
@@ -409,6 +426,8 @@ function buildPrimaryCirclePass(
   context: StrokeBuildContext,
 ): SketchStroke {
   const { baseWidth, wobble, segments, recipe, rand } = context;
+  // Randomize where the pen touches down and overshoot 2*pi slightly so the
+  // tapered ends overlap naturally instead of leaving a visible seam.
   const startAngle = rand() * Math.PI * 2;
   const overlap = randomInRange(rand, [0.18, 0.42]);
   return buildSingleCirclePass(

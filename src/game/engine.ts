@@ -1,3 +1,14 @@
+/**
+ * Pure turn-based game engine for Walls and Tails.
+ *
+ * Each call to `move(state, direction)` returns an immutable next `GameState`
+ * (or the same reference when ignored), resolving transitions in strict order:
+ * 1. Reject moves when Game Over or blocked (wall, tail, unseizable target).
+ * 2. Step `0` -> start a new round without scoring (`startSteps + 1`).
+ * 3. Target cell (reachable only when `head.number` is `1` or `2`) -> capture,
+ *    increment score, mutate walls/startSteps, and spawn the next target.
+ * 4. Normal open cell -> append `head.number - 1` and evaluate Game Over.
+ */
 import {
   ALL_CELLS,
   cellsEqual,
@@ -24,7 +35,9 @@ import {
 
 export const INITIAL_SCORE = 0;
 export const INITIAL_ROUND = 1;
+/** Opening round starts at 2 so the first target is immediately seizable. */
 export const INITIAL_START_STEPS = 2;
+/** Targets are seizable only when head shows 1 or 2 (or crossed at 0). */
 export const MAX_SEIZABLE_STEP = 2;
 
 /** Picks one of the 36 board cells uniformly at random using Math.random(). */
@@ -88,9 +101,12 @@ function isDirectionBlocked(
   head: TailStep,
   direction: Direction,
 ): boolean {
+  // Active walls block movement at every step number, including 0.
   if (isMoveBlockedByWall(state.activeWalls, head.cell, direction)) {
     return true;
   }
+  // At step 0 the next move starts a fresh round and clears the previous tail,
+  // so neither existing tail circles nor the current target block this step.
   if (head.number === 0) {
     return false;
   }
@@ -99,6 +115,7 @@ function isDirectionBlocked(
   if (hasStepAt(state.steps, neighbor)) {
     return true;
   }
+  // Stepping onto the target is forbidden until the countdown reaches 2 or 1.
   return (
     head.number > MAX_SEIZABLE_STEP && cellsEqual(neighbor, state.target.cell)
   );
@@ -136,6 +153,7 @@ function applyZeroStepNewRound(
 
 /** Executes an atomic target capture: walls and startSteps before next roll. */
 function applyTargetCapture(state: GameState, nextCell: CellCoord): GameState {
+  // Apply wall mutations first so spawnTarget uses the updated wall count.
   const effect = applyTargetEffect(
     { walls: state.activeWalls, startSteps: state.startSteps },
     state.target.type,
@@ -167,6 +185,7 @@ function applyNormalStep(
     ...state,
     steps: [...state.steps, { cell: nextCell, number: nextNumber }],
   };
+  // Step 0 always has >= 2 open walls (degree cap <= 2), so skip Game Over.
   return nextNumber >= 1 ? withEvaluatedStatus(nextState) : nextState;
 }
 

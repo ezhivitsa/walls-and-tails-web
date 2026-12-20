@@ -1,3 +1,14 @@
+/**
+ * Layer 4 of the Canvas pipeline: full-board Walls and Tails composition.
+ *
+ * Orchestrates `SketchPen` and `boardGeometry` in a fixed back-to-front
+ * z-order on every frame:
+ * 1. Paper grain backdrop
+ * 2. Hand-drawn blue-ink 6x6 interior grid
+ * 3. Crimson red walls (deduplicated, with wrap walls mirrored on both edges)
+ * 4. Green target circle and its color-coded interior glyph
+ * 5. Numbered charcoal tail circles with emphasized styling on the active head
+ */
 import { FIELD_COLS, FIELD_ROWS } from '../constants';
 import { normalizeCoord, wallKey } from '../game/board';
 import type { TailStep, Target, WallEdge } from '../game/types';
@@ -22,6 +33,7 @@ export interface BoardRenderState {
   readonly target: Target | null;
 }
 
+/** Hand-drawn notebook-paper palette tokens used across the canvas board. */
 export const BOARD_THEME = {
   paperGrain: 'rgba(130, 122, 106, 0.06)',
   gridInk: '#7d88be',
@@ -33,6 +45,7 @@ export const BOARD_THEME = {
   targetInk: '#2d8a56',
 } as const;
 
+/** Fixed backdrop/grid seeds kept disjoint from entity seeds (10_000+). */
 const BOARD_SEEDS = {
   paperGrain: 4207,
   overhangs: 913,
@@ -93,6 +106,7 @@ function computeEntityMetrics(cellSize: number): EntityMetrics {
 
 /** Computes a legible step number font size scaled to cellSize and digits. */
 function computeStepFontSize(cellSize: number, stepNumber: number): number {
+  // Shrink two-digit numbers (10..36) slightly so both digits clear the ring.
   const scale = Math.abs(stepNumber) >= 10 ? 0.31 : 0.38;
   return Math.max(11, Math.round(cellSize * scale));
 }
@@ -233,6 +247,7 @@ export class BoardRenderer {
   ): void {
     const drawn = new Set<string>();
 
+    // Deduplicate canonical keys so aliased duplicates never double-darken ink.
     for (const wall of walls) {
       const key = wallKey(wall);
       if (drawn.has(key)) {
@@ -296,6 +311,8 @@ export class BoardRenderer {
     steps: readonly TailStep[],
     metrics: EntityMetrics,
   ): void {
+    // The final entry in `steps` is always the player's current active head;
+    // draw it last with a fill tint, bolder ink, extra retrace, and bold text.
     const lastIndex = steps.length - 1;
 
     for (const [i, step] of steps.entries()) {
