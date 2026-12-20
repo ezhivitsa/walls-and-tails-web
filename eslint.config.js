@@ -29,6 +29,11 @@ const TESTING_PATTERN = {
   message: 'Production modules cannot import testing helpers or fixtures.',
 };
 
+const EXTERNAL_TESTING_PATTERN = {
+  regex: '^\\.\\.(?:/\\.\\.)*/testing(?:/|$)',
+  message: 'Tests cannot import external testing folders.',
+};
+
 const GAME_PROD_PATTERN = {
   regex:
     '^\\.{1,2}(?:/\\.\\.)*/' +
@@ -94,15 +99,7 @@ export default defineConfig([
     rules: {
       'no-restricted-imports': [
         'error',
-        {
-          patterns: [
-            GAME_TEST_PATTERN,
-            {
-              regex: '^\\.\\.(?:/\\.\\.)*/testing(?:/|$)',
-              message: 'src/game tests cannot import external testing folders.',
-            },
-          ],
-        },
+        { patterns: [GAME_TEST_PATTERN, EXTERNAL_TESTING_PATTERN] },
       ],
       'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
     },
@@ -116,7 +113,7 @@ export default defineConfig([
         {
           patterns: [
             {
-              regex: '^\\.\\.',
+              regex: '^(?:\\./)*\\.\\.(?:/|$)',
               message:
                 'src/renderer/sketch must stay generic and self-contained.',
             },
@@ -134,7 +131,7 @@ export default defineConfig([
         {
           patterns: [
             {
-              regex: '^\\.\\.(?!/testing/testUtils$)',
+              regex: '^(?!\\.\\./testing/testUtils$)(?:\\./)*\\.\\.(?:/|$)',
               message:
                 'Sketch tests may only import sketch or ../testing/testUtils.',
             },
@@ -153,12 +150,13 @@ export default defineConfig([
         {
           patterns: [
             ...RENDERER_PROD_PATTERNS,
+            RENDERER_DEEP_PATTERN,
             {
               regex: '^\\.(?:/|$)',
               message: 'Entity renderers cannot import sibling entity modules.',
             },
             {
-              regex: '^\\.\\.(?:/(?:index|boardRenderer))?$',
+              regex: '^\\.\\.(?:/(?:index|boardRenderer)?)?$',
               message: 'Entity renderers cannot import boardRenderer or index.',
             },
           ],
@@ -168,8 +166,14 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/renderer/*.ts'],
-    ignores: ['**/*.test.ts', 'src/renderer/viewport.ts'],
+    files: ['src/renderer/**/*.ts'],
+    ignores: [
+      '**/*.test.ts',
+      'src/renderer/viewport.ts',
+      'src/renderer/sketch/**/*.ts',
+      'src/renderer/entities/**/*.ts',
+      'src/renderer/testing/**/*.ts',
+    ],
     rules: {
       'no-restricted-imports': ['error', { patterns: RENDERER_PROD_PATTERNS }],
       'no-restricted-globals': RENDERER_DOM_GLOBALS,
@@ -182,11 +186,8 @@ export default defineConfig([
     },
   },
   {
-    files: [
-      'src/renderer/*.test.ts',
-      'src/renderer/entities/**/*.test.ts',
-      'src/renderer/testing/**/*.ts',
-    ],
+    files: ['src/renderer/**/*.test.ts', 'src/renderer/testing/**/*.ts'],
+    ignores: ['src/renderer/sketch/**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -209,7 +210,13 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.ts'],
-    ignores: ['src/game/**/*.ts', 'src/renderer/**/*.ts', 'src/main.ts'],
+    ignores: [
+      'src/game/**/*.ts',
+      'src/renderer/**/*.ts',
+      'src/main.ts',
+      '**/*.test.ts',
+      'src/**/testing/**/*.ts',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -219,6 +226,23 @@ export default defineConfig([
             RENDERER_DEEP_PATTERN,
             DEV_PATTERN,
             TESTING_PATTERN,
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/**/*.test.ts', 'src/**/testing/**/*.ts'],
+    ignores: ['src/game/**/*.ts', 'src/renderer/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            GAME_DEEP_PATTERN,
+            RENDERER_DEEP_PATTERN,
+            DEV_PATTERN,
+            EXTERNAL_TESTING_PATTERN,
           ],
         },
       ],
@@ -257,7 +281,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['playwright.config.ts'],
+    files: ['playwright.config.ts', 'scripts/**/*.mjs'],
     languageOptions: {
       globals: globals.node,
     },

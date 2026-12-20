@@ -36,17 +36,7 @@ jobs:
         run: bun run build
 
       - name: Verify E2E test hook is stripped from production bundle
-        run: |
-          shopt -s nullglob
-          js_files=(dist/assets/*.js)
-          if [ "${#js_files[@]}" -eq 0 ]; then
-            echo "ERROR: no production JS bundles found in dist/assets/"
-            exit 1
-          fi
-          if grep -Fq 'board:render' "${js_files[@]}"; then
-            echo "ERROR: board:render test hook leaked into production bundle"
-            exit 1
-          fi
+        run: bun run verify:prod-bundle
 
   unit-tests:
     runs-on: ubuntu-latest

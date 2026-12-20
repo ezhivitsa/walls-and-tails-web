@@ -11,11 +11,25 @@ interface BrowserFakeEnv {
   readonly restore: () => void;
 }
 
-const originalWindow = globalThis.window;
-const originalResizeObserver = globalThis.ResizeObserver;
+/** Restores a global property descriptor or deletes it if originally absent. */
+function restoreGlobal(
+  key: 'window' | 'ResizeObserver',
+  descriptor: PropertyDescriptor | undefined,
+): void {
+  if (descriptor) {
+    Object.defineProperty(globalThis, key, descriptor);
+  } else {
+    Reflect.deleteProperty(globalThis, key);
+  }
+}
 
 /** Installs lightweight window and ResizeObserver fakes for facade tests. */
 function installBrowserFakes(): BrowserFakeEnv {
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const originalResizeObserver = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'ResizeObserver',
+  );
   const resizeListeners = new Set<() => void>();
   let observerCount = 0;
   let disconnectCount = 0;
@@ -63,16 +77,8 @@ function installBrowserFakes(): BrowserFakeEnv {
     getDisconnectCount: () => disconnectCount,
     getWindowListenerCount: () => resizeListeners.size,
     restore: () => {
-      Object.defineProperty(globalThis, 'window', {
-        value: originalWindow,
-        configurable: true,
-        writable: true,
-      });
-      Object.defineProperty(globalThis, 'ResizeObserver', {
-        value: originalResizeObserver,
-        configurable: true,
-        writable: true,
-      });
+      restoreGlobal('window', originalWindow);
+      restoreGlobal('ResizeObserver', originalResizeObserver);
     },
   };
 }
