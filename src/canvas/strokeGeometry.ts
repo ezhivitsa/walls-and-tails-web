@@ -71,6 +71,22 @@ interface StrokePassConfig {
   readonly recipe: InkRecipe;
 }
 
+interface PassNoiseProfile {
+  readonly swayNodes: readonly number[];
+  readonly pressureNodes: readonly number[];
+  readonly baseOffset: number;
+  readonly tilt: number;
+}
+
+interface LineBuildContext {
+  readonly baseWidth: number;
+  readonly wobble: number;
+  readonly segments: number;
+  readonly retraceCount: number;
+  readonly recipe: InkRecipe;
+  readonly rand: RandomFn;
+}
+
 /**
  * Default pen-on-paper ink profile controlling sway, pen pressure variation,
  * over-trace drift, and localized multi-pass retracing.
@@ -162,6 +178,22 @@ function endpointTaper(t: number): number {
   return 0.25 + 0.75 * Math.sin((ratio * Math.PI) / 2);
 }
 
+/** Samples the smooth sway, pressure, offset, and tilt curves for one pass. */
+function samplePassNoiseProfile(
+  pass: StrokePassConfig,
+  rand: RandomFn,
+): PassNoiseProfile {
+  const { wobble, recipe } = pass;
+  return {
+    swayNodes: sampleNodes(recipe.swayNodeCount, () => (rand() - 0.5) * 2),
+    pressureNodes: sampleNodes(recipe.pressureNodeCount, () =>
+      randomInRange(rand, recipe.pressureRange),
+    ),
+    baseOffset: (rand() - 0.5) * wobble * recipe.baseOffsetScale,
+    tilt: (rand() - 0.5) * wobble * recipe.tiltScale,
+  };
+}
+
 /**
  * Builds a single crooked, variable-width pen stroke along a sub-span of a
  * geometric segment using the provided pass configuration and PRNG.
@@ -183,25 +215,19 @@ function buildSinglePass(
 
   const nx = -dy / length;
   const ny = dx / length;
-
-  const swayNodes = sampleNodes(recipe.swayNodeCount, () => (rand() - 0.5) * 2);
-  const pressureNodes = sampleNodes(recipe.pressureNodeCount, () =>
-    randomInRange(rand, recipe.pressureRange),
-  );
-  const baseOffset = (rand() - 0.5) * wobble * recipe.baseOffsetScale;
-  const tilt = (rand() - 0.5) * wobble * recipe.tiltScale;
-
+  const profile = samplePassNoiseProfile(pass, rand);
   const points: SketchPoint[] = [];
 
   for (let i = 0; i <= segments; i += 1) {
     const localT = i / segments;
     const globalT = span.start + (span.end - span.start) * localT;
 
-    const sway = sampleSmoothNoise(swayNodes, localT) * wobble;
+    const sway = sampleSmoothNoise(profile.swayNodes, localT) * wobble;
     const fineJitter = (rand() - 0.5) * wobble * recipe.fineJitterScale;
-    const lateral = baseOffset + tilt * (localT - 0.5) + sway + fineJitter;
+    const lateral =
+      profile.baseOffset + profile.tilt * (localT - 0.5) + sway + fineJitter;
 
-    const pressure = sampleSmoothNoise(pressureNodes, localT);
+    const pressure = sampleSmoothNoise(profile.pressureNodes, localT);
     const width = Math.max(
       recipe.minWidth,
       baseWidth * pressure * endpointTaper(localT),
@@ -217,61 +243,60 @@ function buildSinglePass(
   return { points, alpha };
 }
 
-/**
- * Generates the layered hand-drawn strokes for one segment: a primary
- * variable-width stroke, a lighter full-length over-trace, and localized
- * partial retraces where the pen went over spots multiple times.
- */
-export function buildHandDrawnLine(
+/** Builds the main full-length stroke pass for a hand-drawn line. */
+function buildPrimaryPass(
   segment: Segment,
-  options: SketchLineOptions,
+  context: LineBuildContext,
+): SketchStroke {
+  const { baseWidth, wobble, segments, recipe, rand } = context;
+  return buildSinglePass(
+    segment,
+    {
+      span: { start: 0, end: 1 },
+      baseWidth,
+      wobble,
+      segments,
+      alpha: recipe.primaryAlpha,
+      recipe,
+    },
+    rand,
+  );
+}
+
+/** Builds a lighter full-length over-trace pass that drifts around the ink. */
+function buildOvertracePass(
+  segment: Segment,
+  context: LineBuildContext,
+): SketchStroke {
+  const { baseWidth, wobble, segments, recipe, rand } = context;
+  const { overtrace } = recipe;
+  return buildSinglePass(
+    segment,
+    {
+      span: {
+        start: randomInRange(rand, overtrace.startRange),
+        end: randomInRange(rand, overtrace.endRange),
+      },
+      baseWidth: baseWidth * randomInRange(rand, overtrace.widthScaleRange),
+      wobble: wobble * overtrace.wobbleScale,
+      segments,
+      alpha: overtrace.alpha,
+      recipe,
+    },
+    rand,
+  );
+}
+
+/** Builds localized partial retrace passes over random sections of the line. */
+function buildRetracePasses(
+  segment: Segment,
+  context: LineBuildContext,
 ): SketchStroke[] {
-  const {
-    baseWidth,
-    wobble,
-    seed,
-    retraceCount = 3,
-    segments = 28,
-    recipe = DEFAULT_INK_RECIPE,
-  } = options;
-  const rand = createSeededRandom(seed);
-  const strokes: SketchStroke[] = [];
-
-  strokes.push(
-    buildSinglePass(
-      segment,
-      {
-        span: { start: 0, end: 1 },
-        baseWidth,
-        wobble,
-        segments,
-        alpha: recipe.primaryAlpha,
-        recipe,
-      },
-      rand,
-    ),
-  );
-
-  const { overtrace, retrace } = recipe;
-  strokes.push(
-    buildSinglePass(
-      segment,
-      {
-        span: {
-          start: randomInRange(rand, overtrace.startRange),
-          end: randomInRange(rand, overtrace.endRange),
-        },
-        baseWidth: baseWidth * randomInRange(rand, overtrace.widthScaleRange),
-        wobble: wobble * overtrace.wobbleScale,
-        segments,
-        alpha: overtrace.alpha,
-        recipe,
-      },
-      rand,
-    ),
-  );
-
+  const { baseWidth, wobble, segments, retraceCount, recipe, rand } = context;
+  const { retrace } = recipe;
   const safeRetraces = Math.max(0, Math.floor(retraceCount));
+  const passes: SketchStroke[] = [];
+
   for (let i = 0; i < safeRetraces; i += 1) {
     const spanLength = randomInRange(rand, retrace.spanRange);
     const start = rand() * (1 - spanLength);
@@ -280,7 +305,7 @@ export function buildHandDrawnLine(
       Math.round(segments * spanLength),
     );
 
-    strokes.push(
+    passes.push(
       buildSinglePass(
         segment,
         {
@@ -296,5 +321,30 @@ export function buildHandDrawnLine(
     );
   }
 
-  return strokes;
+  return passes;
+}
+
+/**
+ * Generates the layered hand-drawn strokes for one segment: a primary
+ * variable-width stroke, a lighter full-length over-trace, and localized
+ * partial retraces where the pen went over spots multiple times.
+ */
+export function buildHandDrawnLine(
+  segment: Segment,
+  options: SketchLineOptions,
+): SketchStroke[] {
+  const context: LineBuildContext = {
+    baseWidth: options.baseWidth,
+    wobble: options.wobble,
+    segments: options.segments ?? 28,
+    retraceCount: options.retraceCount ?? 3,
+    recipe: options.recipe ?? DEFAULT_INK_RECIPE,
+    rand: createSeededRandom(options.seed),
+  };
+
+  return [
+    buildPrimaryPass(segment, context),
+    buildOvertracePass(segment, context),
+    ...buildRetracePasses(segment, context),
+  ];
 }

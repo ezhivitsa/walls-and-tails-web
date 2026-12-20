@@ -21,6 +21,11 @@ export interface PaperGrainOptions {
   readonly color: string;
 }
 
+interface RibbonEdges {
+  readonly left: readonly Point[];
+  readonly right: readonly Point[];
+}
+
 /** Computes the unit normal perpendicular to a stroke at vertex index i. */
 function vertexNormal(
   points: readonly SketchPoint[],
@@ -40,6 +45,27 @@ function vertexNormal(
   }
 
   return { nx: -dy / length, ny: dx / length };
+}
+
+/** Expands centerline stroke points into left and right ribbon contours. */
+function buildRibbonEdges(points: readonly SketchPoint[]): RibbonEdges {
+  const left: Point[] = [];
+  const right: Point[] = [];
+
+  for (let i = 0; i < points.length; i += 1) {
+    const point = points[i];
+    if (!point) {
+      continue;
+    }
+    const { nx, ny } = vertexNormal(points, i);
+    const halfWidth = point.width / 2;
+    const offsetX = nx * halfWidth;
+    const offsetY = ny * halfWidth;
+    left.push({ x: point.x + offsetX, y: point.y + offsetY });
+    right.push({ x: point.x - offsetX, y: point.y - offsetY });
+  }
+
+  return { left, right };
 }
 
 /**
@@ -112,52 +138,64 @@ export class SketchPen {
     this.ctx.globalAlpha = alpha;
     this.ctx.fillStyle = color;
 
-    if (points.length === 1) {
-      const only = points[0];
-      if (only) {
-        this.ctx.beginPath();
-        this.ctx.arc(
-          only.x,
-          only.y,
-          only.width / 2,
-          /* startAngle= */ 0,
-          Math.PI * 2,
-        );
-        this.ctx.fill();
+    try {
+      if (points.length === 1) {
+        const only = points[0];
+        if (only) {
+          this.drawDot(only);
+        }
+        return;
       }
+
+      this.fillRibbon(buildRibbonEdges(points));
+    } finally {
       this.ctx.restore();
-      return;
     }
+  }
 
-    const leftEdge: Point[] = [];
-    const rightEdge: Point[] = [];
-
-    for (let i = 0; i < points.length; i += 1) {
-      const point = points[i];
-      if (!point) {
-        continue;
-      }
-      const { nx, ny } = vertexNormal(points, i);
-      const halfWidth = point.width / 2;
-      const offsetX = nx * halfWidth;
-      const offsetY = ny * halfWidth;
-      leftEdge.push({ x: point.x + offsetX, y: point.y + offsetY });
-      rightEdge.push({ x: point.x - offsetX, y: point.y - offsetY });
+  /** Builds and renders a complete multi-pass hand-drawn line segment. */
+  drawLine(segment: Segment, color: string, options: SketchLineOptions): void {
+    const strokes = buildHandDrawnLine(segment, options);
+    for (const stroke of strokes) {
+      this.drawStroke(stroke, color);
     }
+  }
 
-    const firstLeft = leftEdge[0];
-    const lastRight = rightEdge[rightEdge.length - 1];
+  /** Fills a single circular ink dab for a degenerate one-point stroke. */
+  private drawDot(point: SketchPoint): void {
+    this.ctx.beginPath();
+    this.ctx.arc(
+      point.x,
+      point.y,
+      point.width / 2,
+      /* startAngle= */ 0,
+      Math.PI * 2,
+    );
+    this.ctx.fill();
+  }
+
+  /** Traces and fills the closed polygon formed by left and right edges. */
+  private fillRibbon(edges: RibbonEdges): void {
+    const firstLeft = edges.left[0];
+    const lastRight = edges.right[edges.right.length - 1];
     if (!firstLeft || !lastRight) {
-      this.ctx.restore();
       return;
     }
 
     this.ctx.beginPath();
     this.ctx.moveTo(firstLeft.x, firstLeft.y);
+    this.traceSmoothEdge(edges.left);
+    this.ctx.lineTo(lastRight.x, lastRight.y);
+    this.traceSmoothEdge([...edges.right].reverse());
+    this.ctx.closePath();
+    this.ctx.fill();
+  }
 
-    for (let i = 1; i < leftEdge.length - 1; i += 1) {
-      const current = leftEdge[i];
-      const next = leftEdge[i + 1];
+  /** Traces one ribbon contour using midpoint quadratic curves to its end. */
+  private traceSmoothEdge(edge: readonly Point[]): void {
+    for (let i = 1; i < edge.length - 1; i += 1) {
+      const current = edge[i];
+      const next = edge[i + 1];
       if (current && next) {
         this.ctx.quadraticCurveTo(
           current.x,
@@ -168,40 +206,9 @@ export class SketchPen {
       }
     }
 
-    const lastLeft = leftEdge[leftEdge.length - 1];
-    if (lastLeft) {
-      this.ctx.lineTo(lastLeft.x, lastLeft.y);
-    }
-    this.ctx.lineTo(lastRight.x, lastRight.y);
-
-    for (let i = rightEdge.length - 2; i > 0; i -= 1) {
-      const current = rightEdge[i];
-      const prev = rightEdge[i - 1];
-      if (current && prev) {
-        this.ctx.quadraticCurveTo(
-          current.x,
-          current.y,
-          (current.x + prev.x) / 2,
-          (current.y + prev.y) / 2,
-        );
-      }
-    }
-
-    const firstRight = rightEdge[0];
-    if (firstRight) {
-      this.ctx.lineTo(firstRight.x, firstRight.y);
-    }
-
-    this.ctx.closePath();
-    this.ctx.fill();
-    this.ctx.restore();
-  }
-
-  /** Builds and renders a complete multi-pass hand-drawn line segment. */
-  drawLine(segment: Segment, color: string, options: SketchLineOptions): void {
-    const strokes = buildHandDrawnLine(segment, options);
-    for (const stroke of strokes) {
-      this.drawStroke(stroke, color);
+    const last = edge[edge.length - 1];
+    if (last) {
+      this.ctx.lineTo(last.x, last.y);
     }
   }
 }

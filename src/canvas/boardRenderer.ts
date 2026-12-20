@@ -1,6 +1,6 @@
 import { FIELD_COLS, FIELD_ROWS } from '../constants';
 import type { SketchPen } from './sketchPen';
-import { createSeededRandom } from './strokeGeometry';
+import { createSeededRandom, type RandomFn } from './strokeGeometry';
 import type { ViewportLayout } from './viewport';
 
 const BOARD_THEME = {
@@ -18,9 +18,31 @@ const BOARD_SEEDS = {
   horizontalStep: 113,
 } as const;
 
+interface GridMetrics {
+  readonly overhang: number;
+  readonly strokeWidth: number;
+  readonly wobble: number;
+}
+
 /** Restricts a numeric value to the inclusive [min, max] range. */
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+/** Computes scale-dependent ink width, wobble, and overhang for grid lines. */
+function computeGridMetrics(cellSize: number): GridMetrics {
+  const overhang = clamp(cellSize * 0.14, /* min= */ 4, /* max= */ 14);
+  const lineWidth = clamp(cellSize * 0.04, /* min= */ 1.5, /* max= */ 3.5);
+  return {
+    overhang,
+    strokeWidth: lineWidth * 1.25,
+    wobble: Math.max(1.4, cellSize * 0.032),
+  };
+}
+
+/** Samples a slightly varied line-end extension past the outer board border. */
+function sampleOverhang(baseOverhang: number, rand: RandomFn): number {
+  return baseOverhang * (0.7 + rand() * 0.65);
 }
 
 /**
@@ -50,17 +72,25 @@ export class BoardRenderer {
 
   /** Draws the five vertical and five horizontal hand-drawn interior lines. */
   private drawGrid(layout: ViewportLayout): void {
-    const { fieldX, fieldY, fieldSize, cellSize } = layout;
-    const overhang = clamp(cellSize * 0.14, /* min= */ 4, /* max= */ 14);
-    const lineWidth = clamp(cellSize * 0.04, /* min= */ 1.5, /* max= */ 3.5);
-    const strokeWidth = lineWidth * 1.25;
-    const wobble = Math.max(1.4, cellSize * 0.032);
+    const metrics = computeGridMetrics(layout.cellSize);
     const endRand = createSeededRandom(BOARD_SEEDS.overhangs);
+
+    this.drawVerticalLines(layout, metrics, endRand);
+    this.drawHorizontalLines(layout, metrics, endRand);
+  }
+
+  /** Draws the interior vertical grid lines from left to right. */
+  private drawVerticalLines(
+    layout: ViewportLayout,
+    metrics: GridMetrics,
+    endRand: RandomFn,
+  ): void {
+    const { fieldX, fieldY, fieldSize, cellSize } = layout;
 
     for (let col = 1; col < FIELD_COLS; col += 1) {
       const x = fieldX + col * cellSize;
-      const topExt = overhang * (0.7 + endRand() * 0.65);
-      const bottomExt = overhang * (0.7 + endRand() * 0.65);
+      const topExt = sampleOverhang(metrics.overhang, endRand);
+      const bottomExt = sampleOverhang(metrics.overhang, endRand);
       const inkColor =
         col % 2 === 0 ? BOARD_THEME.gridInkDeep : BOARD_THEME.gridInk;
 
@@ -71,18 +101,27 @@ export class BoardRenderer {
         },
         inkColor,
         {
-          baseWidth: strokeWidth,
-          wobble,
+          baseWidth: metrics.strokeWidth,
+          wobble: metrics.wobble,
           seed: BOARD_SEEDS.verticalBase + col * BOARD_SEEDS.verticalStep,
           retraceCount: 3 + (col % 2),
         },
       );
     }
+  }
+
+  /** Draws the interior horizontal grid lines from top to bottom. */
+  private drawHorizontalLines(
+    layout: ViewportLayout,
+    metrics: GridMetrics,
+    endRand: RandomFn,
+  ): void {
+    const { fieldX, fieldY, fieldSize, cellSize } = layout;
 
     for (let row = 1; row < FIELD_ROWS; row += 1) {
       const y = fieldY + row * cellSize;
-      const leftExt = overhang * (0.7 + endRand() * 0.65);
-      const rightExt = overhang * (0.7 + endRand() * 0.65);
+      const leftExt = sampleOverhang(metrics.overhang, endRand);
+      const rightExt = sampleOverhang(metrics.overhang, endRand);
       const inkColor =
         row % 2 === 0 ? BOARD_THEME.gridInk : BOARD_THEME.gridInkDeep;
 
@@ -93,8 +132,8 @@ export class BoardRenderer {
         },
         inkColor,
         {
-          baseWidth: strokeWidth,
-          wobble,
+          baseWidth: metrics.strokeWidth,
+          wobble: metrics.wobble,
           seed: BOARD_SEEDS.horizontalBase + row * BOARD_SEEDS.horizontalStep,
           retraceCount: 3 + ((row + 1) % 2),
         },
