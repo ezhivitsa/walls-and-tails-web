@@ -13,10 +13,13 @@
     "lint:css": "stylelint \"**/*.css\" --allow-empty-input",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "bun test --pass-with-no-tests"
+    "test": "bun test src",
+    "test:screenshots": "playwright test",
+    "test:screenshots:update": "playwright test --update-snapshots"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@types/bun": "^1.5.0",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",

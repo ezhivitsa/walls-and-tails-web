@@ -4,6 +4,8 @@ node_modules/
 # Build & test outputs
 dist/
 coverage/
+playwright-report/
+test-results/
 
 # Logs
 *.log
