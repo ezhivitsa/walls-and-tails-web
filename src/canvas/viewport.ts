@@ -38,9 +38,13 @@ export function calculateViewportLayout(
 ): ViewportLayout {
   const width = Math.max(1, Math.round(rawWidth));
   const height = Math.max(1, Math.round(rawHeight));
-  const dpr = clamp(rawDpr || 1, 1, MAX_DEVICE_PIXEL_RATIO);
+  const dpr = clamp(rawDpr || 1, /* min= */ 1, MAX_DEVICE_PIXEL_RATIO);
 
-  const margin = clamp(Math.round(Math.min(width, height) * 0.06), 12, 40);
+  const margin = clamp(
+    Math.round(Math.min(width, height) * 0.06),
+    /* min= */ 12,
+    /* max= */ 40,
+  );
   const availableWidth = Math.max(FIELD_COLS, width - margin * 2);
   const availableHeight = Math.max(FIELD_COLS, height - margin * 2);
 

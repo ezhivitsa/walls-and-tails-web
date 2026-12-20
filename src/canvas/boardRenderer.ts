@@ -51,8 +51,9 @@ export class BoardRenderer {
   /** Draws the five vertical and five horizontal hand-drawn interior lines. */
   private drawGrid(layout: ViewportLayout): void {
     const { fieldX, fieldY, fieldSize, cellSize } = layout;
-    const overhang = clamp(cellSize * 0.14, 4, 14);
-    const strokeWidth = clamp(cellSize * 0.04, 1.5, 3.5) * 1.25;
+    const overhang = clamp(cellSize * 0.14, /* min= */ 4, /* max= */ 14);
+    const lineWidth = clamp(cellSize * 0.04, /* min= */ 1.5, /* max= */ 3.5);
+    const strokeWidth = lineWidth * 1.25;
     const wobble = Math.max(1.4, cellSize * 0.032);
     const endRand = createSeededRandom(BOARD_SEEDS.overhangs);
 

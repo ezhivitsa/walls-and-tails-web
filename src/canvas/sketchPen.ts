@@ -62,8 +62,15 @@ export class SketchPen {
     const { dpr, width, height } = frame;
     this.ctx.save();
     try {
-      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.ctx.clearRect(0, 0, width, height);
+      this.ctx.setTransform(
+        dpr,
+        /* b= */ 0,
+        /* c= */ 0,
+        dpr,
+        /* e= */ 0,
+        /* f= */ 0,
+      );
+      this.ctx.clearRect(/* x= */ 0, /* y= */ 0, width, height);
       draw();
     } finally {
       this.ctx.restore();
@@ -85,7 +92,7 @@ export class SketchPen {
       const gy = rand() * height;
       const radius = 0.5 + rand() * 0.85;
       this.ctx.beginPath();
-      this.ctx.arc(gx, gy, radius, 0, Math.PI * 2);
+      this.ctx.arc(gx, gy, radius, /* startAngle= */ 0, Math.PI * 2);
       this.ctx.fill();
     }
     this.ctx.restore();
@@ -109,7 +116,13 @@ export class SketchPen {
       const only = points[0];
       if (only) {
         this.ctx.beginPath();
-        this.ctx.arc(only.x, only.y, only.width / 2, 0, Math.PI * 2);
+        this.ctx.arc(
+          only.x,
+          only.y,
+          only.width / 2,
+          /* startAngle= */ 0,
+          Math.PI * 2,
+        );
         this.ctx.fill();
       }
       this.ctx.restore();
