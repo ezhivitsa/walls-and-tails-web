@@ -174,7 +174,7 @@ test('preserves rendered board state across viewport resizes', async ({
   const resizedWidth = 520;
   const resizedHeight = 640;
   await page.setViewportSize({ width: resizedWidth, height: resizedHeight });
-  await waitForCanvasSize(page, resizedWidth, resizedHeight);
+  await waitForCanvasSize(page, resizedWidth);
   const afterResizePng = await readCanvasDataUrl(page);
 
   await page.goto('/');

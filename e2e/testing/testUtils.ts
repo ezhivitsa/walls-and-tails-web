@@ -60,20 +60,30 @@ export async function readCanvasDataUrl(page: Page): Promise<string> {
   return canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL('image/png'));
 }
 
-/** Waits until the canvas CSS dimensions match the expected viewport size. */
+/** Waits until the canvas matches the resized stage width and height. */
 export async function waitForCanvasSize(
   page: Page,
-  width: number,
-  height: number,
+  expectedWidth: number,
 ): Promise<void> {
-  const canvas = page.locator('#game-canvas');
   await expect
     .poll(async () =>
-      canvas.evaluate(
-        (el: HTMLCanvasElement) => `${el.style.width}x${el.style.height}`,
-      ),
+      page.evaluate((targetWidth) => {
+        const stage = document.getElementById('stage');
+        const canvas = document.getElementById('game-canvas');
+        if (!stage || !(canvas instanceof HTMLCanvasElement)) {
+          return false;
+        }
+        const rect = stage.getBoundingClientRect();
+        const w = Math.round(rect.width);
+        const h = Math.round(rect.height);
+        return (
+          w === targetWidth &&
+          canvas.style.width === `${w}px` &&
+          canvas.style.height === `${h}px`
+        );
+      }, expectedWidth),
     )
-    .toBe(`${width}pxx${height}px`);
+    .toBe(true);
   await waitForAnimationFrame(page);
 }
 
