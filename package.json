@@ -13,7 +13,7 @@
     "lint:css": "stylelint \"**/*.css\" --allow-empty-input",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "bun test src --pass-with-no-tests",
+    "test": "bun test src",
     "test:screenshots": "playwright test",
     "test:screenshots:update": "playwright test --update-snapshots"
   },
