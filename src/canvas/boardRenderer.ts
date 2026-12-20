@@ -2,6 +2,7 @@ import { FIELD_COLS, FIELD_ROWS } from '../constants';
 import { normalizeCoord, wallKey } from '../game/board';
 import type { TailStep, Target, WallEdge } from '../game/types';
 import {
+  buildTargetCircle,
   buildTargetGlyphStrokes,
   buildWallSegments,
   GlyphTone,
@@ -54,7 +55,6 @@ interface EntityMetrics {
   readonly tailWidth: number;
   readonly headWidth: number;
   readonly circleWobble: number;
-  readonly targetRadius: number;
   readonly targetWidth: number;
   readonly glyphWidth: number;
   readonly glyphWobble: number;
@@ -85,7 +85,6 @@ function computeEntityMetrics(cellSize: number): EntityMetrics {
     tailWidth: clamp(cellSize * 0.042, /* min= */ 1.8, /* max= */ 3.6),
     headWidth: clamp(cellSize * 0.062, /* min= */ 2.6, /* max= */ 5.2),
     circleWobble: clamp(cellSize * 0.022, /* min= */ 0.9, /* max= */ 1.9),
-    targetRadius: cellSize * 0.35,
     targetWidth: clamp(cellSize * 0.048, /* min= */ 2.0, /* max= */ 4.2),
     glyphWidth: clamp(cellSize * 0.046, /* min= */ 2.0, /* max= */ 4.0),
     glyphWobble: clamp(cellSize * 0.012, /* min= */ 0.45, /* max= */ 1.1),
@@ -270,19 +269,16 @@ export class BoardRenderer {
   ): void {
     const { row, col } = normalizeCoord(target.cell);
     const rect = cellToCanvas(layout, row, col);
+    const circle = buildTargetCircle(rect);
 
-    this.pen.drawCircle(
-      { cx: rect.cx, cy: rect.cy, radius: metrics.targetRadius },
-      BOARD_THEME.targetInk,
-      {
-        baseWidth: metrics.targetWidth,
-        wobble: metrics.circleWobble,
-        seed: targetCircleSeed(target.cell, target.type),
-        retraceCount: 2,
-      },
-    );
+    this.pen.drawCircle(circle, BOARD_THEME.targetInk, {
+      baseWidth: metrics.targetWidth,
+      wobble: metrics.circleWobble,
+      seed: targetCircleSeed(target.cell, target.type),
+      retraceCount: 2,
+    });
 
-    const glyphStrokes = buildTargetGlyphStrokes(rect, target.type);
+    const glyphStrokes = buildTargetGlyphStrokes(circle, target.type);
     for (const glyph of glyphStrokes) {
       this.pen.drawLine(glyph.segment, glyphToneColor(glyph.tone), {
         baseWidth: metrics.glyphWidth,

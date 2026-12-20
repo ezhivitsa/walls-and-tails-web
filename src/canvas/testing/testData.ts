@@ -26,3 +26,24 @@ export const MIDGAME_BOARD_STATE: BoardRenderState = {
     type: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
   },
 };
+
+/**
+ * Late-round edge-case board state with two-digit step numbers, a 0-step
+ * active head, an aliased duplicate wrap wall, and a null target.
+ */
+export const LATE_ROUND_BOARD_STATE: BoardRenderState = {
+  activeWalls: [
+    { row: 0, col: 1, side: WallSide.TOP },
+    { row: 6, col: 1, side: WallSide.TOP },
+    { row: 2, col: 5, side: WallSide.RIGHT },
+    { row: 2, col: 2, side: WallSide.RIGHT },
+    { row: 4, col: 3, side: WallSide.TOP },
+  ],
+  steps: [
+    { cell: { row: 4, col: 1 }, number: 11 },
+    { cell: { row: 4, col: 2 }, number: 10 },
+    { cell: { row: 3, col: 2 }, number: 9 },
+    { cell: { row: 2, col: 2 }, number: 0 },
+  ],
+  target: null,
+};

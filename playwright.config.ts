@@ -55,6 +55,7 @@ export default defineConfig({
   webServer: {
     command: PREVIEW_CMD,
     url: PREVIEW_URL,
-    reuseExistingServer: !process.env.CI,
+    env: { VITE_ENABLE_TEST_HOOK: 'true' },
+    reuseExistingServer: false,
   },
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { ALL_WALLS, isWrapWall } from '../game/board';
+import { ALL_WALLS, isWrapWall, wallKey } from '../game/board';
 import {
   TARGET_TYPES,
   TargetType,
@@ -7,10 +7,12 @@ import {
   type WallEdge,
 } from '../game/types';
 import {
+  buildTargetCircle,
   buildTargetGlyphStrokes,
   buildWallSegments,
   GlyphTone,
   tailCircleSeed,
+  TARGET_RADIUS_RATIO,
   targetCircleSeed,
   targetGlyphSeed,
   wallStrokeSeed,
@@ -22,6 +24,8 @@ const TEST_LAYOUT = calculateViewportLayout(
   /* rawHeight= */ 800,
   /* rawDpr= */ 2,
 );
+
+const GLYPH_CONTAINMENT_INSET_RATIO = 0.85;
 
 describe('buildWallSegments', () => {
   it('returns one horizontal segment for an interior TOP wall', () => {
@@ -88,24 +92,24 @@ describe('buildWallSegments', () => {
     ]);
   });
 
-  it('produces 2 segments for 12 wrap walls and 1 for 60 interior', () => {
-    let mirroredCount = 0;
-    let singleCount = 0;
+  it('splits all 72 walls into 12 wrap and 60 interior edges', () => {
+    const wrapCounts = ALL_WALLS.filter(isWrapWall).map(
+      (wall) => buildWallSegments(TEST_LAYOUT, wall).length,
+    );
+    const interiorCounts = ALL_WALLS.filter((wall) => !isWrapWall(wall)).map(
+      (wall) => buildWallSegments(TEST_LAYOUT, wall).length,
+    );
 
-    for (const wall of ALL_WALLS) {
-      const segments = buildWallSegments(TEST_LAYOUT, wall);
-      if (isWrapWall(wall)) {
-        expect(segments).toHaveLength(2);
-        mirroredCount += 1;
-      } else {
-        expect(segments).toHaveLength(1);
-        singleCount += 1;
-      }
-    }
-
-    expect(mirroredCount).toBe(12);
-    expect(singleCount).toBe(60);
+    expect(wrapCounts).toEqual(Array.from({ length: 12 }, () => 2));
+    expect(interiorCounts).toEqual(Array.from({ length: 60 }, () => 1));
   });
+
+  for (const wall of ALL_WALLS) {
+    const expectedCount = isWrapWall(wall) ? 2 : 1;
+    it(`produces ${expectedCount} segment(s) for ${wallKey(wall)}`, () => {
+      expect(buildWallSegments(TEST_LAYOUT, wall)).toHaveLength(expectedCount);
+    });
+  }
 
   it('normalizes aliased coordinates identically to canonical walls', () => {
     const canonical: WallEdge = { row: 0, col: 5, side: WallSide.TOP };
@@ -161,84 +165,121 @@ describe('deterministic entity stroke seeds', () => {
   });
 });
 
+describe('buildTargetCircle', () => {
+  it('centers the circle in the cell and scales radius by ratio', () => {
+    const rect = cellToCanvas(TEST_LAYOUT, /* row= */ 2, /* col= */ 2);
+
+    expect(buildTargetCircle(rect)).toEqual({
+      cx: rect.cx,
+      cy: rect.cy,
+      radius: rect.size * TARGET_RADIUS_RATIO,
+    });
+  });
+});
+
 describe('buildTargetGlyphStrokes', () => {
   const rect = cellToCanvas(TEST_LAYOUT, /* row= */ 2, /* col= */ 2);
+  const targetCircle = buildTargetCircle(rect);
 
   it('builds a centered red plus for AddWall', () => {
-    const strokes = buildTargetGlyphStrokes(rect, TargetType.ADD_WALL);
+    const strokes = buildTargetGlyphStrokes(targetCircle, TargetType.ADD_WALL);
 
-    expect(strokes).toHaveLength(2);
-    expect(strokes.every((s) => s.tone === GlyphTone.WALL)).toBe(true);
+    expect(strokes.map((s) => s.tone)).toEqual([
+      GlyphTone.WALL,
+      GlyphTone.WALL,
+    ]);
     const horizontal = strokes[0]?.segment;
     const vertical = strokes[1]?.segment;
     expect(horizontal?.from.y).toBe(rect.cy);
     expect(horizontal?.to.y).toBe(rect.cy);
+    expect(horizontal?.from.x).toBeLessThan(rect.cx);
+    expect(horizontal?.to.x).toBeGreaterThan(rect.cx);
     expect(vertical?.from.x).toBe(rect.cx);
     expect(vertical?.to.x).toBe(rect.cx);
+    expect(vertical?.from.y).toBeLessThan(rect.cy);
+    expect(vertical?.to.y).toBeGreaterThan(rect.cy);
   });
 
   it('builds a centered red minus for RemoveWall', () => {
-    const strokes = buildTargetGlyphStrokes(rect, TargetType.REMOVE_WALL);
+    const strokes = buildTargetGlyphStrokes(
+      targetCircle,
+      TargetType.REMOVE_WALL,
+    );
 
-    expect(strokes).toHaveLength(1);
-    expect(strokes[0]?.tone).toBe(GlyphTone.WALL);
+    expect(strokes.map((s) => s.tone)).toEqual([GlyphTone.WALL]);
     expect(strokes[0]?.segment.from.y).toBe(rect.cy);
     expect(strokes[0]?.segment.to.y).toBe(rect.cy);
+    expect(strokes[0]?.segment.from.x).toBeLessThan(rect.cx);
+    expect(strokes[0]?.segment.to.x).toBeGreaterThan(rect.cx);
   });
 
   it('builds charcoal minus and red plus for RemoveTailAddWall', () => {
     const strokes = buildTargetGlyphStrokes(
-      rect,
+      targetCircle,
       TargetType.REMOVE_TAIL_ADD_WALL,
     );
 
-    expect(strokes).toHaveLength(3);
-    const tailStrokes = strokes.filter((s) => s.tone === GlyphTone.TAIL);
-    const wallStrokes = strokes.filter((s) => s.tone === GlyphTone.WALL);
-    expect(tailStrokes).toHaveLength(1);
-    expect(wallStrokes).toHaveLength(2);
-    expect(tailStrokes[0]?.segment.to.x ?? rect.cx).toBeLessThan(rect.cx);
-    expect(wallStrokes[0]?.segment.from.x ?? rect.cx).toBeGreaterThan(rect.cx);
+    expect(strokes.map((s) => s.tone)).toEqual([
+      GlyphTone.TAIL,
+      GlyphTone.WALL,
+      GlyphTone.WALL,
+    ]);
+    const tailMinus = strokes[0]?.segment;
+    const wallPlus = strokes[1]?.segment;
+    expect(tailMinus?.to.x).toBeLessThan(rect.cx);
+    expect(wallPlus?.from.x).toBeGreaterThan(rect.cx);
   });
 
-  it('builds charcoal plus and two red minuses for AddTailRemoveTwoWall', () => {
+  it('builds charcoal plus above two side-by-side red minuses', () => {
     const strokes = buildTargetGlyphStrokes(
-      rect,
+      targetCircle,
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
     );
 
-    expect(strokes).toHaveLength(4);
-    const tailStrokes = strokes.filter((s) => s.tone === GlyphTone.TAIL);
-    const wallStrokes = strokes.filter((s) => s.tone === GlyphTone.WALL);
-    expect(tailStrokes).toHaveLength(2);
-    expect(wallStrokes).toHaveLength(2);
-    expect(tailStrokes[0]?.segment.to.x ?? rect.cx).toBeLessThan(rect.cx);
-    expect(wallStrokes[0]?.segment.from.x ?? rect.cx).toBeGreaterThan(rect.cx);
-    expect(wallStrokes[0]?.segment.from.y).toBeLessThan(rect.cy);
-    expect(wallStrokes[1]?.segment.from.y).toBeGreaterThan(rect.cy);
+    expect(strokes.map((s) => s.tone)).toEqual([
+      GlyphTone.TAIL,
+      GlyphTone.TAIL,
+      GlyphTone.WALL,
+      GlyphTone.WALL,
+    ]);
+    const plusHorizontal = strokes[0]?.segment;
+    const plusVertical = strokes[1]?.segment;
+    const leftMinus = strokes[2]?.segment;
+    const rightMinus = strokes[3]?.segment;
+    expect(plusHorizontal?.from.x).toBeLessThan(rect.cx);
+    expect(plusHorizontal?.to.x).toBeGreaterThan(rect.cx);
+    expect(plusVertical?.to.y).toBeLessThan(rect.cy);
+    expect(leftMinus?.from.y).toBeGreaterThan(rect.cy);
+    expect(rightMinus?.from.y).toBeGreaterThan(rect.cy);
+    expect(leftMinus?.to.x).toBeLessThan(rect.cx);
+    expect(rightMinus?.from.x).toBeGreaterThan(rect.cx);
   });
 
-  it('keeps every glyph endpoint inside the green target circle bounds', () => {
-    const maxAllowedRadius = rect.size * 0.3;
+  for (const targetType of TARGET_TYPES) {
+    it(`keeps ${targetType} glyph endpoints inside the target circle`, () => {
+      const maxAllowedRadius =
+        targetCircle.radius * GLYPH_CONTAINMENT_INSET_RATIO;
+      const strokes = buildTargetGlyphStrokes(targetCircle, targetType);
+      const distances = strokes.flatMap(({ segment }) => [
+        Math.hypot(
+          segment.from.x - targetCircle.cx,
+          segment.from.y - targetCircle.cy,
+        ),
+        Math.hypot(
+          segment.to.x - targetCircle.cx,
+          segment.to.y - targetCircle.cy,
+        ),
+      ]);
 
-    for (const targetType of TARGET_TYPES) {
-      const strokes = buildTargetGlyphStrokes(rect, targetType);
-      for (const { segment } of strokes) {
-        const dFrom = Math.hypot(
-          segment.from.x - rect.cx,
-          segment.from.y - rect.cy,
-        );
-        const dTo = Math.hypot(segment.to.x - rect.cx, segment.to.y - rect.cy);
-        expect(dFrom).toBeLessThan(maxAllowedRadius);
-        expect(dTo).toBeLessThan(maxAllowedRadius);
-      }
-    }
-  });
+      expect(distances.length).toBeGreaterThan(0);
+      expect(Math.max(...distances)).toBeLessThan(maxAllowedRadius);
+    });
+  }
 
   it('rejects unknown runtime TargetType values with RangeError', () => {
     const invalidType = 'Unknown' as unknown as TargetType;
 
-    expect(() => buildTargetGlyphStrokes(rect, invalidType)).toThrow(
+    expect(() => buildTargetGlyphStrokes(targetCircle, invalidType)).toThrow(
       RangeError,
     );
   });

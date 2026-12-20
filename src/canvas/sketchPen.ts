@@ -5,10 +5,9 @@ import {
   type Circle,
   type Point,
   type Segment,
-  type SketchCircleOptions,
-  type SketchLineOptions,
   type SketchPoint,
   type SketchStroke,
+  type SketchStrokeOptions,
 } from './strokeGeometry';
 
 export interface FrameBounds {
@@ -168,7 +167,11 @@ export class SketchPen {
   }
 
   /** Builds and renders a complete multi-pass hand-drawn line segment. */
-  drawLine(segment: Segment, color: string, options: SketchLineOptions): void {
+  drawLine(
+    segment: Segment,
+    color: string,
+    options: SketchStrokeOptions,
+  ): void {
     const strokes = buildHandDrawnLine(segment, options);
     for (const stroke of strokes) {
       this.drawStroke(stroke, color);
@@ -179,7 +182,7 @@ export class SketchPen {
   drawCircle(
     circle: Circle,
     color: string,
-    options: SketchCircleOptions,
+    options: SketchStrokeOptions,
   ): void {
     const strokes = buildHandDrawnCircle(circle, options);
     for (const stroke of strokes) {

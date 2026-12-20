@@ -1,25 +1,74 @@
 import './styles/main.css';
 import { BoardRenderer, type BoardRenderState } from './canvas/boardRenderer';
 import { SketchPen } from './canvas/sketchPen';
-import { CanvasViewport } from './canvas/viewport';
+import { CanvasViewport, type ViewportLayout } from './canvas/viewport';
+import {
+  TARGET_TYPES,
+  WallSide,
+  type CellCoord,
+  type TailStep,
+  type Target,
+  type WallEdge,
+} from './game/types';
 
-/** Checks whether an untrusted event payload matches BoardRenderState shape. */
+const VALID_TARGET_TYPES: ReadonlySet<unknown> = new Set(TARGET_TYPES);
+
+/** Checks whether a value is a non-null, non-array object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Checks whether a value is a CellCoord with integer row and col indices. */
+function isCellCoord(value: unknown): value is CellCoord {
+  return (
+    isRecord(value) &&
+    Number.isInteger(value.row) &&
+    Number.isInteger(value.col)
+  );
+}
+
+/** Checks whether a value is a WallEdge with integer coordinates and side. */
+function isWallEdge(value: unknown): value is WallEdge {
+  return (
+    isCellCoord(value) &&
+    (value.side === WallSide.TOP || value.side === WallSide.RIGHT)
+  );
+}
+
+/** Checks whether a value is a TailStep with a valid cell and finite number. */
+function isTailStep(value: unknown): value is TailStep {
+  return (
+    isRecord(value) &&
+    isCellCoord(value.cell) &&
+    typeof value.number === 'number' &&
+    Number.isFinite(value.number)
+  );
+}
+
+/** Checks whether a value is a Target with a valid cell and TargetType. */
+function isTarget(value: unknown): value is Target {
+  return (
+    isRecord(value) &&
+    isCellCoord(value.cell) &&
+    VALID_TARGET_TYPES.has(value.type)
+  );
+}
+
+/** Checks whether an untrusted event payload is a valid BoardRenderState. */
 function isBoardRenderState(value: unknown): value is BoardRenderState {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  if (!('activeWalls' in value) || !Array.isArray(value.activeWalls)) {
-    return false;
-  }
-  if (!('steps' in value) || !Array.isArray(value.steps)) {
-    return false;
-  }
-  return 'target' in value && typeof value.target === 'object';
+  return (
+    isRecord(value) &&
+    Array.isArray(value.activeWalls) &&
+    value.activeWalls.every(isWallEdge) &&
+    Array.isArray(value.steps) &&
+    value.steps.every(isTailStep) &&
+    (value.target === null || isTarget(value.target))
+  );
 }
 
 /**
  * Initializes the game canvas, wires the stateful renderer and viewport
- * observer, and draws the initial board (updating on board:render events).
+ * observer, and draws the initial board.
  */
 function bootstrap(): void {
   const stage = document.getElementById('stage');
@@ -38,18 +87,27 @@ function bootstrap(): void {
   }
 
   let boardState: BoardRenderState | undefined;
+  let currentLayout: ViewportLayout | null = null;
   const renderer = new BoardRenderer(new SketchPen(ctx));
   const viewport = new CanvasViewport(canvas, stage, (layout) => {
+    currentLayout = layout;
     renderer.render(layout, boardState);
   });
 
-  canvas.addEventListener('board:render', (event) => {
-    if (!(event instanceof CustomEvent) || !isBoardRenderState(event.detail)) {
-      return;
-    }
-    boardState = event.detail;
-    viewport.update();
-  });
+  // TODO(#11): remove once the HUD/engine wiring renders GameState directly.
+  if (import.meta.env.VITE_ENABLE_TEST_HOOK === 'true') {
+    canvas.addEventListener('board:render', (event) => {
+      if (
+        !(event instanceof CustomEvent) ||
+        !isBoardRenderState(event.detail) ||
+        !currentLayout
+      ) {
+        return;
+      }
+      renderer.render(currentLayout, event.detail);
+      boardState = event.detail;
+    });
+  }
 
   viewport.attach();
 }

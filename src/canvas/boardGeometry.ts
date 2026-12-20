@@ -6,8 +6,10 @@ import {
   type CellCoord,
   type WallEdge,
 } from '../game/types';
-import type { Point, Segment } from './strokeGeometry';
+import type { Circle, Point, Segment } from './strokeGeometry';
 import type { CellRect, ViewportLayout } from './viewport';
+
+export const TARGET_RADIUS_RATIO = 0.35;
 
 export enum GlyphTone {
   WALL = 'wall',
@@ -204,48 +206,60 @@ export function buildWallSegments(
   }
 }
 
+/** Builds the green target circle centered inside a canvas cell rect. */
+export function buildTargetCircle(cell: CellRect): Circle {
+  return {
+    cx: cell.cx,
+    cy: cell.cy,
+    radius: cell.size * TARGET_RADIUS_RATIO,
+  };
+}
+
 /** Builds charcoal minus + red plus strokes for RemoveTailAddWall. */
 function buildRemoveTailAddWallGlyph(
-  cell: CellRect,
+  circle: Circle,
 ): readonly TargetGlyphStroke[] {
-  const { cx, cy, size } = cell;
+  const { cx, cy, radius } = circle;
   return [
     buildMinusGlyph({
-      center: { x: cx - size * 0.12, y: cy },
-      halfSize: size * 0.08,
+      center: { x: cx - radius * 0.34, y: cy },
+      halfSize: radius * 0.22,
       tone: GlyphTone.TAIL,
       seedOffset: 0,
     }),
     ...buildPlusGlyph({
-      center: { x: cx + size * 0.11, y: cy },
-      halfSize: size * 0.095,
+      center: { x: cx + radius * 0.31, y: cy },
+      halfSize: radius * 0.27,
       tone: GlyphTone.WALL,
       seedOffset: 1,
     }),
   ];
 }
 
-/** Builds charcoal plus + two red minus strokes for AddTailRemoveTwoWall. */
+/**
+ * Builds charcoal plus above two side-by-side red minus strokes for
+ * AddTailRemoveTwoWall so the pair reads as two distinct minuses rather than =.
+ */
 function buildAddTailRemoveTwoWallGlyph(
-  cell: CellRect,
+  circle: Circle,
 ): readonly TargetGlyphStroke[] {
-  const { cx, cy, size } = cell;
+  const { cx, cy, radius } = circle;
   return [
     ...buildPlusGlyph({
-      center: { x: cx - size * 0.11, y: cy },
-      halfSize: size * 0.09,
+      center: { x: cx, y: cy - radius * 0.28 },
+      halfSize: radius * 0.23,
       tone: GlyphTone.TAIL,
       seedOffset: 0,
     }),
     buildMinusGlyph({
-      center: { x: cx + size * 0.11, y: cy - size * 0.065 },
-      halfSize: size * 0.08,
+      center: { x: cx - radius * 0.32, y: cy + radius * 0.27 },
+      halfSize: radius * 0.19,
       tone: GlyphTone.WALL,
       seedOffset: 2,
     }),
     buildMinusGlyph({
-      center: { x: cx + size * 0.11, y: cy + size * 0.065 },
-      halfSize: size * 0.08,
+      center: { x: cx + radius * 0.32, y: cy + radius * 0.27 },
+      halfSize: radius * 0.19,
       tone: GlyphTone.WALL,
       seedOffset: 3,
     }),
@@ -257,16 +271,16 @@ function buildAddTailRemoveTwoWallGlyph(
  * circle for each of the four Walls and Tails target types.
  */
 export function buildTargetGlyphStrokes(
-  cell: CellRect,
+  circle: Circle,
   targetType: TargetType,
 ): readonly TargetGlyphStroke[] {
-  const { cx, cy, size } = cell;
+  const { cx, cy, radius } = circle;
 
   switch (targetType) {
     case TargetType.ADD_WALL:
       return buildPlusGlyph({
         center: { x: cx, y: cy },
-        halfSize: size * 0.15,
+        halfSize: radius * 0.43,
         tone: GlyphTone.WALL,
         seedOffset: 0,
       });
@@ -274,15 +288,15 @@ export function buildTargetGlyphStrokes(
       return [
         buildMinusGlyph({
           center: { x: cx, y: cy },
-          halfSize: size * 0.16,
+          halfSize: radius * 0.46,
           tone: GlyphTone.WALL,
           seedOffset: 0,
         }),
       ];
     case TargetType.REMOVE_TAIL_ADD_WALL:
-      return buildRemoveTailAddWallGlyph(cell);
+      return buildRemoveTailAddWallGlyph(circle);
     case TargetType.ADD_TAIL_REMOVE_TWO_WALL:
-      return buildAddTailRemoveTwoWallGlyph(cell);
+      return buildAddTailRemoveTwoWallGlyph(circle);
     default: {
       const unexpected: never = targetType;
       throw new RangeError(`Unexpected target type: ${String(unexpected)}`);

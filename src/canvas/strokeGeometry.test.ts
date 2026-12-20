@@ -179,7 +179,7 @@ describe('buildHandDrawnCircle', () => {
     );
   });
 
-  it('supports custom recipes and handles non-positive radii safely', () => {
+  it('supports custom ink recipes', () => {
     const customRecipe: InkRecipe = {
       ...DEFAULT_INK_RECIPE,
       primaryAlpha: 0.92,
@@ -189,25 +189,32 @@ describe('buildHandDrawnCircle', () => {
       { cx: 50, cy: 50, radius: 20 },
       { baseWidth: 3, wobble: 1.2, seed: 5, recipe: customRecipe },
     );
-    const degenerate = buildHandDrawnCircle(
-      { cx: 50, cy: 60, radius: 0 },
-      { baseWidth: 2, wobble: 1, seed: 5, retraceCount: 1 },
-    );
-    const nanRadius = buildHandDrawnCircle(
-      { cx: 50, cy: 60, radius: Number.NaN },
-      { baseWidth: 2, wobble: 1, seed: 5, retraceCount: 1 },
-    );
 
     expect(custom[0]?.alpha).toBe(0.92);
-    for (const strokes of [degenerate, nanRadius]) {
-      for (const stroke of strokes) {
-        expect(stroke.points).toHaveLength(1);
-        const point = stroke.points[0];
-        expect(point?.x).toBe(50);
-        expect(point?.y).toBe(60);
-        expect(Number.isFinite(point?.width)).toBe(true);
-        expect(point?.width).toBeGreaterThan(0);
-      }
-    }
   });
+
+  for (const radius of [0, -5, Number.NaN]) {
+    it(`emits a single center dot for invalid radius ${radius}`, () => {
+      const strokes = buildHandDrawnCircle(
+        { cx: 50, cy: 60, radius },
+        { baseWidth: 2, wobble: 1, seed: 5, retraceCount: 1 },
+      );
+
+      expect(strokes).toHaveLength(3);
+      const centers = strokes.map((s) =>
+        s.points.map(({ x, y }) => ({ x, y })),
+      );
+      const widths = strokes.flatMap((s) => s.points.map((p) => p.width));
+      expect(centers).toEqual([
+        [{ x: 50, y: 60 }],
+        [{ x: 50, y: 60 }],
+        [{ x: 50, y: 60 }],
+      ]);
+      expect(widths.map((w) => Number.isFinite(w) && w > 0)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+  }
 });
