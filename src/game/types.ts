@@ -22,3 +22,23 @@ export interface WallEdge {
   readonly col: number;
   readonly side: WallSide;
 }
+
+export enum TargetType {
+  ADD_WALL = 'AddWall',
+  REMOVE_WALL = 'RemoveWall',
+  ADD_TAIL_REMOVE_TWO_WALL = 'AddTailRemoveTwoWall',
+  REMOVE_TAIL_ADD_WALL = 'RemoveTailAddWall',
+}
+
+export const TARGET_TYPES: readonly TargetType[] = [
+  TargetType.ADD_WALL,
+  TargetType.REMOVE_WALL,
+  TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+  TargetType.REMOVE_TAIL_ADD_WALL,
+];
+
+/** Active target placed on an integer board cell with a gameplay effect. */
+export interface Target {
+  readonly cell: CellCoord;
+  readonly type: TargetType;
+}
