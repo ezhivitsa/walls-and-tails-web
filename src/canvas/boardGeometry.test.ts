@@ -17,6 +17,7 @@ import {
   targetGlyphSeed,
   wallStrokeSeed,
 } from './boardGeometry';
+import { requireItem } from './testing/testUtils';
 import { calculateViewportLayout, cellToCanvas } from './viewport';
 
 const TEST_LAYOUT = calculateViewportLayout(
@@ -188,16 +189,16 @@ describe('buildTargetGlyphStrokes', () => {
       GlyphTone.WALL,
       GlyphTone.WALL,
     ]);
-    const horizontal = strokes[0]?.segment;
-    const vertical = strokes[1]?.segment;
-    expect(horizontal?.from.y).toBe(rect.cy);
-    expect(horizontal?.to.y).toBe(rect.cy);
-    expect(horizontal?.from.x).toBeLessThan(rect.cx);
-    expect(horizontal?.to.x).toBeGreaterThan(rect.cx);
-    expect(vertical?.from.x).toBe(rect.cx);
-    expect(vertical?.to.x).toBe(rect.cx);
-    expect(vertical?.from.y).toBeLessThan(rect.cy);
-    expect(vertical?.to.y).toBeGreaterThan(rect.cy);
+    const horizontal = requireItem(strokes, /* index= */ 0).segment;
+    const vertical = requireItem(strokes, /* index= */ 1).segment;
+    expect(horizontal.from.y).toBe(rect.cy);
+    expect(horizontal.to.y).toBe(rect.cy);
+    expect(horizontal.from.x).toBeLessThan(rect.cx);
+    expect(horizontal.to.x).toBeGreaterThan(rect.cx);
+    expect(vertical.from.x).toBe(rect.cx);
+    expect(vertical.to.x).toBe(rect.cx);
+    expect(vertical.from.y).toBeLessThan(rect.cy);
+    expect(vertical.to.y).toBeGreaterThan(rect.cy);
   });
 
   it('builds a centered red minus for RemoveWall', () => {
@@ -242,17 +243,17 @@ describe('buildTargetGlyphStrokes', () => {
       GlyphTone.WALL,
       GlyphTone.WALL,
     ]);
-    const plusHorizontal = strokes[0]?.segment;
-    const plusVertical = strokes[1]?.segment;
-    const leftMinus = strokes[2]?.segment;
-    const rightMinus = strokes[3]?.segment;
-    expect(plusHorizontal?.from.x).toBeLessThan(rect.cx);
-    expect(plusHorizontal?.to.x).toBeGreaterThan(rect.cx);
-    expect(plusVertical?.to.y).toBeLessThan(rect.cy);
-    expect(leftMinus?.from.y).toBeGreaterThan(rect.cy);
-    expect(rightMinus?.from.y).toBeGreaterThan(rect.cy);
-    expect(leftMinus?.to.x).toBeLessThan(rect.cx);
-    expect(rightMinus?.from.x).toBeGreaterThan(rect.cx);
+    const plusHorizontal = requireItem(strokes, /* index= */ 0).segment;
+    const plusVertical = requireItem(strokes, /* index= */ 1).segment;
+    const leftMinus = requireItem(strokes, /* index= */ 2).segment;
+    const rightMinus = requireItem(strokes, /* index= */ 3).segment;
+    expect(plusHorizontal.from.x).toBeLessThan(rect.cx);
+    expect(plusHorizontal.to.x).toBeGreaterThan(rect.cx);
+    expect(plusVertical.to.y).toBeLessThan(rect.cy);
+    expect(leftMinus.from.y).toBeGreaterThan(rect.cy);
+    expect(rightMinus.from.y).toBeGreaterThan(rect.cy);
+    expect(leftMinus.to.x).toBeLessThan(rect.cx);
+    expect(rightMinus.from.x).toBeGreaterThan(rect.cx);
   });
 
   for (const targetType of TARGET_TYPES) {

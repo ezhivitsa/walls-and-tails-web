@@ -29,6 +29,15 @@ export interface MockCanvasContextResult {
   readonly getFillCalls: () => number;
 }
 
+/** Returns the element at index or throws when out of bounds in tests. */
+export function requireItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) {
+    throw new RangeError(`Expected item at index ${index}`);
+  }
+  return item;
+}
+
 /**
  * Creates a lightweight no-op 2D canvas context stub that counts arc and fill
  * invocations for DOM-free SketchPen and BoardRenderer unit tests.
