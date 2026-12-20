@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { buildHandDrawnLine, createSeededRandom } from './sketch';
+import {
+  buildHandDrawnLine,
+  createSeededRandom,
+  DEFAULT_INK_RECIPE,
+  type InkRecipe,
+} from './strokeGeometry';
 
 describe('createSeededRandom', () => {
   it('produces identical sequences for the same seed', () => {
@@ -22,12 +27,10 @@ describe('createSeededRandom', () => {
 
 describe('buildHandDrawnLine', () => {
   it('creates primary, over-trace, and partial retrace strokes', () => {
-    const strokes = buildHandDrawnLine(0, 100, 400, 100, {
-      baseWidth: 3,
-      wobble: 2.5,
-      seed: 77,
-      retraceCount: 3,
-    });
+    const strokes = buildHandDrawnLine(
+      { from: { x: 0, y: 100 }, to: { x: 400, y: 100 } },
+      { baseWidth: 3, wobble: 2.5, seed: 77, retraceCount: 3 },
+    );
 
     // 1 primary + 1 full over-trace + 3 localized partial retraces
     expect(strokes).toHaveLength(5);
@@ -46,11 +49,10 @@ describe('buildHandDrawnLine', () => {
   });
 
   it('produces crooked paths with variable stroke thickness', () => {
-    const strokes = buildHandDrawnLine(0, 50, 300, 50, {
-      baseWidth: 3,
-      wobble: 2.5,
-      seed: 512,
-    });
+    const strokes = buildHandDrawnLine(
+      { from: { x: 0, y: 50 }, to: { x: 300, y: 50 } },
+      { baseWidth: 3, wobble: 2.5, seed: 512 },
+    );
     const primary = strokes[0];
     expect(primary).toBeDefined();
 
@@ -74,27 +76,33 @@ describe('buildHandDrawnLine', () => {
   });
 
   it('is fully deterministic across repeated calls with the same seed', () => {
-    const first = buildHandDrawnLine(10, 20, 10, 320, {
-      baseWidth: 2.8,
-      wobble: 2,
-      seed: 999,
-    });
-    const second = buildHandDrawnLine(10, 20, 10, 320, {
-      baseWidth: 2.8,
-      wobble: 2,
-      seed: 999,
-    });
+    const segment = { from: { x: 10, y: 20 }, to: { x: 10, y: 320 } };
+    const options = { baseWidth: 2.8, wobble: 2, seed: 999 };
 
-    expect(first).toEqual(second);
+    expect(buildHandDrawnLine(segment, options)).toEqual(
+      buildHandDrawnLine(segment, options),
+    );
+  });
+
+  it('supports custom ink recipes for distinct stroke profiles', () => {
+    const boldRecipe: InkRecipe = {
+      ...DEFAULT_INK_RECIPE,
+      primaryAlpha: 0.95,
+    };
+
+    const strokes = buildHandDrawnLine(
+      { from: { x: 0, y: 0 }, to: { x: 200, y: 0 } },
+      { baseWidth: 4, wobble: 1.5, seed: 42, recipe: boldRecipe },
+    );
+
+    expect(strokes[0]?.alpha).toBe(0.95);
   });
 
   it('handles zero-length lines without NaN coordinates', () => {
-    const strokes = buildHandDrawnLine(40, 40, 40, 40, {
-      baseWidth: 2,
-      wobble: 1,
-      seed: 1,
-      retraceCount: 1,
-    });
+    const strokes = buildHandDrawnLine(
+      { from: { x: 40, y: 40 }, to: { x: 40, y: 40 } },
+      { baseWidth: 2, wobble: 1, seed: 1, retraceCount: 1 },
+    );
 
     for (const stroke of strokes) {
       for (const point of stroke.points) {
