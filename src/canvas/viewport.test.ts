@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import {
-  FIELD_COLS,
-  MAX_DEVICE_PIXEL_RATIO,
-  MAX_FIELD_SIZE_PX,
-} from '../constants';
+import { MAX_DEVICE_PIXEL_RATIO, MAX_FIELD_SIZE_PX } from '../constants';
+import { FIELD_COLS } from '../game';
 import { calculateViewportLayout, cellToCanvas } from './viewport';
 
 describe('calculateViewportLayout', () => {

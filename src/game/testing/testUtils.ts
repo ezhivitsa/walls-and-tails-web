@@ -1,17 +1,14 @@
+import { cellsEqual, stepCell } from '../grid';
 import {
-  ALL_WALLS,
-  stepCell,
-  wallBetweenCells,
-  wallForStep,
-  wallKey,
-} from '../board';
-import {
+  DIRECTIONS,
   GameStatus,
   TargetType,
   type CellCoord,
+  type Direction,
   type GameState,
   type WallEdge,
 } from '../types';
+import { ALL_WALLS, getIncidentWalls, wallForStep, wallKey } from '../walls';
 import { HAMILTONIAN_CYCLE } from './testData';
 
 export type TestRandomFn = () => number;
@@ -19,6 +16,44 @@ export type TestRandomFn = () => number;
 export interface BridgeFixture {
   readonly walls: readonly WallEdge[];
   readonly bridge: WallEdge;
+}
+
+const OPPOSITE_DIRECTION: Record<Direction, Direction> = {
+  UP: 'DOWN',
+  DOWN: 'UP',
+  LEFT: 'RIGHT',
+  RIGHT: 'LEFT',
+};
+
+/** Returns the cardinal direction opposite to the provided direction. */
+export function oppositeDirection(direction: Direction): Direction {
+  return OPPOSITE_DIRECTION[direction];
+}
+
+/**
+ * Returns the canonical WallEdge between two orthogonally torus-adjacent
+ * cells, or null if the cells are not adjacent.
+ */
+export function wallBetweenCells(
+  from: CellCoord,
+  to: CellCoord,
+): WallEdge | null {
+  for (const direction of DIRECTIONS) {
+    if (cellsEqual(stepCell(from, direction), to)) {
+      return wallForStep(from, direction);
+    }
+  }
+  return null;
+}
+
+/** Counts distinct active walls currently touching the given board cell. */
+export function countIncidentWalls(
+  walls: readonly WallEdge[],
+  cell: CellCoord,
+): number {
+  const activeKeys = new Set(walls.map(wallKey));
+  const incident = getIncidentWalls(cell);
+  return incident.filter((wall) => activeKeys.has(wallKey(wall))).length;
 }
 
 /** Creates a deterministic LCG RNG in [0, 1) for reproducible board tests. */

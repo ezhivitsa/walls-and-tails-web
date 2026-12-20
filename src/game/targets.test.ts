@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import {
-  ALL_CELLS,
-  BOARD_CELL_COUNT,
-  cellKey,
-  isBoardConnected,
-} from './board';
+import { ALL_CELLS, BOARD_CELL_COUNT, cellKey } from './grid';
 import {
   applyTargetEffect,
-  computeNextStartSteps,
   createInitialTarget,
   getTargetCandidateCells,
   getTargetEffect,
@@ -16,6 +10,7 @@ import {
   PROBABILITY_TOTAL,
   rollTargetType,
   spawnTarget,
+  type TargetEffectState,
 } from './targets';
 import { FOUR_WALLS } from './testing/testData';
 import {
@@ -24,6 +19,7 @@ import {
   createTestRng,
 } from './testing/testUtils';
 import { TARGET_TYPES, TargetType, WallSide, type WallEdge } from './types';
+import { isBoardConnected } from './walls';
 
 afterEach(() => {
   mock.restore();
@@ -56,40 +52,20 @@ describe('target effects and startSteps clamping', () => {
   });
 
   it('enforces a minimum startSteps floor of 1 on repeated reductions', () => {
-    let steps = 3;
+    spyOn(Math, 'random').mockReturnValue(0);
+    let state: TargetEffectState = { walls: [], startSteps: 3 };
 
-    steps = computeNextStartSteps(steps, TargetType.REMOVE_TAIL_ADD_WALL);
-    expect(steps).toBe(2);
+    state = applyTargetEffect(state, TargetType.REMOVE_TAIL_ADD_WALL);
+    expect(state.startSteps).toBe(2);
 
-    steps = computeNextStartSteps(steps, TargetType.REMOVE_TAIL_ADD_WALL);
-    expect(steps).toBe(1);
+    state = applyTargetEffect(state, TargetType.REMOVE_TAIL_ADD_WALL);
+    expect(state.startSteps).toBe(1);
 
-    steps = computeNextStartSteps(steps, TargetType.REMOVE_TAIL_ADD_WALL);
-    expect(steps).toBe(1);
+    state = applyTargetEffect(state, TargetType.REMOVE_TAIL_ADD_WALL);
+    expect(state.startSteps).toBe(1);
 
-    steps = computeNextStartSteps(steps, TargetType.REMOVE_TAIL_ADD_WALL);
-    expect(steps).toBe(1);
-  });
-
-  it('rejects non-integer, non-finite, and < 1 startSteps', () => {
-    expect(() =>
-      computeNextStartSteps(/* currentStartSteps= */ 1.5, TargetType.ADD_WALL),
-    ).toThrow(RangeError);
-    expect(() =>
-      computeNextStartSteps(Number.NaN, TargetType.ADD_WALL),
-    ).toThrow(RangeError);
-    expect(() =>
-      computeNextStartSteps(Number.POSITIVE_INFINITY, TargetType.ADD_WALL),
-    ).toThrow(RangeError);
-    expect(() =>
-      computeNextStartSteps(Number.NEGATIVE_INFINITY, TargetType.ADD_WALL),
-    ).toThrow(RangeError);
-    expect(() =>
-      computeNextStartSteps(/* currentStartSteps= */ 0, TargetType.ADD_WALL),
-    ).toThrow(RangeError);
-    expect(() =>
-      computeNextStartSteps(/* currentStartSteps= */ -1, TargetType.ADD_WALL),
-    ).toThrow(RangeError);
+    state = applyTargetEffect(state, TargetType.REMOVE_TAIL_ADD_WALL);
+    expect(state.startSteps).toBe(1);
   });
 
   it('validates startSteps before calling Math.random()', () => {
@@ -100,6 +76,7 @@ describe('target effects and startSteps clamping', () => {
     expect(() => callWith(/* startSteps= */ 1.5)).toThrow(RangeError);
     expect(() => callWith(Number.NaN)).toThrow(RangeError);
     expect(() => callWith(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    expect(() => callWith(Number.NEGATIVE_INFINITY)).toThrow(RangeError);
     expect(() => callWith(/* startSteps= */ 0)).toThrow(RangeError);
     expect(() => callWith(/* startSteps= */ -1)).toThrow(RangeError);
     expect(randomSpy).not.toHaveBeenCalled();

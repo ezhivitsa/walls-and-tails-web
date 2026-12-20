@@ -5,11 +5,8 @@
  * (`ViewportLayout`) and keeps the `<canvas>` backing store synchronized across
  * container/window resizes without owning any drawing logic.
  */
-import {
-  FIELD_COLS,
-  MAX_DEVICE_PIXEL_RATIO,
-  MAX_FIELD_SIZE_PX,
-} from '../constants';
+import { MAX_DEVICE_PIXEL_RATIO, MAX_FIELD_SIZE_PX } from '../constants';
+import { FIELD_COLS } from '../game';
 
 export interface ViewportLayout {
   readonly width: number;

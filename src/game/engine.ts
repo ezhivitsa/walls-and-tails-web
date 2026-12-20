@@ -9,14 +9,7 @@
  *    increment score, mutate walls/startSteps, and spawn the next target.
  * 4. Normal open cell -> append `head.number - 1` and evaluate Game Over.
  */
-import {
-  ALL_CELLS,
-  cellsEqual,
-  isMoveBlockedByWall,
-  normalizeCoord,
-  stepCell,
-  wallKey,
-} from './board';
+import { ALL_CELLS, cellsEqual, normalizeCoord, stepCell } from './grid';
 import {
   applyTargetEffect,
   createInitialTarget,
@@ -32,12 +25,13 @@ import {
   type TailStep,
   type WallEdge,
 } from './types';
+import { isMoveBlockedByWall, wallKey } from './walls';
 
 export const INITIAL_SCORE = 0;
 export const INITIAL_ROUND = 1;
 /** Opening round starts at 2 so the first target is immediately seizable. */
 export const INITIAL_START_STEPS = 2;
-/** Targets are seizable only when head shows 1 or 2 (or crossed at 0). */
+/** Maximum head number that can capture a target (1 or 2; 0 resets). */
 export const MAX_SEIZABLE_STEP = 2;
 
 /** Picks one of the 36 board cells uniformly at random using Math.random(). */
@@ -129,11 +123,8 @@ function withEvaluatedStatus(state: GameState): GameState {
   return { ...state, status: GameStatus.GAME_OVER };
 }
 
-/** Executes an atomic 0-step NewRound transition without scoring. */
-function applyZeroStepNewRound(
-  state: GameState,
-  nextCell: CellCoord,
-): GameState {
+/** Executes an atomic 0-step reset transition without scoring. */
+function applyZeroStepReset(state: GameState, nextCell: CellCoord): GameState {
   const nextStartSteps = state.startSteps + 1;
   const nextTarget = spawnTarget({
     headCell: nextCell,
@@ -185,7 +176,7 @@ function applyNormalStep(
     ...state,
     steps: [...state.steps, { cell: nextCell, number: nextNumber }],
   };
-  // Step 0 always has >= 2 open walls (degree cap <= 2), so skip Game Over.
+  // Step 0 always has >= 2 open sides (degree cap <= 2), so skip Game Over.
   return nextNumber >= 1 ? withEvaluatedStatus(nextState) : nextState;
 }
 
@@ -254,8 +245,8 @@ export function isGameOver(state: GameState): boolean {
 
 /**
  * Resolves one player move in strict atomic order: wall check first, then
- * 0-step NewRound transition, target capture (at 1 or 2), or normal step.
- * Returns the original state reference unchanged if the move is ignored.
+ * 0-step reset, target capture (at 1 or 2), or normal step. Returns the
+ * original state reference unchanged if the move is ignored.
  */
 export function move(state: GameState, direction: Direction): GameState {
   const head = getHeadStep(state);
@@ -269,7 +260,7 @@ export function move(state: GameState, direction: Direction): GameState {
 
   const nextCell = stepCell(head.cell, direction);
   if (head.number === 0) {
-    return applyZeroStepNewRound(state, nextCell);
+    return applyZeroStepReset(state, nextCell);
   }
   // isDirectionBlocked already rejected tail cells and unseizable targets.
   if (cellsEqual(nextCell, state.target.cell)) {

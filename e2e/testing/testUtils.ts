@@ -9,7 +9,7 @@ import {
   GAME_CANVAS_ELEMENT_ID,
   STAGE_ELEMENT_ID,
 } from '../../src/constants';
-import type { CellCoord } from '../../src/game/types';
+import type { CellCoord } from '../../src/game';
 
 const GAME_CANVAS_SELECTOR = `#${GAME_CANVAS_ELEMENT_ID}`;
 const CANVAS_PNG_MIME_TYPE = 'image/png';

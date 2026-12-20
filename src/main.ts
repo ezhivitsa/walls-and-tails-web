@@ -23,7 +23,7 @@ import {
   type TailStep,
   type Target,
   type WallEdge,
-} from './game/types';
+} from './game';
 
 const VALID_TARGET_TYPES: ReadonlySet<unknown> = new Set(TARGET_TYPES);
 

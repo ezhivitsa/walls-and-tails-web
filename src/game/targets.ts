@@ -6,12 +6,7 @@
  * type from the updated wall count and places it on any of the 35 non-head
  * cells.
  */
-import {
-  ALL_CELLS,
-  addRandomWall,
-  normalizeCoord,
-  removeRandomWalls,
-} from './board';
+import { ALL_CELLS, normalizeCoord } from './grid';
 import {
   TARGET_TYPES,
   TargetType,
@@ -19,6 +14,7 @@ import {
   type Target,
   type WallEdge,
 } from './types';
+import { addRandomWall, removeRandomWalls } from './walls';
 
 /** Minimum allowed displayed startSteps after RemoveTailAddWall reductions. */
 export const MIN_START_STEPS = 1;
@@ -67,8 +63,8 @@ const TARGET_EFFECTS: Readonly<Record<TargetType, TargetEffect>> = {
 
 /**
  * Piecewise-linear probability weights `[atMin=2, atMid=25, atMax=50]` summing
- * to 100 at every wall count, matching the original Reverse-Snake balancing:
- * as walls accumulate, wall-removal targets gradually become likelier.
+ * to 100 at every wall count: as walls accumulate, wall-removal targets
+ * gradually become likelier so dense boards stay playable.
  */
 const PROBABILITY_ANCHORS: Readonly<Record<TargetType, AnchorWeights>> = {
   [TargetType.ADD_WALL]: [90, 80, 70],
@@ -130,32 +126,10 @@ function interpolateWeight(anchors: AnchorWeights, wallCount: number): number {
 
 /** Returns the wall and startSteps deltas associated with a target type. */
 export function getTargetEffect(targetType: TargetType): TargetEffect {
-  switch (targetType) {
-    case TargetType.ADD_WALL:
-      return TARGET_EFFECTS[TargetType.ADD_WALL];
-    case TargetType.REMOVE_WALL:
-      return TARGET_EFFECTS[TargetType.REMOVE_WALL];
-    case TargetType.ADD_TAIL_REMOVE_TWO_WALL:
-      return TARGET_EFFECTS[TargetType.ADD_TAIL_REMOVE_TWO_WALL];
-    case TargetType.REMOVE_TAIL_ADD_WALL:
-      return TARGET_EFFECTS[TargetType.REMOVE_TAIL_ADD_WALL];
-    default: {
-      const unexpected: never = targetType;
-      throw new RangeError(`Unexpected target type: ${String(unexpected)}`);
-    }
+  if (!Object.prototype.hasOwnProperty.call(TARGET_EFFECTS, targetType)) {
+    throw new RangeError(`Unexpected target type: ${String(targetType)}`);
   }
-}
-
-/**
- * Computes next round's displayed startSteps after capturing a target,
- * rejecting inputs < MIN_START_STEPS (1) and enforcing a floor of 1.
- */
-export function computeNextStartSteps(
-  currentStartSteps: number,
-  targetType: TargetType,
-): number {
-  const { startStepsDelta } = getTargetEffect(targetType);
-  return applyStartStepsDelta(currentStartSteps, startStepsDelta);
+  return TARGET_EFFECTS[targetType];
 }
 
 /**

@@ -1,97 +1,39 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { ALL_CELLS, stepCell } from './grid';
+import { FOUR_WALLS } from './testing/testData';
+import {
+  buildSaturatedConnectedWalls,
+  buildTwoByTwoBridgeFixture,
+  countIncidentWalls,
+  createTestRng,
+  oppositeDirection,
+  wallBetweenCells,
+} from './testing/testUtils';
+import { DIRECTIONS, WallSide, type WallEdge } from './types';
 import {
   addRandomWall,
-  ALL_CELLS,
   ALL_WALLS,
-  BOARD_CELL_COUNT,
   canPlaceWall,
-  cellKey,
-  cellsEqual,
-  countIncidentWalls,
   getCandidateWalls,
   getIncidentWalls,
-  getNeighbors,
   getWallEndpoints,
   hasWall,
   isBoardConnected,
   isMoveBlockedByWall,
   isWrapWall,
   MAX_WALLS_PER_CELL,
-  normalizeCoord,
-  oppositeDirection,
   removeRandomWalls,
-  stepCell,
   TOTAL_WALL_COUNT,
-  wallBetweenCells,
   wallForStep,
   wallKey,
-} from './board';
-import { DIRECTIONS, WallSide, type WallEdge } from './types';
-import { FOUR_WALLS } from './testing/testData';
-import {
-  buildSaturatedConnectedWalls,
-  buildTwoByTwoBridgeFixture,
-  createTestRng,
-} from './testing/testUtils';
+} from './walls';
 
 afterEach(() => {
   mock.restore();
 });
 
-describe('torus coordinates and neighbors', () => {
-  it('wraps corners and edges in all four cardinal directions', () => {
-    expect(stepCell({ row: 0, col: 0 }, 'UP')).toEqual({ row: 5, col: 0 });
-    expect(stepCell({ row: 0, col: 0 }, 'LEFT')).toEqual({ row: 0, col: 5 });
-    expect(stepCell({ row: 0, col: 0 }, 'DOWN')).toEqual({ row: 1, col: 0 });
-    expect(stepCell({ row: 0, col: 0 }, 'RIGHT')).toEqual({ row: 0, col: 1 });
-
-    expect(stepCell({ row: 5, col: 5 }, 'DOWN')).toEqual({ row: 0, col: 5 });
-    expect(stepCell({ row: 5, col: 5 }, 'RIGHT')).toEqual({ row: 5, col: 0 });
-    expect(stepCell({ row: 5, col: 5 }, 'UP')).toEqual({ row: 4, col: 5 });
-    expect(stepCell({ row: 5, col: 5 }, 'LEFT')).toEqual({ row: 5, col: 4 });
-
-    expect(stepCell({ row: 0, col: 5 }, 'UP')).toEqual({ row: 5, col: 5 });
-    expect(stepCell({ row: 0, col: 5 }, 'RIGHT')).toEqual({ row: 0, col: 0 });
-    expect(stepCell({ row: 5, col: 0 }, 'DOWN')).toEqual({ row: 0, col: 0 });
-    expect(stepCell({ row: 5, col: 0 }, 'LEFT')).toEqual({ row: 5, col: 5 });
-  });
-
-  it('uses canonical non-inverted horizontal deltas on interior cells', () => {
-    const center = { row: 2, col: 3 };
-
-    expect(stepCell(center, 'UP')).toEqual({ row: 1, col: 3 });
-    expect(stepCell(center, 'DOWN')).toEqual({ row: 3, col: 3 });
-    expect(stepCell(center, 'LEFT')).toEqual({ row: 2, col: 2 });
-    expect(stepCell(center, 'RIGHT')).toEqual({ row: 2, col: 4 });
-    expect(getNeighbors(center)).toEqual([
-      { row: 1, col: 3 },
-      { row: 3, col: 3 },
-      { row: 2, col: 2 },
-      { row: 2, col: 4 },
-    ]);
-  });
-
-  it('normalizes negative and overflow coordinates consistently', () => {
-    expect(normalizeCoord({ row: -1, col: 6 })).toEqual({ row: 5, col: 0 });
-    expect(cellsEqual({ row: -1, col: 6 }, { row: 5, col: 0 })).toBe(true);
-    expect(cellsEqual({ row: 1, col: 2 }, { row: 1, col: 3 })).toBe(false);
-    expect(cellKey({ row: -1, col: 6 })).toBe('5,0');
-  });
-
-  it('rejects non-integer and non-finite coordinates with RangeError', () => {
-    const fractionalWall: WallEdge = { row: 0, col: 1.2, side: WallSide.TOP };
-
-    expect(() => normalizeCoord({ row: 0, col: 1.5 })).toThrow(RangeError);
-    expect(() => normalizeCoord({ row: Number.NaN, col: 0 })).toThrow(
-      RangeError,
-    );
-    expect(() => hasWall([], fractionalWall)).toThrow(RangeError);
-  });
-});
-
 describe('canonical undirected wall edges', () => {
   it('defines 72 unique edges split into 60 interior and 12 wrap walls', () => {
-    expect(ALL_CELLS).toHaveLength(BOARD_CELL_COUNT);
     expect(ALL_WALLS).toHaveLength(TOTAL_WALL_COUNT);
 
     const uniqueKeys = new Set(ALL_WALLS.map(wallKey));
@@ -122,10 +64,10 @@ describe('canonical undirected wall edges', () => {
     }
   });
 
-  it('returns null from wallBetweenCells for non-adjacent cells', () => {
-    expect(wallBetweenCells({ row: 1, col: 1 }, { row: 1, col: 1 })).toBeNull();
-    expect(wallBetweenCells({ row: 1, col: 1 }, { row: 2, col: 2 })).toBeNull();
-    expect(wallBetweenCells({ row: 0, col: 0 }, { row: 0, col: 3 })).toBeNull();
+  it('rejects non-integer wall coordinates with RangeError', () => {
+    const fractionalWall: WallEdge = { row: 0, col: 1.2, side: WallSide.TOP };
+
+    expect(() => hasWall([], fractionalWall)).toThrow(RangeError);
   });
 
   it('normalizes aliased WallEdge coordinates across wall queries', () => {

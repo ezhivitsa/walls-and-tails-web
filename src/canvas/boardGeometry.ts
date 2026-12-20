@@ -5,14 +5,14 @@
  * (wall line segments with torus border mirroring, target circles, and
  * color-coded interior target glyphs) with zero DOM/Canvas2D dependencies.
  */
-import { FIELD_COLS } from '../constants';
-import { normalizeCoord } from '../game/board';
 import {
+  FIELD_COLS,
+  normalizeCoord,
   TargetType,
   WallSide,
   type CellCoord,
   type WallEdge,
-} from '../game/types';
+} from '../game';
 import type { Circle, Point, Segment } from './strokeGeometry';
 import type { CellRect, ViewportLayout } from './viewport';
 

@@ -9,9 +9,15 @@
  * 4. Green target circle and its color-coded interior glyph
  * 5. Numbered charcoal tail circles with emphasized styling on the active head
  */
-import { FIELD_COLS, FIELD_ROWS } from '../constants';
-import { normalizeCoord, wallKey } from '../game/board';
-import type { TailStep, Target, WallEdge } from '../game/types';
+import {
+  FIELD_COLS,
+  FIELD_ROWS,
+  normalizeCoord,
+  wallKey,
+  type TailStep,
+  type Target,
+  type WallEdge,
+} from '../game';
 import {
   buildTargetCircle,
   buildTargetGlyphStrokes,

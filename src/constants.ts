@@ -1,11 +1,7 @@
 /**
- * Shared cross-layer constants for the 6x6 torus board, responsive canvas
- * sizing, DOM mount points, and custom browser events.
+ * Shared browser/canvas constants for responsive sizing, DOM mount points,
+ * and custom E2E browser events.
  */
-
-/** Number of rows and columns on the square Walls and Tails torus board. */
-export const FIELD_ROWS = 6;
-export const FIELD_COLS = 6;
 
 /** Upper bound on canvas backing-store pixel ratio to cap GPU/fill cost. */
 export const MAX_DEVICE_PIXEL_RATIO = 3;

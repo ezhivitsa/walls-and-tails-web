@@ -5,6 +5,10 @@
  * independently and consumed by the renderer, input, and storage layers.
  */
 
+/** Number of rows and columns on the square Walls and Tails torus board. */
+export const FIELD_ROWS = 6;
+export const FIELD_COLS = 6;
+
 /** Cardinal movement direction on the 6x6 torus grid. */
 export type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 
@@ -37,11 +41,15 @@ export interface WallEdge {
 }
 
 /**
- * Target pickup types and their round-transition effects when captured:
- * - ADD_WALL: +1 wall, keep starting step count
- * - REMOVE_WALL: -1 wall, keep starting step count
- * - ADD_TAIL_REMOVE_TWO_WALL: -2 walls, +1 starting step
- * - REMOVE_TAIL_ADD_WALL: +1 wall, -1 starting step (floored at 1)
+ * Target pickup types and their round-transition effects when captured.
+ *
+ * In enum names (`AddTail...`, `RemoveTail...`), "Tail" is the legacy term for
+ * `startSteps`—the round's starting countdown budget (and maximum number of
+ * steps before the next 0-step reset):
+ * - ADD_WALL: +1 wall, keep `startSteps`
+ * - REMOVE_WALL: -1 wall, keep `startSteps`
+ * - ADD_TAIL_REMOVE_TWO_WALL: -2 walls, +1 `startSteps`
+ * - REMOVE_TAIL_ADD_WALL: +1 wall, -1 `startSteps` (floored at 1)
  */
 export enum TargetType {
   ADD_WALL = 'AddWall',
@@ -88,7 +96,7 @@ export interface GameState {
   readonly score: number;
   /** 1-based round counter incremented on target capture or 0-step reset. */
   readonly round: number;
-  /** Starting countdown number assigned to the first circle of the round. */
+  /** Starting countdown budget assigned to the first circle of the round. */
   readonly startSteps: number;
   /**
    * Ordered trail of steps taken in the current round; index 0 is the round's

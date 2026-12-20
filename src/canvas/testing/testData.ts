@@ -1,4 +1,4 @@
-import { TargetType, WallSide } from '../../game/types';
+import { TargetType, WallSide } from '../../game';
 import type { BoardRenderState } from '../boardRenderer';
 
 /**

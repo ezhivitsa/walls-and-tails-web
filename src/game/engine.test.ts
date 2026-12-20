@@ -1,18 +1,12 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import {
-  ALL_CELLS,
-  BOARD_CELL_COUNT,
-  cellsEqual,
-  isBoardConnected,
-  wallForStep,
-} from './board';
-import {
   canMove,
   createInitialGameState,
   getHeadStep,
   isGameOver,
   move,
 } from './engine';
+import { ALL_CELLS, BOARD_CELL_COUNT, cellsEqual } from './grid';
 import { FOUR_WALLS } from './testing/testData';
 import {
   buildSaturatedConnectedWalls,
@@ -26,6 +20,7 @@ import {
   type GameState,
   type WallEdge,
 } from './types';
+import { isBoardConnected, wallForStep } from './walls';
 
 afterEach(() => {
   mock.restore();
@@ -369,7 +364,7 @@ describe('target capture lifecycle and atomic effect ordering', () => {
   });
 });
 
-describe('0-step NewRound transitions', () => {
+describe('0-step reset transitions', () => {
   it('enters former tail cell, clears steps, +1 startSteps, re-rolls', () => {
     const randomSpy = spyOn(Math, 'random').mockImplementation(
       createSequenceRng([0.99, 0]),
