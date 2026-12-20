@@ -129,7 +129,7 @@ function buildTwoByTwoBridgeFixture(topLeft: CellCoord): {
 }
 
 /** Builds four distinct canonical walls for removal tests. */
-function buildFourWalls(): readonly WallEdge[] {
+function buildFourWalls(): readonly [WallEdge, WallEdge, WallEdge, WallEdge] {
   return [
     { row: 0, col: 0, side: WallSide.TOP },
     { row: 1, col: 1, side: WallSide.RIGHT },
