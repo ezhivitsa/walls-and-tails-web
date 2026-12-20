@@ -29,10 +29,12 @@ export function createTestRng(seed: number): RandomFn {
 }
 
 /** Creates an RNG returning fixed values in order, repeating the last value. */
-export function createSequenceRng(values: readonly number[]): RandomFn {
+export function createSequenceRng(
+  values: readonly [number, ...number[]],
+): RandomFn {
   let index = 0;
   return () => {
-    const value = values[Math.min(index, values.length - 1)] ?? 0;
+    const value = values[Math.min(index, values.length - 1)] ?? values[0];
     index += 1;
     return value;
   };

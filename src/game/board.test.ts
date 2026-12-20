@@ -19,6 +19,7 @@ import {
   MAX_WALLS_PER_CELL,
   normalizeCoord,
   oppositeDirection,
+  pickRandomIndex,
   removeRandomWalls,
   stepCell,
   TOTAL_WALL_COUNT,
@@ -395,5 +396,40 @@ describe('safe random wall removal and graph restoration', () => {
     );
 
     expect(canPlaceWall(opened, bridge)).toBe(true);
+  });
+});
+
+describe('bounded random index sampling', () => {
+  it('clamps boundary, NaN, and infinite RNG values into range', () => {
+    expect(pickRandomIndex(/* length= */ 35, () => 0)).toBe(0);
+    expect(pickRandomIndex(/* length= */ 35, () => -1)).toBe(0);
+    expect(
+      pickRandomIndex(/* length= */ 35, () => Number.NEGATIVE_INFINITY),
+    ).toBe(0);
+    expect(pickRandomIndex(/* length= */ 35, () => Number.NaN)).toBe(0);
+    expect(
+      pickRandomIndex(/* length= */ 35, () => 1 - Number.EPSILON / 2),
+    ).toBe(34);
+    expect(pickRandomIndex(/* length= */ 35, () => 1)).toBe(34);
+    expect(
+      pickRandomIndex(/* length= */ 35, () => Number.POSITIVE_INFINITY),
+    ).toBe(34);
+  });
+
+  it('rejects non-positive or non-integer lengths before calling RNG', () => {
+    const throwingRng = (): number => {
+      throw new Error('RNG must not be called for invalid length');
+    };
+
+    expect(() => pickRandomIndex(/* length= */ 0, throwingRng)).toThrow(
+      RangeError,
+    );
+    expect(() => pickRandomIndex(/* length= */ -2, throwingRng)).toThrow(
+      RangeError,
+    );
+    expect(() => pickRandomIndex(/* length= */ 1.5, throwingRng)).toThrow(
+      RangeError,
+    );
+    expect(() => pickRandomIndex(Number.NaN, throwingRng)).toThrow(RangeError);
   });
 });

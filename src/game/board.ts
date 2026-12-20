@@ -280,8 +280,14 @@ function isCandidateInMask(blocked: Uint8Array, candidate: WallEdge): boolean {
   return isConnectedInMask(blocked, candidateIdx);
 }
 
-/** Samples a valid array index in [0, length - 1], clamping non-finite to 0. */
-function pickRandomIndex(length: number, rand: RandomFn): number {
+/**
+ * Samples a valid array index in [0, length - 1], clamping NaN and <= 0 to 0
+ * and >= 1 (including +Infinity) to length - 1.
+ */
+export function pickRandomIndex(length: number, rand: RandomFn): number {
+  if (!Number.isInteger(length) || length <= 0) {
+    throw new RangeError(`Expected positive integer length, got ${length}`);
+  }
   const raw = Math.floor(rand() * length);
   if (Number.isNaN(raw)) {
     return 0;

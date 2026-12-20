@@ -1,8 +1,8 @@
 import {
   ALL_CELLS,
   addRandomWall,
-  cellsEqual,
   normalizeCoord,
+  pickRandomIndex,
   removeRandomWalls,
 } from './board';
 import {
@@ -22,22 +22,19 @@ export const PROBABILITY_TOTAL = 100;
 
 export type TargetWeights = Readonly<Record<TargetType, number>>;
 
+export type TargetWallDelta = 1 | -1 | -2;
+export type TargetStartStepsDelta = -1 | 0 | 1;
+
 type AnchorWeights = readonly [atMin: number, atMid: number, atMax: number];
 
 /** Board wall delta and startSteps delta applied when a target is captured. */
 export interface TargetEffect {
-  readonly wallDelta: number;
-  readonly startStepsDelta: number;
+  readonly wallDelta: TargetWallDelta;
+  readonly startStepsDelta: TargetStartStepsDelta;
 }
 
-/** Pre-capture board walls and displayed startSteps for applying an effect. */
-export interface TargetEffectInput {
-  readonly walls: readonly WallEdge[];
-  readonly startSteps: number;
-}
-
-/** Post-capture board walls and clamped displayed startSteps. */
-export interface TargetEffectResult {
+/** Board walls and displayed startSteps before or after a target effect. */
+export interface TargetEffectState {
   readonly walls: readonly WallEdge[];
   readonly startSteps: number;
 }
@@ -45,6 +42,10 @@ export interface TargetEffectResult {
 /** Inputs required to roll and place a new target for the next round. */
 export interface SpawnTargetOptions {
   readonly headCell: CellCoord;
+  /**
+   * Deduplicated count of unique active walls, counted after applying any
+   * capture effect.
+   */
   readonly activeWallCount: number;
 }
 
@@ -78,13 +79,31 @@ function assertValidWallCount(activeWallCount: number): void {
   }
 }
 
+/** Validates that startSteps is an integer >= MIN_START_STEPS (1). */
+function assertValidStartSteps(startSteps: number): void {
+  if (!Number.isInteger(startSteps) || startSteps < MIN_START_STEPS) {
+    throw new RangeError(
+      `Expected integer startSteps >= ${MIN_START_STEPS}, got ${startSteps}`,
+    );
+  }
+}
+
+/** Computes the clamped next startSteps from a resolved delta. */
+function applyStartStepsDelta(
+  currentStartSteps: number,
+  startStepsDelta: TargetStartStepsDelta,
+): number {
+  assertValidStartSteps(currentStartSteps);
+  return Math.max(MIN_START_STEPS, currentStartSteps + startStepsDelta);
+}
+
 /** Samples a finite number clamped into [0, 1), mapping NaN and <= 0 to 0. */
 function sampleUnit(rand: RandomFn): number {
   const raw = rand();
   if (Number.isNaN(raw) || raw <= 0) {
     return 0;
   }
-  return raw >= 1 ? 1 - Number.EPSILON : raw;
+  return raw >= 1 ? 1 - Number.EPSILON / 2 : raw;
 }
 
 /** Linearly interpolates a target weight across [2, 25] and [25, 50]. */
@@ -123,41 +142,37 @@ export function getTargetEffect(targetType: TargetType): TargetEffect {
 
 /**
  * Computes next round's displayed startSteps after capturing a target,
- * enforcing the Clean Parity floor of at least MIN_START_STEPS (1).
+ * rejecting inputs < MIN_START_STEPS (1) and enforcing a floor of 1.
  */
 export function computeNextStartSteps(
   currentStartSteps: number,
   targetType: TargetType,
 ): number {
-  if (!Number.isInteger(currentStartSteps)) {
-    throw new RangeError(
-      `Expected integer startSteps, got ${currentStartSteps}`,
-    );
-  }
   const { startStepsDelta } = getTargetEffect(targetType);
-  return Math.max(MIN_START_STEPS, currentStartSteps + startStepsDelta);
+  return applyStartStepsDelta(currentStartSteps, startStepsDelta);
 }
 
 /**
  * Applies a captured target's wall mutations and clamped startSteps change,
  * returning the updated wall list and next round's displayed startSteps.
+ * Callers should apply this effect before calling spawnTarget with the
+ * resulting deduplicated active wall count.
  */
 export function applyTargetEffect(
-  input: TargetEffectInput,
+  state: TargetEffectState,
   targetType: TargetType,
   rand: RandomFn = Math.random,
-): TargetEffectResult {
-  const { wallDelta } = getTargetEffect(targetType);
-  const startSteps = computeNextStartSteps(input.startSteps, targetType);
+): TargetEffectState {
+  const effect = getTargetEffect(targetType);
+  const startSteps = applyStartStepsDelta(
+    state.startSteps,
+    effect.startStepsDelta,
+  );
 
-  let walls = input.walls;
-  if (wallDelta > 0) {
-    for (let i = 0; i < wallDelta; i += 1) {
-      walls = addRandomWall(walls, rand);
-    }
-  } else if (wallDelta < 0) {
-    walls = removeRandomWalls(walls, -wallDelta, rand);
-  }
+  const walls =
+    effect.wallDelta > 0
+      ? addRandomWall(state.walls, rand)
+      : removeRandomWalls(state.walls, -effect.wallDelta, rand);
 
   return { walls, startSteps };
 }
@@ -211,15 +226,22 @@ export function rollTargetType(
   const weights = getTargetWeights(activeWallCount);
   const roll = sampleUnit(rand) * PROBABILITY_TOTAL;
   let cumulative = 0;
+  let lastPositiveType: TargetType = TargetType.ADD_WALL;
 
   for (const targetType of TARGET_TYPES) {
-    cumulative += weights[targetType];
+    const weight = weights[targetType];
+    if (weight > 0) {
+      lastPositiveType = targetType;
+    }
+    cumulative += weight;
     if (roll < cumulative) {
       return targetType;
     }
   }
 
-  return TargetType.REMOVE_TAIL_ADD_WALL;
+  // IEEE-754 rounding can leave cumulative slightly below PROBABILITY_TOTAL
+  // for near-1 rolls; map those to the last positive-weight target.
+  return lastPositiveType;
 }
 
 /** Returns all 35 board cells excluding the normalized head cell. */
@@ -227,7 +249,9 @@ export function getTargetCandidateCells(
   headCell: CellCoord,
 ): readonly CellCoord[] {
   const head = normalizeCoord(headCell);
-  return ALL_CELLS.filter((cell) => !cellsEqual(cell, head));
+  return ALL_CELLS.filter(
+    (cell) => cell.row !== head.row || cell.col !== head.col,
+  );
 }
 
 /**
@@ -238,11 +262,7 @@ export function pickTargetCell(
   rand: RandomFn = Math.random,
 ): CellCoord {
   const candidates = getTargetCandidateCells(headCell);
-  const index = Math.min(
-    candidates.length - 1,
-    Math.floor(sampleUnit(rand) * candidates.length),
-  );
-  const chosen = candidates[index];
+  const chosen = candidates[pickRandomIndex(candidates.length, rand)];
   if (!chosen) {
     throw new RangeError('No candidate cells available for target placement');
   }
@@ -264,13 +284,15 @@ export function createInitialTarget(
 }
 
 /**
- * Rolls a target type from activeWallCount and places it uniformly on one of
- * the 35 cells other than headCell (may reuse previous target or vacated cell).
+ * Rolls a target type from the post-mutation, deduplicated activeWallCount and
+ * places it uniformly on one of the 35 cells other than headCell (may reuse
+ * the previous target or a vacated cell).
  */
 export function spawnTarget(
   options: SpawnTargetOptions,
   rand: RandomFn = Math.random,
 ): Target {
+  // Normalize first so an invalid headCell throws before any RNG draw.
   const headCell = normalizeCoord(options.headCell);
   const type = rollTargetType(options.activeWallCount, rand);
   const cell = pickTargetCell(headCell, rand);
