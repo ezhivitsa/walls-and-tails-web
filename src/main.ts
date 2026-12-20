@@ -30,7 +30,9 @@ function isCellCoord(value: unknown): value is CellCoord {
 /** Checks whether a value is a WallEdge with integer coordinates and side. */
 function isWallEdge(value: unknown): value is WallEdge {
   return (
-    isCellCoord(value) &&
+    isRecord(value) &&
+    Number.isInteger(value.row) &&
+    Number.isInteger(value.col) &&
     (value.side === WallSide.TOP || value.side === WallSide.RIGHT)
   );
 }
