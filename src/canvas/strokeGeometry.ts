@@ -17,6 +17,12 @@ export interface Span {
   readonly end: number;
 }
 
+export interface Circle {
+  readonly cx: number;
+  readonly cy: number;
+  readonly radius: number;
+}
+
 export interface SketchPoint {
   readonly x: number;
   readonly y: number;
@@ -53,7 +59,7 @@ export interface InkRecipe {
   };
 }
 
-export interface SketchLineOptions {
+export interface SketchStrokeOptions {
   readonly baseWidth: number;
   readonly wobble: number;
   readonly seed: number;
@@ -61,6 +67,9 @@ export interface SketchLineOptions {
   readonly segments?: number;
   readonly recipe?: InkRecipe;
 }
+
+export type SketchLineOptions = SketchStrokeOptions;
+export type SketchCircleOptions = SketchStrokeOptions;
 
 interface StrokePassConfig {
   readonly span: Span;
@@ -78,7 +87,7 @@ interface PassNoiseProfile {
   readonly tilt: number;
 }
 
-interface LineBuildContext {
+interface StrokeBuildContext {
   readonly baseWidth: number;
   readonly wobble: number;
   readonly segments: number;
@@ -246,7 +255,7 @@ function buildSinglePass(
 /** Builds the main full-length stroke pass for a hand-drawn line. */
 function buildPrimaryPass(
   segment: Segment,
-  context: LineBuildContext,
+  context: StrokeBuildContext,
 ): SketchStroke {
   const { baseWidth, wobble, segments, recipe, rand } = context;
   return buildSinglePass(
@@ -266,7 +275,7 @@ function buildPrimaryPass(
 /** Builds a lighter full-length over-trace pass that drifts around the ink. */
 function buildOvertracePass(
   segment: Segment,
-  context: LineBuildContext,
+  context: StrokeBuildContext,
 ): SketchStroke {
   const { baseWidth, wobble, segments, recipe, rand } = context;
   const { overtrace } = recipe;
@@ -290,7 +299,7 @@ function buildOvertracePass(
 /** Builds localized partial retrace passes over random sections of the line. */
 function buildRetracePasses(
   segment: Segment,
-  context: LineBuildContext,
+  context: StrokeBuildContext,
 ): SketchStroke[] {
   const { baseWidth, wobble, segments, retraceCount, recipe, rand } = context;
   const { retrace } = recipe;
@@ -331,9 +340,9 @@ function buildRetracePasses(
  */
 export function buildHandDrawnLine(
   segment: Segment,
-  options: SketchLineOptions,
+  options: SketchStrokeOptions,
 ): SketchStroke[] {
-  const context: LineBuildContext = {
+  const context: StrokeBuildContext = {
     baseWidth: options.baseWidth,
     wobble: options.wobble,
     segments: options.segments ?? 28,
@@ -346,5 +355,160 @@ export function buildHandDrawnLine(
     buildPrimaryPass(segment, context),
     buildOvertracePass(segment, context),
     ...buildRetracePasses(segment, context),
+  ];
+}
+
+/**
+ * Builds a single crooked, variable-width pen stroke along an angular span of
+ * a circle using the provided pass configuration and PRNG.
+ */
+function buildSingleCirclePass(
+  circle: Circle,
+  pass: StrokePassConfig,
+  rand: RandomFn,
+): SketchStroke {
+  const { cx, cy, radius } = circle;
+  const { span, baseWidth, wobble, segments, alpha, recipe } = pass;
+
+  if (!Number.isFinite(radius) || radius <= 0) {
+    return { points: [{ x: cx, y: cy, width: baseWidth }], alpha };
+  }
+
+  const profile = samplePassNoiseProfile(pass, rand);
+  const scaleX = 1 + (rand() - 0.5) * 0.06;
+  const scaleY = 1 + (rand() - 0.5) * 0.06;
+  const points: SketchPoint[] = [];
+
+  for (let i = 0; i <= segments; i += 1) {
+    const localT = i / segments;
+    const angle = span.start + (span.end - span.start) * localT;
+    const sway = sampleSmoothNoise(profile.swayNodes, localT) * wobble;
+    const fineJitter = (rand() - 0.5) * wobble * recipe.fineJitterScale;
+    const radialOffset = profile.baseOffset + sway + fineJitter;
+    const rx = Math.max(0.5, radius * scaleX + radialOffset);
+    const ry = Math.max(0.5, radius * scaleY + radialOffset);
+    const pressure = sampleSmoothNoise(profile.pressureNodes, localT);
+    const width = Math.max(
+      recipe.minWidth,
+      baseWidth * pressure * endpointTaper(localT),
+    );
+
+    points.push({
+      x: cx + Math.cos(angle) * rx,
+      y: cy + Math.sin(angle) * ry,
+      width,
+    });
+  }
+
+  return { points, alpha };
+}
+
+/** Builds the primary hand-drawn circle pass with a slight pen overlap. */
+function buildPrimaryCirclePass(
+  circle: Circle,
+  context: StrokeBuildContext,
+): SketchStroke {
+  const { baseWidth, wobble, segments, recipe, rand } = context;
+  const startAngle = rand() * Math.PI * 2;
+  const overlap = randomInRange(rand, [0.18, 0.42]);
+  return buildSingleCirclePass(
+    circle,
+    {
+      span: { start: startAngle, end: startAngle + Math.PI * 2 + overlap },
+      baseWidth,
+      wobble,
+      segments,
+      alpha: recipe.primaryAlpha,
+      recipe,
+    },
+    rand,
+  );
+}
+
+/** Builds a lighter full-loop over-trace pass that drifts around the circle. */
+function buildOvertraceCirclePass(
+  circle: Circle,
+  context: StrokeBuildContext,
+): SketchStroke {
+  const { baseWidth, wobble, segments, recipe, rand } = context;
+  const { overtrace } = recipe;
+  const startAngle = rand() * Math.PI * 2;
+  const overlap = randomInRange(rand, [0.06, 0.24]);
+  return buildSingleCirclePass(
+    circle,
+    {
+      span: { start: startAngle, end: startAngle + Math.PI * 2 + overlap },
+      baseWidth: baseWidth * randomInRange(rand, overtrace.widthScaleRange),
+      wobble: wobble * overtrace.wobbleScale,
+      segments,
+      alpha: overtrace.alpha,
+      recipe,
+    },
+    rand,
+  );
+}
+
+/** Builds localized partial arc retrace passes around sections of a circle. */
+function buildRetraceCirclePasses(
+  circle: Circle,
+  context: StrokeBuildContext,
+): SketchStroke[] {
+  const { baseWidth, wobble, segments, retraceCount, recipe, rand } = context;
+  const { retrace } = recipe;
+  const safeRetraces = Math.max(0, Math.floor(retraceCount));
+  const passes: SketchStroke[] = [];
+
+  for (let i = 0; i < safeRetraces; i += 1) {
+    const arcFraction = randomInRange(rand, retrace.spanRange);
+    const startAngle = rand() * Math.PI * 2;
+    const subSegments = Math.max(
+      retrace.minSegments,
+      Math.round(segments * arcFraction),
+    );
+
+    passes.push(
+      buildSingleCirclePass(
+        circle,
+        {
+          span: {
+            start: startAngle,
+            end: startAngle + Math.PI * 2 * arcFraction,
+          },
+          baseWidth: baseWidth * randomInRange(rand, retrace.widthScaleRange),
+          wobble: wobble * randomInRange(rand, retrace.wobbleScaleRange),
+          segments: subSegments,
+          alpha: randomInRange(rand, retrace.alphaRange),
+          recipe,
+        },
+        rand,
+      ),
+    );
+  }
+
+  return passes;
+}
+
+/**
+ * Generates layered hand-drawn ink strokes for a circle: a primary variable-
+ * width pass with natural pen overlap, a lighter full over-trace, and partial
+ * arc retraces.
+ */
+export function buildHandDrawnCircle(
+  circle: Circle,
+  options: SketchStrokeOptions,
+): SketchStroke[] {
+  const context: StrokeBuildContext = {
+    baseWidth: options.baseWidth,
+    wobble: options.wobble,
+    segments: options.segments ?? 32,
+    retraceCount: options.retraceCount ?? 2,
+    recipe: options.recipe ?? DEFAULT_INK_RECIPE,
+    rand: createSeededRandom(options.seed),
+  };
+
+  return [
+    buildPrimaryCirclePass(circle, context),
+    buildOvertraceCirclePass(circle, context),
+    ...buildRetraceCirclePasses(circle, context),
   ];
 }

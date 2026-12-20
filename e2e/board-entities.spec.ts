@@ -1,0 +1,244 @@
+import { expect, test } from '@playwright/test';
+import type { BoardRenderState } from '../src/canvas/boardRenderer';
+import {
+  DENSE_TRAPPED_BOARD_STATE,
+  LATE_ROUND_BOARD_STATE,
+  MIDGAME_BOARD_STATE,
+  OPENING_BOARD_STATE,
+  WRAP_CORNER_BOARD_STATE,
+} from '../src/canvas/testing/testData';
+import { TARGET_TYPES, WallSide } from '../src/game/types';
+import {
+  dispatchRawBoardEvent,
+  getCellClipRect,
+  readCanvasDataUrl,
+  renderStateOnPage,
+  waitForCanvasSize,
+  waitForReadyCanvas,
+} from './testing/testUtils';
+
+const APP_URL = '/';
+const PAGE_ERROR_EVENT = 'pageerror';
+const MAX_BOARD_DIFF_PIXELS = 30;
+const MAX_GLYPH_DIFF_PIXELS = 0;
+const TARGET_CELL = { row: 1, col: 4 } as const;
+
+interface BoardSnapshotScenario {
+  readonly label: string;
+  readonly snapshot: string;
+  readonly state: BoardRenderState;
+}
+
+const BOARD_SCENARIOS: readonly BoardSnapshotScenario[] = [
+  {
+    label: 'opening round with single head and AddWall target',
+    snapshot: 'opening-board.png',
+    state: OPENING_BOARD_STATE,
+  },
+  {
+    label: 'mid-game walls, wrap borders, tail, and target glyph',
+    snapshot: 'midgame-board.png',
+    state: MIDGAME_BOARD_STATE,
+  },
+  {
+    label: 'corner wrap walls, wrapping tail, and RemoveWall target',
+    snapshot: 'wrap-corner-board.png',
+    state: WRAP_CORNER_BOARD_STATE,
+  },
+  {
+    label: 'late-round two-digit steps, 0 head, and null target',
+    snapshot: 'late-round-board.png',
+    state: LATE_ROUND_BOARD_STATE,
+  },
+  {
+    label: 'dense trapped board with 16 walls and RemoveTailAddWall',
+    snapshot: 'dense-trapped-board.png',
+    state: DENSE_TRAPPED_BOARD_STATE,
+  },
+];
+
+for (const scenario of BOARD_SCENARIOS) {
+  /**
+   * Verifies full-board rendering for each representative game scenario across
+   * mobile portrait, mobile landscape, and laptop viewports.
+   */
+  test(`renders ${scenario.label}`, async ({ page }) => {
+    await page.goto(APP_URL);
+    await waitForReadyCanvas(page);
+
+    await renderStateOnPage(page, scenario.state);
+
+    await expect(page).toHaveScreenshot(scenario.snapshot, {
+      maxDiffPixels: MAX_BOARD_DIFF_PIXELS,
+    });
+  });
+}
+
+for (const targetType of TARGET_TYPES) {
+  /**
+   * Verifies each target glyph renders the exact expected pixels inside the
+   * target cell and stays deterministic across repeated renders.
+   */
+  test(`renders ${targetType} target glyph deterministically`, async ({
+    page,
+  }) => {
+    await page.goto(APP_URL);
+    await waitForReadyCanvas(page);
+
+    const state: BoardRenderState = {
+      ...MIDGAME_BOARD_STATE,
+      target: { cell: TARGET_CELL, type: targetType },
+    };
+
+    await renderStateOnPage(page, state);
+    const firstRender = await readCanvasDataUrl(page);
+    const clip = await getCellClipRect(page, TARGET_CELL);
+
+    await expect(page).toHaveScreenshot(`target-${targetType}.png`, {
+      clip,
+      maxDiffPixels: MAX_GLYPH_DIFF_PIXELS,
+    });
+
+    await renderStateOnPage(page, state);
+    const repeatRender = await readCanvasDataUrl(page);
+    expect(repeatRender).toBe(firstRender);
+  });
+}
+
+/**
+ * Verifies wall deduplication and coordinate normalization produce identical
+ * rendered canvas pixels for aliased/duplicated equivalents.
+ */
+test('renders aliased and duplicate walls identically to canonical', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await waitForReadyCanvas(page);
+
+  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
+  const canonicalPng = await readCanvasDataUrl(page);
+
+  const aliasedState: BoardRenderState = {
+    activeWalls: [
+      ...MIDGAME_BOARD_STATE.activeWalls,
+      { row: 6, col: -5, side: WallSide.TOP },
+    ],
+    steps: MIDGAME_BOARD_STATE.steps.map((step) => ({
+      cell: { row: step.cell.row + 6, col: step.cell.col - 6 },
+      number: step.number,
+    })),
+    target: MIDGAME_BOARD_STATE.target
+      ? {
+          cell: {
+            row: MIDGAME_BOARD_STATE.target.cell.row - 6,
+            col: MIDGAME_BOARD_STATE.target.cell.col + 6,
+          },
+          type: MIDGAME_BOARD_STATE.target.type,
+        }
+      : null,
+  };
+
+  await renderStateOnPage(page, aliasedState);
+  const aliasedPng = await readCanvasDataUrl(page);
+  expect(aliasedPng).toBe(canonicalPng);
+});
+
+/**
+ * Verifies empty states, single-step heads, zero-step heads, and two-digit
+ * steps all render cleanly without errors.
+ */
+test('renders empty, single-head, zero-head, and two-digit states', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await waitForReadyCanvas(page);
+  const initialEmptyPng = await readCanvasDataUrl(page);
+
+  await renderStateOnPage(page, { activeWalls: [], steps: [], target: null });
+  expect(await readCanvasDataUrl(page)).toBe(initialEmptyPng);
+
+  await renderStateOnPage(page, {
+    activeWalls: [],
+    steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+    target: null,
+  });
+  const singleHeadPng = await readCanvasDataUrl(page);
+  expect(singleHeadPng).not.toBe(initialEmptyPng);
+
+  await renderStateOnPage(page, {
+    activeWalls: [],
+    steps: [{ cell: { row: 2, col: 2 }, number: 0 }],
+    target: null,
+  });
+  const zeroHeadPng = await readCanvasDataUrl(page);
+  expect(zeroHeadPng).not.toBe(singleHeadPng);
+
+  await renderStateOnPage(page, {
+    activeWalls: [],
+    steps: [{ cell: { row: 2, col: 2 }, number: 12 }],
+    target: null,
+  });
+  const twoDigitPng = await readCanvasDataUrl(page);
+  expect(twoDigitPng).not.toBe(singleHeadPng);
+  expect(twoDigitPng).not.toBe(zeroHeadPng);
+});
+
+/**
+ * Verifies the active board state persists across viewport resizes rather than
+ * reverting to the empty grid.
+ */
+test('preserves rendered board state across viewport resizes', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await waitForReadyCanvas(page);
+  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
+
+  const resizedWidth = 520;
+  const resizedHeight = 640;
+  await page.setViewportSize({ width: resizedWidth, height: resizedHeight });
+  await waitForCanvasSize(page, resizedWidth);
+  const afterResizePng = await readCanvasDataUrl(page);
+
+  await page.goto(APP_URL);
+  await waitForReadyCanvas(page);
+  const emptyResizedPng = await readCanvasDataUrl(page);
+  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
+  const freshResizedPng = await readCanvasDataUrl(page);
+
+  expect(afterResizePng).not.toBe(emptyResizedPng);
+  expect(afterResizePng).toBe(freshResizedPng);
+});
+
+/**
+ * Verifies malformed board:render payloads are rejected without throwing or
+ * overwriting the currently rendered board state.
+ */
+test('ignores malformed board:render payloads without losing state', async ({
+  page,
+}) => {
+  const pageErrors: Error[] = [];
+  page.on(PAGE_ERROR_EVENT, (err) => {
+    pageErrors.push(err);
+  });
+
+  await page.goto(APP_URL);
+  await waitForReadyCanvas(page);
+  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
+  const validPng = await readCanvasDataUrl(page);
+
+  await dispatchRawBoardEvent(page, { activeWalls: [], steps: [], target: {} });
+  await dispatchRawBoardEvent(page, {
+    activeWalls: [null],
+    steps: [],
+    target: null,
+  });
+  await dispatchRawBoardEvent(page, {
+    activeWalls: [],
+    steps: [{ cell: { row: 1.5, col: 2 }, number: 1 }],
+    target: null,
+  });
+
+  expect(pageErrors).toEqual([]);
+  expect(await readCanvasDataUrl(page)).toBe(validPng);
+});
