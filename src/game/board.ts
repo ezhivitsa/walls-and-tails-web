@@ -59,6 +59,9 @@ export const ALL_WALLS: readonly WallEdge[] = buildAllWalls(ALL_CELLS);
 
 /** Wraps an integer coordinate index into the half-open range [0, size). */
 function wrapIndex(value: number, size: number): number {
+  if (!Number.isInteger(value)) {
+    throw new RangeError(`Expected integer grid index, got ${value}`);
+  }
   return ((value % size) + size) % size;
 }
 
@@ -137,6 +140,10 @@ export function wallForStep(cell: CellCoord, direction: Direction): WallEdge {
     case 'LEFT': {
       const next = stepCell(origin, 'LEFT');
       return { row: next.row, col: next.col, side: WallSide.RIGHT };
+    }
+    default: {
+      const unexpected: never = direction;
+      throw new RangeError(`Unexpected direction: ${String(unexpected)}`);
     }
   }
 }
@@ -242,16 +249,14 @@ function isConnectedInMask(blocked: Uint8Array, extraBlockedIdx = -1): boolean {
   const stack: number[] = [0];
   visited[0] = 1;
   let visitedCount = 1;
+  const traversal: DfsTraversal = { blocked, extraBlockedIdx, visited, stack };
 
   while (stack.length > 0) {
     const currentIdx = stack.pop();
     if (currentIdx === undefined) {
       continue;
     }
-    visitedCount += pushOpenNeighbors(
-      { blocked, extraBlockedIdx, visited, stack },
-      currentIdx,
-    );
+    visitedCount += pushOpenNeighbors(traversal, currentIdx);
   }
 
   return visitedCount === BOARD_CELL_COUNT;
@@ -275,9 +280,28 @@ function isCandidateInMask(blocked: Uint8Array, candidate: WallEdge): boolean {
   return isConnectedInMask(blocked, candidateIdx);
 }
 
-/** Samples a valid array index in [0, length - 1] from the provided RNG. */
+/** Samples a valid array index in [0, length - 1], clamping non-finite to 0. */
 function pickRandomIndex(length: number, rand: RandomFn): number {
-  return Math.min(length - 1, Math.max(0, Math.floor(rand() * length)));
+  const raw = Math.floor(rand() * length);
+  if (Number.isNaN(raw)) {
+    return 0;
+  }
+  return Math.min(length - 1, Math.max(0, raw));
+}
+
+/** Returns distinct canonical walls in first-seen insertion order. */
+function dedupeCanonicalWalls(walls: readonly WallEdge[]): WallEdge[] {
+  const seen = new Set<number>();
+  const unique: WallEdge[] = [];
+  for (const wall of walls) {
+    const edgeIdx = wallIndex(wall);
+    const canonical = ALL_WALLS[edgeIdx];
+    if (canonical && !seen.has(edgeIdx)) {
+      seen.add(edgeIdx);
+      unique.push(canonical);
+    }
+  }
+  return unique;
 }
 
 /** Reports whether the canonical wall edge is present in the active set. */
@@ -350,19 +374,21 @@ export function addRandomWall(
 
 /**
  * Removes up to count distinct active walls uniformly at random without
- * duplicates or errors, returning the remaining active wall list.
+ * duplicates or errors (fractional counts are floored; non-positive or NaN
+ * counts return walls unchanged).
  */
 export function removeRandomWalls(
   walls: readonly WallEdge[],
   count: number,
   rand: RandomFn = Math.random,
 ): readonly WallEdge[] {
-  const removals = Math.min(Math.max(0, Math.floor(count)), walls.length);
-  if (removals === 0) {
+  const requested = Math.max(0, Math.floor(count));
+  if (!(requested > 0) || walls.length === 0) {
     return walls;
   }
 
-  const remaining = [...walls];
+  const remaining = dedupeCanonicalWalls(walls);
+  const removals = Math.min(requested, remaining.length);
   for (let i = 0; i < removals; i += 1) {
     const idx = pickRandomIndex(remaining.length, rand);
     remaining.splice(idx, /* deleteCount= */ 1);
