@@ -1,8 +1,11 @@
 import {
+  buildHandDrawnCircle,
   buildHandDrawnLine,
   createSeededRandom,
+  type Circle,
   type Point,
   type Segment,
+  type SketchCircleOptions,
   type SketchLineOptions,
   type SketchPoint,
   type SketchStroke,
@@ -21,10 +24,21 @@ export interface PaperGrainOptions {
   readonly color: string;
 }
 
+export interface SketchTextOptions {
+  readonly text: string;
+  readonly x: number;
+  readonly y: number;
+  readonly fontSize: number;
+  readonly color: string;
+  readonly bold?: boolean;
+}
+
 interface RibbonEdges {
   readonly left: readonly Point[];
   readonly right: readonly Point[];
 }
+
+const TEXT_FONT_FAMILY = "'Avenir Next', 'Segoe UI', system-ui, sans-serif";
 
 /** Computes the unit normal perpendicular to a stroke at vertex index i. */
 function vertexNormal(
@@ -158,6 +172,58 @@ export class SketchPen {
     const strokes = buildHandDrawnLine(segment, options);
     for (const stroke of strokes) {
       this.drawStroke(stroke, color);
+    }
+  }
+
+  /** Builds and renders a complete multi-pass hand-drawn circle. */
+  drawCircle(
+    circle: Circle,
+    color: string,
+    options: SketchCircleOptions,
+  ): void {
+    const strokes = buildHandDrawnCircle(circle, options);
+    for (const stroke of strokes) {
+      this.drawStroke(stroke, color);
+    }
+  }
+
+  /** Fills a soft solid circular ink tint (e.g. active head emphasis). */
+  fillTintCircle(circle: Circle, color: string): void {
+    if (!Number.isFinite(circle.radius) || circle.radius <= 0) {
+      return;
+    }
+
+    this.ctx.save();
+    try {
+      this.ctx.fillStyle = color;
+      this.ctx.beginPath();
+      this.ctx.arc(
+        circle.cx,
+        circle.cy,
+        circle.radius,
+        /* startAngle= */ 0,
+        Math.PI * 2,
+      );
+      this.ctx.fill();
+    } finally {
+      this.ctx.restore();
+    }
+  }
+
+  /** Draws crisp centered typography inside a board cell at logical scale. */
+  drawCenteredText(options: SketchTextOptions): void {
+    const { text, x, y, fontSize, color, bold } = options;
+    const weight = bold ? 700 : 500;
+
+    this.ctx.save();
+    try {
+      this.ctx.fillStyle = color;
+      this.ctx.font = `${weight} ${fontSize}px ${TEXT_FONT_FAMILY}`;
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+      this.ctx.fillText(text, x, y + fontSize * 0.03);
+    } finally {
+      this.ctx.restore();
     }
   }
 
