@@ -5,7 +5,13 @@ import {
   wallForStep,
   wallKey,
 } from '../board';
-import type { CellCoord, WallEdge } from '../types';
+import {
+  GameStatus,
+  TargetType,
+  type CellCoord,
+  type GameState,
+  type WallEdge,
+} from '../types';
 import { HAMILTONIAN_CYCLE } from './testData';
 
 export type TestRandomFn = () => number;
@@ -77,4 +83,20 @@ export function buildTwoByTwoBridgeFixture(topLeft: CellCoord): BridgeFixture {
   ];
   const bridge = wallForStep(br, 'DOWN');
   return { walls, bridge };
+}
+
+/** Builds a valid GameState with sensible defaults and optional overrides. */
+export function createTestGameState(
+  overrides: Partial<GameState> = {},
+): GameState {
+  return {
+    status: GameStatus.PLAYING,
+    score: 0,
+    round: 1,
+    startSteps: 2,
+    steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+    target: { cell: { row: 0, col: 0 }, type: TargetType.ADD_WALL },
+    activeWalls: [],
+    ...overrides,
+  };
 }

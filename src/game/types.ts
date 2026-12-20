@@ -39,3 +39,29 @@ export interface Target {
   readonly cell: CellCoord;
   readonly type: TargetType;
 }
+
+export enum GameStatus {
+  PLAYING = 'playing',
+  GAME_OVER = 'game_over',
+}
+
+/** Single numbered step placed on the board during the current round. */
+export interface TailStep {
+  readonly cell: CellCoord;
+  readonly number: number;
+}
+
+/** Immutable snapshot of a Walls and Tails game session. */
+export interface GameState {
+  /**
+   * Active/terminal status; callers restoring a persisted snapshot without
+   * status must derive it via isGameOver().
+   */
+  readonly status: GameStatus;
+  readonly score: number;
+  readonly round: number;
+  readonly startSteps: number;
+  readonly steps: readonly TailStep[];
+  readonly target: Target;
+  readonly activeWalls: readonly WallEdge[];
+}
