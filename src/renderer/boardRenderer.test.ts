@@ -56,8 +56,9 @@ describe('BoardRenderer', () => {
     // Full cross-primitive z-order: paper -> grid/walls -> target -> tail/head
     expect(pen.drawOrder).toEqual([
       DrawCallKind.PAPER_GRAIN,
-      ...Array.from({ length: INTERIOR_GRID_LINES + 8 }, () =>
-        DrawCallKind.LINE,
+      ...Array.from(
+        { length: INTERIOR_GRID_LINES + 8 },
+        () => DrawCallKind.LINE,
       ),
       DrawCallKind.CIRCLE,
       ...Array.from({ length: 4 }, () => DrawCallKind.LINE),

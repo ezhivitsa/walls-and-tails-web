@@ -35,10 +35,7 @@ describe('buildHandDrawnLine', () => {
     const primary = requireItem(strokes, /* index= */ 0);
     const partial = requireItem(strokes, /* index= */ 2);
     const partialStart = requireItem(partial.points, /* index= */ 0).x;
-    const partialEnd = requireItem(
-      partial.points,
-      partial.points.length - 1,
-    ).x;
+    const partialEnd = requireItem(partial.points, partial.points.length - 1).x;
     expect(partialEnd - partialStart).toBeLessThan(350);
     expect(partial.alpha).toBeLessThan(primary.alpha);
   });

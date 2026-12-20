@@ -171,20 +171,14 @@ export default defineConfig([
     files: ['src/renderer/*.ts'],
     ignores: ['**/*.test.ts', 'src/renderer/viewport.ts'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        { patterns: RENDERER_PROD_PATTERNS },
-      ],
+      'no-restricted-imports': ['error', { patterns: RENDERER_PROD_PATTERNS }],
       'no-restricted-globals': RENDERER_DOM_GLOBALS,
     },
   },
   {
     files: ['src/renderer/viewport.ts'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        { patterns: RENDERER_PROD_PATTERNS },
-      ],
+      'no-restricted-imports': ['error', { patterns: RENDERER_PROD_PATTERNS }],
     },
   },
   {
