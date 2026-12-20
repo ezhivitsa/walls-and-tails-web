@@ -24,10 +24,15 @@ export interface CellRect {
   size: number;
 }
 
+/** Restricts a numeric value to the inclusive [min, max] range. */
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/**
+ * Computes a centered, DPR-aware square 6x6 field layout that fits within the
+ * given viewport dimensions on both mobile and desktop screens.
+ */
 export function calculateViewportLayout(
   rawWidth: number,
   rawHeight: number,
@@ -66,6 +71,10 @@ export function calculateViewportLayout(
   };
 }
 
+/**
+ * Converts a 0-based (row, col) grid cell into its logical canvas bounding box
+ * and center coordinates.
+ */
 export function cellToCanvas(
   layout: ViewportLayout,
   row: number,
@@ -82,6 +91,10 @@ export function cellToCanvas(
   };
 }
 
+/**
+ * Manages HiDPI canvas backing-store sizing and notifies subscribers whenever
+ * the stage container changes size.
+ */
 export class CanvasViewport {
   private readonly canvas: HTMLCanvasElement;
   private readonly container: HTMLElement;
@@ -89,6 +102,7 @@ export class CanvasViewport {
   private resizeObserver: ResizeObserver | null = null;
   private readonly handleWindowResize: () => void;
 
+  /** Creates a viewport controller bound to a canvas and its stage container. */
   constructor(
     canvas: HTMLCanvasElement,
     container: HTMLElement,
@@ -102,6 +116,10 @@ export class CanvasViewport {
     };
   }
 
+  /**
+   * Starts observing container and window resizes, and performs the initial
+   * layout calculation.
+   */
   attach(): ViewportLayout {
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
@@ -117,12 +135,17 @@ export class CanvasViewport {
     return this.update();
   }
 
+  /** Stops observing container and window resize events. */
   detach(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     window.removeEventListener('resize', this.handleWindowResize);
   }
 
+  /**
+   * Re-measures the stage container, updates the HiDPI canvas resolution, and
+   * emits the recalculated layout.
+   */
   update(): ViewportLayout {
     const rect = this.container.getBoundingClientRect();
     const layout = calculateViewportLayout(

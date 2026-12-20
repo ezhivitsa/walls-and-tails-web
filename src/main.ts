@@ -2,6 +2,10 @@ import './styles/main.css';
 import { renderEmptyField } from './canvas/fieldRenderer';
 import { CanvasViewport } from './canvas/viewport';
 
+/**
+ * Initializes the game canvas, attaches responsive resize handling, and renders
+ * the initial empty field.
+ */
 function bootstrap(): void {
   const stage = document.getElementById('stage');
   const canvas = document.getElementById('game-canvas');

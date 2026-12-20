@@ -1,6 +1,10 @@
 import { FIELD_COLS, FIELD_ROWS, FIELD_THEME } from '../constants';
 import type { ViewportLayout } from './viewport';
 
+/**
+ * Renders the empty 6x6 torus game field onto a 2D canvas context using the
+ * computed HiDPI viewport layout.
+ */
 export function renderEmptyField(
   ctx: CanvasRenderingContext2D,
   layout: ViewportLayout,
