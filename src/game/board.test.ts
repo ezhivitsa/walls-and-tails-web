@@ -28,6 +28,7 @@ import {
 } from './board';
 import {
   DIRECTIONS,
+  WallSide,
   type CellCoord,
   type RandomFn,
   type WallEdge,
@@ -198,9 +199,9 @@ describe('canonical undirected wall edges', () => {
   });
 
   it('blocks moves symmetrically across interior and wrap-around walls', () => {
-    const interiorWall: WallEdge = { row: 2, col: 3, side: 'top' };
-    const wrapTopWall: WallEdge = { row: 0, col: 4, side: 'top' };
-    const wrapRightWall: WallEdge = { row: 3, col: 5, side: 'right' };
+    const interiorWall: WallEdge = { row: 2, col: 3, side: WallSide.TOP };
+    const wrapTopWall: WallEdge = { row: 0, col: 4, side: WallSide.TOP };
+    const wrapRightWall: WallEdge = { row: 3, col: 5, side: WallSide.RIGHT };
     const walls = [interiorWall, wrapTopWall, wrapRightWall];
 
     expect(isMoveBlockedByWall(walls, { row: 2, col: 3 }, 'UP')).toBe(true);
@@ -308,15 +309,17 @@ describe('safe random wall removal and graph restoration', () => {
     expect(removeRandomWalls(empty, /* count= */ 1, rand)).toEqual([]);
     expect(removeRandomWalls(empty, /* count= */ 2, rand)).toEqual([]);
 
-    const single: readonly WallEdge[] = [{ row: 0, col: 0, side: 'top' }];
+    const single: readonly WallEdge[] = [
+      { row: 0, col: 0, side: WallSide.TOP },
+    ];
     expect(removeRandomWalls(single, /* count= */ 2, rand)).toEqual([]);
     expect(single).toHaveLength(1);
 
     const four: readonly WallEdge[] = [
-      { row: 0, col: 0, side: 'top' },
-      { row: 1, col: 1, side: 'right' },
-      { row: 2, col: 3, side: 'top' },
-      { row: 4, col: 5, side: 'right' },
+      { row: 0, col: 0, side: WallSide.TOP },
+      { row: 1, col: 1, side: WallSide.RIGHT },
+      { row: 2, col: 3, side: WallSide.TOP },
+      { row: 4, col: 5, side: WallSide.RIGHT },
     ];
     expect(removeRandomWalls(four, /* count= */ 0, rand)).toBe(four);
     expect(removeRandomWalls(four, /* count= */ -3, rand)).toBe(four);

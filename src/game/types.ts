@@ -9,7 +9,10 @@ export interface CellCoord {
   readonly col: number;
 }
 
-export type WallSide = 'top' | 'right';
+export enum WallSide {
+  TOP = 'top',
+  RIGHT = 'right',
+}
 
 export interface WallEdge {
   readonly row: number;

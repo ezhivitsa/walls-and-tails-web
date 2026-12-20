@@ -1,6 +1,7 @@
 import { FIELD_COLS, FIELD_ROWS } from '../constants';
 import {
   DIRECTIONS,
+  WallSide,
   type CellCoord,
   type Direction,
   type RandomFn,
@@ -47,8 +48,8 @@ function buildAllCells(): readonly CellCoord[] {
 function buildAllWalls(cells: readonly CellCoord[]): readonly WallEdge[] {
   const walls: WallEdge[] = [];
   for (const { row, col } of cells) {
-    walls.push({ row, col, side: 'top' });
-    walls.push({ row, col, side: 'right' });
+    walls.push({ row, col, side: WallSide.TOP });
+    walls.push({ row, col, side: WallSide.RIGHT });
   }
   return walls;
 }
@@ -77,7 +78,7 @@ function cellIndex(cell: CellCoord): number {
 
 /** Computes a flat 0..71 index for a canonical undirected wall edge. */
 function wallIndex(wall: WallEdge): number {
-  return cellIndex(wall) * 2 + (wall.side === 'top' ? 0 : 1);
+  return cellIndex(wall) * 2 + (wall.side === WallSide.TOP ? 0 : 1);
 }
 
 /** Returns a stable string key for a normalized board cell coordinate. */
@@ -126,16 +127,16 @@ export function wallForStep(cell: CellCoord, direction: Direction): WallEdge {
   const origin = normalizeCoord(cell);
   switch (direction) {
     case 'UP':
-      return { row: origin.row, col: origin.col, side: 'top' };
+      return { row: origin.row, col: origin.col, side: WallSide.TOP };
     case 'RIGHT':
-      return { row: origin.row, col: origin.col, side: 'right' };
+      return { row: origin.row, col: origin.col, side: WallSide.RIGHT };
     case 'DOWN': {
       const next = stepCell(origin, 'DOWN');
-      return { row: next.row, col: next.col, side: 'top' };
+      return { row: next.row, col: next.col, side: WallSide.TOP };
     }
     case 'LEFT': {
       const next = stepCell(origin, 'LEFT');
-      return { row: next.row, col: next.col, side: 'right' };
+      return { row: next.row, col: next.col, side: WallSide.RIGHT };
     }
   }
 }
@@ -161,7 +162,7 @@ export function getWallEndpoints(
   wall: WallEdge,
 ): readonly [CellCoord, CellCoord] {
   const origin = normalizeCoord(wall);
-  const direction: Direction = wall.side === 'top' ? 'UP' : 'RIGHT';
+  const direction: Direction = wall.side === WallSide.TOP ? 'UP' : 'RIGHT';
   return [origin, stepCell(origin, direction)];
 }
 
@@ -177,8 +178,8 @@ export function getIncidentWalls(cell: CellCoord): readonly WallEdge[] {
 export function isWrapWall(wall: WallEdge): boolean {
   const { row, col } = normalizeCoord(wall);
   return (
-    (wall.side === 'top' && row === 0) ||
-    (wall.side === 'right' && col === FIELD_COLS - 1)
+    (wall.side === WallSide.TOP && row === 0) ||
+    (wall.side === WallSide.RIGHT && col === FIELD_COLS - 1)
   );
 }
 
