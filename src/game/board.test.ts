@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import {
   addRandomWall,
   ALL_CELLS,
@@ -27,12 +27,16 @@ import {
   wallKey,
 } from './board';
 import { DIRECTIONS, WallSide, type WallEdge } from './types';
+import { FOUR_WALLS } from './testing/testData';
 import {
-  buildFourWalls,
   buildSaturatedConnectedWalls,
   buildTwoByTwoBridgeFixture,
   createTestRng,
-} from './testing/testData';
+} from './testing/testUtils';
+
+afterEach(() => {
+  mock.restore();
+});
 
 describe('torus coordinates and neighbors', () => {
   it('wraps corners and edges in all four cardinal directions', () => {
@@ -217,33 +221,32 @@ describe('wall placement constraints and DFS connectivity', () => {
     expect(isBoardConnected(closed)).toBe(false);
     expect(canPlaceWall(walls, bridge)).toBe(false);
     expect(getCandidateWalls(closed)).toHaveLength(0);
-    expect(addRandomWall(closed, () => 0)).toBe(closed);
+    expect(addRandomWall(closed)).toBe(closed);
   });
 
-  it('respects the injected RNG and clamps out-of-range or NaN draws', () => {
+  it('respects Math.random() boundaries and produces reproducible runs', () => {
     const firstWall: WallEdge = { row: 0, col: 0, side: WallSide.TOP };
     const lastWall: WallEdge = { row: 5, col: 5, side: WallSide.RIGHT };
+    const randomSpy = spyOn(Math, 'random');
 
     expect(getCandidateWalls([])).toHaveLength(TOTAL_WALL_COUNT);
-    expect(addRandomWall([], () => 0)).toEqual([firstWall]);
-    expect(addRandomWall([], () => 1 - Number.EPSILON)).toEqual([lastWall]);
-    expect(addRandomWall([], () => 1.5)).toEqual([lastWall]);
-    expect(addRandomWall([], () => -0.5)).toEqual([firstWall]);
-    expect(addRandomWall([], () => Number.NaN)).toEqual([firstWall]);
 
-    const runA = addRandomWall(
-      addRandomWall([], createTestRng(/* seed= */ 42)),
-      createTestRng(/* seed= */ 43),
-    );
-    const runB = addRandomWall(
-      addRandomWall([], createTestRng(/* seed= */ 42)),
-      createTestRng(/* seed= */ 43),
-    );
+    randomSpy.mockReturnValue(0);
+    expect(addRandomWall([])).toEqual([firstWall]);
+
+    randomSpy.mockReturnValue(1 - Number.EPSILON / 2);
+    expect(addRandomWall([])).toEqual([lastWall]);
+
+    randomSpy.mockImplementation(createTestRng(/* seed= */ 42));
+    const runA = addRandomWall(addRandomWall([]));
+    randomSpy.mockImplementation(createTestRng(/* seed= */ 42));
+    const runB = addRandomWall(addRandomWall([]));
     expect(runA).toEqual(runB);
   });
 
   it('treats adding a wall as a no-op when the board is saturated', () => {
     const saturated = buildSaturatedConnectedWalls();
+    const randomSpy = spyOn(Math, 'random');
 
     expect(saturated).toHaveLength(36);
     expect(isBoardConnected(saturated)).toBe(true);
@@ -252,19 +255,20 @@ describe('wall placement constraints and DFS connectivity', () => {
     }
     expect(getCandidateWalls(saturated)).toHaveLength(0);
 
-    const next = addRandomWall(saturated, createTestRng(/* seed= */ 7));
+    const next = addRandomWall(saturated);
 
     expect(next).toBe(saturated);
     expect(next).toHaveLength(36);
+    expect(randomSpy).not.toHaveBeenCalled();
   });
 
   it('keeps degree cap and connectivity through full random saturation', () => {
-    const rand = createTestRng(/* seed= */ 2026);
+    spyOn(Math, 'random').mockImplementation(createTestRng(/* seed= */ 2026));
     let walls: readonly WallEdge[] = [];
 
     for (let step = 0; step < 45; step += 1) {
       const before = walls;
-      walls = addRandomWall(walls, rand);
+      walls = addRandomWall(walls);
 
       expect(isBoardConnected(walls)).toBe(true);
       expect(walls.length).toBeLessThanOrEqual(36);
@@ -290,72 +294,63 @@ describe('wall placement constraints and DFS connectivity', () => {
 
 describe('safe random wall removal and graph restoration', () => {
   it('returns empty list when removing from an empty board', () => {
-    const rand = createTestRng(/* seed= */ 99);
+    const randomSpy = spyOn(Math, 'random');
     const empty: readonly WallEdge[] = [];
 
-    expect(removeRandomWalls(empty, /* count= */ 1, rand)).toBe(empty);
-    expect(removeRandomWalls(empty, /* count= */ 2, rand)).toBe(empty);
+    expect(removeRandomWalls(empty, /* count= */ 1)).toBe(empty);
+    expect(removeRandomWalls(empty, /* count= */ 2)).toBe(empty);
+    expect(randomSpy).not.toHaveBeenCalled();
   });
 
   it('removes the only active wall when count exceeds length', () => {
     const single: readonly WallEdge[] = [
       { row: 0, col: 0, side: WallSide.TOP },
     ];
+    spyOn(Math, 'random').mockImplementation(createTestRng(/* seed= */ 99));
 
-    const result = removeRandomWalls(
-      single,
-      /* count= */ 2,
-      createTestRng(/* seed= */ 99),
-    );
+    const result = removeRandomWalls(single, /* count= */ 2);
 
     expect(result).toEqual([]);
     expect(single).toHaveLength(1);
   });
 
   it('returns the original reference for non-positive or NaN counts', () => {
-    const four = buildFourWalls();
-    const rand = createTestRng(/* seed= */ 99);
+    const randomSpy = spyOn(Math, 'random');
 
-    expect(removeRandomWalls(four, /* count= */ 0, rand)).toBe(four);
-    expect(removeRandomWalls(four, /* count= */ -3, rand)).toBe(four);
-    expect(removeRandomWalls(four, Number.NaN, rand)).toBe(four);
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 0)).toBe(FOUR_WALLS);
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ -3)).toBe(FOUR_WALLS);
+    expect(removeRandomWalls(FOUR_WALLS, Number.NaN)).toBe(FOUR_WALLS);
+    expect(randomSpy).not.toHaveBeenCalled();
   });
 
-  it('selects removed walls deterministically from the injected RNG', () => {
-    const four = buildFourWalls();
+  it('selects removed walls deterministically from Math.random()', () => {
+    const randomSpy = spyOn(Math, 'random');
 
-    expect(removeRandomWalls(four, /* count= */ 1, () => 0)).toEqual(
-      four.slice(1),
+    randomSpy.mockReturnValue(0);
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 1)).toEqual(
+      FOUR_WALLS.slice(1),
     );
-    expect(removeRandomWalls(four, /* count= */ 1, () => Number.NaN)).toEqual(
-      four.slice(1),
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 1.9)).toEqual(
+      FOUR_WALLS.slice(1),
     );
-    expect(removeRandomWalls(four, /* count= */ 2, () => 0.5)).toEqual([
-      four[0],
-      four[3],
+
+    randomSpy.mockReturnValue(0.5);
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 2)).toEqual([
+      FOUR_WALLS[0],
+      FOUR_WALLS[3],
     ]);
-    expect(removeRandomWalls(four, /* count= */ 1.9, () => 0)).toEqual(
-      four.slice(1),
-    );
-    expect(removeRandomWalls(four, /* count= */ 4, () => 0.5)).toEqual([]);
-    expect(four).toHaveLength(4);
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 4)).toEqual([]);
+    expect(FOUR_WALLS).toHaveLength(4);
   });
 
   it('deduplicates aliased walls before sampling removals', () => {
     const first: WallEdge = { row: 0, col: 0, side: WallSide.TOP };
     const alias: WallEdge = { row: 6, col: 0, side: WallSide.TOP };
     const other: WallEdge = { row: 2, col: 3, side: WallSide.RIGHT };
+    spyOn(Math, 'random').mockReturnValue(0);
 
-    const afterOne = removeRandomWalls(
-      [first, alias, other],
-      /* count= */ 1,
-      () => 0,
-    );
-    const afterAliasOnly = removeRandomWalls(
-      [first, alias],
-      /* count= */ 1,
-      () => 0,
-    );
+    const afterOne = removeRandomWalls([first, alias, other], /* count= */ 1);
+    const afterAliasOnly = removeRandomWalls([first, alias], /* count= */ 1);
 
     expect(afterOne).toEqual([other]);
     expect(hasWall(afterOne, first)).toBe(false);
@@ -364,12 +359,9 @@ describe('safe random wall removal and graph restoration', () => {
 
   it('restores degree eligibility on a saturated board after removal', () => {
     const saturated = buildSaturatedConnectedWalls();
+    spyOn(Math, 'random').mockImplementation(createTestRng(/* seed= */ 11));
 
-    const afterRemoval = removeRandomWalls(
-      saturated,
-      /* count= */ 1,
-      createTestRng(/* seed= */ 11),
-    );
+    const afterRemoval = removeRandomWalls(saturated, /* count= */ 1);
 
     expect(afterRemoval).toHaveLength(35);
     const removed = saturated.find((wall) => !hasWall(afterRemoval, wall));
@@ -387,12 +379,9 @@ describe('safe random wall removal and graph restoration', () => {
   it('restores bridge placement after opening a 2x2 block', () => {
     const { walls, bridge } = buildTwoByTwoBridgeFixture({ row: 1, col: 1 });
     expect(canPlaceWall(walls, bridge)).toBe(false);
+    spyOn(Math, 'random').mockImplementation(createTestRng(/* seed= */ 5));
 
-    const opened = removeRandomWalls(
-      walls,
-      /* count= */ 1,
-      createTestRng(/* seed= */ 5),
-    );
+    const opened = removeRandomWalls(walls, /* count= */ 1);
 
     expect(canPlaceWall(opened, bridge)).toBe(true);
   });

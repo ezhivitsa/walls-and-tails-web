@@ -4,7 +4,6 @@ import {
   WallSide,
   type CellCoord,
   type Direction,
-  type RandomFn,
   type WallEdge,
 } from './types';
 
@@ -280,13 +279,9 @@ function isCandidateInMask(blocked: Uint8Array, candidate: WallEdge): boolean {
   return isConnectedInMask(blocked, candidateIdx);
 }
 
-/** Samples a valid array index in [0, length - 1], clamping non-finite to 0. */
-function pickRandomIndex(length: number, rand: RandomFn): number {
-  const raw = Math.floor(rand() * length);
-  if (Number.isNaN(raw)) {
-    return 0;
-  }
-  return Math.min(length - 1, Math.max(0, raw));
+/** Picks a random array index in [0, length - 1] using Math.random(). */
+function pickRandomIndex(length: number): number {
+  return Math.min(length - 1, Math.floor(Math.random() * length));
 }
 
 /** Returns distinct canonical walls in first-seen insertion order. */
@@ -359,16 +354,13 @@ export function getCandidateWalls(
  * Adds one uniformly chosen valid wall edge and returns the updated wall list,
  * or returns the existing wall list unchanged when the board is saturated.
  */
-export function addRandomWall(
-  walls: readonly WallEdge[],
-  rand: RandomFn = Math.random,
-): readonly WallEdge[] {
+export function addRandomWall(walls: readonly WallEdge[]): readonly WallEdge[] {
   const candidates = getCandidateWalls(walls);
   if (candidates.length === 0) {
     return walls;
   }
 
-  const chosen = candidates[pickRandomIndex(candidates.length, rand)];
+  const chosen = candidates[pickRandomIndex(candidates.length)];
   return chosen ? [...walls, chosen] : walls;
 }
 
@@ -380,7 +372,6 @@ export function addRandomWall(
 export function removeRandomWalls(
   walls: readonly WallEdge[],
   count: number,
-  rand: RandomFn = Math.random,
 ): readonly WallEdge[] {
   const requested = Math.max(0, Math.floor(count));
   if (!(requested > 0) || walls.length === 0) {
@@ -390,7 +381,7 @@ export function removeRandomWalls(
   const remaining = dedupeCanonicalWalls(walls);
   const removals = Math.min(requested, remaining.length);
   for (let i = 0; i < removals; i += 1) {
-    const idx = pickRandomIndex(remaining.length, rand);
+    const idx = pickRandomIndex(remaining.length);
     remaining.splice(idx, /* deleteCount= */ 1);
   }
   return remaining;
