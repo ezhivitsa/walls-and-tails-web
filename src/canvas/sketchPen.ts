@@ -1,3 +1,11 @@
+/**
+ * Layer 3 of the Canvas pipeline: stateful CanvasRenderingContext2D pen.
+ *
+ * Owns all direct 2D context mutations. Because native `ctx.stroke()` only
+ * supports uniform line widths, `SketchPen` expands variable-width
+ * `SketchStroke` centerlines into left/right ribbon contours and fills them
+ * with smooth quadratic curves to achieve a real pen-on-paper ink texture.
+ */
 import {
   buildHandDrawnCircle,
   buildHandDrawnLine,
@@ -65,6 +73,8 @@ function buildRibbonEdges(points: readonly SketchPoint[]): RibbonEdges {
   const left: Point[] = [];
   const right: Point[] = [];
 
+  // Offset each centerline sample by +/- halfWidth along its local normal so
+  // thickness can vary smoothly from point to point along the stroke.
   for (let i = 0; i < points.length; i += 1) {
     const point = points[i];
     if (!point) {
@@ -224,6 +234,7 @@ export class SketchPen {
       this.ctx.font = `${weight} ${fontSize}px ${TEXT_FONT_FAMILY}`;
       this.ctx.textAlign = 'center';
       this.ctx.textBaseline = 'middle';
+      // Slight downward nudge optically centers sans-serif digits in circles.
       this.ctx.fillText(text, x, y + fontSize * 0.03);
     } finally {
       this.ctx.restore();
@@ -251,6 +262,8 @@ export class SketchPen {
       return;
     }
 
+    // Walk the left contour forward, then the right contour in reverse to form
+    // a single closed polygon filled under the default nonzero winding rule.
     this.ctx.beginPath();
     this.ctx.moveTo(firstLeft.x, firstLeft.y);
     this.traceSmoothEdge(edges.left);

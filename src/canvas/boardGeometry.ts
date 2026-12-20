@@ -1,3 +1,10 @@
+/**
+ * Pure geometry and deterministic seed builders for Walls and Tails entities.
+ *
+ * Bridges domain coordinates from `src/game/` to logical canvas primitives
+ * (wall line segments with torus border mirroring, target circles, and
+ * color-coded interior target glyphs) with zero DOM/Canvas2D dependencies.
+ */
 import { FIELD_COLS } from '../constants';
 import { normalizeCoord } from '../game/board';
 import {
@@ -29,6 +36,11 @@ interface GlyphSymbolSpec {
   readonly seedOffset: number;
 }
 
+/**
+ * Disjoint 10k-spaced seed namespaces (separate from grid `BOARD_SEEDS`
+ * 913..4207) with coprime row/col/type multipliers so every wall segment,
+ * tail circle, target circle, and glyph stroke has a unique deterministic seed.
+ */
 const SEED_OFFSETS = {
   wallBase: 10_000,
   wallRowStep: 131,
@@ -179,6 +191,7 @@ export function buildWallSegments(
       if (row !== 0) {
         return [primary];
       }
+      // Top-row walls wrap to the bottom row, so mirror on the bottom border.
       const bottomY = fieldY + fieldSize;
       return [
         primary,
@@ -194,6 +207,7 @@ export function buildWallSegments(
       if (col !== FIELD_COLS - 1) {
         return [primary];
       }
+      // Rightmost walls wrap to column 0, so mirror on the left outer border.
       return [
         primary,
         { from: { x: fieldX, y }, to: { x: fieldX, y: y + cellSize } },
@@ -268,7 +282,8 @@ function buildAddTailRemoveTwoWallGlyph(
 
 /**
  * Builds the color-coded interior glyph segments drawn inside a green target
- * circle for each of the four Walls and Tails target types.
+ * circle for each of the four Walls and Tails target types. All offsets scale
+ * from `circle.radius` so glyphs stay safely inside the green outer ring.
  */
 export function buildTargetGlyphStrokes(
   circle: Circle,

@@ -1,3 +1,11 @@
+/**
+ * Target pickup effects, wall-dependent probability curve, and spawn logic.
+ *
+ * When a player captures a target, `applyTargetEffect` mutates the wall list
+ * and next round's `startSteps`, and `spawnTarget` then rolls the next target
+ * type from the updated wall count and places it on any of the 35 non-head
+ * cells.
+ */
 import {
   ALL_CELLS,
   addRandomWall,
@@ -12,10 +20,13 @@ import {
   type WallEdge,
 } from './types';
 
+/** Minimum allowed displayed startSteps after RemoveTailAddWall reductions. */
 export const MIN_START_STEPS = 1;
+/** Wall-count breakpoints defining the two-segment linear probability curve. */
 export const PROBABILITY_MIN_WALLS = 2;
 export const PROBABILITY_MID_WALLS = 25;
 export const PROBABILITY_MAX_WALLS = 50;
+/** Sum of weights across all four target types at every valid wall count. */
 export const PROBABILITY_TOTAL = 100;
 
 export type TargetWeights = Readonly<Record<TargetType, number>>;
@@ -54,6 +65,11 @@ const TARGET_EFFECTS: Readonly<Record<TargetType, TargetEffect>> = {
   [TargetType.REMOVE_TAIL_ADD_WALL]: { wallDelta: 1, startStepsDelta: -1 },
 };
 
+/**
+ * Piecewise-linear probability weights `[atMin=2, atMid=25, atMax=50]` summing
+ * to 100 at every wall count, matching the original Reverse-Snake balancing:
+ * as walls accumulate, wall-removal targets gradually become likelier.
+ */
 const PROBABILITY_ANCHORS: Readonly<Record<TargetType, AnchorWeights>> = {
   [TargetType.ADD_WALL]: [90, 80, 70],
   [TargetType.REMOVE_WALL]: [5, 10, 14],
@@ -61,6 +77,7 @@ const PROBABILITY_ANCHORS: Readonly<Record<TargetType, AnchorWeights>> = {
   [TargetType.REMOVE_TAIL_ADD_WALL]: [3, 6, 9],
 };
 
+/** Used when < 2 walls are active so removal targets cannot spawn too early. */
 const FORCED_ADD_WALL_WEIGHTS: TargetWeights = {
   [TargetType.ADD_WALL]: PROBABILITY_TOTAL,
   [TargetType.REMOVE_WALL]: 0,
@@ -208,6 +225,7 @@ export function rollTargetType(activeWallCount: number): TargetType {
     return TargetType.ADD_WALL;
   }
 
+  // Weighted roulette selection over cumulative intervals in [0, 100).
   const weights = getTargetWeights(activeWallCount);
   const roll = Math.random() * PROBABILITY_TOTAL;
   let cumulative = 0;

@@ -1,5 +1,14 @@
+/**
+ * Core domain types for Walls and Tails.
+ *
+ * Kept DOM- and Canvas-free so pure game logic (`src/game/`) can be tested
+ * independently and consumed by the renderer, input, and storage layers.
+ */
+
+/** Cardinal movement direction on the 6x6 torus grid. */
 export type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 
+/** Ordered list of all four cardinal directions for exhaustive iteration. */
 export const DIRECTIONS: readonly Direction[] = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
 
 /** Grid coordinate with finite integer row and column indices (wrapped mod 6). */
@@ -8,6 +17,13 @@ export interface CellCoord {
   readonly col: number;
 }
 
+/**
+ * Canonical side used to identify an undirected wall edge without duplicates.
+ *
+ * Every boundary between two adjacent cells is represented once:
+ * - A cell's BOTTOM edge is stored as the neighbor cell's TOP edge.
+ * - A cell's LEFT edge is stored as the neighbor cell's RIGHT edge.
+ */
 export enum WallSide {
   TOP = 'top',
   RIGHT = 'right',
@@ -20,6 +36,13 @@ export interface WallEdge {
   readonly side: WallSide;
 }
 
+/**
+ * Target pickup types and their round-transition effects when captured:
+ * - ADD_WALL: +1 wall, keep starting step count
+ * - REMOVE_WALL: -1 wall, keep starting step count
+ * - ADD_TAIL_REMOVE_TWO_WALL: -2 walls, +1 starting step
+ * - REMOVE_TAIL_ADD_WALL: +1 wall, -1 starting step (floored at 1)
+ */
 export enum TargetType {
   ADD_WALL = 'AddWall',
   REMOVE_WALL = 'RemoveWall',
@@ -27,6 +50,7 @@ export enum TargetType {
   REMOVE_TAIL_ADD_WALL = 'RemoveTailAddWall',
 }
 
+/** Ordered list of all target types used for weighted rolls and tests. */
 export const TARGET_TYPES: readonly TargetType[] = [
   TargetType.ADD_WALL,
   TargetType.REMOVE_WALL,
@@ -40,6 +64,7 @@ export interface Target {
   readonly type: TargetType;
 }
 
+/** Lifecycle state of a single game session. */
 export enum GameStatus {
   PLAYING = 'playing',
   GAME_OVER = 'game_over',
@@ -48,6 +73,7 @@ export enum GameStatus {
 /** Single numbered step placed on the board during the current round. */
 export interface TailStep {
   readonly cell: CellCoord;
+  /** Remaining step countdown displayed inside this circle (0..startSteps). */
   readonly number: number;
 }
 
@@ -58,10 +84,19 @@ export interface GameState {
    * status must derive it via isGameOver().
    */
   readonly status: GameStatus;
+  /** Total targets captured during the current run. */
   readonly score: number;
+  /** 1-based round counter incremented on target capture or 0-step reset. */
   readonly round: number;
+  /** Starting countdown number assigned to the first circle of the round. */
   readonly startSteps: number;
+  /**
+   * Ordered trail of steps taken in the current round; index 0 is the round's
+   * starting cell and the last entry is always the active head position.
+   */
   readonly steps: readonly TailStep[];
+  /** Currently active target pickup on the board. */
   readonly target: Target;
+  /** Active canonical wall edges currently blocking movement on the torus. */
   readonly activeWalls: readonly WallEdge[];
 }

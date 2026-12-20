@@ -1,3 +1,10 @@
+/**
+ * Layer 1 of the Canvas pipeline: responsive layout and HiDPI viewport sizing.
+ *
+ * Translates container CSS dimensions into a centered square 6x6 board layout
+ * (`ViewportLayout`) and keeps the `<canvas>` backing store synchronized across
+ * container/window resizes without owning any drawing logic.
+ */
 import {
   FIELD_COLS,
   MAX_DEVICE_PIXEL_RATIO,
@@ -40,6 +47,8 @@ export function calculateViewportLayout(
   const height = Math.max(1, Math.round(rawHeight));
   const dpr = clamp(rawDpr || 1, /* min= */ 1, MAX_DEVICE_PIXEL_RATIO);
 
+  // Reserve breathing room around the 6x6 field for grid overhangs and
+  // mirrored outer torus wrap walls so strokes never clip at canvas edges.
   const margin = clamp(
     Math.round(Math.min(width, height) * 0.06),
     /* min= */ 12,
@@ -48,6 +57,8 @@ export function calculateViewportLayout(
   const availableWidth = Math.max(FIELD_COLS, width - margin * 2);
   const availableHeight = Math.max(FIELD_COLS, height - margin * 2);
 
+  // Snap fieldSize down to an exact multiple of 6 so every cell has an exact
+  // integer logical pixel size without sub-pixel grid seam drift.
   const rawFieldSize = Math.floor(
     Math.min(availableWidth, availableHeight, MAX_FIELD_SIZE_PX),
   );
@@ -152,6 +163,9 @@ export class CanvasViewport {
       window.devicePixelRatio || 1,
     );
 
+    // Scale the backing buffer by DPR for sharp HiDPI output while keeping CSS
+    // dimensions in logical pixels. Only touch canvas.width/height on actual
+    // changes because assigning them clears and reallocates the GPU buffer.
     const backingWidth = Math.round(layout.width * layout.dpr);
     const backingHeight = Math.round(layout.height * layout.dpr);
 

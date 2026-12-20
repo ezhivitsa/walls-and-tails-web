@@ -1,3 +1,12 @@
+/**
+ * Application entry point wiring the DOM stage, responsive `CanvasViewport`,
+ * and hand-drawn `BoardRenderer`.
+ *
+ * Starts with an empty 6x6 board until gameplay wiring (Issues #9–#11) lands.
+ * In Playwright preview builds (`VITE_ENABLE_TEST_HOOK=true`), registers a
+ * strictly validated `board:render` CustomEvent listener so E2E visual tests
+ * can inject arbitrary board states without bundling test fixtures.
+ */
 import './styles/main.css';
 import { BoardRenderer, type BoardRenderState } from './canvas/boardRenderer';
 import { SketchPen } from './canvas/sketchPen';
@@ -93,6 +102,8 @@ function bootstrap(): void {
     throw new Error('Failed to initialize 2D canvas context.');
   }
 
+  // Cache the latest layout from CanvasViewport so state-driven redraws avoid
+  // calling viewport.update() and triggering getBoundingClientRect() reflows.
   let boardState: BoardRenderState | undefined;
   let currentLayout: ViewportLayout | null = null;
   const renderer = new BoardRenderer(new SketchPen(ctx));
@@ -111,6 +122,8 @@ function bootstrap(): void {
       ) {
         return;
       }
+      // Render before committing boardState so a throwing render never poisons
+      // subsequent resize redraws with an invalid state.
       renderer.render(currentLayout, event.detail);
       boardState = event.detail;
     });
