@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'bun:test';
+import {
+  FIELD_COLS,
+  MAX_DEVICE_PIXEL_RATIO,
+  MAX_FIELD_SIZE_PX,
+} from '../constants';
+import { calculateViewportLayout, cellToCanvas } from './viewport';
+
+describe('calculateViewportLayout', () => {
+  it('fits and centers the 6x6 field on mobile portrait screens', () => {
+    const layout = calculateViewportLayout(390, 760, 2);
+
+    expect(layout.width).toBe(390);
+    expect(layout.height).toBe(760);
+    expect(layout.dpr).toBe(2);
+    expect(layout.fieldSize % FIELD_COLS).toBe(0);
+    expect(layout.fieldSize).toBeLessThan(layout.width);
+    expect(layout.fieldX).toBe(
+      Math.floor((layout.width - layout.fieldSize) / 2),
+    );
+    expect(layout.fieldY).toBe(
+      Math.floor((layout.height - layout.fieldSize) / 2),
+    );
+  });
+
+  it('constrains the field by height on mobile landscape screens', () => {
+    const layout = calculateViewportLayout(844, 340, 2);
+
+    expect(layout.fieldSize).toBeLessThan(layout.height);
+    expect(layout.fieldX).toBeGreaterThan(layout.fieldY);
+  });
+
+  it('caps the field size cleanly on large laptop screens', () => {
+    const layout = calculateViewportLayout(1440, 900, 2);
+
+    expect(layout.fieldSize).toBeLessThanOrEqual(MAX_FIELD_SIZE_PX);
+    expect(layout.cellSize).toBe(layout.fieldSize / FIELD_COLS);
+  });
+
+  it('clamps device pixel ratio to supported bounds', () => {
+    expect(calculateViewportLayout(500, 500, 5).dpr).toBe(
+      MAX_DEVICE_PIXEL_RATIO,
+    );
+    expect(calculateViewportLayout(500, 500, 0).dpr).toBe(1);
+  });
+});
+
+describe('cellToCanvas', () => {
+  it('maps grid coordinates to canvas cell bounds and centers', () => {
+    const layout = calculateViewportLayout(600, 600, 1);
+    const topLeft = cellToCanvas(layout, 0, 0);
+    const nextCell = cellToCanvas(layout, 2, 3);
+
+    expect(topLeft.x).toBe(layout.fieldX);
+    expect(topLeft.y).toBe(layout.fieldY);
+    expect(topLeft.cx).toBe(layout.fieldX + layout.cellSize / 2);
+    expect(topLeft.cy).toBe(layout.fieldY + layout.cellSize / 2);
+
+    expect(nextCell.x).toBe(layout.fieldX + 3 * layout.cellSize);
+    expect(nextCell.y).toBe(layout.fieldY + 2 * layout.cellSize);
+  });
+});
