@@ -17,12 +17,12 @@ import {
   rollTargetType,
   spawnTarget,
 } from './targets';
+import { FOUR_WALLS } from './testing/testData';
 import {
-  buildFourWalls,
   buildSaturatedConnectedWalls,
   createSequenceRng,
   createTestRng,
-} from './testing/testData';
+} from './testing/testUtils';
 import { TARGET_TYPES, TargetType, WallSide, type WallEdge } from './types';
 
 afterEach(() => {
@@ -135,26 +135,24 @@ describe('target effects and startSteps clamping', () => {
   });
 
   it('applies RemoveWall removing one wall without changing steps', () => {
-    const four = buildFourWalls();
     spyOn(Math, 'random').mockReturnValue(0);
 
     const result = applyTargetEffect(
-      { walls: four, startSteps: 4 },
+      { walls: FOUR_WALLS, startSteps: 4 },
       TargetType.REMOVE_WALL,
     );
 
-    expect(result.walls).toEqual(four.slice(1));
+    expect(result.walls).toEqual(FOUR_WALLS.slice(1));
     expect(result.startSteps).toBe(4);
   });
 
   it('applies AddTailRemoveTwoWall removing up to 2 walls and +1 step', () => {
-    const four = buildFourWalls();
-    const single: readonly WallEdge[] = [four[0]];
+    const single: readonly WallEdge[] = [FOUR_WALLS[0]];
     const randomSpy = spyOn(Math, 'random');
 
     randomSpy.mockReturnValue(0.5);
     const fromFour = applyTargetEffect(
-      { walls: four, startSteps: 2 },
+      { walls: FOUR_WALLS, startSteps: 2 },
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
     );
 
@@ -164,7 +162,7 @@ describe('target effects and startSteps clamping', () => {
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
     );
 
-    expect(fromFour.walls).toEqual([four[0], four[3]]);
+    expect(fromFour.walls).toEqual([FOUR_WALLS[0], FOUR_WALLS[3]]);
     expect(fromFour.startSteps).toBe(3);
     expect(fromOne.walls).toEqual([]);
     expect(fromOne.startSteps).toBe(3);

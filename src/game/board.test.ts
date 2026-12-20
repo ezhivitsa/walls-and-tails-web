@@ -27,12 +27,12 @@ import {
   wallKey,
 } from './board';
 import { DIRECTIONS, WallSide, type WallEdge } from './types';
+import { FOUR_WALLS } from './testing/testData';
 import {
-  buildFourWalls,
   buildSaturatedConnectedWalls,
   buildTwoByTwoBridgeFixture,
   createTestRng,
-} from './testing/testData';
+} from './testing/testUtils';
 
 afterEach(() => {
   mock.restore();
@@ -315,27 +315,32 @@ describe('safe random wall removal and graph restoration', () => {
   });
 
   it('returns the original reference for non-positive or NaN counts', () => {
-    const four = buildFourWalls();
     const randomSpy = spyOn(Math, 'random');
 
-    expect(removeRandomWalls(four, /* count= */ 0)).toBe(four);
-    expect(removeRandomWalls(four, /* count= */ -3)).toBe(four);
-    expect(removeRandomWalls(four, Number.NaN)).toBe(four);
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 0)).toBe(FOUR_WALLS);
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ -3)).toBe(FOUR_WALLS);
+    expect(removeRandomWalls(FOUR_WALLS, Number.NaN)).toBe(FOUR_WALLS);
     expect(randomSpy).not.toHaveBeenCalled();
   });
 
   it('selects removed walls deterministically from Math.random()', () => {
-    const four = buildFourWalls();
     const randomSpy = spyOn(Math, 'random');
 
     randomSpy.mockReturnValue(0);
-    expect(removeRandomWalls(four, /* count= */ 1)).toEqual(four.slice(1));
-    expect(removeRandomWalls(four, /* count= */ 1.9)).toEqual(four.slice(1));
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 1)).toEqual(
+      FOUR_WALLS.slice(1),
+    );
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 1.9)).toEqual(
+      FOUR_WALLS.slice(1),
+    );
 
     randomSpy.mockReturnValue(0.5);
-    expect(removeRandomWalls(four, /* count= */ 2)).toEqual([four[0], four[3]]);
-    expect(removeRandomWalls(four, /* count= */ 4)).toEqual([]);
-    expect(four).toHaveLength(4);
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 2)).toEqual([
+      FOUR_WALLS[0],
+      FOUR_WALLS[3],
+    ]);
+    expect(removeRandomWalls(FOUR_WALLS, /* count= */ 4)).toEqual([]);
+    expect(FOUR_WALLS).toHaveLength(4);
   });
 
   it('deduplicates aliased walls before sampling removals', () => {
