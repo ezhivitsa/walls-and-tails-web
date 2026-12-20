@@ -21,7 +21,7 @@ export {
 export interface BoardCanvas {
   /** Renders the next board state and remembers it for resize redraws. */
   render(state: BoardRenderState): void;
-  /** Detaches resize observers and window listeners. */
+  /** Detaches resize listeners and ignores any subsequent render() calls. */
   destroy(): void;
 }
 
@@ -62,6 +62,8 @@ export function createBoardCanvas(
     },
     destroy(): void {
       viewport.detach();
+      currentLayout = null;
+      boardState = undefined;
     },
   };
 }

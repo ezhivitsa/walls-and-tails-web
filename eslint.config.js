@@ -4,6 +4,63 @@ import eslintConfigPrettier from 'eslint-config-prettier/flat';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+const GAME_DEEP_PATTERN = {
+  regex: '^\\.{1,2}(?:/\\.\\.)*/game/',
+  message: 'Import from the src/game barrel instead of deep internals.',
+};
+
+const RENDERER_DEEP_PATTERN = {
+  regex: '^\\.{1,2}(?:/\\.\\.)*/renderer/',
+  message: 'Import from src/renderer barrel instead of deep internals.',
+};
+
+const DEV_PATTERN = {
+  regex: '^\\.{1,2}(?:/\\.\\.)*/dev(?:/|$)',
+  message: 'Only src/main.ts and E2E helpers may import src/dev.',
+};
+
+const UPPER_LAYERS_PATTERN = {
+  regex: '^\\.{1,2}(?:/\\.\\.)*/(?:main|domIds|input|storage|ui|app)(?:/|$)',
+  message: 'Lower layers cannot import bootstrap, DOM IDs, or upper slices.',
+};
+
+const TESTING_PATTERN = {
+  regex: '^\\.{1,2}(?:/\\.\\.)*/testing(?:/|$)',
+  message: 'Production modules cannot import testing helpers or fixtures.',
+};
+
+const GAME_PROD_PATTERN = {
+  regex:
+    '^\\.{1,2}(?:/\\.\\.)*/' +
+    '(?:renderer|dev|main|domIds|input|storage|ui|app|styles|testing)(?:/|$)',
+  message: 'src/game must stay pure with zero renderer, DOM, or test imports.',
+};
+
+const GAME_TEST_PATTERN = {
+  regex:
+    '^\\.{1,2}(?:/\\.\\.)*/' +
+    '(?:renderer|dev|main|domIds|input|storage|ui|app|styles)(?:/|$)',
+  message: 'src/game tests must stay pure with zero renderer or DOM imports.',
+};
+
+const RENDERER_PROD_PATTERNS = [
+  GAME_DEEP_PATTERN,
+  DEV_PATTERN,
+  UPPER_LAYERS_PATTERN,
+  TESTING_PATTERN,
+];
+
+const RENDERER_DOM_GLOBALS = ['error', 'window', 'document'];
+
+const GAME_RESTRICTED_GLOBALS = [
+  'error',
+  'window',
+  'document',
+  'localStorage',
+  'sessionStorage',
+  'navigator',
+];
+
 export default defineConfig([
   globalIgnores(['dist', 'coverage', 'playwright-report', 'test-results']),
   js.configs.recommended,
@@ -26,108 +83,148 @@ export default defineConfig([
   },
   {
     files: ['src/game/**/*.ts'],
+    ignores: ['**/*.test.ts', 'src/game/testing/**/*.ts'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: [
-                '../renderer',
-                '../renderer/*',
-                '../../renderer',
-                '../../renderer/*',
-                '../dev/*',
-                '../input/*',
-                '../storage/*',
-                '../ui/*',
-                '../app/*',
-                '../main',
-                '../domIds',
-              ],
-              message:
-                'src/game must stay pure with zero renderer or DOM imports.',
-            },
-          ],
-        },
-      ],
-      'no-restricted-globals': [
-        'error',
-        'window',
-        'document',
-        'localStorage',
-        'sessionStorage',
-        'navigator',
-      ],
+      'no-restricted-imports': ['error', { patterns: [GAME_PROD_PATTERN] }],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
     },
   },
   {
-    files: ['src/renderer/**/*.ts'],
-    ignores: ['src/renderer/sketch/**/*.ts'],
+    files: ['src/game/**/*.test.ts', 'src/game/testing/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
+            GAME_TEST_PATTERN,
             {
-              group: ['../game/*', '../../game/*'],
-              message:
-                'Import from the src/game barrel instead of deep internals.',
-            },
-            {
-              group: ['../dev/*', '../../dev/*', '../main', '../domIds'],
-              message: 'src/renderer cannot depend on app bootstrap or dev.',
+              regex: '^\\.\\.(?:/\\.\\.)*/testing(?:/|$)',
+              message: 'src/game tests cannot import external testing folders.',
             },
           ],
         },
       ],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
     },
   },
   {
     files: ['src/renderer/sketch/**/*.ts'],
+    ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
             {
-              group: ['../game', '../game/*', '../../game', '../../game/*'],
+              regex: '^\\.\\.',
               message:
-                'src/renderer/sketch must stay generic with zero game imports.',
-            },
-            {
-              group: [
-                '../entities/*',
-                '../boardRenderer',
-                '../viewport',
-                '../theme',
-              ],
-              message:
-                'src/renderer/sketch cannot import board or entity modules.',
+                'src/renderer/sketch must stay generic and self-contained.',
             },
           ],
+        },
+      ],
+      'no-restricted-globals': RENDERER_DOM_GLOBALS,
+    },
+  },
+  {
+    files: ['src/renderer/sketch/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\.(?!/testing/testUtils$)',
+              message:
+                'Sketch tests may only import sketch or ../testing/testUtils.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': RENDERER_DOM_GLOBALS,
+    },
+  },
+  {
+    files: ['src/renderer/entities/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...RENDERER_PROD_PATTERNS,
+            {
+              regex: '^\\.(?:/|$)',
+              message: 'Entity renderers cannot import sibling entity modules.',
+            },
+            {
+              regex: '^\\.\\.(?:/(?:index|boardRenderer))?$',
+              message: 'Entity renderers cannot import boardRenderer or index.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': RENDERER_DOM_GLOBALS,
+    },
+  },
+  {
+    files: ['src/renderer/*.ts'],
+    ignores: ['**/*.test.ts', 'src/renderer/viewport.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: RENDERER_PROD_PATTERNS },
+      ],
+      'no-restricted-globals': RENDERER_DOM_GLOBALS,
+    },
+  },
+  {
+    files: ['src/renderer/viewport.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: RENDERER_PROD_PATTERNS },
+      ],
+    },
+  },
+  {
+    files: [
+      'src/renderer/*.test.ts',
+      'src/renderer/entities/**/*.test.ts',
+      'src/renderer/testing/**/*.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [GAME_DEEP_PATTERN, DEV_PATTERN, UPPER_LAYERS_PATTERN],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/main.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [GAME_DEEP_PATTERN, RENDERER_DEEP_PATTERN, TESTING_PATTERN],
         },
       ],
     },
   },
   {
     files: ['src/**/*.ts'],
-    ignores: ['src/game/**/*.ts', 'src/renderer/**/*.ts'],
+    ignores: ['src/game/**/*.ts', 'src/renderer/**/*.ts', 'src/main.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
-            {
-              group: ['./game/*', '../game/*', '../../game/*'],
-              message:
-                'Import from the src/game barrel instead of deep internals.',
-            },
-            {
-              group: ['./renderer/*', '../renderer/*', '../../renderer/*'],
-              message:
-                'Import from src/renderer barrel instead of deep internals.',
-            },
+            GAME_DEEP_PATTERN,
+            RENDERER_DEEP_PATTERN,
+            DEV_PATTERN,
+            TESTING_PATTERN,
           ],
         },
       ],
@@ -141,21 +238,18 @@ export default defineConfig([
         {
           patterns: [
             {
-              group: ['../src/game/*', '../../src/game/*'],
+              regex: '^(?:\\.\\./)+src/game/',
               message:
                 'Import from the src/game barrel instead of deep internals.',
             },
             {
-              group: [
-                '../src/renderer/entities/*',
-                '../src/renderer/sketch/*',
-                '../src/renderer/boardRenderer',
-                '../src/renderer/viewport',
-                '../src/renderer/theme',
-                '../../src/renderer/*',
-              ],
+              regex: '^(?:\\.\\./)+src/renderer/(?!testing/testData$)',
               message:
-                'Import from src/renderer barrel instead of deep internals.',
+                'Import from src/renderer barrel or renderer/testing/testData.',
+            },
+            {
+              regex: '^(?:\\.\\./)+src/main$',
+              message: 'E2E tests cannot import browser bootstrap src/main.',
             },
           ],
         },

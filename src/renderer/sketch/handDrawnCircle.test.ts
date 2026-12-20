@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { requireItem } from '../testing/testUtils';
 import { buildHandDrawnCircle } from './handDrawnCircle';
 
 describe('buildHandDrawnCircle', () => {
@@ -11,15 +12,10 @@ describe('buildHandDrawnCircle', () => {
     // 1 primary + 1 full over-trace + 2 localized partial retraces
     expect(strokes).toHaveLength(4);
 
-    const primary = strokes[0];
-    const partial = strokes[2];
-    expect(primary).toBeDefined();
-    expect(partial).toBeDefined();
-
-    if (primary && partial) {
-      expect(primary.points.length).toBeGreaterThan(partial.points.length);
-      expect(partial.alpha).toBeLessThan(primary.alpha);
-    }
+    const primary = requireItem(strokes, /* index= */ 0);
+    const partial = requireItem(strokes, /* index= */ 2);
+    expect(primary.points.length).toBeGreaterThan(partial.points.length);
+    expect(partial.alpha).toBeLessThan(primary.alpha);
   });
 
   it('produces an organic wobbly loop with variable width', () => {
@@ -29,28 +25,27 @@ describe('buildHandDrawnCircle', () => {
       wobble: 2,
       seed: 808,
     });
-    const primary = strokes[0];
-    expect(primary).toBeDefined();
+    const primary = requireItem(strokes, /* index= */ 0);
 
-    if (primary) {
-      const radii = primary.points.map((p) =>
-        Math.hypot(p.x - circle.cx, p.y - circle.cy),
-      );
-      const minRadius = Math.min(...radii);
-      const maxRadius = Math.max(...radii);
-      expect(minRadius).toBeGreaterThan(circle.radius * 0.75);
-      expect(maxRadius).toBeLessThan(circle.radius * 1.25);
-      expect(maxRadius - minRadius).toBeGreaterThan(0.5);
+    const radii = primary.points.map((p) =>
+      Math.hypot(p.x - circle.cx, p.y - circle.cy),
+    );
+    const minRadius = Math.min(...radii);
+    const maxRadius = Math.max(...radii);
+    expect(minRadius).toBeGreaterThan(circle.radius * 0.75);
+    expect(maxRadius).toBeLessThan(circle.radius * 1.25);
+    expect(maxRadius - minRadius).toBeGreaterThan(0.5);
 
-      const widths = primary.points.map((p) => p.width);
-      const maxWidth = Math.max(...widths);
-      const minWidth = Math.min(...widths);
-      expect(maxWidth).toBeGreaterThan(minWidth * 1.4);
-      expect(primary.points[0]?.width ?? maxWidth).toBeLessThan(maxWidth);
-      expect(
-        primary.points[primary.points.length - 1]?.width ?? maxWidth,
-      ).toBeLessThan(maxWidth);
-    }
+    const widths = primary.points.map((p) => p.width);
+    const maxWidth = Math.max(...widths);
+    const minWidth = Math.min(...widths);
+    expect(maxWidth).toBeGreaterThan(minWidth * 1.4);
+    expect(requireItem(primary.points, /* index= */ 0).width).toBeLessThan(
+      maxWidth,
+    );
+    expect(
+      requireItem(primary.points, primary.points.length - 1).width,
+    ).toBeLessThan(maxWidth);
   });
 
   it('is deterministic for a fixed seed and distinct across seeds', () => {

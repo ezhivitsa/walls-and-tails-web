@@ -74,12 +74,12 @@ function isBoardRenderState(value: unknown): value is BoardRenderState {
 }
 
 /**
- * Attaches a validated `board:render` CustomEvent listener to `canvas` and
+ * Attaches a validated `board:render` CustomEvent listener to `target` and
  * returns a cleanup callback that removes the listener.
  */
 export function attachBoardTestHook(
-  canvas: HTMLCanvasElement,
-  board: BoardCanvas,
+  target: EventTarget,
+  board: Pick<BoardCanvas, 'render'>,
 ): () => void {
   const handleRenderEvent = (event: Event): void => {
     if (!(event instanceof CustomEvent) || !isBoardRenderState(event.detail)) {
@@ -88,8 +88,8 @@ export function attachBoardTestHook(
     board.render(event.detail);
   };
 
-  canvas.addEventListener(BOARD_RENDER_EVENT, handleRenderEvent);
+  target.addEventListener(BOARD_RENDER_EVENT, handleRenderEvent);
   return () => {
-    canvas.removeEventListener(BOARD_RENDER_EVENT, handleRenderEvent);
+    target.removeEventListener(BOARD_RENDER_EVENT, handleRenderEvent);
   };
 }

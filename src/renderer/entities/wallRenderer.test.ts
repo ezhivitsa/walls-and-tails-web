@@ -7,16 +7,13 @@ import {
   WallSide,
   type WallEdge,
 } from '../../game';
-import { RecordingSketchPen } from '../testing/testUtils';
+import { createTestLayout, RecordingSketchPen } from '../testing/testUtils';
 import { BOARD_THEME } from '../theme';
-import { calculateViewportLayout } from '../viewport';
-import { buildWallSegments, drawWalls, wallStrokeSeed } from './wallRenderer';
+import { drawWalls, TEST_ONLY } from './wallRenderer';
 
-const TEST_LAYOUT = calculateViewportLayout(
-  /* rawWidth= */ 800,
-  /* rawHeight= */ 800,
-  /* rawDpr= */ 2,
-);
+const { buildWallSegments, wallStrokeSeed } = TEST_ONLY;
+
+const TEST_LAYOUT = createTestLayout();
 
 const ALL_CANONICAL_WALLS: readonly WallEdge[] = Array.from(
   { length: FIELD_ROWS * FIELD_COLS },

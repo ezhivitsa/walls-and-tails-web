@@ -1,23 +1,24 @@
 import { describe, expect, it } from 'bun:test';
 import { TARGET_TYPES, TargetType } from '../../game';
-import { RecordingSketchPen, requireItem } from '../testing/testUtils';
-import { BOARD_THEME } from '../theme';
-import { calculateViewportLayout, cellToCanvas } from '../viewport';
 import {
+  createTestLayout,
+  RecordingSketchPen,
+  requireItem,
+} from '../testing/testUtils';
+import { BOARD_THEME } from '../theme';
+import { cellToCanvas } from '../viewport';
+import { drawTarget, TEST_ONLY } from './targetRenderer';
+
+const {
   buildTargetCircle,
   buildTargetGlyphStrokes,
-  drawTarget,
   GlyphTone,
   TARGET_RADIUS_RATIO,
   targetCircleSeed,
   targetGlyphSeed,
-} from './targetRenderer';
+} = TEST_ONLY;
 
-const TEST_LAYOUT = calculateViewportLayout(
-  /* rawWidth= */ 800,
-  /* rawHeight= */ 800,
-  /* rawDpr= */ 2,
-);
+const TEST_LAYOUT = createTestLayout();
 
 const GLYPH_CONTAINMENT_INSET_RATIO = 0.85;
 
@@ -182,18 +183,24 @@ describe('buildTargetGlyphStrokes', () => {
 
 describe('drawTarget', () => {
   for (const targetType of TARGET_TYPES) {
-    it(`draws green ring and expected glyph colors for ${targetType}`, () => {
+    it(`draws ring, glyph colors, and seeds for ${targetType}`, () => {
+      const cell = { row: 1, col: 4 };
       const pen = new RecordingSketchPen();
-      drawTarget(pen, TEST_LAYOUT, {
-        cell: { row: 1, col: 4 },
-        type: targetType,
-      });
+      drawTarget(pen, TEST_LAYOUT, { cell, type: targetType });
 
       expect(pen.circleCalls).toHaveLength(1);
       expect(pen.circleCalls[0]?.color).toBe(BOARD_THEME.targetInk);
+      expect(pen.circleCalls[0]?.options.seed).toBe(
+        targetCircleSeed(cell, targetType),
+      );
       expect(pen.lineCalls.map((c) => c.color)).toEqual([
         ...EXPECTED_GLYPH_COLORS[targetType],
       ]);
+      expect(pen.lineCalls.map((c) => c.options.seed)).toEqual(
+        EXPECTED_GLYPH_COLORS[targetType].map((_, i) =>
+          targetGlyphSeed(cell, targetType, i),
+        ),
+      );
     });
   }
 

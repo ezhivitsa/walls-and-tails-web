@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { requireItem } from '../testing/testUtils';
 import { buildHandDrawnLine } from './handDrawnLine';
 import { createSeededRandom } from './strokeNoise';
 
@@ -31,17 +32,15 @@ describe('buildHandDrawnLine', () => {
     // 1 primary + 1 full over-trace + 3 localized partial retraces
     expect(strokes).toHaveLength(5);
 
-    const primary = strokes[0];
-    const partial = strokes[2];
-    expect(primary).toBeDefined();
-    expect(partial).toBeDefined();
-
-    if (primary && partial) {
-      const partialStart = partial.points[0]?.x ?? 0;
-      const partialEnd = partial.points[partial.points.length - 1]?.x ?? 400;
-      expect(partialEnd - partialStart).toBeLessThan(350);
-      expect(partial.alpha).toBeLessThan(primary.alpha);
-    }
+    const primary = requireItem(strokes, /* index= */ 0);
+    const partial = requireItem(strokes, /* index= */ 2);
+    const partialStart = requireItem(partial.points, /* index= */ 0).x;
+    const partialEnd = requireItem(
+      partial.points,
+      partial.points.length - 1,
+    ).x;
+    expect(partialEnd - partialStart).toBeLessThan(350);
+    expect(partial.alpha).toBeLessThan(primary.alpha);
   });
 
   it('produces crooked paths with variable stroke thickness', () => {
@@ -49,26 +48,25 @@ describe('buildHandDrawnLine', () => {
       { from: { x: 0, y: 50 }, to: { x: 300, y: 50 } },
       { baseWidth: 3, wobble: 2.5, seed: 512 },
     );
-    const primary = strokes[0];
-    expect(primary).toBeDefined();
+    const primary = requireItem(strokes, /* index= */ 0);
 
-    if (primary) {
-      const yDeviations = primary.points.map((p) => Math.abs(p.y - 50));
-      const maxDeviation = Math.max(...yDeviations);
-      expect(maxDeviation).toBeGreaterThan(0.2);
+    const yDeviations = primary.points.map((p) => Math.abs(p.y - 50));
+    const maxDeviation = Math.max(...yDeviations);
+    expect(maxDeviation).toBeGreaterThan(0.2);
 
-      const widths = primary.points.map((p) => p.width);
-      const minWidth = Math.min(...widths);
-      const maxWidth = Math.max(...widths);
-      expect(maxWidth).toBeGreaterThan(minWidth * 1.4);
+    const widths = primary.points.map((p) => p.width);
+    const minWidth = Math.min(...widths);
+    const maxWidth = Math.max(...widths);
+    expect(maxWidth).toBeGreaterThan(minWidth * 1.4);
 
-      // Endpoints taper thinner than the thickest interior section.
-      const startWidth = primary.points[0]?.width ?? maxWidth;
-      const endWidth =
-        primary.points[primary.points.length - 1]?.width ?? maxWidth;
-      expect(startWidth).toBeLessThan(maxWidth);
-      expect(endWidth).toBeLessThan(maxWidth);
-    }
+    // Endpoints taper thinner than the thickest interior section.
+    const startWidth = requireItem(primary.points, /* index= */ 0).width;
+    const endWidth = requireItem(
+      primary.points,
+      primary.points.length - 1,
+    ).width;
+    expect(startWidth).toBeLessThan(maxWidth);
+    expect(endWidth).toBeLessThan(maxWidth);
   });
 
   it('is fully deterministic across repeated calls with the same seed', () => {
@@ -80,18 +78,24 @@ describe('buildHandDrawnLine', () => {
     );
   });
 
-  it('handles zero-length lines without NaN coordinates', () => {
+  it('emits a single origin dot per pass for zero-length lines', () => {
     const strokes = buildHandDrawnLine(
       { from: { x: 40, y: 40 }, to: { x: 40, y: 40 } },
       { baseWidth: 2, wobble: 1, seed: 1, retraceCount: 1 },
     );
 
-    for (const stroke of strokes) {
-      for (const point of stroke.points) {
-        expect(Number.isNaN(point.x)).toBe(false);
-        expect(Number.isNaN(point.y)).toBe(false);
-        expect(Number.isNaN(point.width)).toBe(false);
-      }
-    }
+    expect(strokes).toHaveLength(3);
+    const centers = strokes.map((s) => s.points.map(({ x, y }) => ({ x, y })));
+    const widths = strokes.flatMap((s) => s.points.map((p) => p.width));
+    expect(centers).toEqual([
+      [{ x: 40, y: 40 }],
+      [{ x: 40, y: 40 }],
+      [{ x: 40, y: 40 }],
+    ]);
+    expect(widths.map((w) => Number.isFinite(w) && w > 0)).toEqual([
+      true,
+      true,
+      true,
+    ]);
   });
 });

@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import { LATE_ROUND_BOARD_STATE } from '../testing/testData';
-import { RecordingSketchPen } from '../testing/testUtils';
+import { createTestLayout, RecordingSketchPen } from '../testing/testUtils';
 import { BOARD_THEME } from '../theme';
-import { calculateViewportLayout } from '../viewport';
-import { drawTail, tailCircleSeed } from './tailRenderer';
+import { drawTail, TEST_ONLY } from './tailRenderer';
 
-const TEST_LAYOUT = calculateViewportLayout(
-  /* rawWidth= */ 800,
-  /* rawHeight= */ 800,
-  /* rawDpr= */ 2,
-);
+const { tailCircleSeed } = TEST_ONLY;
+const TEST_LAYOUT = createTestLayout();
 
 describe('tailCircleSeed and drawTail', () => {
   it('produces identical seeds for canonical coordinate aliases', () => {
@@ -18,25 +14,32 @@ describe('tailCircleSeed and drawTail', () => {
     );
   });
 
-  it('handles empty steps and emphasizes a single 0-step head', () => {
-    const emptyPen = new RecordingSketchPen();
-    drawTail(emptyPen, TEST_LAYOUT, []);
-    expect(emptyPen.circleCalls).toHaveLength(0);
-    expect(emptyPen.tintCalls).toHaveLength(0);
-    expect(emptyPen.textCalls).toHaveLength(0);
+  it('draws nothing when steps are empty', () => {
+    const pen = new RecordingSketchPen();
 
-    const singlePen = new RecordingSketchPen();
-    drawTail(singlePen, TEST_LAYOUT, [{ cell: { row: 2, col: 2 }, number: 0 }]);
-    expect(singlePen.tintCalls).toHaveLength(1);
-    expect(singlePen.circleCalls).toHaveLength(1);
-    expect(singlePen.circleCalls[0]?.color).toBe(BOARD_THEME.headInk);
-    expect(singlePen.textCalls.map((call) => [call.text, call.bold])).toEqual([
+    drawTail(pen, TEST_LAYOUT, []);
+
+    expect(pen.circleCalls).toHaveLength(0);
+    expect(pen.tintCalls).toHaveLength(0);
+    expect(pen.textCalls).toHaveLength(0);
+  });
+
+  it('emphasizes a single 0-step head', () => {
+    const pen = new RecordingSketchPen();
+
+    drawTail(pen, TEST_LAYOUT, [{ cell: { row: 2, col: 2 }, number: 0 }]);
+
+    expect(pen.tintCalls).toHaveLength(1);
+    expect(pen.circleCalls).toHaveLength(1);
+    expect(pen.circleCalls[0]?.color).toBe(BOARD_THEME.headInk);
+    expect(pen.textCalls.map((call) => [call.text, call.bold])).toEqual([
       ['0', true],
     ]);
   });
 
   it('scales two-digit step numerals smaller than single-digit steps', () => {
     const pen = new RecordingSketchPen();
+
     drawTail(pen, TEST_LAYOUT, LATE_ROUND_BOARD_STATE.steps);
 
     expect(pen.circleCalls).toHaveLength(4);

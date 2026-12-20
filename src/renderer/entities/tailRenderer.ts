@@ -41,7 +41,7 @@ function computeStepFontSize(cellSize: number, stepNumber: number): number {
 }
 
 /** Computes a deterministic stroke seed for a numbered tail circle cell. */
-export function tailCircleSeed(cell: CellCoord): number {
+function tailCircleSeed(cell: CellCoord): number {
   const { row, col } = normalizeCoord(cell);
   return (
     SEED_NAMESPACE.tailBase +
@@ -89,3 +89,8 @@ export function drawTail(
     });
   }
 }
+
+/** Internal tail seed helper exposed only for unit tests. */
+export const TEST_ONLY = {
+  tailCircleSeed,
+};

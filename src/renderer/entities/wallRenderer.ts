@@ -61,7 +61,7 @@ function wallSideSeedOffset(side: WallSide): number {
  * Computes a deterministic hand-drawn stroke seed for a canonical wall edge
  * and segment index (0 for primary edge, 1 for mirrored wrap border).
  */
-export function wallStrokeSeed(wall: WallEdge, segmentIndex: number): number {
+function wallStrokeSeed(wall: WallEdge, segmentIndex: number): number {
   const { row, col } = normalizeCoord(wall);
   return (
     SEED_NAMESPACE.wallBase +
@@ -77,7 +77,7 @@ export function wallStrokeSeed(wall: WallEdge, segmentIndex: number): number {
  * one segment; torus wrap-around edges produce two segments mirrored across
  * both opposite outer borders of the board.
  */
-export function buildWallSegments(
+function buildWallSegments(
   layout: ViewportLayout,
   wall: WallEdge,
 ): readonly Segment[] {
@@ -160,3 +160,9 @@ export function drawWalls(
     drawSingleWall(context, wall);
   }
 }
+
+/** Internal wall geometry and seed helpers exposed only for unit tests. */
+export const TEST_ONLY = {
+  wallStrokeSeed,
+  buildWallSegments,
+};

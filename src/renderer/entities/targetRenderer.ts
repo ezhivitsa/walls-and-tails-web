@@ -21,14 +21,14 @@ import {
 import { BOARD_THEME, SEED_NAMESPACE } from '../theme';
 import { cellToCanvas, type CellRect, type ViewportLayout } from '../viewport';
 
-export const TARGET_RADIUS_RATIO = 0.35;
+const TARGET_RADIUS_RATIO = 0.35;
 
-export enum GlyphTone {
+enum GlyphTone {
   WALL = 'wall',
   TAIL = 'tail',
 }
 
-export interface TargetGlyphStroke {
+interface TargetGlyphStroke {
   readonly segment: Segment;
   readonly tone: GlyphTone;
 }
@@ -169,10 +169,7 @@ function buildAddTailRemoveTwoWallGlyph(
 }
 
 /** Computes a deterministic stroke seed for a target circle at a cell. */
-export function targetCircleSeed(
-  cell: CellCoord,
-  targetType: TargetType,
-): number {
+function targetCircleSeed(cell: CellCoord, targetType: TargetType): number {
   const { row, col } = normalizeCoord(cell);
   return (
     SEED_NAMESPACE.targetBase +
@@ -183,7 +180,7 @@ export function targetCircleSeed(
 }
 
 /** Computes a deterministic stroke seed for an individual target glyph line. */
-export function targetGlyphSeed(
+function targetGlyphSeed(
   cell: CellCoord,
   targetType: TargetType,
   glyphIndex: number,
@@ -196,7 +193,7 @@ export function targetGlyphSeed(
 }
 
 /** Builds the green target circle centered inside a canvas cell rect. */
-export function buildTargetCircle(cell: CellRect): Circle {
+function buildTargetCircle(cell: CellRect): Circle {
   return {
     cx: cell.cx,
     cy: cell.cy,
@@ -208,8 +205,9 @@ export function buildTargetCircle(cell: CellRect): Circle {
  * Builds the color-coded interior glyph segments drawn inside a green target
  * circle for each of the four Walls and Tails target types. All offsets scale
  * from `circle.radius` so glyphs stay safely inside the green outer ring.
+ * Returned array order determines both paint order and `targetGlyphSeed` index.
  */
-export function buildTargetGlyphStrokes(
+function buildTargetGlyphStrokes(
   circle: Circle,
   targetType: TargetType,
 ): readonly TargetGlyphStroke[] {
@@ -270,3 +268,13 @@ export function drawTarget(
     });
   }
 }
+
+/** Internal target geometry and seed helpers exposed only for unit tests. */
+export const TEST_ONLY = {
+  TARGET_RADIUS_RATIO,
+  GlyphTone,
+  targetCircleSeed,
+  targetGlyphSeed,
+  buildTargetCircle,
+  buildTargetGlyphStrokes,
+};

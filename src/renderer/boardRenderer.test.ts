@@ -8,17 +8,13 @@ import {
 } from './testing/testData';
 import {
   createMockCanvasContext,
+  createTestLayout,
+  DrawCallKind,
   RecordingSketchPen,
 } from './testing/testUtils';
 import { BOARD_THEME } from './theme';
-import { calculateViewportLayout } from './viewport';
 
-const TEST_LAYOUT = calculateViewportLayout(
-  /* rawWidth= */ 800,
-  /* rawHeight= */ 800,
-  /* rawDpr= */ 2,
-);
-
+const TEST_LAYOUT = createTestLayout();
 const INTERIOR_GRID_LINES = 10;
 
 describe('BoardRenderer', () => {
@@ -35,19 +31,49 @@ describe('BoardRenderer', () => {
     expect(pen.textCalls).toHaveLength(0);
   });
 
-  it('paints grid, walls, target, and tail circles in fixed z-order', () => {
+  it('paints paper, grid, walls, target, and tail in fixed z-order', () => {
     const pen = new RecordingSketchPen();
     const renderer = new BoardRenderer(pen);
 
     renderer.render(TEST_LAYOUT, MIDGAME_BOARD_STATE);
 
-    // 10 grid lines + 8 wall segments (4 interior + 2 mirrored wrap) + 4 glyph
-    expect(pen.lineCalls).toHaveLength(INTERIOR_GRID_LINES + 8 + 4);
-    // 1 target circle painted first, then 4 tail circles
-    expect(pen.circleCalls).toHaveLength(5);
+    // 10 grid lines -> 8 wall segments -> 4 target glyph strokes
+    const lineColors = pen.lineCalls.map((call) => call.color);
+    expect(lineColors).toHaveLength(INTERIOR_GRID_LINES + 8 + 4);
+    expect(
+      new Set(lineColors.slice(/* start= */ 0, INTERIOR_GRID_LINES)),
+    ).toEqual(new Set([BOARD_THEME.gridInk, BOARD_THEME.gridInkDeep]));
+    expect(
+      lineColors.slice(INTERIOR_GRID_LINES, INTERIOR_GRID_LINES + 8),
+    ).toEqual(Array.from({ length: 8 }, () => BOARD_THEME.wallInk));
+    expect(lineColors.slice(INTERIOR_GRID_LINES + 8)).toEqual([
+      BOARD_THEME.headInk,
+      BOARD_THEME.headInk,
+      BOARD_THEME.wallInk,
+      BOARD_THEME.wallInk,
+    ]);
+
+    // Full cross-primitive z-order: paper -> grid/walls -> target -> tail/head
+    expect(pen.drawOrder).toEqual([
+      DrawCallKind.PAPER_GRAIN,
+      ...Array.from({ length: INTERIOR_GRID_LINES + 8 }, () =>
+        DrawCallKind.LINE,
+      ),
+      DrawCallKind.CIRCLE,
+      ...Array.from({ length: 4 }, () => DrawCallKind.LINE),
+      DrawCallKind.CIRCLE,
+      DrawCallKind.TEXT,
+      DrawCallKind.CIRCLE,
+      DrawCallKind.TEXT,
+      DrawCallKind.CIRCLE,
+      DrawCallKind.TEXT,
+      DrawCallKind.TINT,
+      DrawCallKind.CIRCLE,
+      DrawCallKind.TEXT,
+    ]);
+
     expect(pen.circleCalls[0]?.color).toBe(BOARD_THEME.targetInk);
     expect(pen.circleCalls[4]?.color).toBe(BOARD_THEME.headInk);
-    expect(pen.tintCalls).toHaveLength(1);
     expect(pen.textCalls.map((call) => [call.text, call.bold])).toEqual([
       ['4', false],
       ['3', false],
