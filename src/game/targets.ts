@@ -2,14 +2,12 @@ import {
   ALL_CELLS,
   addRandomWall,
   normalizeCoord,
-  pickRandomIndex,
   removeRandomWalls,
 } from './board';
 import {
   TARGET_TYPES,
   TargetType,
   type CellCoord,
-  type RandomFn,
   type Target,
   type WallEdge,
 } from './types';
@@ -97,15 +95,6 @@ function applyStartStepsDelta(
   return Math.max(MIN_START_STEPS, currentStartSteps + startStepsDelta);
 }
 
-/** Samples a finite number clamped into [0, 1), mapping NaN and <= 0 to 0. */
-function sampleUnit(rand: RandomFn): number {
-  const raw = rand();
-  if (Number.isNaN(raw) || raw <= 0) {
-    return 0;
-  }
-  return raw >= 1 ? 1 - Number.EPSILON / 2 : raw;
-}
-
 /** Linearly interpolates a target weight across [2, 25] and [25, 50]. */
 function interpolateWeight(anchors: AnchorWeights, wallCount: number): number {
   const [atMin, atMid, atMax] = anchors;
@@ -161,7 +150,6 @@ export function computeNextStartSteps(
 export function applyTargetEffect(
   state: TargetEffectState,
   targetType: TargetType,
-  rand: RandomFn = Math.random,
 ): TargetEffectState {
   const effect = getTargetEffect(targetType);
   const startSteps = applyStartStepsDelta(
@@ -171,8 +159,8 @@ export function applyTargetEffect(
 
   const walls =
     effect.wallDelta > 0
-      ? addRandomWall(state.walls, rand)
-      : removeRandomWalls(state.walls, -effect.wallDelta, rand);
+      ? addRandomWall(state.walls)
+      : removeRandomWalls(state.walls, -effect.wallDelta);
 
   return { walls, startSteps };
 }
@@ -212,19 +200,16 @@ export function getTargetWeights(activeWallCount: number): TargetWeights {
 /**
  * Samples a target type using the piecewise-linear probability curve for the
  * true active wall count, deterministically returning AddWall when < 2 walls
- * are active without consuming the RNG.
+ * are active without calling Math.random().
  */
-export function rollTargetType(
-  activeWallCount: number,
-  rand: RandomFn = Math.random,
-): TargetType {
+export function rollTargetType(activeWallCount: number): TargetType {
   assertValidWallCount(activeWallCount);
   if (activeWallCount < PROBABILITY_MIN_WALLS) {
     return TargetType.ADD_WALL;
   }
 
   const weights = getTargetWeights(activeWallCount);
-  const roll = sampleUnit(rand) * PROBABILITY_TOTAL;
+  const roll = Math.random() * PROBABILITY_TOTAL;
   let cumulative = 0;
   let lastPositiveType: TargetType = TargetType.ADD_WALL;
 
@@ -257,12 +242,13 @@ export function getTargetCandidateCells(
 /**
  * Picks a target cell uniformly at random across all 35 non-head board cells.
  */
-export function pickTargetCell(
-  headCell: CellCoord,
-  rand: RandomFn = Math.random,
-): CellCoord {
+export function pickTargetCell(headCell: CellCoord): CellCoord {
   const candidates = getTargetCandidateCells(headCell);
-  const chosen = candidates[pickRandomIndex(candidates.length, rand)];
+  const index = Math.min(
+    candidates.length - 1,
+    Math.floor(Math.random() * candidates.length),
+  );
+  const chosen = candidates[index];
   if (!chosen) {
     throw new RangeError('No candidate cells available for target placement');
   }
@@ -273,12 +259,9 @@ export function pickTargetCell(
  * Spawns the opening target for a new game: always AddWall placed uniformly
  * on one of the 35 non-head board cells.
  */
-export function createInitialTarget(
-  headCell: CellCoord,
-  rand: RandomFn = Math.random,
-): Target {
+export function createInitialTarget(headCell: CellCoord): Target {
   return {
-    cell: pickTargetCell(headCell, rand),
+    cell: pickTargetCell(headCell),
     type: TargetType.ADD_WALL,
   };
 }
@@ -288,13 +271,10 @@ export function createInitialTarget(
  * places it uniformly on one of the 35 cells other than headCell (may reuse
  * the previous target or a vacated cell).
  */
-export function spawnTarget(
-  options: SpawnTargetOptions,
-  rand: RandomFn = Math.random,
-): Target {
-  // Normalize first so an invalid headCell throws before any RNG draw.
+export function spawnTarget(options: SpawnTargetOptions): Target {
+  // Normalize first so invalid headCell throws before calling Math.random().
   const headCell = normalizeCoord(options.headCell);
-  const type = rollTargetType(options.activeWallCount, rand);
-  const cell = pickTargetCell(headCell, rand);
+  const type = rollTargetType(options.activeWallCount);
+  const cell = pickTargetCell(headCell);
   return { cell, type };
 }

@@ -5,12 +5,9 @@ import {
   wallForStep,
   wallKey,
 } from '../board';
-import {
-  WallSide,
-  type CellCoord,
-  type RandomFn,
-  type WallEdge,
-} from '../types';
+import { WallSide, type CellCoord, type WallEdge } from '../types';
+
+export type TestRandomFn = () => number;
 
 export interface BridgeFixture {
   readonly walls: readonly WallEdge[];
@@ -20,7 +17,7 @@ export interface BridgeFixture {
 export type FourWallTuple = readonly [WallEdge, WallEdge, WallEdge, WallEdge];
 
 /** Creates a deterministic LCG RNG in [0, 1) for reproducible board tests. */
-export function createTestRng(seed: number): RandomFn {
+export function createTestRng(seed: number): TestRandomFn {
   let state = seed >>> 0;
   return () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -31,7 +28,7 @@ export function createTestRng(seed: number): RandomFn {
 /** Creates an RNG returning fixed values in order, repeating the last value. */
 export function createSequenceRng(
   values: readonly [number, ...number[]],
-): RandomFn {
+): TestRandomFn {
   let index = 0;
   return () => {
     const value = values[Math.min(index, values.length - 1)] ?? values[0];

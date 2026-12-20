@@ -1,6 +1,3 @@
-/** Returns a uniform pseudo-random number in [0, 1); out-of-range values clamp. */
-export type RandomFn = () => number;
-
 export type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 
 export const DIRECTIONS: readonly Direction[] = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
