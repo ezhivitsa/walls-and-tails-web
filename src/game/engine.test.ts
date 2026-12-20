@@ -239,9 +239,9 @@ describe('target capture lifecycle and atomic effect ordering', () => {
     spyOn(Math, 'random').mockImplementation(createSequenceRng([0.5, 0.5, 0]));
     const state = createTestGameState({
       startSteps: 2,
-      steps: [{ cell: { row: 1, col: 1 }, number: 2 }],
+      steps: [{ cell: { row: 3, col: 1 }, number: 2 }],
       target: {
-        cell: { row: 1, col: 2 },
+        cell: { row: 3, col: 2 },
         type: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
       },
       activeWalls: FOUR_WALLS,
@@ -252,7 +252,7 @@ describe('target capture lifecycle and atomic effect ordering', () => {
     expect(next.score).toBe(1);
     expect(next.round).toBe(2);
     expect(next.startSteps).toBe(3);
-    expect(next.steps).toEqual([{ cell: { row: 1, col: 2 }, number: 3 }]);
+    expect(next.steps).toEqual([{ cell: { row: 3, col: 2 }, number: 3 }]);
     expect(next.activeWalls).toEqual([FOUR_WALLS[0], FOUR_WALLS[3]]);
   });
 
@@ -561,7 +561,7 @@ describe('game-over detection and survival edge cases', () => {
     const landing = { row: 0, col: 1 };
     const state = createTestGameState({
       startSteps: 2,
-      steps: [{ cell: { row: 0, col: 2 }, number: 0 }],
+      steps: [{ cell: { row: 0, col: 0 }, number: 0 }],
       target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
       activeWalls: [
         wallForStep(landing, 'UP'),
@@ -572,7 +572,7 @@ describe('game-over detection and survival edge cases', () => {
 
     // Next round has startSteps = 3 and spawns target at index 0 -> (0, 0),
     // which is the only non-wall neighbor of (0, 1) and is unseizable at 3.
-    const next = move(state, 'LEFT');
+    const next = move(state, 'RIGHT');
 
     expect(next.target.cell).toEqual({ row: 0, col: 0 });
     expect(next.startSteps).toBe(3);
