@@ -25,6 +25,31 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/game/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            '../canvas/*',
+            '../input/*',
+            '../storage/*',
+            '../ui/*',
+            '../main',
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        'window',
+        'document',
+        'localStorage',
+        'sessionStorage',
+        'navigator',
+      ],
+    },
+  },
+  {
     files: ['**/*.{test,spec}.ts'],
     rules: {
       'max-lines-per-function': 'off',
