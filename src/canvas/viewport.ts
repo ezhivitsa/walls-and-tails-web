@@ -5,23 +5,21 @@ import {
 } from '../constants';
 
 export interface ViewportLayout {
-  width: number;
-  height: number;
-  dpr: number;
-  fieldX: number;
-  fieldY: number;
-  fieldSize: number;
-  cellSize: number;
-  overhang: number;
-  gridLineWidth: number;
+  readonly width: number;
+  readonly height: number;
+  readonly dpr: number;
+  readonly fieldX: number;
+  readonly fieldY: number;
+  readonly fieldSize: number;
+  readonly cellSize: number;
 }
 
 export interface CellRect {
-  x: number;
-  y: number;
-  cx: number;
-  cy: number;
-  size: number;
+  readonly x: number;
+  readonly y: number;
+  readonly cx: number;
+  readonly cy: number;
+  readonly size: number;
 }
 
 /** Restricts a numeric value to the inclusive [min, max] range. */
@@ -40,9 +38,13 @@ export function calculateViewportLayout(
 ): ViewportLayout {
   const width = Math.max(1, Math.round(rawWidth));
   const height = Math.max(1, Math.round(rawHeight));
-  const dpr = clamp(rawDpr || 1, 1, MAX_DEVICE_PIXEL_RATIO);
+  const dpr = clamp(rawDpr || 1, /* min= */ 1, MAX_DEVICE_PIXEL_RATIO);
 
-  const margin = clamp(Math.round(Math.min(width, height) * 0.06), 12, 40);
+  const margin = clamp(
+    Math.round(Math.min(width, height) * 0.06),
+    /* min= */ 12,
+    /* max= */ 40,
+  );
   const availableWidth = Math.max(FIELD_COLS, width - margin * 2);
   const availableHeight = Math.max(FIELD_COLS, height - margin * 2);
 
@@ -55,8 +57,6 @@ export function calculateViewportLayout(
 
   const fieldX = Math.floor((width - fieldSize) / 2);
   const fieldY = Math.floor((height - fieldSize) / 2);
-  const overhang = clamp(cellSize * 0.14, 4, 14);
-  const gridLineWidth = clamp(cellSize * 0.04, 1.5, 3.5);
 
   return {
     width,
@@ -66,8 +66,6 @@ export function calculateViewportLayout(
     fieldY,
     fieldSize,
     cellSize,
-    overhang,
-    gridLineWidth,
   };
 }
 
