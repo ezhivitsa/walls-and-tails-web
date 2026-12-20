@@ -1,8 +1,11 @@
 import { expect, test } from '@playwright/test';
 import type { BoardRenderState } from '../src/canvas/boardRenderer';
 import {
+  DENSE_TRAPPED_BOARD_STATE,
   LATE_ROUND_BOARD_STATE,
   MIDGAME_BOARD_STATE,
+  OPENING_BOARD_STATE,
+  WRAP_CORNER_BOARD_STATE,
 } from '../src/canvas/testing/testData';
 import { TARGET_TYPES, WallSide } from '../src/game/types';
 import {
@@ -16,40 +19,56 @@ import {
 
 const TARGET_CELL = { row: 1, col: 4 } as const;
 
-/**
- * Verifies that a representative mid-game state with interior walls, mirrored
- * wrap-around walls, a multi-step numbered tail with emphasized head, and a
- * green target glyph renders consistently across mobile and laptop viewports.
- */
-test('renders mid-game walls, wrap borders, tail, and target glyph', async ({
-  page,
-}) => {
-  await page.goto('/');
-  await waitForReadyCanvas(page);
+interface BoardSnapshotScenario {
+  readonly label: string;
+  readonly snapshot: string;
+  readonly state: BoardRenderState;
+}
 
-  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
+const BOARD_SCENARIOS: readonly BoardSnapshotScenario[] = [
+  {
+    label: 'opening round with single head and AddWall target',
+    snapshot: 'opening-board.png',
+    state: OPENING_BOARD_STATE,
+  },
+  {
+    label: 'mid-game walls, wrap borders, tail, and target glyph',
+    snapshot: 'midgame-board.png',
+    state: MIDGAME_BOARD_STATE,
+  },
+  {
+    label: 'corner wrap walls, wrapping tail, and RemoveWall target',
+    snapshot: 'wrap-corner-board.png',
+    state: WRAP_CORNER_BOARD_STATE,
+  },
+  {
+    label: 'late-round two-digit steps, 0 head, and null target',
+    snapshot: 'late-round-board.png',
+    state: LATE_ROUND_BOARD_STATE,
+  },
+  {
+    label: 'dense trapped board with 16 walls and RemoveTailAddWall',
+    snapshot: 'dense-trapped-board.png',
+    state: DENSE_TRAPPED_BOARD_STATE,
+  },
+];
 
-  await expect(page).toHaveScreenshot('midgame-board.png', {
-    maxDiffPixels: 30,
+for (const scenario of BOARD_SCENARIOS) {
+  /**
+   * Verifies full-board rendering for each representative game scenario across
+   * mobile portrait, mobile landscape, and laptop viewports.
+   */
+  test(`renders ${scenario.label}`, async ({ page }) => {
+    await page.goto('/');
+    await waitForReadyCanvas(page);
+
+    await renderStateOnPage(page, scenario.state);
+
+    await expect(page).toHaveScreenshot(scenario.snapshot, {
+      maxDiffPixels: 30,
+    });
   });
-});
-
-/**
- * Verifies late-round rendering with two-digit numerals, a 0-step active head,
- * an aliased duplicate wrap wall, and a null target.
- */
-test('renders late-round two-digit steps, 0 head, and null target', async ({
-  page,
-}) => {
-  await page.goto('/');
-  await waitForReadyCanvas(page);
-
-  await renderStateOnPage(page, LATE_ROUND_BOARD_STATE);
-
-  await expect(page).toHaveScreenshot('late-round-board.png', {
-    maxDiffPixels: 30,
-  });
-});
+}
 
 for (const targetType of TARGET_TYPES) {
   /**
