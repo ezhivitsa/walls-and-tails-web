@@ -31,11 +31,23 @@ export default defineConfig([
         'error',
         {
           patterns: [
-            '../canvas/*',
-            '../input/*',
-            '../storage/*',
-            '../ui/*',
-            '../main',
+            {
+              group: [
+                '../renderer',
+                '../renderer/*',
+                '../../renderer',
+                '../../renderer/*',
+                '../dev/*',
+                '../input/*',
+                '../storage/*',
+                '../ui/*',
+                '../app/*',
+                '../main',
+                '../domIds',
+              ],
+              message:
+                'src/game must stay pure with zero renderer or DOM imports.',
+            },
           ],
         },
       ],
@@ -46,6 +58,107 @@ export default defineConfig([
         'localStorage',
         'sessionStorage',
         'navigator',
+      ],
+    },
+  },
+  {
+    files: ['src/renderer/**/*.ts'],
+    ignores: ['src/renderer/sketch/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../game/*', '../../game/*'],
+              message:
+                'Import from the src/game barrel instead of deep internals.',
+            },
+            {
+              group: ['../dev/*', '../../dev/*', '../main', '../domIds'],
+              message: 'src/renderer cannot depend on app bootstrap or dev.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/renderer/sketch/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../game', '../game/*', '../../game', '../../game/*'],
+              message:
+                'src/renderer/sketch must stay generic with zero game imports.',
+            },
+            {
+              group: [
+                '../entities/*',
+                '../boardRenderer',
+                '../viewport',
+                '../theme',
+              ],
+              message:
+                'src/renderer/sketch cannot import board or entity modules.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['src/game/**/*.ts', 'src/renderer/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['./game/*', '../game/*', '../../game/*'],
+              message:
+                'Import from the src/game barrel instead of deep internals.',
+            },
+            {
+              group: ['./renderer/*', '../renderer/*', '../../renderer/*'],
+              message:
+                'Import from src/renderer barrel instead of deep internals.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['e2e/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../src/game/*', '../../src/game/*'],
+              message:
+                'Import from the src/game barrel instead of deep internals.',
+            },
+            {
+              group: [
+                '../src/renderer/entities/*',
+                '../src/renderer/sketch/*',
+                '../src/renderer/boardRenderer',
+                '../src/renderer/viewport',
+                '../src/renderer/theme',
+                '../../src/renderer/*',
+              ],
+              message:
+                'Import from src/renderer barrel instead of deep internals.',
+            },
+          ],
+        },
       ],
     },
   },

@@ -3,8 +3,12 @@ import {
   type FrameBounds,
   type PaperGrainOptions,
   type SketchTextOptions,
-} from '../sketchPen';
-import type { Circle, Segment, SketchStrokeOptions } from '../strokeGeometry';
+} from '../sketch/sketchPen';
+import type {
+  Circle,
+  Segment,
+  SketchStrokeOptions,
+} from '../sketch/strokeNoise';
 
 export interface RecordedLineCall {
   readonly segment: Segment;
@@ -79,7 +83,7 @@ export function createMockCanvasContext(): MockCanvasContextResult {
 
 /**
  * Recording SketchPen subclass that captures all drawing commands issued by
- * BoardRenderer without requiring a browser DOM canvas.
+ * entity renderers and BoardRenderer without requiring a browser DOM canvas.
  */
 export class RecordingSketchPen extends SketchPen {
   readonly paperGrainCalls: PaperGrainOptions[] = [];

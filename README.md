@@ -63,21 +63,30 @@ visible from either side.
 
 ## Codebase Map
 
-| Path                           | Responsibility                                                    |
-| ------------------------------ | ----------------------------------------------------------------- |
-| `src/game/index.ts`            | Narrow public API imported by renderer and E2E layers.            |
-| `src/game/types.ts`            | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).  |
-| `src/game/grid.ts`             | 6x6 torus coordinate normalization and cardinal cell stepping.    |
-| `src/game/walls.ts`            | 72-edge wall graph, degree-2 cap, DFS connectivity, add/remove.   |
-| `src/game/targets.ts`          | Target effects, `[2, 25, 50]` probability curve, and spawning.    |
-| `src/game/engine.ts`           | Turn resolution (`move`, `canMove`, `isGameOver`, initial state). |
-| `src/canvas/viewport.ts`       | Responsive square 6x6 layout math and HiDPI `ResizeObserver`.     |
-| `src/canvas/strokeGeometry.ts` | Deterministic multi-pass hand-drawn line and circle geometry.     |
-| `src/canvas/sketchPen.ts`      | Canvas2D variable-width ink ribbon filler and text primitives.    |
-| `src/canvas/boardGeometry.ts`  | Pure wall segment mirroring, target glyphs, and entity seeds.     |
-| `src/canvas/boardRenderer.ts`  | Full-board z-order rendering (`paper -> grid -> walls -> ...`).   |
-| `src/main.ts`                  | Browser bootstrap wiring `#stage`, `#game-canvas`, and E2E hook.  |
-| `e2e/`                         | Playwright visual regression and behavior tests across viewports. |
+| Path                                      | Responsibility                                                      |
+| ----------------------------------------- | ------------------------------------------------------------------- |
+| `src/game/index.ts`                       | Narrow public API imported by renderer and E2E layers.              |
+| `src/game/types.ts`                       | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).    |
+| `src/game/grid.ts`                        | 6x6 torus coordinate normalization and cardinal cell stepping.      |
+| `src/game/walls.ts`                       | 72-edge wall graph, degree-2 cap, DFS connectivity, add/remove.     |
+| `src/game/targets.ts`                     | Target effects, `[2, 25, 50]` probability curve, and spawning.      |
+| `src/game/engine.ts`                      | Turn resolution (`move`, `canMove`, `isGameOver`, initial state).   |
+| `src/renderer/index.ts`                   | Public `createBoardCanvas(canvas, stage)` facade and layout API.    |
+| `src/renderer/theme.ts`                   | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.      |
+| `src/renderer/viewport.ts`                | Responsive square 6x6 layout math and HiDPI `ResizeObserver`.       |
+| `src/renderer/boardRenderer.ts`           | Thin z-order frame orchestrator (`grid -> walls -> target -> ...`). |
+| `src/renderer/entities/gridRenderer.ts`   | Paper grain backdrop and 5x5 blue interior grid lines.              |
+| `src/renderer/entities/wallRenderer.ts`   | Red walls, torus wrap mirroring, deduplication, and wall seeds.     |
+| `src/renderer/entities/targetRenderer.ts` | Green target ring, all 4 interior glyphs, and target seeds.         |
+| `src/renderer/entities/tailRenderer.ts`   | Numbered tail circles, emphasized active head, and tail seeds.      |
+| `src/renderer/sketch/strokeNoise.ts`      | Mulberry32 PRNG, smooth cosine noise, taper, and ink profile.       |
+| `src/renderer/sketch/handDrawnLine.ts`    | Multi-pass crooked line stroke generator.                           |
+| `src/renderer/sketch/handDrawnCircle.ts`  | Multi-pass wobbly circle stroke generator.                          |
+| `src/renderer/sketch/sketchPen.ts`        | Canvas2D variable-width ribbon filler, tint fill, and text.         |
+| `src/dev/boardTestHook.ts`                | Quarantined E2E `board:render` bridge (tree-shaken in prod).        |
+| `src/domIds.ts`                           | Shared `#stage` and `#game-canvas` DOM element IDs.                 |
+| `src/main.ts`                             | Minimal browser bootstrap mounting `#stage` and `#game-canvas`.     |
+| `e2e/`                                    | Playwright visual regression and behavior tests across viewports.   |
 
 ## Development Commands
 

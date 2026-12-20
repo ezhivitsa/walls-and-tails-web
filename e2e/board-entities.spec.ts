@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
-import type { BoardRenderState } from '../src/canvas/boardRenderer';
+import { TARGET_TYPES, WallSide } from '../src/game';
+import type { BoardRenderState } from '../src/renderer';
 import {
   DENSE_TRAPPED_BOARD_STATE,
   LATE_ROUND_BOARD_STATE,
   MIDGAME_BOARD_STATE,
   OPENING_BOARD_STATE,
   WRAP_CORNER_BOARD_STATE,
-} from '../src/canvas/testing/testData';
-import { TARGET_TYPES, WallSide } from '../src/game';
+} from '../src/renderer/testing/testData';
 import {
   dispatchRawBoardEvent,
   getCellClipRect,

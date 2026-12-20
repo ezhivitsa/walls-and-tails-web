@@ -1,15 +1,12 @@
 import { expect, type Page } from '@playwright/test';
-import type { BoardRenderState } from '../../src/canvas/boardRenderer';
+import { BOARD_RENDER_EVENT } from '../../src/dev/boardTestHook';
+import { GAME_CANVAS_ELEMENT_ID, STAGE_ELEMENT_ID } from '../../src/domIds';
+import type { CellCoord } from '../../src/game';
 import {
   calculateViewportLayout,
   cellToCanvas,
-} from '../../src/canvas/viewport';
-import {
-  BOARD_RENDER_EVENT,
-  GAME_CANVAS_ELEMENT_ID,
-  STAGE_ELEMENT_ID,
-} from '../../src/constants';
-import type { CellCoord } from '../../src/game';
+  type BoardRenderState,
+} from '../../src/renderer';
 
 const GAME_CANVAS_SELECTOR = `#${GAME_CANVAS_ELEMENT_ID}`;
 const CANVAS_PNG_MIME_TYPE = 'image/png';

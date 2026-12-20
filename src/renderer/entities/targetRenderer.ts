@@ -1,0 +1,272 @@
+/**
+ * Hand-drawn target circle and interior glyph renderer for Walls and Tails.
+ *
+ * Owns everything responsible for displaying targets on the board: green outer
+ * ring geometry, all four color-coded interior glyph layouts (`+`, `-`, `-+`,
+ * `+ / --`), deterministic circle/glyph seeds, ink metrics, and `drawTarget()`.
+ */
+import {
+  normalizeCoord,
+  TargetType,
+  type CellCoord,
+  type Target,
+} from '../../game';
+import type { SketchPen } from '../sketch/sketchPen';
+import {
+  clamp,
+  type Circle,
+  type Point,
+  type Segment,
+} from '../sketch/strokeNoise';
+import { BOARD_THEME, SEED_NAMESPACE } from '../theme';
+import { cellToCanvas, type CellRect, type ViewportLayout } from '../viewport';
+
+export const TARGET_RADIUS_RATIO = 0.35;
+
+export enum GlyphTone {
+  WALL = 'wall',
+  TAIL = 'tail',
+}
+
+export interface TargetGlyphStroke {
+  readonly segment: Segment;
+  readonly tone: GlyphTone;
+}
+
+interface GlyphSymbolSpec {
+  readonly center: Point;
+  readonly halfSize: number;
+  readonly tone: GlyphTone;
+}
+
+interface TargetMetrics {
+  readonly circleWidth: number;
+  readonly circleWobble: number;
+  readonly glyphWidth: number;
+  readonly glyphWobble: number;
+}
+
+const TARGET_SEED_STEPS = {
+  row: 173,
+  col: 53,
+  type: 911,
+  glyph: 29,
+} as const;
+
+/** Computes scale-dependent ink widths and wobble for targets and glyphs. */
+function computeTargetMetrics(cellSize: number): TargetMetrics {
+  return {
+    circleWidth: clamp(cellSize * 0.048, /* min= */ 2.0, /* max= */ 4.2),
+    circleWobble: clamp(cellSize * 0.022, /* min= */ 0.9, /* max= */ 1.9),
+    glyphWidth: clamp(cellSize * 0.046, /* min= */ 2.0, /* max= */ 4.0),
+    glyphWobble: clamp(cellSize * 0.012, /* min= */ 0.45, /* max= */ 1.1),
+  };
+}
+
+/** Maps TargetType enum values to deterministic numeric seed indices. */
+function targetTypeSeedIndex(targetType: TargetType): number {
+  switch (targetType) {
+    case TargetType.ADD_WALL:
+      return 0;
+    case TargetType.REMOVE_WALL:
+      return 1;
+    case TargetType.ADD_TAIL_REMOVE_TWO_WALL:
+      return 2;
+    case TargetType.REMOVE_TAIL_ADD_WALL:
+      return 3;
+    default: {
+      const unexpected: never = targetType;
+      throw new RangeError(`Unexpected target type: ${String(unexpected)}`);
+    }
+  }
+}
+
+/** Maps a target glyph tone enum to its hand-drawn pen ink color. */
+function glyphToneColor(tone: GlyphTone): string {
+  switch (tone) {
+    case GlyphTone.WALL:
+      return BOARD_THEME.wallInk;
+    case GlyphTone.TAIL:
+      return BOARD_THEME.headInk;
+    default: {
+      const unexpected: never = tone;
+      throw new RangeError(`Unexpected glyph tone: ${String(unexpected)}`);
+    }
+  }
+}
+
+/** Builds a centered horizontal minus stroke from a glyph specification. */
+function buildMinusGlyph(spec: GlyphSymbolSpec): TargetGlyphStroke {
+  const { center, halfSize, tone } = spec;
+  return {
+    segment: {
+      from: { x: center.x - halfSize, y: center.y },
+      to: { x: center.x + halfSize, y: center.y },
+    },
+    tone,
+  };
+}
+
+/** Builds horizontal and vertical strokes for a plus glyph specification. */
+function buildPlusGlyph(spec: GlyphSymbolSpec): readonly TargetGlyphStroke[] {
+  const { center, halfSize, tone } = spec;
+  return [
+    buildMinusGlyph(spec),
+    {
+      segment: {
+        from: { x: center.x, y: center.y - halfSize },
+        to: { x: center.x, y: center.y + halfSize },
+      },
+      tone,
+    },
+  ];
+}
+
+/** Builds charcoal minus + red plus strokes for RemoveTailAddWall. */
+function buildRemoveTailAddWallGlyph(
+  circle: Circle,
+): readonly TargetGlyphStroke[] {
+  const { cx, cy, radius } = circle;
+  return [
+    buildMinusGlyph({
+      center: { x: cx - radius * 0.34, y: cy },
+      halfSize: radius * 0.22,
+      tone: GlyphTone.TAIL,
+    }),
+    ...buildPlusGlyph({
+      center: { x: cx + radius * 0.31, y: cy },
+      halfSize: radius * 0.27,
+      tone: GlyphTone.WALL,
+    }),
+  ];
+}
+
+/**
+ * Builds charcoal plus above two side-by-side red minus strokes for
+ * AddTailRemoveTwoWall so the pair reads as two distinct minuses rather than =.
+ */
+function buildAddTailRemoveTwoWallGlyph(
+  circle: Circle,
+): readonly TargetGlyphStroke[] {
+  const { cx, cy, radius } = circle;
+  return [
+    ...buildPlusGlyph({
+      center: { x: cx, y: cy - radius * 0.28 },
+      halfSize: radius * 0.23,
+      tone: GlyphTone.TAIL,
+    }),
+    buildMinusGlyph({
+      center: { x: cx - radius * 0.32, y: cy + radius * 0.27 },
+      halfSize: radius * 0.19,
+      tone: GlyphTone.WALL,
+    }),
+    buildMinusGlyph({
+      center: { x: cx + radius * 0.32, y: cy + radius * 0.27 },
+      halfSize: radius * 0.19,
+      tone: GlyphTone.WALL,
+    }),
+  ];
+}
+
+/** Computes a deterministic stroke seed for a target circle at a cell. */
+export function targetCircleSeed(
+  cell: CellCoord,
+  targetType: TargetType,
+): number {
+  const { row, col } = normalizeCoord(cell);
+  return (
+    SEED_NAMESPACE.targetBase +
+    row * TARGET_SEED_STEPS.row +
+    col * TARGET_SEED_STEPS.col +
+    targetTypeSeedIndex(targetType) * TARGET_SEED_STEPS.type
+  );
+}
+
+/** Computes a deterministic stroke seed for an individual target glyph line. */
+export function targetGlyphSeed(
+  cell: CellCoord,
+  targetType: TargetType,
+  glyphIndex: number,
+): number {
+  return (
+    SEED_NAMESPACE.glyphBase +
+    (targetCircleSeed(cell, targetType) - SEED_NAMESPACE.targetBase) +
+    glyphIndex * TARGET_SEED_STEPS.glyph
+  );
+}
+
+/** Builds the green target circle centered inside a canvas cell rect. */
+export function buildTargetCircle(cell: CellRect): Circle {
+  return {
+    cx: cell.cx,
+    cy: cell.cy,
+    radius: cell.size * TARGET_RADIUS_RATIO,
+  };
+}
+
+/**
+ * Builds the color-coded interior glyph segments drawn inside a green target
+ * circle for each of the four Walls and Tails target types. All offsets scale
+ * from `circle.radius` so glyphs stay safely inside the green outer ring.
+ */
+export function buildTargetGlyphStrokes(
+  circle: Circle,
+  targetType: TargetType,
+): readonly TargetGlyphStroke[] {
+  const { cx, cy, radius } = circle;
+
+  switch (targetType) {
+    case TargetType.ADD_WALL:
+      return buildPlusGlyph({
+        center: { x: cx, y: cy },
+        halfSize: radius * 0.43,
+        tone: GlyphTone.WALL,
+      });
+    case TargetType.REMOVE_WALL:
+      return [
+        buildMinusGlyph({
+          center: { x: cx, y: cy },
+          halfSize: radius * 0.46,
+          tone: GlyphTone.WALL,
+        }),
+      ];
+    case TargetType.REMOVE_TAIL_ADD_WALL:
+      return buildRemoveTailAddWallGlyph(circle);
+    case TargetType.ADD_TAIL_REMOVE_TWO_WALL:
+      return buildAddTailRemoveTwoWallGlyph(circle);
+    default: {
+      const unexpected: never = targetType;
+      throw new RangeError(`Unexpected target type: ${String(unexpected)}`);
+    }
+  }
+}
+
+/** Draws the green target circle and its color-coded interior glyph. */
+export function drawTarget(
+  pen: SketchPen,
+  layout: ViewportLayout,
+  target: Target,
+): void {
+  const metrics = computeTargetMetrics(layout.cellSize);
+  const { row, col } = normalizeCoord(target.cell);
+  const rect = cellToCanvas(layout, row, col);
+  const circle = buildTargetCircle(rect);
+
+  pen.drawCircle(circle, BOARD_THEME.targetInk, {
+    baseWidth: metrics.circleWidth,
+    wobble: metrics.circleWobble,
+    seed: targetCircleSeed(target.cell, target.type),
+    retraceCount: 2,
+  });
+
+  const glyphStrokes = buildTargetGlyphStrokes(circle, target.type);
+  for (const [i, glyph] of glyphStrokes.entries()) {
+    pen.drawLine(glyph.segment, glyphToneColor(glyph.tone), {
+      baseWidth: metrics.glyphWidth,
+      wobble: metrics.glyphWobble,
+      seed: targetGlyphSeed(target.cell, target.type, i),
+      segments: 10,
+      retraceCount: 1,
+    });
+  }
+}

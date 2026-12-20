@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'bun:test';
+import { TARGET_TYPES, TargetType } from '../../game';
+import { RecordingSketchPen, requireItem } from '../testing/testUtils';
+import { BOARD_THEME } from '../theme';
+import { calculateViewportLayout, cellToCanvas } from '../viewport';
+import {
+  buildTargetCircle,
+  buildTargetGlyphStrokes,
+  drawTarget,
+  GlyphTone,
+  TARGET_RADIUS_RATIO,
+  targetCircleSeed,
+  targetGlyphSeed,
+} from './targetRenderer';
+
+const TEST_LAYOUT = calculateViewportLayout(
+  /* rawWidth= */ 800,
+  /* rawHeight= */ 800,
+  /* rawDpr= */ 2,
+);
+
+const GLYPH_CONTAINMENT_INSET_RATIO = 0.85;
+
+const EXPECTED_GLYPH_COLORS: Readonly<Record<TargetType, readonly string[]>> = {
+  [TargetType.ADD_WALL]: [BOARD_THEME.wallInk, BOARD_THEME.wallInk],
+  [TargetType.REMOVE_WALL]: [BOARD_THEME.wallInk],
+  [TargetType.REMOVE_TAIL_ADD_WALL]: [
+    BOARD_THEME.headInk,
+    BOARD_THEME.wallInk,
+    BOARD_THEME.wallInk,
+  ],
+  [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: [
+    BOARD_THEME.headInk,
+    BOARD_THEME.headInk,
+    BOARD_THEME.wallInk,
+    BOARD_THEME.wallInk,
+  ],
+};
+
+describe('target seeds and buildTargetCircle', () => {
+  it('produces identical seeds for canonical coordinate aliases', () => {
+    expect(targetCircleSeed({ row: 6, col: -1 }, TargetType.ADD_WALL)).toBe(
+      targetCircleSeed({ row: 0, col: 5 }, TargetType.ADD_WALL),
+    );
+  });
+
+  it('assigns distinct seeds across target types and glyph indices', () => {
+    const cell = { row: 2, col: 3 };
+    const type = TargetType.ADD_TAIL_REMOVE_TWO_WALL;
+    const typeSeeds = new Set(
+      TARGET_TYPES.map((targetType) => targetCircleSeed(cell, targetType)),
+    );
+    const glyphSeeds = new Set([
+      targetGlyphSeed(cell, type, /* glyphIndex= */ 0),
+      targetGlyphSeed(cell, type, /* glyphIndex= */ 1),
+      targetGlyphSeed(cell, type, /* glyphIndex= */ 2),
+      targetGlyphSeed(cell, type, /* glyphIndex= */ 3),
+    ]);
+
+    expect(typeSeeds.size).toBe(TARGET_TYPES.length);
+    expect(glyphSeeds.size).toBe(4);
+  });
+
+  it('centers the circle in the cell and scales radius by ratio', () => {
+    const rect = cellToCanvas(TEST_LAYOUT, /* row= */ 2, /* col= */ 2);
+
+    expect(buildTargetCircle(rect)).toEqual({
+      cx: rect.cx,
+      cy: rect.cy,
+      radius: rect.size * TARGET_RADIUS_RATIO,
+    });
+  });
+});
+
+describe('buildTargetGlyphStrokes', () => {
+  const rect = cellToCanvas(TEST_LAYOUT, /* row= */ 2, /* col= */ 2);
+  const targetCircle = buildTargetCircle(rect);
+
+  it('builds a centered red plus for AddWall', () => {
+    const strokes = buildTargetGlyphStrokes(targetCircle, TargetType.ADD_WALL);
+
+    expect(strokes.map((s) => s.tone)).toEqual([
+      GlyphTone.WALL,
+      GlyphTone.WALL,
+    ]);
+    const horizontal = requireItem(strokes, /* index= */ 0).segment;
+    const vertical = requireItem(strokes, /* index= */ 1).segment;
+    expect(horizontal.from.y).toBe(rect.cy);
+    expect(horizontal.to.y).toBe(rect.cy);
+    expect(horizontal.from.x).toBeLessThan(rect.cx);
+    expect(horizontal.to.x).toBeGreaterThan(rect.cx);
+    expect(vertical.from.x).toBe(rect.cx);
+    expect(vertical.to.x).toBe(rect.cx);
+    expect(vertical.from.y).toBeLessThan(rect.cy);
+    expect(vertical.to.y).toBeGreaterThan(rect.cy);
+  });
+
+  it('builds a centered red minus for RemoveWall', () => {
+    const strokes = buildTargetGlyphStrokes(
+      targetCircle,
+      TargetType.REMOVE_WALL,
+    );
+
+    expect(strokes.map((s) => s.tone)).toEqual([GlyphTone.WALL]);
+    expect(strokes[0]?.segment.from.y).toBe(rect.cy);
+    expect(strokes[0]?.segment.to.y).toBe(rect.cy);
+    expect(strokes[0]?.segment.from.x).toBeLessThan(rect.cx);
+    expect(strokes[0]?.segment.to.x).toBeGreaterThan(rect.cx);
+  });
+
+  it('builds charcoal minus and red plus for RemoveTailAddWall', () => {
+    const strokes = buildTargetGlyphStrokes(
+      targetCircle,
+      TargetType.REMOVE_TAIL_ADD_WALL,
+    );
+
+    expect(strokes.map((s) => s.tone)).toEqual([
+      GlyphTone.TAIL,
+      GlyphTone.WALL,
+      GlyphTone.WALL,
+    ]);
+    const tailMinus = strokes[0]?.segment;
+    const wallPlus = strokes[1]?.segment;
+    expect(tailMinus?.to.x).toBeLessThan(rect.cx);
+    expect(wallPlus?.from.x).toBeGreaterThan(rect.cx);
+  });
+
+  it('builds charcoal plus above two side-by-side red minuses', () => {
+    const strokes = buildTargetGlyphStrokes(
+      targetCircle,
+      TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+    );
+
+    expect(strokes.map((s) => s.tone)).toEqual([
+      GlyphTone.TAIL,
+      GlyphTone.TAIL,
+      GlyphTone.WALL,
+      GlyphTone.WALL,
+    ]);
+    const plusHorizontal = requireItem(strokes, /* index= */ 0).segment;
+    const plusVertical = requireItem(strokes, /* index= */ 1).segment;
+    const leftMinus = requireItem(strokes, /* index= */ 2).segment;
+    const rightMinus = requireItem(strokes, /* index= */ 3).segment;
+    expect(plusHorizontal.from.x).toBeLessThan(rect.cx);
+    expect(plusHorizontal.to.x).toBeGreaterThan(rect.cx);
+    expect(plusVertical.to.y).toBeLessThan(rect.cy);
+    expect(leftMinus.from.y).toBeGreaterThan(rect.cy);
+    expect(rightMinus.from.y).toBeGreaterThan(rect.cy);
+    expect(leftMinus.to.x).toBeLessThan(rect.cx);
+    expect(rightMinus.from.x).toBeGreaterThan(rect.cx);
+  });
+
+  for (const targetType of TARGET_TYPES) {
+    it(`keeps ${targetType} glyph endpoints inside the target circle`, () => {
+      const maxAllowedRadius =
+        targetCircle.radius * GLYPH_CONTAINMENT_INSET_RATIO;
+      const strokes = buildTargetGlyphStrokes(targetCircle, targetType);
+      const distances = strokes.flatMap(({ segment }) => [
+        Math.hypot(
+          segment.from.x - targetCircle.cx,
+          segment.from.y - targetCircle.cy,
+        ),
+        Math.hypot(
+          segment.to.x - targetCircle.cx,
+          segment.to.y - targetCircle.cy,
+        ),
+      ]);
+
+      expect(distances.length).toBeGreaterThan(0);
+      expect(Math.max(...distances)).toBeLessThan(maxAllowedRadius);
+    });
+  }
+
+  it('rejects unknown runtime TargetType values with RangeError', () => {
+    const invalidType = 'Unknown' as unknown as TargetType;
+
+    expect(() => buildTargetGlyphStrokes(targetCircle, invalidType)).toThrow(
+      RangeError,
+    );
+  });
+});
+
+describe('drawTarget', () => {
+  for (const targetType of TARGET_TYPES) {
+    it(`draws green ring and expected glyph colors for ${targetType}`, () => {
+      const pen = new RecordingSketchPen();
+      drawTarget(pen, TEST_LAYOUT, {
+        cell: { row: 1, col: 4 },
+        type: targetType,
+      });
+
+      expect(pen.circleCalls).toHaveLength(1);
+      expect(pen.circleCalls[0]?.color).toBe(BOARD_THEME.targetInk);
+      expect(pen.lineCalls.map((c) => c.color)).toEqual([
+        ...EXPECTED_GLYPH_COLORS[targetType],
+      ]);
+    });
+  }
+
+  it('normalizes aliased target coordinates identically', () => {
+    const canonicalPen = new RecordingSketchPen();
+    const aliasedPen = new RecordingSketchPen();
+
+    drawTarget(canonicalPen, TEST_LAYOUT, {
+      cell: { row: 1, col: 4 },
+      type: TargetType.ADD_WALL,
+    });
+    drawTarget(aliasedPen, TEST_LAYOUT, {
+      cell: { row: 7, col: -2 },
+      type: TargetType.ADD_WALL,
+    });
+
+    expect(aliasedPen.circleCalls).toEqual(canonicalPen.circleCalls);
+    expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
+  });
+});

@@ -1,14 +1,14 @@
 /**
- * Layer 3 of the Canvas pipeline: stateful CanvasRenderingContext2D pen.
+ * Stateful CanvasRenderingContext2D pen for variable-width hand-drawn ink.
  *
  * Owns all direct 2D context mutations. Because native `ctx.stroke()` only
  * supports uniform line widths, `SketchPen` expands variable-width
  * `SketchStroke` centerlines into left/right ribbon contours and fills them
  * with smooth quadratic curves to achieve a real pen-on-paper ink texture.
  */
+import { buildHandDrawnCircle } from './handDrawnCircle';
+import { buildHandDrawnLine } from './handDrawnLine';
 import {
-  buildHandDrawnCircle,
-  buildHandDrawnLine,
   createSeededRandom,
   type Circle,
   type Point,
@@ -16,7 +16,7 @@ import {
   type SketchPoint,
   type SketchStroke,
   type SketchStrokeOptions,
-} from './strokeGeometry';
+} from './strokeNoise';
 
 export interface FrameBounds {
   readonly dpr: number;
