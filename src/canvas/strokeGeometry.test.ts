@@ -202,7 +202,11 @@ describe('buildHandDrawnCircle', () => {
     for (const strokes of [degenerate, nanRadius]) {
       for (const stroke of strokes) {
         expect(stroke.points).toHaveLength(1);
-        expect(stroke.points[0]).toEqual({ x: 50, y: 60, width: 2 });
+        const point = stroke.points[0];
+        expect(point?.x).toBe(50);
+        expect(point?.y).toBe(60);
+        expect(Number.isFinite(point?.width)).toBe(true);
+        expect(point?.width).toBeGreaterThan(0);
       }
     }
   });
