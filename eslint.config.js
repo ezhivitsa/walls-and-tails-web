@@ -16,6 +16,18 @@ export default defineConfig([
     },
     rules: {
       'max-params': ['error', 3],
+      'max-lines-per-function': [
+        'error',
+        { max: 40, skipBlankLines: true, skipComments: true },
+      ],
+      complexity: ['error', 10],
+      'max-depth': ['error', 3],
+    },
+  },
+  {
+    files: ['**/*.{test,spec}.ts'],
+    rules: {
+      'max-lines-per-function': 'off',
     },
   },
   {
