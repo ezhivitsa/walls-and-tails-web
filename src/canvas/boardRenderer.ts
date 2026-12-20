@@ -251,11 +251,7 @@ export class BoardRenderer {
     metrics: EntityMetrics,
   ): void {
     const segments = buildWallSegments(layout, wall);
-    for (let i = 0; i < segments.length; i += 1) {
-      const segment = segments[i];
-      if (!segment) {
-        continue;
-      }
+    for (const [i, segment] of segments.entries()) {
       this.pen.drawLine(segment, BOARD_THEME.wallInk, {
         baseWidth: metrics.wallWidth,
         wobble: metrics.wallWobble,
@@ -306,11 +302,7 @@ export class BoardRenderer {
   ): void {
     const lastIndex = steps.length - 1;
 
-    for (let i = 0; i < steps.length; i += 1) {
-      const step = steps[i];
-      if (!step) {
-        continue;
-      }
+    for (const [i, step] of steps.entries()) {
       const isHead = i === lastIndex;
       const { row, col } = normalizeCoord(step.cell);
       const rect = cellToCanvas(layout, row, col);
