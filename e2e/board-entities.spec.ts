@@ -17,6 +17,10 @@ import {
   waitForReadyCanvas,
 } from './testing/testUtils';
 
+const APP_URL = '/';
+const PAGE_ERROR_EVENT = 'pageerror';
+const MAX_BOARD_DIFF_PIXELS = 30;
+const MAX_GLYPH_DIFF_PIXELS = 0;
 const TARGET_CELL = { row: 1, col: 4 } as const;
 
 interface BoardSnapshotScenario {
@@ -59,13 +63,13 @@ for (const scenario of BOARD_SCENARIOS) {
    * mobile portrait, mobile landscape, and laptop viewports.
    */
   test(`renders ${scenario.label}`, async ({ page }) => {
-    await page.goto('/');
+    await page.goto(APP_URL);
     await waitForReadyCanvas(page);
 
     await renderStateOnPage(page, scenario.state);
 
     await expect(page).toHaveScreenshot(scenario.snapshot, {
-      maxDiffPixels: 30,
+      maxDiffPixels: MAX_BOARD_DIFF_PIXELS,
     });
   });
 }
@@ -78,7 +82,7 @@ for (const targetType of TARGET_TYPES) {
   test(`renders ${targetType} target glyph deterministically`, async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto(APP_URL);
     await waitForReadyCanvas(page);
 
     const state: BoardRenderState = {
@@ -92,7 +96,7 @@ for (const targetType of TARGET_TYPES) {
 
     await expect(page).toHaveScreenshot(`target-${targetType}.png`, {
       clip,
-      maxDiffPixels: 0,
+      maxDiffPixels: MAX_GLYPH_DIFF_PIXELS,
     });
 
     await renderStateOnPage(page, state);
@@ -108,7 +112,7 @@ for (const targetType of TARGET_TYPES) {
 test('renders aliased and duplicate walls identically to canonical', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto(APP_URL);
   await waitForReadyCanvas(page);
 
   await renderStateOnPage(page, MIDGAME_BOARD_STATE);
@@ -146,7 +150,7 @@ test('renders aliased and duplicate walls identically to canonical', async ({
 test('renders empty, single-head, zero-head, and two-digit states', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto(APP_URL);
   await waitForReadyCanvas(page);
   const initialEmptyPng = await readCanvasDataUrl(page);
 
@@ -186,7 +190,7 @@ test('renders empty, single-head, zero-head, and two-digit states', async ({
 test('preserves rendered board state across viewport resizes', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto(APP_URL);
   await waitForReadyCanvas(page);
   await renderStateOnPage(page, MIDGAME_BOARD_STATE);
 
@@ -196,7 +200,7 @@ test('preserves rendered board state across viewport resizes', async ({
   await waitForCanvasSize(page, resizedWidth);
   const afterResizePng = await readCanvasDataUrl(page);
 
-  await page.goto('/');
+  await page.goto(APP_URL);
   await waitForReadyCanvas(page);
   const emptyResizedPng = await readCanvasDataUrl(page);
   await renderStateOnPage(page, MIDGAME_BOARD_STATE);
@@ -214,11 +218,11 @@ test('ignores malformed board:render payloads without losing state', async ({
   page,
 }) => {
   const pageErrors: Error[] = [];
-  page.on('pageerror', (err) => {
+  page.on(PAGE_ERROR_EVENT, (err) => {
     pageErrors.push(err);
   });
 
-  await page.goto('/');
+  await page.goto(APP_URL);
   await waitForReadyCanvas(page);
   await renderStateOnPage(page, MIDGAME_BOARD_STATE);
   const validPng = await readCanvasDataUrl(page);

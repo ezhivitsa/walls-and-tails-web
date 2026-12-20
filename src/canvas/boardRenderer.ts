@@ -22,7 +22,7 @@ export interface BoardRenderState {
   readonly target: Target | null;
 }
 
-const BOARD_THEME = {
+export const BOARD_THEME = {
   paperGrain: 'rgba(130, 122, 106, 0.06)',
   gridInk: '#7d88be',
   gridInkDeep: '#6874ad',

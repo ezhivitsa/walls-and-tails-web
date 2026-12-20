@@ -3,6 +3,11 @@ import { BoardRenderer, type BoardRenderState } from './canvas/boardRenderer';
 import { SketchPen } from './canvas/sketchPen';
 import { CanvasViewport, type ViewportLayout } from './canvas/viewport';
 import {
+  BOARD_RENDER_EVENT,
+  GAME_CANVAS_ELEMENT_ID,
+  STAGE_ELEMENT_ID,
+} from './constants';
+import {
   TARGET_TYPES,
   WallSide,
   type CellCoord,
@@ -73,8 +78,8 @@ function isBoardRenderState(value: unknown): value is BoardRenderState {
  * observer, and draws the initial board.
  */
 function bootstrap(): void {
-  const stage = document.getElementById('stage');
-  const canvas = document.getElementById('game-canvas');
+  const stage = document.getElementById(STAGE_ELEMENT_ID);
+  const canvas = document.getElementById(GAME_CANVAS_ELEMENT_ID);
 
   if (
     !(stage instanceof HTMLElement) ||
@@ -98,7 +103,7 @@ function bootstrap(): void {
 
   // TODO(#11): remove once the HUD/engine wiring renders GameState directly.
   if (import.meta.env.VITE_ENABLE_TEST_HOOK === 'true') {
-    canvas.addEventListener('board:render', (event) => {
+    canvas.addEventListener(BOARD_RENDER_EVENT, (event) => {
       if (
         !(event instanceof CustomEvent) ||
         !isBoardRenderState(event.detail) ||

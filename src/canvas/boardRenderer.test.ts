@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { TARGET_TYPES, TargetType, WallSide } from '../game/types';
-import { BoardRenderer, type BoardRenderState } from './boardRenderer';
+import {
+  BOARD_THEME,
+  BoardRenderer,
+  type BoardRenderState,
+} from './boardRenderer';
 import { SketchPen } from './sketchPen';
 import {
   LATE_ROUND_BOARD_STATE,
@@ -19,18 +23,20 @@ const TEST_LAYOUT = calculateViewportLayout(
 );
 
 const INTERIOR_GRID_LINES = 10;
-const WALL_INK = '#c93b3b';
-const HEAD_INK = '#232730';
 
 const EXPECTED_GLYPH_COLORS: Readonly<Record<TargetType, readonly string[]>> = {
-  [TargetType.ADD_WALL]: [WALL_INK, WALL_INK],
-  [TargetType.REMOVE_WALL]: [WALL_INK],
-  [TargetType.REMOVE_TAIL_ADD_WALL]: [HEAD_INK, WALL_INK, WALL_INK],
+  [TargetType.ADD_WALL]: [BOARD_THEME.wallInk, BOARD_THEME.wallInk],
+  [TargetType.REMOVE_WALL]: [BOARD_THEME.wallInk],
+  [TargetType.REMOVE_TAIL_ADD_WALL]: [
+    BOARD_THEME.headInk,
+    BOARD_THEME.wallInk,
+    BOARD_THEME.wallInk,
+  ],
   [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: [
-    HEAD_INK,
-    HEAD_INK,
-    WALL_INK,
-    WALL_INK,
+    BOARD_THEME.headInk,
+    BOARD_THEME.headInk,
+    BOARD_THEME.wallInk,
+    BOARD_THEME.wallInk,
   ],
 };
 
