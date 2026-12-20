@@ -2,11 +2,8 @@ import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import {
   ALL_CELLS,
   BOARD_CELL_COUNT,
-  cellKey,
   cellsEqual,
   isBoardConnected,
-  isMoveBlockedByWall,
-  stepCell,
   wallForStep,
 } from './board';
 import {
@@ -23,7 +20,6 @@ import {
   createTestGameState,
 } from './testing/testUtils';
 import {
-  DIRECTIONS,
   GameStatus,
   TargetType,
   WallSide,
@@ -56,24 +52,21 @@ describe('initial game state setup', () => {
     expect(isGameOver(state)).toBe(false);
   });
 
-  it('places initial head across all 36 cells and target off head', () => {
-    const seenHeads = new Set<string>();
-    const randomSpy = spyOn(Math, 'random');
+  describe('places initial head across all 36 cells off target', () => {
+    for (const [index, expectedCell] of ALL_CELLS.entries()) {
+      it(`places head at (${expectedCell.row},${expectedCell.col})`, () => {
+        spyOn(Math, 'random').mockImplementation(
+          createSequenceRng([(index + 0.5) / BOARD_CELL_COUNT, 0.5]),
+        );
 
-    for (let i = 0; i < BOARD_CELL_COUNT; i += 1) {
-      randomSpy.mockImplementation(
-        createSequenceRng([(i + 0.5) / BOARD_CELL_COUNT, 0.5]),
-      );
-      const state = createInitialGameState();
-      const head = getHeadStep(state);
+        const state = createInitialGameState();
+        const head = getHeadStep(state);
 
-      seenHeads.add(cellKey(head.cell));
-      expect(head.number).toBe(2);
-      expect(state.target.type).toBe(TargetType.ADD_WALL);
-      expect(cellsEqual(state.target.cell, head.cell)).toBe(false);
+        expect(head).toEqual({ cell: expectedCell, number: 2 });
+        expect(state.target.type).toBe(TargetType.ADD_WALL);
+        expect(cellsEqual(state.target.cell, expectedCell)).toBe(false);
+      });
     }
-
-    expect(seenHeads).toEqual(new Set(ALL_CELLS.map(cellKey)));
   });
 
   it('maps upper Math.random() boundary to the last cell for head', () => {
@@ -120,6 +113,7 @@ describe('normal steps and move blocking rules', () => {
 
     const activeState = createTestGameState({
       steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
       activeWalls: [interiorWall],
     });
     const zeroState = createTestGameState({
@@ -127,6 +121,7 @@ describe('normal steps and move blocking rules', () => {
         { cell: { row: 0, col: 1 }, number: 1 },
         { cell: { row: 0, col: 0 }, number: 0 },
       ],
+      target: { cell: { row: 5, col: 0 }, type: TargetType.ADD_WALL },
       activeWalls: [wrapWall],
     });
 
@@ -197,15 +192,14 @@ describe('target capture lifecycle and atomic effect ordering', () => {
     expect(canMove(state, 'RIGHT')).toBe(true);
     const next = move(state, 'RIGHT');
 
-    expect(next.status).toBe(GameStatus.PLAYING);
-    expect(next.score).toBe(5);
-    expect(next.round).toBe(6);
-    expect(next.startSteps).toBe(2);
-    expect(next.steps).toEqual([{ cell: { row: 0, col: 0 }, number: 2 }]);
-    expect(next.activeWalls).toEqual([{ row: 0, col: 0, side: WallSide.TOP }]);
-    expect(next.target).toEqual({
-      cell: { row: 0, col: 1 },
-      type: TargetType.ADD_WALL,
+    expect(next).toEqual({
+      status: GameStatus.PLAYING,
+      score: 5,
+      round: 6,
+      startSteps: 2,
+      steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+      target: { cell: { row: 0, col: 1 }, type: TargetType.ADD_WALL },
+      activeWalls: [{ row: 0, col: 0, side: WallSide.TOP }],
     });
   });
 
@@ -256,7 +250,7 @@ describe('target capture lifecycle and atomic effect ordering', () => {
     expect(next.activeWalls).toEqual([FOUR_WALLS[0], FOUR_WALLS[3]]);
   });
 
-  it('applies RemoveTailAddWall with floor 1 and saturated no-op', () => {
+  it('clamps RemoveTailAddWall startSteps at floor 1 and adds a wall', () => {
     spyOn(Math, 'random').mockReturnValue(0);
     const atFloor = createTestGameState({
       startSteps: 1,
@@ -269,32 +263,29 @@ describe('target capture lifecycle and atomic effect ordering', () => {
     });
 
     const nextFloor = move(atFloor, 'RIGHT');
+
     expect(nextFloor.startSteps).toBe(1);
     expect(nextFloor.steps).toEqual([{ cell: { row: 1, col: 2 }, number: 1 }]);
     expect(nextFloor.activeWalls).toHaveLength(1);
     expect(isBoardConnected(nextFloor.activeWalls)).toBe(true);
+  });
 
+  it('applies RemoveTailAddWall without adding a wall when saturated', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
     const saturated = buildSaturatedConnectedWalls();
-    const origin = { row: 1, col: 1 };
-    const openDir = DIRECTIONS.find(
-      (dir) => !isMoveBlockedByWall(saturated, origin, dir),
-    );
-    expect(openDir).toBeDefined();
-    if (!openDir) {
-      return;
-    }
-
+    // (1, 1) -> (2, 1) is an open edge along HAMILTONIAN_CYCLE.
     const saturatedState = createTestGameState({
       startSteps: 3,
-      steps: [{ cell: origin, number: 2 }],
+      steps: [{ cell: { row: 1, col: 1 }, number: 2 }],
       target: {
-        cell: stepCell(origin, openDir),
+        cell: { row: 2, col: 1 },
         type: TargetType.REMOVE_TAIL_ADD_WALL,
       },
       activeWalls: saturated,
     });
 
-    const nextSaturated = move(saturatedState, openDir);
+    const nextSaturated = move(saturatedState, 'DOWN');
+
     expect(nextSaturated.activeWalls).toBe(saturated);
     expect(nextSaturated.startSteps).toBe(2);
     expect(nextSaturated.score).toBe(1);
@@ -338,7 +329,28 @@ describe('target capture lifecycle and atomic effect ordering', () => {
     expect(randomSpy).toHaveBeenCalledTimes(3);
   });
 
-  it('uses deduplicated wall count when rolling next target', () => {
+  it('uses deduplicated wall count when rolling target after ADD_WALL', () => {
+    // Roll 89.8: AddWall at 2 unique walls (weight 90), RemoveWall at raw 3.
+    const randomSpy = spyOn(Math, 'random').mockImplementation(
+      createSequenceRng([0, 0.898, 0]),
+    );
+    const first: WallEdge = { row: 0, col: 0, side: WallSide.TOP };
+    const alias: WallEdge = { row: 6, col: 0, side: WallSide.TOP };
+    const state = createTestGameState({
+      startSteps: 2,
+      steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+      activeWalls: [first, alias],
+    });
+
+    const next = move(state, 'RIGHT');
+
+    expect(next.activeWalls).toHaveLength(3);
+    expect(next.target.type).toBe(TargetType.ADD_WALL);
+    expect(randomSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('removes a single unique aliased wall once on REMOVE_WALL capture', () => {
     const randomSpy = spyOn(Math, 'random').mockReturnValue(0.99);
     const first: WallEdge = { row: 0, col: 0, side: WallSide.TOP };
     const alias: WallEdge = { row: 6, col: 0, side: WallSide.TOP };
@@ -353,7 +365,6 @@ describe('target capture lifecycle and atomic effect ordering', () => {
 
     expect(next.activeWalls).toEqual([]);
     expect(next.target.type).toBe(TargetType.ADD_WALL);
-    // 1 draw to remove the single unique wall + 1 draw to place target.
     expect(randomSpy).toHaveBeenCalledTimes(2);
   });
 });
@@ -379,16 +390,19 @@ describe('0-step NewRound transitions', () => {
     expect(canMove(state, 'LEFT')).toBe(true);
     const next = move(state, 'LEFT');
 
-    expect(next.status).toBe(GameStatus.PLAYING);
-    expect(next.score).toBe(3);
-    expect(next.round).toBe(5);
-    expect(next.startSteps).toBe(3);
-    expect(next.steps).toEqual([{ cell: { row: 2, col: 2 }, number: 3 }]);
-    expect(next.activeWalls).toBe(FOUR_WALLS);
-    expect(next.target).toEqual({
-      cell: { row: 0, col: 0 },
-      type: TargetType.REMOVE_TAIL_ADD_WALL,
+    expect(next).toEqual({
+      status: GameStatus.PLAYING,
+      score: 3,
+      round: 5,
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 3 }],
+      target: {
+        cell: { row: 0, col: 0 },
+        type: TargetType.REMOVE_TAIL_ADD_WALL,
+      },
+      activeWalls: FOUR_WALLS,
     });
+    expect(next.activeWalls).toBe(FOUR_WALLS);
     expect(randomSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -556,7 +570,7 @@ describe('game-over detection and survival edge cases', () => {
     expect(isGameOver(state)).toBe(true);
   });
 
-  it('evaluates Game Over immediately after a round transition', () => {
+  it('evaluates Game Over immediately after a 0-step round transition', () => {
     spyOn(Math, 'random').mockImplementation(createSequenceRng([0, 0]));
     const landing = { row: 0, col: 1 };
     const state = createTestGameState({
@@ -570,19 +584,58 @@ describe('game-over detection and survival edge cases', () => {
       ],
     });
 
-    // Next round has startSteps = 3 and spawns target at index 0 -> (0, 0),
-    // which is the only non-wall neighbor of (0, 1) and is unseizable at 3.
+    // Deliberately exceeds MAX_WALLS_PER_CELL (3 walls on (0, 1)); with <= 2
+    // walls a fresh round can never be trapped, so this exercises the defensive
+    // check. Next round has startSteps = 3 and spawns the unseizable target at
+    // (0, 0), the only non-wall neighbor.
     const next = move(state, 'RIGHT');
 
     expect(next.target.cell).toEqual({ row: 0, col: 0 });
     expect(next.startSteps).toBe(3);
     expect(next.status).toBe(GameStatus.GAME_OVER);
   });
+
+  it('evaluates Game Over after capture with wall removal first', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const landing = { row: 0, col: 1 };
+    // Deliberately exceeds MAX_WALLS_PER_CELL to exercise defensive capture
+    // Game Over evaluation and wall-before-Game-Over ordering.
+    const threeWalls = [
+      wallForStep(landing, 'UP'),
+      wallForStep(landing, 'DOWN'),
+      wallForStep(landing, 'RIGHT'),
+    ];
+    const addCapture = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+      target: { cell: landing, type: TargetType.ADD_WALL },
+      activeWalls: threeWalls,
+    });
+    const removeCapture = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+      target: { cell: landing, type: TargetType.REMOVE_WALL },
+      activeWalls: threeWalls,
+    });
+
+    const afterAdd = move(addCapture, 'RIGHT');
+    const afterRemove = move(removeCapture, 'RIGHT');
+
+    expect(afterAdd.target.cell).toEqual({ row: 0, col: 0 });
+    expect(afterAdd.status).toBe(GameStatus.GAME_OVER);
+    expect(afterRemove.target.cell).toEqual({ row: 0, col: 0 });
+    expect(afterRemove.activeWalls).toEqual(threeWalls.slice(1));
+    expect(afterRemove.status).toBe(GameStatus.PLAYING);
+  });
 });
 
 describe('state invariant validation', () => {
   it('throws RangeError on empty steps or invalid head', () => {
     const emptySteps: GameState = createTestGameState({ steps: [] });
+    const emptyGameOver: GameState = createTestGameState({
+      status: GameStatus.GAME_OVER,
+      steps: [],
+    });
     const negativeNumber: GameState = createTestGameState({
       steps: [{ cell: { row: 0, col: 0 }, number: -1 }],
     });
@@ -597,14 +650,24 @@ describe('state invariant validation', () => {
     expect(() => getHeadStep(negativeNumber)).toThrow(RangeError);
     expect(() => getHeadStep(fractionalNumber)).toThrow(RangeError);
     expect(() => getHeadStep(invalidCell)).toThrow(RangeError);
+    expect(() => canMove(emptyGameOver, 'RIGHT')).toThrow(RangeError);
+    expect(() => move(emptyGameOver, 'RIGHT')).toThrow(RangeError);
+    expect(() => isGameOver(emptyGameOver)).toThrow(RangeError);
   });
 
-  it('rejects invalid round counters before calling Math.random()', () => {
+  it('rejects unknown runtime GameStatus values with RangeError', () => {
     const randomSpy = spyOn(Math, 'random');
-    const badScore = createTestGameState({
-      score: -1,
-      steps: [{ cell: { row: 2, col: 2 }, number: 0 }],
-    });
+    const unknownStatus = 'paused' as unknown as GameStatus;
+    const badStatus = createTestGameState({ status: unknownStatus });
+
+    expect(() => canMove(badStatus, 'RIGHT')).toThrow(RangeError);
+    expect(() => move(badStatus, 'RIGHT')).toThrow(RangeError);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid and non-integer counters without Math.random()', () => {
+    const randomSpy = spyOn(Math, 'random');
+    const badNormalStep = createTestGameState({ score: -1 });
     const badRound = createTestGameState({
       round: 0,
       steps: [{ cell: { row: 2, col: 2 }, number: 0 }],
@@ -614,10 +677,25 @@ describe('state invariant validation', () => {
       steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
       target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
     });
+    const nanScore = createTestGameState({
+      score: Number.NaN,
+      steps: [{ cell: { row: 2, col: 2 }, number: 0 }],
+    });
+    const infiniteRound = createTestGameState({
+      round: Number.POSITIVE_INFINITY,
+      steps: [{ cell: { row: 2, col: 2 }, number: 0 }],
+    });
+    const fractionalStartSteps = createTestGameState({
+      startSteps: 1.5,
+      steps: [{ cell: { row: 2, col: 2 }, number: 0 }],
+    });
 
-    expect(() => move(badScore, 'RIGHT')).toThrow(RangeError);
+    expect(() => move(badNormalStep, 'RIGHT')).toThrow(RangeError);
     expect(() => move(badRound, 'RIGHT')).toThrow(RangeError);
     expect(() => move(badStartSteps, 'RIGHT')).toThrow(RangeError);
+    expect(() => move(nanScore, 'RIGHT')).toThrow(RangeError);
+    expect(() => move(infiniteRound, 'RIGHT')).toThrow(RangeError);
+    expect(() => move(fractionalStartSteps, 'RIGHT')).toThrow(RangeError);
     expect(randomSpy).not.toHaveBeenCalled();
   });
 });

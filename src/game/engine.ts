@@ -45,29 +45,39 @@ function countUniqueWalls(walls: readonly WallEdge[]): number {
   return new Set(walls.map(wallKey)).size;
 }
 
-/** Reports whether any step in the current round occupies target cell. */
-function hasStepAt(steps: readonly TailStep[], target: CellCoord): boolean {
-  return steps.some((step) => cellsEqual(step.cell, target));
+/** Reports whether any step in the current round occupies the given cell. */
+function hasStepAt(steps: readonly TailStep[], cell: CellCoord): boolean {
+  return steps.some((step) => cellsEqual(step.cell, cell));
+}
+
+/** Validates GameStatus exhaustively and reports whether play is active. */
+function isPlayingStatus(status: GameStatus): boolean {
+  switch (status) {
+    case GameStatus.PLAYING:
+      return true;
+    case GameStatus.GAME_OVER:
+      return false;
+    default: {
+      const unexpected: never = status;
+      throw new RangeError(`Unexpected game status: ${String(unexpected)}`);
+    }
+  }
 }
 
 /** Validates integer invariants for score, round, and startSteps. */
 function assertValidRoundCounters(state: GameState): void {
-  if (!Number.isInteger(state.score) || state.score < INITIAL_SCORE) {
+  const { score, round, startSteps } = state;
+  if (!Number.isInteger(score) || score < INITIAL_SCORE) {
+    throw new RangeError(`Expected non-negative integer score, got ${score}`);
+  }
+  if (!Number.isInteger(round) || round < INITIAL_ROUND) {
     throw new RangeError(
-      `Expected non-negative integer score, got ${state.score}`,
+      `Expected integer round >= ${INITIAL_ROUND}, got ${round}`,
     );
   }
-  if (!Number.isInteger(state.round) || state.round < INITIAL_ROUND) {
+  if (!Number.isInteger(startSteps) || startSteps < MIN_START_STEPS) {
     throw new RangeError(
-      `Expected integer round >= ${INITIAL_ROUND}, got ${state.round}`,
-    );
-  }
-  if (
-    !Number.isInteger(state.startSteps) ||
-    state.startSteps < MIN_START_STEPS
-  ) {
-    throw new RangeError(
-      `Expected startSteps >= ${MIN_START_STEPS}, got ${state.startSteps}`,
+      `Expected integer startSteps >= ${MIN_START_STEPS}, got ${startSteps}`,
     );
   }
 }
@@ -107,7 +117,6 @@ function applyZeroStepNewRound(
   state: GameState,
   nextCell: CellCoord,
 ): GameState {
-  assertValidRoundCounters(state);
   const nextStartSteps = state.startSteps + 1;
   const nextTarget = spawnTarget({
     headCell: nextCell,
@@ -127,7 +136,6 @@ function applyZeroStepNewRound(
 
 /** Executes an atomic target capture: walls and startSteps before next roll. */
 function applyTargetCapture(state: GameState, nextCell: CellCoord): GameState {
-  assertValidRoundCounters(state);
   const effect = applyTargetEffect(
     { walls: state.activeWalls, startSteps: state.startSteps },
     state.target.type,
@@ -201,16 +209,19 @@ export function createInitialGameState(): GameState {
 
 /** Reports whether the player can legally move in direction right now. */
 export function canMove(state: GameState, direction: Direction): boolean {
-  if (state.status !== GameStatus.PLAYING) {
+  const head = getHeadStep(state);
+  if (!isPlayingStatus(state.status)) {
     return false;
   }
-  const head = getHeadStep(state);
   return !isDirectionBlocked(state, head, direction);
 }
 
 /**
  * Reports whether the active head (when number >= 1) has zero legal moves
  * across all four orthogonal torus neighbors; always false at number 0.
+ * Ignores state.status; callers restoring a persisted GameState without
+ * status must derive it via this helper because move() does not update
+ * status on blocked moves.
  */
 export function isGameOver(state: GameState): boolean {
   const head = getHeadStep(state);
@@ -228,11 +239,12 @@ export function isGameOver(state: GameState): boolean {
  * Returns the original state reference unchanged if the move is ignored.
  */
 export function move(state: GameState, direction: Direction): GameState {
-  if (state.status !== GameStatus.PLAYING) {
+  const head = getHeadStep(state);
+  if (!isPlayingStatus(state.status)) {
     return state;
   }
-  const head = getHeadStep(state);
-  if (isMoveBlockedByWall(state.activeWalls, head.cell, direction)) {
+  assertValidRoundCounters(state);
+  if (isDirectionBlocked(state, head, direction)) {
     return state;
   }
 
@@ -240,13 +252,9 @@ export function move(state: GameState, direction: Direction): GameState {
   if (head.number === 0) {
     return applyZeroStepNewRound(state, nextCell);
   }
-  if (hasStepAt(state.steps, nextCell)) {
-    return state;
-  }
+  // isDirectionBlocked already rejected tail cells and unseizable targets.
   if (cellsEqual(nextCell, state.target.cell)) {
-    return head.number <= MAX_SEIZABLE_STEP
-      ? applyTargetCapture(state, nextCell)
-      : state;
+    return applyTargetCapture(state, nextCell);
   }
   return applyNormalStep(state, head, nextCell);
 }

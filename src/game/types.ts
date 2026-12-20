@@ -53,6 +53,10 @@ export interface TailStep {
 
 /** Immutable snapshot of a Walls and Tails game session. */
 export interface GameState {
+  /**
+   * Active/terminal status; callers restoring a persisted snapshot without
+   * status must derive it via isGameOver().
+   */
   readonly status: GameStatus;
   readonly score: number;
   readonly round: number;
