@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { ALL_WALLS, isWrapWall, wallKey } from '../game/board';
 import {
+  FIELD_COLS,
+  FIELD_ROWS,
+  isWrapWall,
   TARGET_TYPES,
   TargetType,
+  wallKey,
   WallSide,
   type WallEdge,
-} from '../game/types';
+} from '../game';
 import {
   buildTargetCircle,
   buildTargetGlyphStrokes,
@@ -27,6 +30,17 @@ const TEST_LAYOUT = calculateViewportLayout(
 );
 
 const GLYPH_CONTAINMENT_INSET_RATIO = 0.85;
+
+const ALL_CANONICAL_WALLS: readonly WallEdge[] = Array.from(
+  { length: FIELD_ROWS * FIELD_COLS },
+  (_, idx) => ({
+    row: Math.floor(idx / FIELD_COLS),
+    col: idx % FIELD_COLS,
+  }),
+).flatMap(({ row, col }) => [
+  { row, col, side: WallSide.TOP },
+  { row, col, side: WallSide.RIGHT },
+]);
 
 describe('buildWallSegments', () => {
   it('returns one horizontal segment for an interior TOP wall', () => {
@@ -94,10 +108,12 @@ describe('buildWallSegments', () => {
   });
 
   it('splits all 72 walls into 12 wrap and 60 interior edges', () => {
-    const wrapCounts = ALL_WALLS.filter(isWrapWall).map(
+    const wrapWalls = ALL_CANONICAL_WALLS.filter(isWrapWall);
+    const interiorWalls = ALL_CANONICAL_WALLS.filter((w) => !isWrapWall(w));
+    const wrapCounts = wrapWalls.map(
       (wall) => buildWallSegments(TEST_LAYOUT, wall).length,
     );
-    const interiorCounts = ALL_WALLS.filter((wall) => !isWrapWall(wall)).map(
+    const interiorCounts = interiorWalls.map(
       (wall) => buildWallSegments(TEST_LAYOUT, wall).length,
     );
 
@@ -105,7 +121,7 @@ describe('buildWallSegments', () => {
     expect(interiorCounts).toEqual(Array.from({ length: 60 }, () => 1));
   });
 
-  for (const wall of ALL_WALLS) {
+  for (const wall of ALL_CANONICAL_WALLS) {
     const expectedCount = isWrapWall(wall) ? 2 : 1;
     it(`produces ${expectedCount} segment(s) for ${wallKey(wall)}`, () => {
       expect(buildWallSegments(TEST_LAYOUT, wall)).toHaveLength(expectedCount);

@@ -1,58 +1,40 @@
 /**
- * Pure 6x6 torus board topology and undirected wall graph logic.
+ * Pure 72-edge undirected wall graph, placement constraints, and random wall
+ * add/remove operations on the 6x6 torus.
  *
- * The board wraps around on both axes, producing 36 cells (`0..35`) and 72
- * canonical undirected wall edges (`0..71`, stored as TOP or RIGHT per cell).
- * Wall placement enforces two invariants so no board becomes unwinnable:
+ * Each cell owns two canonical edges (`TOP` and `RIGHT`), yielding 72 unique
+ * undirected edges (`0..71`). Wall placement enforces two invariants so no
+ * board becomes unwinnable:
  * 1. Every cell touches at most `MAX_WALLS_PER_CELL` (2) active walls.
  * 2. All 36 cells stay reachable in a single connected component (verified via
  *    iterative DFS over the remaining open edges).
  */
-import { FIELD_COLS, FIELD_ROWS } from '../constants';
+import {
+  ALL_CELLS,
+  BOARD_CELL_COUNT,
+  cellIndex,
+  normalizeCoord,
+  stepCell,
+} from './grid';
 import {
   DIRECTIONS,
+  FIELD_COLS,
   WallSide,
   type CellCoord,
   type Direction,
   type WallEdge,
 } from './types';
 
-export const BOARD_CELL_COUNT = FIELD_ROWS * FIELD_COLS;
 /** Each of the 36 torus cells owns two canonical edges (TOP and RIGHT). */
 export const TOTAL_WALL_COUNT = BOARD_CELL_COUNT * 2;
 /** Degree cap per cell so every cell always keeps at least two open sides. */
 export const MAX_WALLS_PER_CELL = 2;
-
-const DIRECTION_DELTAS: Record<Direction, CellCoord> = {
-  UP: { row: -1, col: 0 },
-  DOWN: { row: 1, col: 0 },
-  LEFT: { row: 0, col: -1 },
-  RIGHT: { row: 0, col: 1 },
-};
-
-const OPPOSITE_DIRECTION: Record<Direction, Direction> = {
-  UP: 'DOWN',
-  DOWN: 'UP',
-  LEFT: 'RIGHT',
-  RIGHT: 'LEFT',
-};
 
 interface DfsTraversal {
   readonly blocked: Uint8Array;
   readonly extraBlockedIdx: number;
   readonly visited: Uint8Array;
   readonly stack: number[];
-}
-
-/** Generates all 36 cells of the 6x6 board in row-major order. */
-function buildAllCells(): readonly CellCoord[] {
-  const cells: CellCoord[] = [];
-  for (let row = 0; row < FIELD_ROWS; row += 1) {
-    for (let col = 0; col < FIELD_COLS; col += 1) {
-      cells.push({ row, col });
-    }
-  }
-  return cells;
 }
 
 /** Generates all 72 canonical undirected wall edges on the 6x6 torus. */
@@ -65,68 +47,12 @@ function buildAllWalls(cells: readonly CellCoord[]): readonly WallEdge[] {
   return walls;
 }
 
-export const ALL_CELLS: readonly CellCoord[] = buildAllCells();
 export const ALL_WALLS: readonly WallEdge[] = buildAllWalls(ALL_CELLS);
-
-/** Wraps an integer coordinate index into the half-open range [0, size). */
-function wrapIndex(value: number, size: number): number {
-  if (!Number.isInteger(value)) {
-    throw new RangeError(`Expected integer grid index, got ${value}`);
-  }
-  // Double-modulo converts negative JS remainders (e.g. -1 % 6 === -1) into 5.
-  return ((value % size) + size) % size;
-}
-
-/** Wraps a cell coordinate onto the canonical 6x6 torus [0..5] x [0..5]. */
-export function normalizeCoord(cell: CellCoord): CellCoord {
-  return {
-    row: wrapIndex(cell.row, FIELD_ROWS),
-    col: wrapIndex(cell.col, FIELD_COLS),
-  };
-}
-
-/** Computes a flat 0..35 row-major index for a torus cell coordinate. */
-function cellIndex(cell: CellCoord): number {
-  const { row, col } = normalizeCoord(cell);
-  return row * FIELD_COLS + col;
-}
 
 /** Computes a flat 0..71 index for a canonical undirected wall edge. */
 function wallIndex(wall: WallEdge): number {
   // Packs TOP at even indices and RIGHT at odd indices for Uint8Array lookup.
   return cellIndex(wall) * 2 + (wall.side === WallSide.TOP ? 0 : 1);
-}
-
-/** Returns a stable string key for a normalized board cell coordinate. */
-export function cellKey(cell: CellCoord): string {
-  const { row, col } = normalizeCoord(cell);
-  return `${row},${col}`;
-}
-
-/** Checks whether two cell coordinates refer to the same torus cell. */
-export function cellsEqual(a: CellCoord, b: CellCoord): boolean {
-  const normA = normalizeCoord(a);
-  const normB = normalizeCoord(b);
-  return normA.row === normB.row && normA.col === normB.col;
-}
-
-/** Returns the cardinal direction opposite to the provided direction. */
-export function oppositeDirection(direction: Direction): Direction {
-  return OPPOSITE_DIRECTION[direction];
-}
-
-/** Moves one cell from the given coordinate in a cardinal torus direction. */
-export function stepCell(cell: CellCoord, direction: Direction): CellCoord {
-  const delta = DIRECTION_DELTAS[direction];
-  return {
-    row: wrapIndex(cell.row + delta.row, FIELD_ROWS),
-    col: wrapIndex(cell.col + delta.col, FIELD_COLS),
-  };
-}
-
-/** Returns the four orthogonally adjacent torus neighbors of a cell. */
-export function getNeighbors(cell: CellCoord): readonly CellCoord[] {
-  return DIRECTIONS.map((direction) => stepCell(cell, direction));
 }
 
 /** Returns a stable string key for a canonical undirected wall edge. */
@@ -161,22 +87,6 @@ export function wallForStep(cell: CellCoord, direction: Direction): WallEdge {
       throw new RangeError(`Unexpected direction: ${String(unexpected)}`);
     }
   }
-}
-
-/**
- * Returns the canonical WallEdge between two orthogonally torus-adjacent
- * cells, or null if the cells are not adjacent.
- */
-export function wallBetweenCells(
-  from: CellCoord,
-  to: CellCoord,
-): WallEdge | null {
-  for (const direction of DIRECTIONS) {
-    if (cellsEqual(stepCell(from, direction), to)) {
-      return wallForStep(from, direction);
-    }
-  }
-  return null;
 }
 
 /** Returns the two torus-adjacent cells separated by a canonical wall edge. */
@@ -334,14 +244,6 @@ export function isMoveBlockedByWall(
   direction: Direction,
 ): boolean {
   return hasWall(walls, wallForStep(from, direction));
-}
-
-/** Counts distinct active walls currently touching the given board cell. */
-export function countIncidentWalls(
-  walls: readonly WallEdge[],
-  cell: CellCoord,
-): number {
-  return countCellWallsInMask(buildBlockedMask(walls), cell);
 }
 
 /** Reports whether all 36 torus cells remain connected without crossing walls. */

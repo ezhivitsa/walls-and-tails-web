@@ -1,1 +1,93 @@
-# walls-and-tails-web
+# Walls and Tails
+
+Hand-drawn 6x6 torus puzzle game in TypeScript, Vite, Bun, and HTML5 Canvas.
+
+## Game Rules
+
+- **6x6 torus board:** Stepping past any outer edge wraps around to the opposite
+  side of the grid (36 cells, 72 undirected edges).
+- **Countdown trail:** Each round starts with a single active head numbered
+  `startSteps` (initially `2`). Every move onto an open cell appends a new head
+  numbered `head.number - 1`; previous circles remain as blocking tail cells for
+  the rest of the round.
+- **Target capture:** You can only step onto the green target when the active
+  head shows `1` or `2`. Capturing increments `score` and `round`, clears the
+  trail, applies the target's wall/`startSteps` mutation, and spawns a new target
+  on one of the 35 non-head cells.
+- **0-step reset:** Moving from a `0` head is never blocked by your tail or the
+  target (only by walls). It clears the trail, increments `round` and
+  `startSteps` by `1` without scoring, and re-rolls the target.
+- **Wall invariants:** Every cell touches at most 2 walls (so step `0` always
+  has at least 2 open sides), and all 36 cells remain connected in a single
+  component.
+- **Game Over:** Occurs when `head.number >= 1` and all 4 orthogonal directions
+  are blocked by walls, your current tail, or an unseizable target (`>= 3`).
+
+### Target Pickups
+
+| Target (`TargetType`)  | Visual Glyph    | Wall Change | `startSteps` Change |
+| ---------------------- | --------------- | ----------- | ------------------- |
+| `AddWall`              | Red `+`         | `+1`        | `0`                 |
+| `RemoveWall`           | Red `-`         | `-1`        | `0`                 |
+| `AddTailRemoveTwoWall` | Black `+`, `--` | `-2`        | `+1`                |
+| `RemoveTailAddWall`    | Black `-`, `+`  | `+1`        | `-1` (min `1`)      |
+
+### Canonical Wall Edges
+
+Every edge between two adjacent cells is stored once as either `TOP` or `RIGHT`
+to prevent duplicate or asymmetric wall state:
+
+```text
+           TOP of (r, c)
+       +-------------------+
+       |                   |
+RIGHT  |                   |  RIGHT of (r, c)
+of     |      (r, c)       |
+(r,c-1)|                   |
+       +-------------------+
+          TOP of (r+1, c)
+```
+
+The 12 outer wrap edges (`row === 0` with `TOP`, `col === 5` with `RIGHT`) are
+drawn on both opposite borders of the canvas so wrap-around barriers stay
+visible from either side.
+
+## Domain Glossary
+
+| Term           | Meaning                                                             |
+| -------------- | ------------------------------------------------------------------- |
+| `startSteps`   | Round starting countdown budget (legacy enum names call this Tail). |
+| `steps` / head | Ordered circles placed in the current round; last entry is head.    |
+| `WallEdge`     | Canonical undirected wall `{ row, col, side }` (`TOP` or `RIGHT`).  |
+| 0-step reset   | Moving from head `0` to clear the trail, add `+1` step, no score.   |
+
+## Codebase Map
+
+| Path                           | Responsibility                                                    |
+| ------------------------------ | ----------------------------------------------------------------- |
+| `src/game/index.ts`            | Narrow public API imported by renderer and E2E layers.            |
+| `src/game/types.ts`            | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).  |
+| `src/game/grid.ts`             | 6x6 torus coordinate normalization and cardinal cell stepping.    |
+| `src/game/walls.ts`            | 72-edge wall graph, degree-2 cap, DFS connectivity, add/remove.   |
+| `src/game/targets.ts`          | Target effects, `[2, 25, 50]` probability curve, and spawning.    |
+| `src/game/engine.ts`           | Turn resolution (`move`, `canMove`, `isGameOver`, initial state). |
+| `src/canvas/viewport.ts`       | Responsive square 6x6 layout math and HiDPI `ResizeObserver`.     |
+| `src/canvas/strokeGeometry.ts` | Deterministic multi-pass hand-drawn line and circle geometry.     |
+| `src/canvas/sketchPen.ts`      | Canvas2D variable-width ink ribbon filler and text primitives.    |
+| `src/canvas/boardGeometry.ts`  | Pure wall segment mirroring, target glyphs, and entity seeds.     |
+| `src/canvas/boardRenderer.ts`  | Full-board z-order rendering (`paper -> grid -> walls -> ...`).   |
+| `src/main.ts`                  | Browser bootstrap wiring `#stage`, `#game-canvas`, and E2E hook.  |
+| `e2e/`                         | Playwright visual regression and behavior tests across viewports. |
+
+## Development Commands
+
+```bash
+bun install                 # Install dependencies
+bun run dev                 # Start local Vite dev server
+bun test src                # Run unit tests
+bun run typecheck           # Run TypeScript compiler check
+bun run lint                # Run ESLint
+bun run lint:css            # Run Stylelint
+bun run format:check        # Check Prettier formatting
+bun run test:screenshots    # Run Playwright screenshot & E2E tests
+```

@@ -7,7 +7,7 @@ import {
   OPENING_BOARD_STATE,
   WRAP_CORNER_BOARD_STATE,
 } from '../src/canvas/testing/testData';
-import { TARGET_TYPES, WallSide } from '../src/game/types';
+import { TARGET_TYPES, WallSide } from '../src/game';
 import {
   dispatchRawBoardEvent,
   getCellClipRect,

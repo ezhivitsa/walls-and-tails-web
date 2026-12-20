@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { TARGET_TYPES, TargetType, WallSide } from '../game/types';
+import { TARGET_TYPES, TargetType, WallSide } from '../game';
 import {
   BOARD_THEME,
   BoardRenderer,
