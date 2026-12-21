@@ -5,12 +5,8 @@
  * 5 horizontal interior lines with varied border overhangs).
  */
 import { FIELD_COLS, FIELD_ROWS } from '../../../game';
-import type { SketchPen } from '../../sketch/sketchPen';
-import {
-  clamp,
-  createSeededRandom,
-  type RandomFn,
-} from '../../sketch/strokeNoise';
+import type { SketchPen } from '../../sketch/pen';
+import { clamp, createSeededRandom, type RandomFn } from '../../sketch/noise';
 import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
 import type { ViewportLayout } from '../../viewport';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { clamp, createSeededRandom } from '../../sketch/strokeNoise';
+import { clamp, createSeededRandom } from '../../sketch/noise';
 import {
   createTestLayout,
   DrawCallKind,

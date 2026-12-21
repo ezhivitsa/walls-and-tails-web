@@ -19,6 +19,11 @@ const ENTITY_DEEP_PATTERN = {
   message: 'Import entity renderers through their entities/<name> barrel.',
 };
 
+const SKETCH_DEEP_PATTERN = {
+  regex: '^\\.{1,2}(?:/\\.\\.)*/sketch/[^/]+/',
+  message: 'Import sketch modules through their sketch/<name> barrel.',
+};
+
 const DEV_PATTERN = {
   regex: '^\\.{1,2}(?:/\\.\\.)*/dev(?:/|$)',
   message: 'Only src/main.ts and E2E helpers may import src/dev.',
@@ -56,6 +61,7 @@ const GAME_TEST_PATTERN = {
 const RENDERER_PROD_PATTERNS = [
   GAME_DEEP_PATTERN,
   ENTITY_DEEP_PATTERN,
+  SKETCH_DEEP_PATTERN,
   DEV_PATTERN,
   UPPER_LAYERS_PATTERN,
   TESTING_PATTERN,
@@ -119,9 +125,15 @@ export default defineConfig([
         {
           patterns: [
             {
-              regex: '^(?:\\./)*\\.\\.(?:/|$)',
+              regex:
+                '^(?!\\.\\./(?:noise|line|circle|pen)$)(?:\\./)*\\.\\.(?:/|$)',
               message:
                 'src/renderer/sketch must stay generic and self-contained.',
+            },
+            {
+              regex: '^\\./(?:noise|line|circle|pen)/',
+              message:
+                'Import sketch modules through their sketch/<name> barrel.',
             },
           ],
         },
@@ -137,9 +149,11 @@ export default defineConfig([
         {
           patterns: [
             {
-              regex: '^(?!\\.\\./testing/testUtils$)(?:\\./)*\\.\\.(?:/|$)',
+              regex:
+                '^(?!\\.\\./(?:noise|line|circle|pen)$|' +
+                '\\.\\./\\.\\./testing/testUtils$)(?:\\./)*\\.\\.(?:/|$)',
               message:
-                'Sketch tests may only import sketch or ../testing/testUtils.',
+                'Sketch tests may only import sketch or testing/testUtils.',
             },
           ],
         },
@@ -198,7 +212,12 @@ export default defineConfig([
       'no-restricted-imports': [
         'error',
         {
-          patterns: [GAME_DEEP_PATTERN, DEV_PATTERN, UPPER_LAYERS_PATTERN],
+          patterns: [
+            GAME_DEEP_PATTERN,
+            SKETCH_DEEP_PATTERN,
+            DEV_PATTERN,
+            UPPER_LAYERS_PATTERN,
+          ],
         },
       ],
     },

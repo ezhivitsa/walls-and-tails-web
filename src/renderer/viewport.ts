@@ -6,7 +6,7 @@
  * container/window resizes without owning any drawing logic.
  */
 import { FIELD_COLS } from '../game';
-import { clamp } from './sketch/strokeNoise';
+import { clamp } from './sketch/noise';
 
 /** Upper bound on canvas backing-store pixel ratio to cap GPU/fill cost. */
 export const MAX_DEVICE_PIXEL_RATIO = 3;

@@ -11,13 +11,13 @@ import {
   type CellCoord,
   type Target,
 } from '../../../game';
-import type { SketchPen } from '../../sketch/sketchPen';
+import type { SketchPen } from '../../sketch/pen';
 import {
   clamp,
   type Circle,
   type Point,
   type Segment,
-} from '../../sketch/strokeNoise';
+} from '../../sketch/noise';
 import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
 import {
   cellToCanvas,

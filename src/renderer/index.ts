@@ -6,7 +6,7 @@
  * `CanvasViewport`, or per-entity renderers directly.
  */
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
-import { SketchPen } from './sketch/sketchPen';
+import { SketchPen } from './sketch/pen';
 import { CanvasViewport, type ViewportLayout } from './viewport';
 
 export type { BoardRenderState } from './boardRenderer';

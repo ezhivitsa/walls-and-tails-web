@@ -6,8 +6,8 @@
  * `SketchStroke` centerlines into left/right ribbon contours and fills them
  * with smooth quadratic curves to achieve a real pen-on-paper ink texture.
  */
-import { buildHandDrawnCircle } from './handDrawnCircle';
-import { buildHandDrawnLine } from './handDrawnLine';
+import { buildHandDrawnCircle } from '../circle';
+import { buildHandDrawnLine } from '../line';
 import {
   createSeededRandom,
   type Circle,
@@ -16,7 +16,7 @@ import {
   type SketchPoint,
   type SketchStroke,
   type SketchStrokeOptions,
-} from './strokeNoise';
+} from '../noise';
 
 export interface FrameBounds {
   readonly dpr: number;

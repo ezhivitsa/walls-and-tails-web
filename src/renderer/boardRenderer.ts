@@ -12,7 +12,7 @@ import { drawPaperAndGrid } from './entities/grid';
 import { drawTail } from './entities/tail';
 import { drawTarget } from './entities/target';
 import { drawWalls } from './entities/wall';
-import type { SketchPen } from './sketch/sketchPen';
+import type { SketchPen } from './sketch/pen';
 import type { ViewportLayout } from './viewport';
 
 /** Subset of game state required to render board entities onto the canvas. */

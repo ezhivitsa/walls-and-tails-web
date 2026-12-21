@@ -6,8 +6,8 @@
  * deterministic tail seeds, and `drawTail()`.
  */
 import { normalizeCoord, type CellCoord, type TailStep } from '../../../game';
-import type { SketchPen } from '../../sketch/sketchPen';
-import { clamp } from '../../sketch/strokeNoise';
+import type { SketchPen } from '../../sketch/pen';
+import { clamp } from '../../sketch/noise';
 import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
 import { cellToCanvas, type ViewportLayout } from '../../viewport';
 

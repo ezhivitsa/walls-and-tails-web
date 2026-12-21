@@ -3,12 +3,8 @@ import {
   type FrameBounds,
   type PaperGrainOptions,
   type SketchTextOptions,
-} from '../sketch/sketchPen';
-import type {
-  Circle,
-  Segment,
-  SketchStrokeOptions,
-} from '../sketch/strokeNoise';
+} from '../sketch/pen';
+import type { Circle, Segment, SketchStrokeOptions } from '../sketch/noise';
 import { calculateViewportLayout, type ViewportLayout } from '../viewport';
 
 export enum DrawCallKind {

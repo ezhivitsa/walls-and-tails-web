@@ -1,0 +1,21 @@
+/** Public entry point for procedural stroke noise, PRNG, and ink helpers. */
+export {
+  clamp,
+  createSeededRandom,
+  DEFAULT_INK_RECIPE,
+  endpointTaper,
+  randomInRange,
+  samplePassNoiseProfile,
+  sampleSmoothNoise,
+  type Circle,
+  type NumericRange,
+  type PassNoiseProfile,
+  type Point,
+  type RandomFn,
+  type Segment,
+  type SketchPoint,
+  type SketchStroke,
+  type SketchStrokeOptions,
+  type StrokeBuildContext,
+  type StrokePassConfig,
+} from './strokeNoise';

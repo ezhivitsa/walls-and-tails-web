@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { TargetType } from '../game';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
-import { SketchPen } from './sketch/sketchPen';
+import { SketchPen } from './sketch/pen';
 import {
   LATE_ROUND_BOARD_STATE,
   MIDGAME_BOARD_STATE,

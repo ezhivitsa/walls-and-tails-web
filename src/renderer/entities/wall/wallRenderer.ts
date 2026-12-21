@@ -12,8 +12,8 @@ import {
   WallSide,
   type WallEdge,
 } from '../../../game';
-import type { SketchPen } from '../../sketch/sketchPen';
-import { clamp, type Segment } from '../../sketch/strokeNoise';
+import type { SketchPen } from '../../sketch/pen';
+import { clamp, type Segment } from '../../sketch/noise';
 import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
 import type { ViewportLayout } from '../../viewport';
 

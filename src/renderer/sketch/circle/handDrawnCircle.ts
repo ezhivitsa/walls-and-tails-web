@@ -18,7 +18,7 @@ import {
   type SketchStrokeOptions,
   type StrokeBuildContext,
   type StrokePassConfig,
-} from './strokeNoise';
+} from '../noise';
 
 /**
  * Builds a single crooked, variable-width pen stroke along an angular span of

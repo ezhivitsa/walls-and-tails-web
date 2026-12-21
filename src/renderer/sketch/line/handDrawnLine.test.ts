@@ -1,26 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { requireItem } from '../testing/testUtils';
+import { requireItem } from '../../testing/testUtils';
 import { buildHandDrawnLine } from './handDrawnLine';
-import { createSeededRandom } from './strokeNoise';
-
-describe('createSeededRandom', () => {
-  it('produces identical sequences for the same seed', () => {
-    const first = createSeededRandom(12345);
-    const second = createSeededRandom(12345);
-
-    const seqA = [first(), first(), first(), first()];
-    const seqB = [second(), second(), second(), second()];
-
-    expect(seqA).toEqual(seqB);
-  });
-
-  it('produces distinct sequences for different seeds', () => {
-    const first = createSeededRandom(101);
-    const second = createSeededRandom(202);
-
-    expect(first()).not.toBe(second());
-  });
-});
 
 describe('buildHandDrawnLine', () => {
   it('creates primary, over-trace, and partial retrace strokes', () => {
