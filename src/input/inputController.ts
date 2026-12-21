@@ -100,10 +100,7 @@ class DomInputController implements InputController {
       this.onPointerCancel,
     );
     this.windowTarget.addEventListener(InputEventType.BLUR, this.onWindowBlur);
-    this.windowTarget.addEventListener(
-      InputEventType.KEY_DOWN,
-      this.onKeyDown,
-    );
+    this.windowTarget.addEventListener(InputEventType.KEY_DOWN, this.onKeyDown);
     this.attached = true;
   }
 
