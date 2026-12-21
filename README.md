@@ -83,6 +83,11 @@ visible from either side.
 | `src/renderer/sketch/line/`     | Multi-pass crooked line stroke generator.                               |
 | `src/renderer/sketch/circle/`   | Multi-pass wobbly circle stroke generator.                              |
 | `src/renderer/sketch/pen/`      | Canvas2D variable-width ribbon filler, tint fill, and text.             |
+| `src/input/index.ts`            | Public `createInputController` facade and `InputScreen` enum.           |
+| `src/input/types.ts`            | Input screen/event enums and narrow pointer/keyboard interfaces.        |
+| `src/input/inputController.ts`  | DOM listener lifecycle (`attach`/`detach`) and screen-state gating.     |
+| `src/input/swipe/`              | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
+| `src/input/keyboard/`           | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
 | `src/dev/boardTestHook.ts`      | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
 | `src/domIds.ts`                 | Shared `#stage` and `#game-canvas` DOM element IDs.                     |
 | `src/main.ts`                   | Minimal browser bootstrap mounting `#stage` and `#game-canvas`.         |
