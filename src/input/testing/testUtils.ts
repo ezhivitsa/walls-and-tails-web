@@ -138,6 +138,22 @@ export interface InputHarnessOptions {
   readonly autoAttach?: boolean;
 }
 
+/** Creates swipe and keyboard dispatch helpers bound to fake DOM targets. */
+function createHarnessDispatchers(
+  stage: FakeInputTarget,
+  windowTarget: FakeWindowTarget,
+): Pick<InputTestHarness, 'swipe' | 'pressKey'> {
+  return {
+    swipe: (start, end) => {
+      stage.dispatch(InputEventType.POINTER_DOWN, start);
+      windowTarget.dispatch(InputEventType.POINTER_UP, end);
+    },
+    pressKey: (event) => {
+      windowTarget.dispatch(InputEventType.KEY_DOWN, event);
+    },
+  };
+}
+
 /** Creates an isolated InputController test harness with fake DOM targets. */
 export function createInputTestHarness(
   options: InputHarnessOptions = {},
@@ -176,12 +192,6 @@ export function createInputTestHarness(
     setScreen: (next) => {
       screen = next;
     },
-    swipe: (start, end) => {
-      stage.dispatch(InputEventType.POINTER_DOWN, start);
-      windowTarget.dispatch(InputEventType.POINTER_UP, end);
-    },
-    pressKey: (event) => {
-      windowTarget.dispatch(InputEventType.KEY_DOWN, event);
-    },
+    ...createHarnessDispatchers(stage, windowTarget),
   };
 }
