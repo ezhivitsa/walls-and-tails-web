@@ -10,16 +10,20 @@ import {
   TargetType,
   type CellCoord,
   type Target,
-} from '../../game';
-import type { SketchPen } from '../sketch/sketchPen';
+} from '../../../game';
+import type { SketchPen } from '../../sketch/sketchPen';
 import {
   clamp,
   type Circle,
   type Point,
   type Segment,
-} from '../sketch/strokeNoise';
-import { BOARD_THEME, SEED_NAMESPACE } from '../theme';
-import { cellToCanvas, type CellRect, type ViewportLayout } from '../viewport';
+} from '../../sketch/strokeNoise';
+import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
+import {
+  cellToCanvas,
+  type CellRect,
+  type ViewportLayout,
+} from '../../viewport';
 
 const TARGET_RADIUS_RATIO = 0.35;
 

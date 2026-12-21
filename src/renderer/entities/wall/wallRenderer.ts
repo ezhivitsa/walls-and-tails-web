@@ -11,11 +11,11 @@ import {
   wallKey,
   WallSide,
   type WallEdge,
-} from '../../game';
-import type { SketchPen } from '../sketch/sketchPen';
-import { clamp, type Segment } from '../sketch/strokeNoise';
-import { BOARD_THEME, SEED_NAMESPACE } from '../theme';
-import type { ViewportLayout } from '../viewport';
+} from '../../../game';
+import type { SketchPen } from '../../sketch/sketchPen';
+import { clamp, type Segment } from '../../sketch/strokeNoise';
+import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
+import type { ViewportLayout } from '../../viewport';
 
 const WALL_SEED_STEPS = {
   row: 131,

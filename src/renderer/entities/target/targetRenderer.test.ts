@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import { TARGET_TYPES, TargetType } from '../../game';
+import { TARGET_TYPES, TargetType } from '../../../game';
 import {
   createTestLayout,
   RecordingSketchPen,
   requireItem,
-} from '../testing/testUtils';
-import { BOARD_THEME } from '../theme';
-import { cellToCanvas } from '../viewport';
+} from '../../testing/testUtils';
+import { BOARD_THEME } from '../../theme';
+import { cellToCanvas } from '../../viewport';
 import { drawTarget, TEST_ONLY } from './targetRenderer';
 
 const {

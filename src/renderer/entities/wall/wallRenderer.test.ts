@@ -6,9 +6,9 @@ import {
   wallKey,
   WallSide,
   type WallEdge,
-} from '../../game';
-import { createTestLayout, RecordingSketchPen } from '../testing/testUtils';
-import { BOARD_THEME } from '../theme';
+} from '../../../game';
+import { createTestLayout, RecordingSketchPen } from '../../testing/testUtils';
+import { BOARD_THEME } from '../../theme';
 import { drawWalls, TEST_ONLY } from './wallRenderer';
 
 const { buildWallSegments, wallStrokeSeed } = TEST_ONLY;

@@ -14,6 +14,11 @@ const RENDERER_DEEP_PATTERN = {
   message: 'Import from src/renderer barrel instead of deep internals.',
 };
 
+const ENTITY_DEEP_PATTERN = {
+  regex: '^\\.{1,2}(?:/\\.\\.)*/entities/[^/]+/',
+  message: 'Import entity renderers through their entities/<name> barrel.',
+};
+
 const DEV_PATTERN = {
   regex: '^\\.{1,2}(?:/\\.\\.)*/dev(?:/|$)',
   message: 'Only src/main.ts and E2E helpers may import src/dev.',
@@ -50,6 +55,7 @@ const GAME_TEST_PATTERN = {
 
 const RENDERER_PROD_PATTERNS = [
   GAME_DEEP_PATTERN,
+  ENTITY_DEEP_PATTERN,
   DEV_PATTERN,
   UPPER_LAYERS_PATTERN,
   TESTING_PATTERN,
@@ -152,11 +158,11 @@ export default defineConfig([
             ...RENDERER_PROD_PATTERNS,
             RENDERER_DEEP_PATTERN,
             {
-              regex: '^\\.(?:/|$)',
-              message: 'Entity renderers cannot import sibling entity modules.',
+              regex: '^(?:\\./)*\\.\\.(?:/(?!\\.\\.(?:/|$))|$)',
+              message: 'Entity renderers cannot import sibling entity folders.',
             },
             {
-              regex: '^\\.\\.(?:/(?:index|boardRenderer)?)?$',
+              regex: '^(?:\\./)*\\.\\./\\.\\.(?:/(?:index|boardRenderer)?)?$',
               message: 'Entity renderers cannot import boardRenderer or index.',
             },
           ],

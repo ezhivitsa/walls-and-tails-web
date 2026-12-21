@@ -2,16 +2,16 @@
  * Thin full-board composition orchestrator.
  *
  * Paints layers in fixed back-to-front z-order on every frame:
- * 1. Notebook paper grain and 6x6 blue interior grid (`gridRenderer`)
- * 2. Active red walls with torus wrap mirroring (`wallRenderer`)
- * 3. Green target circle and interior glyph (`targetRenderer`)
- * 4. Numbered tail circles and emphasized active head (`tailRenderer`)
+ * 1. Notebook paper grain and 6x6 blue interior grid (`entities/grid`)
+ * 2. Active red walls with torus wrap mirroring (`entities/wall`)
+ * 3. Green target circle and interior glyph (`entities/target`)
+ * 4. Numbered tail circles and emphasized active head (`entities/tail`)
  */
 import type { TailStep, Target, WallEdge } from '../game';
-import { drawPaperAndGrid } from './entities/gridRenderer';
-import { drawTail } from './entities/tailRenderer';
-import { drawTarget } from './entities/targetRenderer';
-import { drawWalls } from './entities/wallRenderer';
+import { drawPaperAndGrid } from './entities/grid';
+import { drawTail } from './entities/tail';
+import { drawTarget } from './entities/target';
+import { drawWalls } from './entities/wall';
 import type { SketchPen } from './sketch/sketchPen';
 import type { ViewportLayout } from './viewport';
 
