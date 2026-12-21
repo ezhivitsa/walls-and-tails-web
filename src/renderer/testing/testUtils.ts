@@ -3,8 +3,17 @@ import {
   type FrameBounds,
   type PaperGrainOptions,
   type SketchTextOptions,
-} from '../sketchPen';
-import type { Circle, Segment, SketchStrokeOptions } from '../strokeGeometry';
+} from '../sketch/pen';
+import type { Circle, Segment, SketchStrokeOptions } from '../sketch/noise';
+import { calculateViewportLayout, type ViewportLayout } from '../viewport';
+
+export enum DrawCallKind {
+  PAPER_GRAIN = 'paperGrain',
+  LINE = 'line',
+  CIRCLE = 'circle',
+  TINT = 'tint',
+  TEXT = 'text',
+}
 
 export interface RecordedLineCall {
   readonly segment: Segment;
@@ -26,7 +35,18 @@ export interface RecordedTintCall {
 export interface MockCanvasContextResult {
   readonly ctx: CanvasRenderingContext2D;
   readonly getArcCalls: () => number;
+  readonly getClearRectCalls: () => number;
   readonly getFillCalls: () => number;
+  readonly getFillTextCalls: () => number;
+}
+
+/** Creates a standard 800x800 @2x ViewportLayout for deterministic unit tests. */
+export function createTestLayout(): ViewportLayout {
+  return calculateViewportLayout(
+    /* rawWidth= */ 800,
+    /* rawHeight= */ 800,
+    /* rawDpr= */ 2,
+  );
 }
 
 /** Returns the element at index or throws when out of bounds in tests. */
@@ -39,12 +59,14 @@ export function requireItem<T>(items: readonly T[], index: number): T {
 }
 
 /**
- * Creates a lightweight no-op 2D canvas context stub that counts arc and fill
- * invocations for DOM-free SketchPen and BoardRenderer unit tests.
+ * Creates a lightweight no-op 2D canvas context stub that counts draw
+ * invocations for DOM-free SketchPen, BoardRenderer, and facade unit tests.
  */
 export function createMockCanvasContext(): MockCanvasContextResult {
   let arcCalls = 0;
+  let clearRectCalls = 0;
   let fillCalls = 0;
+  let fillTextCalls = 0;
 
   const stub = {
     fillStyle: '',
@@ -55,13 +77,17 @@ export function createMockCanvasContext(): MockCanvasContextResult {
     save: () => undefined,
     restore: () => undefined,
     setTransform: () => undefined,
-    clearRect: () => undefined,
+    clearRect: () => {
+      clearRectCalls += 1;
+    },
     beginPath: () => undefined,
     moveTo: () => undefined,
     lineTo: () => undefined,
     quadraticCurveTo: () => undefined,
     closePath: () => undefined,
-    fillText: () => undefined,
+    fillText: () => {
+      fillTextCalls += 1;
+    },
     arc: () => {
       arcCalls += 1;
     },
@@ -73,15 +99,18 @@ export function createMockCanvasContext(): MockCanvasContextResult {
   return {
     ctx: stub as unknown as CanvasRenderingContext2D,
     getArcCalls: () => arcCalls,
+    getClearRectCalls: () => clearRectCalls,
     getFillCalls: () => fillCalls,
+    getFillTextCalls: () => fillTextCalls,
   };
 }
 
 /**
- * Recording SketchPen subclass that captures all drawing commands issued by
- * BoardRenderer without requiring a browser DOM canvas.
+ * Recording SketchPen subclass that captures all drawing commands and their
+ * chronological drawOrder without requiring a browser DOM canvas.
  */
 export class RecordingSketchPen extends SketchPen {
+  readonly drawOrder: DrawCallKind[] = [];
   readonly paperGrainCalls: PaperGrainOptions[] = [];
   readonly lineCalls: RecordedLineCall[] = [];
   readonly circleCalls: RecordedCircleCall[] = [];
@@ -100,6 +129,7 @@ export class RecordingSketchPen extends SketchPen {
 
   /** Records a paper grain invocation. */
   override drawPaperGrain(options: PaperGrainOptions): void {
+    this.drawOrder.push(DrawCallKind.PAPER_GRAIN);
     this.paperGrainCalls.push(options);
   }
 
@@ -109,6 +139,7 @@ export class RecordingSketchPen extends SketchPen {
     color: string,
     options: SketchStrokeOptions,
   ): void {
+    this.drawOrder.push(DrawCallKind.LINE);
     this.lineCalls.push({ segment, color, options });
   }
 
@@ -118,16 +149,19 @@ export class RecordingSketchPen extends SketchPen {
     color: string,
     options: SketchStrokeOptions,
   ): void {
+    this.drawOrder.push(DrawCallKind.CIRCLE);
     this.circleCalls.push({ circle, color, options });
   }
 
   /** Records a solid circular tint fill invocation. */
   override fillTintCircle(circle: Circle, color: string): void {
+    this.drawOrder.push(DrawCallKind.TINT);
     this.tintCalls.push({ circle, color });
   }
 
   /** Records a centered text invocation. */
   override drawCenteredText(options: SketchTextOptions): void {
+    this.drawOrder.push(DrawCallKind.TEXT);
     this.textCalls.push(options);
   }
 }

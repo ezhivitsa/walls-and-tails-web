@@ -1,12 +1,17 @@
 /**
- * Layer 1 of the Canvas pipeline: responsive layout and HiDPI viewport sizing.
+ * Responsive 6x6 board layout math and HiDPI canvas viewport sizing.
  *
  * Translates container CSS dimensions into a centered square 6x6 board layout
  * (`ViewportLayout`) and keeps the `<canvas>` backing store synchronized across
  * container/window resizes without owning any drawing logic.
  */
-import { MAX_DEVICE_PIXEL_RATIO, MAX_FIELD_SIZE_PX } from '../constants';
 import { FIELD_COLS } from '../game';
+import { clamp } from './sketch/noise';
+
+/** Upper bound on canvas backing-store pixel ratio to cap GPU/fill cost. */
+export const MAX_DEVICE_PIXEL_RATIO = 3;
+/** Maximum logical CSS pixel size of the square board on large screens. */
+export const MAX_FIELD_SIZE_PX = 600;
 
 export interface ViewportLayout {
   readonly width: number;
@@ -24,11 +29,6 @@ export interface CellRect {
   readonly cx: number;
   readonly cy: number;
   readonly size: number;
-}
-
-/** Restricts a numeric value to the inclusive [min, max] range. */
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
 }
 
 /**
@@ -108,7 +108,7 @@ export class CanvasViewport {
   private resizeObserver: ResizeObserver | null = null;
   private readonly handleWindowResize: () => void;
 
-  /** Creates a viewport controller bound to a canvas and its stage container. */
+  /** Creates a viewport controller bound to a canvas and stage container. */
   constructor(
     canvas: HTMLCanvasElement,
     container: HTMLElement,

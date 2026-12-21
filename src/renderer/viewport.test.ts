@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { MAX_DEVICE_PIXEL_RATIO, MAX_FIELD_SIZE_PX } from '../constants';
 import { FIELD_COLS } from '../game';
-import { calculateViewportLayout, cellToCanvas } from './viewport';
+import {
+  calculateViewportLayout,
+  cellToCanvas,
+  MAX_DEVICE_PIXEL_RATIO,
+  MAX_FIELD_SIZE_PX,
+} from './viewport';
 
 describe('calculateViewportLayout', () => {
   it('fits and centers the 6x6 field on mobile portrait screens', () => {

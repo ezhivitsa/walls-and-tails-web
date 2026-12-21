@@ -35,6 +35,9 @@ jobs:
       - name: Build
         run: bun run build
 
+      - name: Verify E2E test hook is stripped from production bundle
+        run: bun run verify:prod-bundle
+
   unit-tests:
     runs-on: ubuntu-latest
     steps:

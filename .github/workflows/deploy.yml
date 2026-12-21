@@ -43,6 +43,9 @@ jobs:
       - name: Build
         run: bun run build
 
+      - name: Verify E2E test hook is stripped from production bundle
+        run: bun run verify:prod-bundle
+
       - name: Setup Pages
         uses: actions/configure-pages@v6
 
