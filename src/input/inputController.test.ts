@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
+import { Direction } from '../game';
 import {
   CARDINAL_SWIPE_CASES,
   ESCAPE_ENABLED_SCREENS,
@@ -38,7 +39,7 @@ describe('createInputController', () => {
     expect(harness.windowTarget.listenerCount(InputEventType.KEY_DOWN)).toBe(1);
 
     harness.pressKey(createKeyboardEvent({ code: 'ArrowUp' }));
-    expect(harness.moves).toEqual(['UP']);
+    expect(harness.moves).toEqual([Direction.UP]);
 
     harness.controller.detach();
     harness.controller.detach();
@@ -46,7 +47,7 @@ describe('createInputController', () => {
     expect(harness.windowTarget.listenerCount()).toBe(0);
 
     harness.pressKey(createKeyboardEvent({ code: 'ArrowDown' }));
-    expect(harness.moves).toEqual(['UP']);
+    expect(harness.moves).toEqual([Direction.UP]);
   });
 
   for (const { end, expected } of CARDINAL_SWIPE_CASES) {
@@ -129,7 +130,7 @@ describe('createInputController', () => {
       createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
       createPointerEvent({ pointerId: 2, clientX: 100, clientY: 400 }),
     );
-    expect(harness.moves).toEqual(['LEFT']);
+    expect(harness.moves).toEqual([Direction.LEFT]);
   });
 
   it('resets an in-flight swipe when Escape leaves and play resumes', () => {
@@ -154,7 +155,7 @@ describe('createInputController', () => {
       createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
       createPointerEvent({ pointerId: 2, clientX: 200, clientY: 320 }),
     );
-    expect(harness.moves).toEqual(['UP']);
+    expect(harness.moves).toEqual([Direction.UP]);
   });
 
   it('resets in-flight swipes on cancel, blur, reset(), and detach()', () => {
@@ -321,6 +322,6 @@ describe('createInputController', () => {
 
     expect(contentEditableKey.defaultPrevented).toBe(false);
     expect(buttonKey.defaultPrevented).toBe(true);
-    expect(harness.moves).toEqual(['RIGHT']);
+    expect(harness.moves).toEqual([Direction.RIGHT]);
   });
 });

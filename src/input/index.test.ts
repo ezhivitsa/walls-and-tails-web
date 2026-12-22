@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 
-import type { Direction } from '../game';
+import { Direction } from '../game';
 import {
   createInputController,
   DEFAULT_SWIPE_CONFIG,
@@ -110,7 +110,7 @@ describe('src/input public facade', () => {
       createKeyboardEvent({ code: 'Escape' }),
     );
 
-    expect(moves).toEqual(['RIGHT', 'UP']);
+    expect(moves).toEqual([Direction.RIGHT, Direction.UP]);
     expect(menuNavigations).toBe(1);
 
     controller.detach();

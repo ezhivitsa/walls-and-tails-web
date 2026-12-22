@@ -7,7 +7,7 @@
  * exact 45-degree diagonals), top/bottom OS edge-gesture guards on swipe start,
  * single primary `pointerId` isolation, and clean `pointercancel` resets.
  */
-import type { Direction } from 'src/game';
+import { Direction } from 'src/game';
 
 import type { PointerEventLike, PointerPoint, SwipeConfig } from '../types';
 
@@ -129,14 +129,14 @@ export function classifySwipe(
     if (absX <= safeDeadzone) {
       return null;
     }
-    return dx > 0 ? 'RIGHT' : 'LEFT';
+    return dx > 0 ? Direction.RIGHT : Direction.LEFT;
   }
 
   if (absY <= safeDeadzone) {
     return null;
   }
   // Web CSS Y increases downward: negative dy is UP, positive dy is DOWN.
-  return dy < 0 ? 'UP' : 'DOWN';
+  return dy < 0 ? Direction.UP : Direction.DOWN;
 }
 
 /**

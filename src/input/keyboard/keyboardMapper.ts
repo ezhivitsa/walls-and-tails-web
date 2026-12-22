@@ -5,7 +5,7 @@
  * `Escape` to back-to-menu navigation while enforcing screen-state gating,
  * held-key repeat suppression, IME/handled guards, and modifier filtering.
  */
-import type { Direction } from 'src/game';
+import { Direction } from 'src/game';
 
 import { InputScreen, type KeyboardEventLike } from '../types';
 
@@ -34,14 +34,14 @@ export interface KeyboardDecision {
 const ESCAPE_KEY_CODE = 'Escape';
 
 const MOVEMENT_KEY_MAP: ReadonlyMap<string, Direction> = new Map([
-  ['ArrowUp', 'UP'],
-  ['KeyW', 'UP'],
-  ['ArrowDown', 'DOWN'],
-  ['KeyS', 'DOWN'],
-  ['ArrowLeft', 'LEFT'],
-  ['KeyA', 'LEFT'],
-  ['ArrowRight', 'RIGHT'],
-  ['KeyD', 'RIGHT'],
+  ['ArrowUp', Direction.UP],
+  ['KeyW', Direction.UP],
+  ['ArrowDown', Direction.DOWN],
+  ['KeyS', Direction.DOWN],
+  ['ArrowLeft', Direction.LEFT],
+  ['KeyA', Direction.LEFT],
+  ['ArrowRight', Direction.RIGHT],
+  ['KeyD', Direction.RIGHT],
 ]);
 
 const IGNORED_KEYBOARD_DECISION: KeyboardDecision = {

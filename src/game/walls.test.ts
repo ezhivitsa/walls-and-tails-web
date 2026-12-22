@@ -10,7 +10,7 @@ import {
   oppositeDirection,
   wallBetweenCells,
 } from './testing/testUtils';
-import { DIRECTIONS, type WallEdge, WallSide } from './types';
+import { Direction, DIRECTIONS, type WallEdge, WallSide } from './types';
 import {
   addRandomWall,
   ALL_WALLS,
@@ -92,16 +92,30 @@ describe('canonical undirected wall edges', () => {
     const wrapRightWall: WallEdge = { row: 3, col: 5, side: WallSide.RIGHT };
     const walls = [interiorWall, wrapTopWall, wrapRightWall];
 
-    expect(isMoveBlockedByWall(walls, { row: 2, col: 3 }, 'UP')).toBe(true);
-    expect(isMoveBlockedByWall(walls, { row: 1, col: 3 }, 'DOWN')).toBe(true);
+    expect(isMoveBlockedByWall(walls, { row: 2, col: 3 }, Direction.UP)).toBe(
+      true,
+    );
+    expect(isMoveBlockedByWall(walls, { row: 1, col: 3 }, Direction.DOWN)).toBe(
+      true,
+    );
 
-    expect(isMoveBlockedByWall(walls, { row: 0, col: 4 }, 'UP')).toBe(true);
-    expect(isMoveBlockedByWall(walls, { row: 5, col: 4 }, 'DOWN')).toBe(true);
+    expect(isMoveBlockedByWall(walls, { row: 0, col: 4 }, Direction.UP)).toBe(
+      true,
+    );
+    expect(isMoveBlockedByWall(walls, { row: 5, col: 4 }, Direction.DOWN)).toBe(
+      true,
+    );
 
-    expect(isMoveBlockedByWall(walls, { row: 3, col: 5 }, 'RIGHT')).toBe(true);
-    expect(isMoveBlockedByWall(walls, { row: 3, col: 0 }, 'LEFT')).toBe(true);
+    expect(
+      isMoveBlockedByWall(walls, { row: 3, col: 5 }, Direction.RIGHT),
+    ).toBe(true);
+    expect(isMoveBlockedByWall(walls, { row: 3, col: 0 }, Direction.LEFT)).toBe(
+      true,
+    );
 
-    expect(isMoveBlockedByWall(walls, { row: 2, col: 3 }, 'RIGHT')).toBe(false);
+    expect(
+      isMoveBlockedByWall(walls, { row: 2, col: 3 }, Direction.RIGHT),
+    ).toBe(false);
     expect(getIncidentWalls({ row: 2, col: 3 })).toEqual([
       { row: 2, col: 3, side: WallSide.TOP },
       { row: 3, col: 3, side: WallSide.TOP },
@@ -114,10 +128,10 @@ describe('canonical undirected wall edges', () => {
 describe('wall placement constraints and DFS connectivity', () => {
   it('enforces the per-cell < 2 wall cap and rejects duplicate walls', () => {
     const cell = { row: 2, col: 2 };
-    const topWall = wallForStep(cell, 'UP');
-    const rightWall = wallForStep(cell, 'RIGHT');
-    const bottomWall = wallForStep(cell, 'DOWN');
-    const leftWall = wallForStep(cell, 'LEFT');
+    const topWall = wallForStep(cell, Direction.UP);
+    const rightWall = wallForStep(cell, Direction.RIGHT);
+    const bottomWall = wallForStep(cell, Direction.DOWN);
+    const leftWall = wallForStep(cell, Direction.LEFT);
     const walls = [topWall, rightWall];
 
     expect(canPlaceWall([topWall], topWall)).toBe(false);

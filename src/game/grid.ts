@@ -4,20 +4,15 @@
  * Wraps row and column indices modulo 6 so moving past any outer edge
  * continues seamlessly on the opposite side of the board.
  */
-import {
-  type CellCoord,
-  type Direction,
-  FIELD_COLS,
-  FIELD_ROWS,
-} from './types';
+import { type CellCoord, Direction, FIELD_COLS, FIELD_ROWS } from './types';
 
 export const BOARD_CELL_COUNT = FIELD_ROWS * FIELD_COLS;
 
 const DIRECTION_DELTAS: Record<Direction, CellCoord> = {
-  UP: { row: -1, col: 0 },
-  DOWN: { row: 1, col: 0 },
-  LEFT: { row: 0, col: -1 },
-  RIGHT: { row: 0, col: 1 },
+  [Direction.UP]: { row: -1, col: 0 },
+  [Direction.DOWN]: { row: 1, col: 0 },
+  [Direction.LEFT]: { row: 0, col: -1 },
+  [Direction.RIGHT]: { row: 0, col: 1 },
 };
 
 /** Generates all 36 cells of the 6x6 board in row-major order. */

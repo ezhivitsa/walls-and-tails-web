@@ -10,10 +10,20 @@ export const FIELD_ROWS = 6;
 export const FIELD_COLS = 6;
 
 /** Cardinal movement direction on the 6x6 torus grid. */
-export type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
+export enum Direction {
+  UP = 'UP',
+  DOWN = 'DOWN',
+  LEFT = 'LEFT',
+  RIGHT = 'RIGHT',
+}
 
 /** Ordered list of all four cardinal directions for exhaustive iteration. */
-export const DIRECTIONS: readonly Direction[] = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
+export const DIRECTIONS: readonly Direction[] = [
+  Direction.UP,
+  Direction.DOWN,
+  Direction.LEFT,
+  Direction.RIGHT,
+];
 
 /** Grid coordinate with finite integer row and column indices (wrapped mod 6). */
 export interface CellCoord {

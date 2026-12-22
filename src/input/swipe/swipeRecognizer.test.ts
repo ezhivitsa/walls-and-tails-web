@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
+import { Direction } from 'src/game';
+
 import {
   CARDINAL_SWIPE_CASES,
   EXACT_DIAGONAL_DELTAS,
@@ -54,14 +56,14 @@ describe('classifySwipe', () => {
         { x: SAFE_SWIPE_ORIGIN.x + deadzone + 1, y: SAFE_SWIPE_ORIGIN.y },
         deadzone,
       ),
-    ).toBe('RIGHT');
+    ).toBe(Direction.RIGHT);
     expect(
       classifySwipe(
         SAFE_SWIPE_ORIGIN,
         { x: SAFE_SWIPE_ORIGIN.x, y: SAFE_SWIPE_ORIGIN.y - deadzone - 1 },
         deadzone,
       ),
-    ).toBe('UP');
+    ).toBe(Direction.UP);
   });
 
   for (const { dx, dy } of EXACT_DIAGONAL_DELTAS) {
@@ -80,25 +82,25 @@ describe('classifySwipe', () => {
         x: SAFE_SWIPE_ORIGIN.x + 51,
         y: SAFE_SWIPE_ORIGIN.y + 50,
       }),
-    ).toBe('RIGHT');
+    ).toBe(Direction.RIGHT);
     expect(
       classifySwipe(SAFE_SWIPE_ORIGIN, {
         x: SAFE_SWIPE_ORIGIN.x + 50,
         y: SAFE_SWIPE_ORIGIN.y + 51,
       }),
-    ).toBe('DOWN');
+    ).toBe(Direction.DOWN);
     expect(
       classifySwipe(SAFE_SWIPE_ORIGIN, {
         x: SAFE_SWIPE_ORIGIN.x - 51,
         y: SAFE_SWIPE_ORIGIN.y - 50,
       }),
-    ).toBe('LEFT');
+    ).toBe(Direction.LEFT);
     expect(
       classifySwipe(SAFE_SWIPE_ORIGIN, {
         x: SAFE_SWIPE_ORIGIN.x - 50,
         y: SAFE_SWIPE_ORIGIN.y - 51,
       }),
-    ).toBe('UP');
+    ).toBe(Direction.UP);
   });
 
   it('returns null for non-finite coordinates', () => {
@@ -123,7 +125,7 @@ describe('classifySwipe', () => {
     expect(classifySwipe(SAFE_SWIPE_ORIGIN, atDefault, Number.NaN)).toBeNull();
     expect(classifySwipe(SAFE_SWIPE_ORIGIN, atDefault, -5)).toBeNull();
     expect(classifySwipe(SAFE_SWIPE_ORIGIN, pastDefault, Number.NaN)).toBe(
-      'RIGHT',
+      Direction.RIGHT,
     );
   });
 });
@@ -220,7 +222,7 @@ describe('SwipeGestureTracker', () => {
     const end = createPointerEvent({ pointerId: 1, clientX: 200, clientY: 5 });
 
     expect(tracker.handlePointerDown(start, TEST_VIEWPORT_HEIGHT)).toBe(true);
-    expect(tracker.handlePointerUp(end)).toBe('UP');
+    expect(tracker.handlePointerUp(end)).toBe(Direction.UP);
   });
 
   it('isolates a single primary pointerId across multi-touch events', () => {
@@ -262,7 +264,7 @@ describe('SwipeGestureTracker', () => {
     );
     expect(tracker.handlePointerUp(secondaryUp)).toBeNull();
     tracker.handlePointerCancel(secondaryCancel);
-    expect(tracker.handlePointerUp(primaryUp)).toBe('RIGHT');
+    expect(tracker.handlePointerUp(primaryUp)).toBe(Direction.RIGHT);
   });
 
   it('ignores a competing eligible primary pointer with a different ID', () => {
@@ -299,7 +301,7 @@ describe('SwipeGestureTracker', () => {
       tracker.handlePointerDown(competingPrimaryDown, TEST_VIEWPORT_HEIGHT),
     ).toBe(false);
     expect(tracker.handlePointerUp(competingPrimaryUp)).toBeNull();
-    expect(tracker.handlePointerUp(firstUp)).toBe('LEFT');
+    expect(tracker.handlePointerUp(firstUp)).toBe(Direction.LEFT);
   });
 
   it('replaces a stale origin on reused pointerId without phantom move', () => {
@@ -406,7 +408,7 @@ describe('SwipeGestureTracker', () => {
     expect(tracker.handlePointerDown(nextDown, TEST_VIEWPORT_HEIGHT)).toBe(
       true,
     );
-    expect(tracker.handlePointerUp(nextUp)).toBe('DOWN');
+    expect(tracker.handlePointerUp(nextUp)).toBe(Direction.DOWN);
   });
 
   it('falls back on invalid config and honors zero edgeGuardPx', () => {
@@ -449,7 +451,7 @@ describe('SwipeGestureTracker', () => {
           clientY: 400,
         }),
       ),
-    ).toBe('RIGHT');
+    ).toBe(Direction.RIGHT);
 
     const noGuardTracker = new SwipeGestureTracker({
       deadzonePx: 24,
@@ -465,6 +467,6 @@ describe('SwipeGestureTracker', () => {
       noGuardTracker.handlePointerUp(
         createPointerEvent({ pointerId: 1, clientX: 200, clientY: 30 }),
       ),
-    ).toBe('DOWN');
+    ).toBe(Direction.DOWN);
   });
 });

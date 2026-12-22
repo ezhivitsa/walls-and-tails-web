@@ -15,7 +15,7 @@ export {
 export { normalizeCoord } from './grid';
 export {
   type CellCoord,
-  type Direction,
+  Direction,
   DIRECTIONS,
   FIELD_COLS,
   FIELD_ROWS,

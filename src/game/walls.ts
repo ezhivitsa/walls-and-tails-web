@@ -18,7 +18,7 @@ import {
 } from './grid';
 import {
   type CellCoord,
-  type Direction,
+  Direction,
   DIRECTIONS,
   FIELD_COLS,
   type WallEdge,
@@ -68,18 +68,18 @@ export function wallKey(wall: WallEdge): string {
 export function wallForStep(cell: CellCoord, direction: Direction): WallEdge {
   const origin = normalizeCoord(cell);
   switch (direction) {
-    case 'UP':
+    case Direction.UP:
       return { row: origin.row, col: origin.col, side: WallSide.TOP };
-    case 'RIGHT':
+    case Direction.RIGHT:
       return { row: origin.row, col: origin.col, side: WallSide.RIGHT };
-    case 'DOWN': {
+    case Direction.DOWN: {
       // BOTTOM of origin is canonicalized as TOP of the cell directly below it.
-      const next = stepCell(origin, 'DOWN');
+      const next = stepCell(origin, Direction.DOWN);
       return { row: next.row, col: next.col, side: WallSide.TOP };
     }
-    case 'LEFT': {
+    case Direction.LEFT: {
       // LEFT of origin is canonicalized as RIGHT of the cell to its left.
-      const next = stepCell(origin, 'LEFT');
+      const next = stepCell(origin, Direction.LEFT);
       return { row: next.row, col: next.col, side: WallSide.RIGHT };
     }
     default: {
@@ -94,7 +94,8 @@ export function getWallEndpoints(
   wall: WallEdge,
 ): readonly [CellCoord, CellCoord] {
   const origin = normalizeCoord(wall);
-  const direction: Direction = wall.side === WallSide.TOP ? 'UP' : 'RIGHT';
+  const direction: Direction =
+    wall.side === WallSide.TOP ? Direction.UP : Direction.RIGHT;
   return [origin, stepCell(origin, direction)];
 }
 

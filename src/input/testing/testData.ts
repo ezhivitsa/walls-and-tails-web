@@ -2,7 +2,7 @@
  * Static fixtures for Walls and Tails input controller unit tests
  * (`src/input/testing/testData.ts`).
  */
-import type { Direction } from 'src/game';
+import { Direction } from 'src/game';
 
 import { InputScreen, type PointerPoint } from '../types';
 
@@ -31,14 +31,14 @@ export const MOVEMENT_KEY_CASES: readonly {
   readonly code: string;
   readonly expected: Direction;
 }[] = [
-  { code: 'ArrowUp', expected: 'UP' },
-  { code: 'KeyW', expected: 'UP' },
-  { code: 'ArrowDown', expected: 'DOWN' },
-  { code: 'KeyS', expected: 'DOWN' },
-  { code: 'ArrowLeft', expected: 'LEFT' },
-  { code: 'KeyA', expected: 'LEFT' },
-  { code: 'ArrowRight', expected: 'RIGHT' },
-  { code: 'KeyD', expected: 'RIGHT' },
+  { code: 'ArrowUp', expected: Direction.UP },
+  { code: 'KeyW', expected: Direction.UP },
+  { code: 'ArrowDown', expected: Direction.DOWN },
+  { code: 'KeyS', expected: Direction.DOWN },
+  { code: 'ArrowLeft', expected: Direction.LEFT },
+  { code: 'KeyA', expected: Direction.LEFT },
+  { code: 'ArrowRight', expected: Direction.RIGHT },
+  { code: 'KeyD', expected: Direction.RIGHT },
 ];
 
 /** Four exact 45-degree diagonal deltas (|dx| === |dy|) to reject. */
@@ -57,8 +57,8 @@ export const CARDINAL_SWIPE_CASES: readonly {
   readonly end: PointerPoint;
   readonly expected: Direction;
 }[] = [
-  { end: { x: 200, y: 340 }, expected: 'UP' },
-  { end: { x: 200, y: 460 }, expected: 'DOWN' },
-  { end: { x: 140, y: 400 }, expected: 'LEFT' },
-  { end: { x: 260, y: 400 }, expected: 'RIGHT' },
+  { end: { x: 200, y: 340 }, expected: Direction.UP },
+  { end: { x: 200, y: 460 }, expected: Direction.DOWN },
+  { end: { x: 140, y: 400 }, expected: Direction.LEFT },
+  { end: { x: 260, y: 400 }, expected: Direction.RIGHT },
 ];
