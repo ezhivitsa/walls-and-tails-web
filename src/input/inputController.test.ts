@@ -191,6 +191,8 @@ describe('createInputController', () => {
       createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
     );
     harness.controller.reset();
+    expect(harness.stage.listenerCount()).toBe(1);
+    expect(harness.windowTarget.listenerCount()).toBe(4);
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
       createPointerEvent({ pointerId: 3, clientX: 320, clientY: 400 }),

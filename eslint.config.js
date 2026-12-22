@@ -6,8 +6,10 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 const DEEP_RELATIVE_PATTERN = {
-  regex: '^(?:\\./)*\\.\\./\\.\\.(?:/|$)',
-  message: 'Avoid ../../ relative imports; import from src/... instead.',
+  regex: '^(?:\\.{1,2}|src)/(?:[^/]+/)*\\.{1,2}(?:/|$)',
+  message:
+    'Avoid ../../ or non-canonical ./.. path segments; use src/... or ' +
+    'normalized ./ or ../ imports instead.',
 };
 
 const GAME_DEEP_PATTERN = {
@@ -189,7 +191,7 @@ export default defineConfig([
             DEEP_RELATIVE_PATTERN,
             GAME_TEST_PATTERN,
             {
-              regex: '^(?:\\.\\./|src/(?!game/))testing(?:/|$)',
+              regex: '^(?:\\.\\./|src/(?!game/)(?:[^/]+/)*)testing(?:/|$)',
               message: 'Tests cannot import external testing folders.',
             },
           ],
