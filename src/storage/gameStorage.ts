@@ -40,6 +40,13 @@ function currentIsoUtcTimestamp(): string {
   return new Date(Date.now()).toISOString();
 }
 
+/** Validates that score is a non-negative integer before persisting. */
+function assertNonNegativeIntScore(score: number): void {
+  if (!Number.isInteger(score) || score < 0) {
+    throw new RangeError(`Expected non-negative integer score, got ${score}`);
+  }
+}
+
 /** Persistence service backed by SafeStorage and versioned v1 codecs. */
 class LocalGameStorage implements GameStorage {
   private readonly safeStorage: SafeStorage;
@@ -85,15 +92,16 @@ class LocalGameStorage implements GameStorage {
 
   /** Inserts a positive score into Top-10 leaderboard; skips score === 0. */
   recordScore(score: number): readonly LeaderboardEntry[] {
+    assertNonNegativeIntScore(score);
     const current = this.loadLeaderboard();
+    if (score === 0) {
+      return current;
+    }
     const updated = insertLeaderboardScore(
       current,
       score,
       currentIsoUtcTimestamp(),
     );
-    if (updated === current) {
-      return current;
-    }
     this.safeStorage.setItem(
       StorageKey.LEADERBOARD,
       serializeLeaderboard(updated),
@@ -106,11 +114,7 @@ class LocalGameStorage implements GameStorage {
     if (state.status !== GameStatus.GAME_OVER && !isGameOver(state)) {
       throw new RangeError('Expected a GAME_OVER state for recordGameOver');
     }
-    if (!Number.isInteger(state.score) || state.score < 0) {
-      throw new RangeError(
-        `Expected non-negative integer score, got ${state.score}`,
-      );
-    }
+    assertNonNegativeIntScore(state.score);
 
     // Clear saved state first so a crash or refresh cannot re-log the run.
     this.clearSavedGame();
