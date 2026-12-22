@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
-import { ALL_CELLS, stepCell } from './grid';
-import { FOUR_WALLS } from './testing/testData';
+import { ALL_CELLS, stepCell } from '../grid';
+import { FOUR_WALLS } from '../testing/testData';
 import {
   buildSaturatedConnectedWalls,
   buildTwoByTwoBridgeFixture,
@@ -9,8 +9,8 @@ import {
   createTestRng,
   oppositeDirection,
   wallBetweenCells,
-} from './testing/testUtils';
-import { Direction, DIRECTIONS, type WallEdge, WallSide } from './types';
+} from '../testing/testUtils';
+import { Direction, DIRECTIONS, type WallEdge, WallSide } from '../types';
 import {
   addRandomWall,
   ALL_WALLS,

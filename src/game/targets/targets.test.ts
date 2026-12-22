@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
-import { ALL_CELLS, BOARD_CELL_COUNT, cellKey } from './grid';
+import { ALL_CELLS, BOARD_CELL_COUNT, cellKey } from '../grid';
+import { FOUR_WALLS } from '../testing/testData';
+import {
+  buildSaturatedConnectedWalls,
+  createSequenceRng,
+  createTestRng,
+} from '../testing/testUtils';
+import { TARGET_TYPES, TargetType, type WallEdge, WallSide } from '../types';
+import { isBoardConnected } from '../walls';
 import {
   applyTargetEffect,
   createInitialTarget,
@@ -13,14 +21,6 @@ import {
   spawnTarget,
   type TargetEffectState,
 } from './targets';
-import { FOUR_WALLS } from './testing/testData';
-import {
-  buildSaturatedConnectedWalls,
-  createSequenceRng,
-  createTestRng,
-} from './testing/testUtils';
-import { TARGET_TYPES, TargetType, type WallEdge, WallSide } from './types';
-import { isBoardConnected } from './walls';
 
 afterEach(() => {
   mock.restore();

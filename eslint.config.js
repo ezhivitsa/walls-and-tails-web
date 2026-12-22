@@ -17,6 +17,22 @@ const GAME_DEEP_PATTERN = {
   message: 'Import from the src/game barrel instead of deep internals.',
 };
 
+const GAME_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)game(?:/|$)',
+  message: 'Use direct relative imports inside src/game instead of /game.',
+};
+
+const GAME_SUBMODULE_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/game/)(?:grid|walls|targets|engine)/',
+  message:
+    'Import game submodules through their grid/walls/targets/engine barrel.',
+};
+
+const GAME_PARENT_BARREL_PATTERN = {
+  regex: '^(?:\\./)*\\.\\.(?:/index(?:\\.[cm]?[jt]s)?)?/?$',
+  message: 'Game submodules cannot import the parent src/game barrel.',
+};
+
 const RENDERER_DEEP_PATTERN = {
   regex: '^(?:\\.{1,2}/|src/)renderer/',
   message: 'Import from src/renderer barrel instead of deep internals.',
@@ -117,6 +133,25 @@ const GAME_TEST_PATTERN = {
     '(?:\\.[cm]?[jt]s)?(?:/|$)',
   message: 'src/game tests must stay pure with zero renderer or DOM imports.',
 };
+
+const GAME_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_SELF_PATTERN,
+  GAME_SUBMODULE_DEEP_PATTERN,
+  GAME_PROD_PATTERN,
+  TESTING_PATTERN,
+];
+
+const GAME_TEST_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_SELF_PATTERN,
+  GAME_SUBMODULE_DEEP_PATTERN,
+  GAME_TEST_PATTERN,
+  {
+    regex: '^src/(?!game/)(?:[^/]+/)*testing(?:/|$)',
+    message: 'Tests cannot import external testing folders.',
+  },
+];
 
 const RENDERER_PROD_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
@@ -219,34 +254,100 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/game/**/*.ts'],
-    ignores: ['**/*.test.ts', 'src/game/testing/**/*.ts'],
+    files: ['src/game/grid/**/*.ts'],
+    ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          patterns: [DEEP_RELATIVE_PATTERN, GAME_PROD_PATTERN, TESTING_PATTERN],
+          patterns: [
+            ...GAME_PROD_PATTERNS,
+            GAME_PARENT_BARREL_PATTERN,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./(?:walls|targets|engine)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/game/grid cannot import walls, targets, or engine.',
+            },
+          ],
         },
       ],
       'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
     },
   },
   {
-    files: ['src/game/**/*.test.ts', 'src/game/testing/**/*.ts'],
+    files: ['src/game/walls/**/*.ts'],
+    ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
-            DEEP_RELATIVE_PATTERN,
-            GAME_TEST_PATTERN,
+            ...GAME_PROD_PATTERNS,
+            GAME_PARENT_BARREL_PATTERN,
             {
-              regex: '^(?:\\.\\./|src/(?!game/)(?:[^/]+/)*)testing(?:/|$)',
-              message: 'Tests cannot import external testing folders.',
+              regex:
+                '^(?:\\./)*\\.\\./(?:targets|engine)(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/game/walls cannot import targets or engine.',
             },
           ],
         },
       ],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/game/targets/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...GAME_PROD_PATTERNS,
+            GAME_PARENT_BARREL_PATTERN,
+            {
+              regex: '^(?:\\./)*\\.\\./engine(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/game/targets cannot import engine.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/game/engine/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [...GAME_PROD_PATTERNS, GAME_PARENT_BARREL_PATTERN],
+        },
+      ],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/game/**/*.ts'],
+    ignores: [
+      '**/*.test.ts',
+      'src/game/grid/**/*.ts',
+      'src/game/walls/**/*.ts',
+      'src/game/targets/**/*.ts',
+      'src/game/engine/**/*.ts',
+      'src/game/testing/**/*.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: GAME_PROD_PATTERNS }],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/game/**/*.test.ts', 'src/game/testing/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: GAME_TEST_PATTERNS }],
       'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
     },
   },

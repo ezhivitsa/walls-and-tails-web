@@ -65,12 +65,12 @@ visible from either side.
 
 | Path                            | Responsibility                                                          |
 | ------------------------------- | ----------------------------------------------------------------------- |
-| `src/game/index.ts`             | Narrow public API imported by renderer, input, and E2E layers.          |
+| `src/game/index.ts`             | Narrow public API imported by renderer, input, storage, and E2E layers. |
 | `src/game/types.ts`             | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).        |
-| `src/game/grid.ts`              | 6x6 torus coordinate normalization and cardinal cell stepping.          |
-| `src/game/walls.ts`             | 72-edge wall graph, degree-2 cap, DFS connectivity, add/remove.         |
-| `src/game/targets.ts`           | Target effects, `[2, 25, 50]` probability curve, and spawning.          |
-| `src/game/engine.ts`            | Turn resolution (`move`, `canMove`, `isGameOver`, initial state).       |
+| `src/game/grid/`                | 6x6 torus coordinate normalization and cardinal cell stepping.          |
+| `src/game/walls/`               | 72-edge wall graph, degree-2 cap, DFS connectivity, add/remove.         |
+| `src/game/targets/`             | Target effects, `[2, 25, 50]` probability curve, and spawning.          |
+| `src/game/engine/`              | Turn resolution (`move`, `canMove`, `isGameOver`, initial state).       |
 | `src/renderer/index.ts`         | Public `createBoardCanvas(canvas, stage)` facade and layout API.        |
 | `src/renderer/theme.ts`         | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
 | `src/renderer/viewport.ts`      | Responsive square 6x6 layout math and HiDPI `ResizeObserver`.           |
