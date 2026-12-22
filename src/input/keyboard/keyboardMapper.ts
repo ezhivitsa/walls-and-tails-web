@@ -102,9 +102,7 @@ function isActionActiveOnScreen(
       return isBackToMenuScreen(screen);
     default: {
       const unexpected: never = action;
-      throw new RangeError(
-        `Unexpected keyboard action: ${String(unexpected)}`,
-      );
+      throw new RangeError(`Unexpected keyboard action: ${String(unexpected)}`);
     }
   }
 }

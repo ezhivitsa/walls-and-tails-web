@@ -68,10 +68,7 @@ export class FakeStageTarget implements InputStageTarget {
   }
 
   /** Dispatches a typed pointerdown payload to all registered listeners. */
-  dispatch(
-    type: InputEventType.POINTER_DOWN,
-    event: PointerEventLike,
-  ): void {
+  dispatch(type: InputEventType.POINTER_DOWN, event: PointerEventLike): void {
     if (type !== InputEventType.POINTER_DOWN) {
       return;
     }

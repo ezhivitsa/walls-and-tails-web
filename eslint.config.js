@@ -173,11 +173,7 @@ export default defineConfig([
       'no-restricted-imports': [
         'error',
         {
-          patterns: [
-            DEEP_RELATIVE_PATTERN,
-            GAME_PROD_PATTERN,
-            TESTING_PATTERN,
-          ],
+          patterns: [DEEP_RELATIVE_PATTERN, GAME_PROD_PATTERN, TESTING_PATTERN],
         },
       ],
       'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
