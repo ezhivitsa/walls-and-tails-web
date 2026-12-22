@@ -108,6 +108,23 @@ describe('classifySwipe', () => {
       classifySwipe(SAFE_SWIPE_ORIGIN, { x: 200, y: Number.POSITIVE_INFINITY }),
     ).toBeNull();
   });
+
+  it('sanitizes negative and NaN deadzonePx to the default threshold', () => {
+    const atDefault = {
+      x: SAFE_SWIPE_ORIGIN.x + DEFAULT_SWIPE_CONFIG.deadzonePx,
+      y: SAFE_SWIPE_ORIGIN.y,
+    };
+    const pastDefault = {
+      x: SAFE_SWIPE_ORIGIN.x + DEFAULT_SWIPE_CONFIG.deadzonePx + 1,
+      y: SAFE_SWIPE_ORIGIN.y,
+    };
+
+    expect(classifySwipe(SAFE_SWIPE_ORIGIN, atDefault, Number.NaN)).toBeNull();
+    expect(classifySwipe(SAFE_SWIPE_ORIGIN, atDefault, -5)).toBeNull();
+    expect(classifySwipe(SAFE_SWIPE_ORIGIN, pastDefault, Number.NaN)).toBe(
+      'RIGHT',
+    );
+  });
 });
 
 describe('isInEdgeGuardBand', () => {
@@ -134,15 +151,33 @@ describe('isInEdgeGuardBand', () => {
     ).toBe(true);
   });
 
-  it('disables guarding for non-positive edgeGuardPx or viewportHeight', () => {
+  it('disables guarding for zero, non-finite, or overlapping bands', () => {
     expect(
-      isInEdgeGuardBand(/* clientY= */ 5, TEST_VIEWPORT_HEIGHT, /* guard= */ 0),
+      isInEdgeGuardBand(
+        /* clientY= */ 5,
+        TEST_VIEWPORT_HEIGHT,
+        /* edgeGuardPx= */ 0,
+      ),
     ).toBe(false);
     expect(
       isInEdgeGuardBand(
         /* clientY= */ 5,
         /* viewportHeight= */ 0,
-        /* guard= */ 28,
+        /* edgeGuardPx= */ 28,
+      ),
+    ).toBe(false);
+    expect(
+      isInEdgeGuardBand(
+        /* clientY= */ 20,
+        /* viewportHeight= */ 40,
+        /* edgeGuardPx= */ 28,
+      ),
+    ).toBe(false);
+    expect(
+      isInEdgeGuardBand(
+        /* clientY= */ 200,
+        TEST_VIEWPORT_HEIGHT,
+        Number.POSITIVE_INFINITY,
       ),
     ).toBe(false);
   });
@@ -229,7 +264,86 @@ describe('SwipeGestureTracker', () => {
     expect(tracker.handlePointerUp(primaryUp)).toBe('RIGHT');
   });
 
-  it('rejects non-primary fingers and secondary mouse buttons', () => {
+  it('ignores a competing eligible primary pointer with a different ID', () => {
+    const tracker = new SwipeGestureTracker();
+    const firstDown = createPointerEvent({
+      pointerId: 10,
+      clientX: 200,
+      clientY: 400,
+      isPrimary: true,
+    });
+    const competingPrimaryDown = createPointerEvent({
+      pointerId: 20,
+      clientX: 300,
+      clientY: 400,
+      isPrimary: true,
+    });
+    const competingPrimaryUp = createPointerEvent({
+      pointerId: 20,
+      clientX: 300,
+      clientY: 200,
+      isPrimary: true,
+    });
+    const firstUp = createPointerEvent({
+      pointerId: 10,
+      clientX: 100,
+      clientY: 400,
+      isPrimary: true,
+    });
+
+    expect(tracker.handlePointerDown(firstDown, TEST_VIEWPORT_HEIGHT)).toBe(
+      true,
+    );
+    expect(
+      tracker.handlePointerDown(competingPrimaryDown, TEST_VIEWPORT_HEIGHT),
+    ).toBe(false);
+    expect(tracker.handlePointerUp(competingPrimaryUp)).toBeNull();
+    expect(tracker.handlePointerUp(firstUp)).toBe('LEFT');
+  });
+
+  it('replaces a stale origin on reused pointerId without phantom move', () => {
+    const tracker = new SwipeGestureTracker();
+
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({ pointerId: 1, clientX: 100, clientY: 400 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    // Same pointerId arrives again after a dropped pointerup -> fresh start.
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({ pointerId: 1, clientX: 305, clientY: 400 }),
+      ),
+    ).toBeNull();
+
+    // An ineligible same-ID re-press also discards the prior stale swipe.
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({ pointerId: 1, clientX: 100, clientY: 400 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({ pointerId: 1, clientX: 300, clientY: 5 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(false);
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
+      ),
+    ).toBeNull();
+  });
+
+  it('rejects non-primary fingers, secondary buttons, and NaN IDs', () => {
     const tracker = new SwipeGestureTracker();
 
     expect(
@@ -244,6 +358,18 @@ describe('SwipeGestureTracker', () => {
         TEST_VIEWPORT_HEIGHT,
       ),
     ).toBe(false);
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({ pointerId: Number.NaN }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(false);
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({ pointerId: 4, clientX: 200, clientY: 400 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
   });
 
   it('resets state on pointercancel and accepts subsequent swipes', () => {
@@ -293,6 +419,36 @@ describe('SwipeGestureTracker', () => {
         TEST_VIEWPORT_HEIGHT,
       ),
     ).toBe(false);
+    expect(
+      invalidConfigTracker.handlePointerDown(
+        createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    expect(
+      invalidConfigTracker.handlePointerUp(
+        createPointerEvent({
+          pointerId: 2,
+          clientX: 200 + DEFAULT_SWIPE_CONFIG.deadzonePx,
+          clientY: 400,
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      invalidConfigTracker.handlePointerDown(
+        createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    expect(
+      invalidConfigTracker.handlePointerUp(
+        createPointerEvent({
+          pointerId: 3,
+          clientX: 200 + DEFAULT_SWIPE_CONFIG.deadzonePx + 1,
+          clientY: 400,
+        }),
+      ),
+    ).toBe('RIGHT');
 
     const noGuardTracker = new SwipeGestureTracker({
       deadzonePx: 24,

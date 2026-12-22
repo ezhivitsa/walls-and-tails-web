@@ -29,6 +29,11 @@ const INPUT_DEEP_PATTERN = {
   message: 'Import from the src/input barrel instead of deep internals.',
 };
 
+const INPUT_SELF_PATTERN = {
+  regex: '^\\.{1,2}(?:/\\.\\.)*/input(?:/|$)',
+  message: 'Use direct relative imports inside src/input instead of /input.',
+};
+
 const INPUT_SUBMODULE_DEEP_PATTERN = {
   regex: '^\\.{1,2}(?:/\\.\\.)*/(?:swipe|keyboard)/',
   message: 'Import input submodules through their swipe/keyboard barrel.',
@@ -37,7 +42,8 @@ const INPUT_SUBMODULE_DEEP_PATTERN = {
 const INPUT_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^\\.{1,2}(?:/\\.\\.)*/' +
-    '(?:renderer|dev|main|domIds|storage|ui|app|styles)(?:/|$)',
+    '(?:renderer|dev|main|domIds|storage|ui|app|styles)' +
+    '(?:\\.[cm]?[jt]s)?(?:/|$)',
   message: 'src/input may only import src/game and its own internals.',
 };
 
@@ -86,6 +92,7 @@ const RENDERER_PROD_PATTERNS = [
 
 const INPUT_PROD_PATTERNS = [
   GAME_DEEP_PATTERN,
+  INPUT_SELF_PATTERN,
   INPUT_SUBMODULE_DEEP_PATTERN,
   INPUT_FORBIDDEN_SLICES_PATTERN,
   TESTING_PATTERN,
@@ -93,6 +100,7 @@ const INPUT_PROD_PATTERNS = [
 
 const INPUT_TEST_PATTERNS = [
   GAME_DEEP_PATTERN,
+  INPUT_SELF_PATTERN,
   INPUT_SUBMODULE_DEEP_PATTERN,
   INPUT_FORBIDDEN_SLICES_PATTERN,
 ];
@@ -263,10 +271,15 @@ export default defineConfig([
             ...INPUT_PROD_PATTERNS,
             {
               regex:
-                '^(?:\\./)*\\.\\.' +
-                '(?:/(?:swipe|keyboard|inputController|index)?)?$',
+                '^(?:\\./)*\\.\\.(?:/\\.\\.)*/' +
+                '(?:swipe|keyboard|inputController|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
               message:
                 'Input submodules cannot import siblings or inputController.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\.(?:/\\.\\.)*/?$',
+              message: 'Input submodules cannot import parent barrels.',
             },
           ],
         },
@@ -278,12 +291,21 @@ export default defineConfig([
     files: ['src/input/**/*.ts'],
     ignores: [
       '**/*.test.ts',
+      'src/input/inputController.ts',
       'src/input/swipe/**/*.ts',
       'src/input/keyboard/**/*.ts',
       'src/input/testing/**/*.ts',
     ],
     rules: {
       'no-restricted-imports': ['error', { patterns: INPUT_PROD_PATTERNS }],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/input/inputController.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: INPUT_PROD_PATTERNS }],
+      'no-restricted-globals': ['error', 'document'],
     },
   },
   {

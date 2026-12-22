@@ -3,7 +3,7 @@
  *
  * Maps Arrow keys and WASD (`event.code`) to cardinal movement directions and
  * `Escape` to back-to-menu navigation while enforcing screen-state gating,
- * held-key repeat suppression, and modified-shortcut filtering.
+ * held-key repeat suppression, IME/handled guards, and modifier filtering.
  */
 import type { Direction } from '../../game';
 import { InputScreen, type KeyboardEventLike } from '../types';
@@ -32,25 +32,31 @@ export interface KeyboardDecision {
 
 const ESCAPE_KEY_CODE = 'Escape';
 
-const MOVEMENT_KEY_MAP: Readonly<Record<string, Direction>> = {
-  ArrowUp: 'UP',
-  KeyW: 'UP',
-  ArrowDown: 'DOWN',
-  KeyS: 'DOWN',
-  ArrowLeft: 'LEFT',
-  KeyA: 'LEFT',
-  ArrowRight: 'RIGHT',
-  KeyD: 'RIGHT',
-};
+const MOVEMENT_KEY_MAP: ReadonlyMap<string, Direction> = new Map([
+  ['ArrowUp', 'UP'],
+  ['KeyW', 'UP'],
+  ['ArrowDown', 'DOWN'],
+  ['KeyS', 'DOWN'],
+  ['ArrowLeft', 'LEFT'],
+  ['KeyA', 'LEFT'],
+  ['ArrowRight', 'RIGHT'],
+  ['KeyD', 'RIGHT'],
+]);
 
 const IGNORED_KEYBOARD_DECISION: KeyboardDecision = {
   preventDefault: false,
   action: null,
 };
 
-/** Returns true when a browser or OS shortcut modifier is held. */
-function hasBlockedModifier(event: KeyboardEventLike): boolean {
-  return event.ctrlKey || event.metaKey || event.altKey;
+/** Returns true when a shortcut, IME composition, or prior handler applies. */
+function isIgnoredKeyboardEvent(event: KeyboardEventLike): boolean {
+  return (
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.isComposing === true ||
+    event.defaultPrevented === true
+  );
 }
 
 /** Maps a physical key code (`event.code`) to a raw game keyboard action. */
@@ -59,7 +65,7 @@ function mapKeyCodeToAction(code: string): KeyboardAction | null {
     return { type: KeyboardActionType.BACK_TO_MENU };
   }
 
-  const direction = MOVEMENT_KEY_MAP[code];
+  const direction = MOVEMENT_KEY_MAP.get(code);
   if (!direction) {
     return null;
   }
@@ -67,27 +73,51 @@ function mapKeyCodeToAction(code: string): KeyboardAction | null {
   return { type: KeyboardActionType.MOVE, direction };
 }
 
-/** Checks whether a keyboard action is enabled on the current screen. */
+/** Exhaustively checks whether Escape navigation is enabled on screen. */
+function isBackToMenuScreen(screen: InputScreen): boolean {
+  switch (screen) {
+    case InputScreen.PLAYING:
+    case InputScreen.GAME_OVER:
+    case InputScreen.LEADERBOARD:
+      return true;
+    case InputScreen.MAIN_MENU:
+      return false;
+    default: {
+      const unexpected: never = screen;
+      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
+    }
+  }
+}
+
+/** Exhaustively checks whether a keyboard action is enabled on screen. */
 function isActionActiveOnScreen(
   action: KeyboardAction,
   screen: InputScreen,
 ): boolean {
-  if (action.type === KeyboardActionType.MOVE) {
-    return screen === InputScreen.PLAYING;
+  switch (action.type) {
+    case KeyboardActionType.MOVE:
+      return screen === InputScreen.PLAYING;
+    case KeyboardActionType.BACK_TO_MENU:
+      return isBackToMenuScreen(screen);
+    default: {
+      const unexpected: never = action;
+      throw new RangeError(
+        `Unexpected keyboard action: ${String(unexpected)}`,
+      );
+    }
   }
-  return screen !== InputScreen.MAIN_MENU;
 }
 
 /**
- * Evaluates a keydown event against modifiers, screen-state gating, and
- * auto-repeat suppression, returning whether to prevent browser defaults and
- * which action (if any) to dispatch.
+ * Evaluates a keydown event against modifiers, IME/handled guards, screen-state
+ * gating, and auto-repeat suppression, returning whether to prevent browser
+ * defaults and which action (if any) to dispatch.
  */
 export function resolveKeyboardEvent(
   event: KeyboardEventLike,
   screen: InputScreen,
 ): KeyboardDecision {
-  if (hasBlockedModifier(event)) {
+  if (isIgnoredKeyboardEvent(event)) {
     return IGNORED_KEYBOARD_DECISION;
   }
 
@@ -96,8 +126,8 @@ export function resolveKeyboardEvent(
     return IGNORED_KEYBOARD_DECISION;
   }
 
-  // Keep preventDefault active on held movement/Escape keys so auto-repeat
-  // neither triggers duplicate moves nor falls through to browser scrolling.
+  // Keep preventDefault active on held keys so movement auto-repeat does not
+  // fall through to browser scrolling while still suppressing duplicate moves.
   if (event.repeat) {
     return { preventDefault: true, action: null };
   }

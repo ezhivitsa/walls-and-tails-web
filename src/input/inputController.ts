@@ -4,7 +4,7 @@
  * Bridges mobile touch/pointer swipes (`pointerdown` on `#stage`, `pointerup`
  * and `pointercancel` on `window`) and desktop keyboard navigation (`keydown`
  * on `window`) with strict screen-state gating and explicit `attach()` /
- * `detach()` listener lifecycle management.
+ * `detach()` / `reset()` lifecycle management.
  */
 import { KeyboardActionType, resolveKeyboardEvent } from './keyboard';
 import { SwipeGestureTracker } from './swipe';
@@ -20,50 +20,22 @@ import {
 
 const EDITABLE_TAG_NAMES = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
-/** Runtime structural guard validating PointerEventLike fields on an Event. */
-function isPointerEventLike(event: unknown): event is PointerEventLike {
-  if (typeof event !== 'object' || event === null) {
-    return false;
-  }
-  const candidate = event as Record<string, unknown>;
-  return (
-    typeof candidate['pointerId'] === 'number' &&
-    typeof candidate['clientX'] === 'number' &&
-    typeof candidate['clientY'] === 'number'
-  );
-}
-
-/** Runtime structural guard validating KeyboardEventLike fields on an Event. */
-function isKeyboardEventLike(event: unknown): event is KeyboardEventLike {
-  if (typeof event !== 'object' || event === null) {
-    return false;
-  }
-  const candidate = event as Record<string, unknown>;
-  return (
-    typeof candidate['code'] === 'string' &&
-    typeof candidate['repeat'] === 'boolean' &&
-    typeof candidate['ctrlKey'] === 'boolean' &&
-    typeof candidate['metaKey'] === 'boolean' &&
-    typeof candidate['altKey'] === 'boolean' &&
-    typeof candidate['preventDefault'] === 'function'
-  );
+/** Checks whether value is a non-null, non-array plain object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Returns true when keyboard focus resides inside an editable form field. */
 function isEditableTarget(target: unknown): boolean {
-  if (typeof target !== 'object' || target === null) {
+  if (!isRecord(target)) {
     return false;
   }
-  const element = target as {
-    readonly tagName?: unknown;
-    readonly isContentEditable?: unknown;
-  };
-  if (element.isContentEditable === true) {
+  if (target.isContentEditable === true) {
     return true;
   }
   return (
-    typeof element.tagName === 'string' &&
-    EDITABLE_TAG_NAMES.has(element.tagName.toUpperCase())
+    typeof target.tagName === 'string' &&
+    EDITABLE_TAG_NAMES.has(target.tagName.toUpperCase())
   );
 }
 
@@ -134,22 +106,21 @@ class DomInputController implements InputController {
     this.attached = false;
   }
 
+  /** Clears any in-flight swipe gesture without detaching listeners. */
+  reset(): void {
+    this.swipeTracker.reset();
+  }
+
   /** Starts tracking a swipe on #stage only while screen is PLAYING. */
-  private readonly onPointerDown: EventListener = (event) => {
+  private readonly onPointerDown = (event: PointerEventLike): void => {
     if (this.options.getScreen() !== InputScreen.PLAYING) {
-      return;
-    }
-    if (!isPointerEventLike(event)) {
       return;
     }
     this.swipeTracker.handlePointerDown(event, this.windowTarget.innerHeight);
   };
 
   /** Finalizes the tracked swipe and emits a move if still PLAYING. */
-  private readonly onPointerUp: EventListener = (event) => {
-    if (!isPointerEventLike(event)) {
-      return;
-    }
+  private readonly onPointerUp = (event: PointerEventLike): void => {
     // Always complete/clear the tracked pointer even if screen left PLAYING
     // mid-gesture so no stale pointerId remains locked.
     const direction = this.swipeTracker.handlePointerUp(event);
@@ -160,21 +131,18 @@ class DomInputController implements InputController {
   };
 
   /** Resets tracked gesture state if the OS or browser cancels the pointer. */
-  private readonly onPointerCancel: EventListener = (event) => {
-    if (!isPointerEventLike(event)) {
-      return;
-    }
+  private readonly onPointerCancel = (event: PointerEventLike): void => {
     this.swipeTracker.handlePointerCancel(event);
   };
 
   /** Clears in-flight pointer state when the browser window loses focus. */
-  private readonly onWindowBlur: EventListener = () => {
+  private readonly onWindowBlur = (): void => {
     this.swipeTracker.reset();
   };
 
   /** Routes Arrow/WASD movement and Escape navigation with screen gating. */
-  private readonly onKeyDown: EventListener = (event) => {
-    if (!isKeyboardEventLike(event) || isEditableTarget(event.target)) {
+  private readonly onKeyDown = (event: KeyboardEventLike): void => {
+    if (isEditableTarget(event.target)) {
       return;
     }
 
@@ -186,12 +154,24 @@ class DomInputController implements InputController {
       return;
     }
 
-    if (decision.action.type === KeyboardActionType.MOVE) {
-      this.options.onMove(decision.action.direction);
-      return;
+    const { action } = decision;
+    switch (action.type) {
+      case KeyboardActionType.MOVE:
+        this.options.onMove(action.direction);
+        return;
+      case KeyboardActionType.BACK_TO_MENU:
+        // Discard any in-flight swipe before navigating so returning to
+        // PLAYING before pointerup cannot emit a move from the prior game.
+        this.swipeTracker.reset();
+        this.options.onBackToMenu();
+        return;
+      default: {
+        const unexpected: never = action;
+        throw new RangeError(
+          `Unexpected keyboard action: ${String(unexpected)}`,
+        );
+      }
     }
-
-    this.options.onBackToMenu();
   };
 }
 

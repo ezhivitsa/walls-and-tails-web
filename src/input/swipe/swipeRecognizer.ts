@@ -50,7 +50,9 @@ function resolveSwipeConfig(overrides?: Partial<SwipeConfig>): SwipeConfig {
 
 /**
  * Returns true when a pointerdown Y coordinate lies within the top or bottom
- * OS-gesture guard band of the viewport.
+ * OS-gesture guard band of the viewport. Returns false when guarding is
+ * disabled (`edgeGuardPx <= 0`), inputs are non-finite, or the top and bottom
+ * bands would overlap (`edgeGuardPx * 2 >= viewportHeight`).
  */
 export function isInEdgeGuardBand(
   clientY: number,
@@ -60,8 +62,9 @@ export function isInEdgeGuardBand(
   if (
     !Number.isFinite(clientY) ||
     !Number.isFinite(viewportHeight) ||
-    viewportHeight <= 0 ||
-    edgeGuardPx <= 0
+    !Number.isFinite(edgeGuardPx) ||
+    edgeGuardPx <= 0 ||
+    edgeGuardPx * 2 >= viewportHeight
   ) {
     return false;
   }
@@ -81,7 +84,11 @@ function isEligiblePointerStart(
   if (event.button !== undefined && event.button !== PRIMARY_POINTER_BUTTON) {
     return false;
   }
-  if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) {
+  if (
+    !Number.isFinite(event.pointerId) ||
+    !Number.isFinite(event.clientX) ||
+    !Number.isFinite(event.clientY)
+  ) {
     return false;
   }
 
@@ -105,6 +112,10 @@ export function classifySwipe(
     return null;
   }
 
+  const safeDeadzone = resolveNonNegativePx(
+    deadzonePx,
+    DEFAULT_SWIPE_CONFIG.deadzonePx,
+  );
   const absX = Math.abs(dx);
   const absY = Math.abs(dy);
   // Strict '>' semantics matching InputHelper.cs reject exact 45-degree
@@ -114,13 +125,13 @@ export function classifySwipe(
   }
 
   if (absX > absY) {
-    if (absX <= deadzonePx) {
+    if (absX <= safeDeadzone) {
       return null;
     }
     return dx > 0 ? 'RIGHT' : 'LEFT';
   }
 
-  if (absY <= deadzonePx) {
+  if (absY <= safeDeadzone) {
     return null;
   }
   // Web CSS Y increases downward: negative dy is UP, positive dy is DOWN.
@@ -141,13 +152,19 @@ export class SwipeGestureTracker {
   }
 
   /**
-   * Begins tracking a primary pointer contact unless another pointer is active
-   * or the contact falls outside eligible bounds (e.g. OS edge-guard band).
+   * Begins tracking a primary pointer contact unless a different pointerId is
+   * already active or the contact falls outside eligible bounds (e.g. OS
+   * edge-guard band). A new press with the same pointerId discards the stale
+   * origin before validating eligibility.
    */
   handlePointerDown(event: PointerEventLike, viewportHeight: number): boolean {
-    if (this.activeSwipe !== null) {
+    if (this.activeSwipe?.pointerId === event.pointerId) {
+      // A matching pointerId implies the prior pointerup/cancel was dropped.
+      this.activeSwipe = null;
+    } else if (this.activeSwipe !== null) {
       return false;
     }
+
     if (!isEligiblePointerStart(event, viewportHeight, this.config)) {
       return false;
     }

@@ -2,8 +2,8 @@
  * Shared types and enums for the unified Walls and Tails input controller
  * (`src/input/`).
  *
- * Models screen-state gating, swipe thresholds, and narrow DOM event/target
- * contracts so swipe and keyboard logic stay testable without a browser DOM.
+ * Models screen-state gating, swipe thresholds, and narrow typed DOM event
+ * target contracts satisfied directly by browser `HTMLElement` and `Window`.
  */
 import type { Direction } from '../game';
 
@@ -30,11 +30,19 @@ export interface PointerPoint {
   readonly y: number;
 }
 
-/** CSS-pixel thresholds controlling swipe recognition and OS-edge guarding. */
+/**
+ * CSS-pixel thresholds controlling swipe recognition and OS-edge guarding.
+ *
+ * Negative or non-finite overrides fall back to `DEFAULT_SWIPE_CONFIG`.
+ */
 export interface SwipeConfig {
   /** Dominant-axis travel (CSS px) that must be strictly exceeded to swipe. */
   readonly deadzonePx: number;
-  /** Top/bottom viewport margin (CSS px) where swipe starts are ignored. */
+  /**
+   * Top/bottom viewport margin (CSS px) where swipe starts are ignored.
+   * Set to `0` to disable guarding; guarding is also skipped when
+   * `viewportHeight <= edgeGuardPx * 2` so tiny viewports remain playable.
+   */
   readonly edgeGuardPx: number;
 }
 
@@ -54,25 +62,63 @@ export interface KeyboardEventLike {
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
   readonly altKey: boolean;
+  readonly defaultPrevented?: boolean;
+  readonly isComposing?: boolean;
   readonly target?: EventTarget | null;
   preventDefault(): void;
 }
 
-/** Minimal EventTarget surface required to attach and detach DOM listeners. */
-export interface InputEventTarget {
-  addEventListener(type: string, listener: EventListener): void;
-  removeEventListener(type: string, listener: EventListener): void;
+/** Typed stage EventTarget contract satisfied by DOM `HTMLElement`. */
+export interface InputStageTarget {
+  addEventListener(
+    type: InputEventType.POINTER_DOWN,
+    listener: (event: PointerEventLike) => void,
+  ): void;
+  removeEventListener(
+    type: InputEventType.POINTER_DOWN,
+    listener: (event: PointerEventLike) => void,
+  ): void;
 }
 
-/** Global window surface supplying viewport height and window-level events. */
-export interface InputWindowTarget extends InputEventTarget {
+/** Typed global window contract satisfied by DOM `Window`. */
+export interface InputWindowTarget {
   readonly innerHeight: number;
+  addEventListener(
+    type: InputEventType.POINTER_UP,
+    listener: (event: PointerEventLike) => void,
+  ): void;
+  addEventListener(
+    type: InputEventType.POINTER_CANCEL,
+    listener: (event: PointerEventLike) => void,
+  ): void;
+  addEventListener(type: InputEventType.BLUR, listener: () => void): void;
+  addEventListener(
+    type: InputEventType.KEY_DOWN,
+    listener: (event: KeyboardEventLike) => void,
+  ): void;
+  removeEventListener(
+    type: InputEventType.POINTER_UP,
+    listener: (event: PointerEventLike) => void,
+  ): void;
+  removeEventListener(
+    type: InputEventType.POINTER_CANCEL,
+    listener: (event: PointerEventLike) => void,
+  ): void;
+  removeEventListener(type: InputEventType.BLUR, listener: () => void): void;
+  removeEventListener(
+    type: InputEventType.KEY_DOWN,
+    listener: (event: KeyboardEventLike) => void,
+  ): void;
 }
 
 /** Configuration passed to createInputController. */
 export interface InputControllerOptions {
-  /** Stage element where pointerdown swipes begin (typically #stage). */
-  readonly stage: InputEventTarget;
+  /**
+   * Stage element where primary pointerdown swipes begin (touch, pen, and left
+   * mouse `button === 0`; typically `#stage`). Interactive controls mounted
+   * inside during PLAYING must stop pointerdown propagation or live outside.
+   */
+  readonly stage: InputStageTarget;
   /** Global event target for pointerup/cancel, blur, and keydown. */
   readonly windowTarget?: InputWindowTarget;
   /** Returns the active screen for movement and Escape gating. */
@@ -91,4 +137,6 @@ export interface InputController {
   attach(): void;
   /** Removes all listeners and resets any in-flight swipe state. */
   detach(): void;
+  /** Clears any in-flight swipe gesture (e.g. on external screen resets). */
+  reset(): void;
 }

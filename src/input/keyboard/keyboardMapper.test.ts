@@ -8,6 +8,16 @@ import { createKeyboardEvent } from '../testing/testUtils';
 import { InputScreen } from '../types';
 import { KeyboardActionType, resolveKeyboardEvent } from './keyboardMapper';
 
+const UNMAPPED_KEY_CODES = [
+  'Space',
+  'Enter',
+  'Tab',
+  'KeyX',
+  'toString',
+  'constructor',
+  'valueOf',
+] as const;
+
 describe('resolveKeyboardEvent', () => {
   for (const { code, expected } of MOVEMENT_KEY_CASES) {
     it(`maps ${code} to ${expected} while PLAYING`, () => {
@@ -55,6 +65,22 @@ describe('resolveKeyboardEvent', () => {
     });
   }
 
+  it('ignores already defaultPrevented and IME composing events', () => {
+    expect(
+      resolveKeyboardEvent(
+        createKeyboardEvent({ code: 'Escape', defaultPrevented: true }),
+        InputScreen.PLAYING,
+      ),
+    ).toEqual({ preventDefault: false, action: null });
+
+    expect(
+      resolveKeyboardEvent(
+        createKeyboardEvent({ code: 'ArrowUp', isComposing: true }),
+        InputScreen.PLAYING,
+      ),
+    ).toEqual({ preventDefault: false, action: null });
+  });
+
   for (const screen of ESCAPE_ENABLED_SCREENS) {
     it(`routes Escape to BACK_TO_MENU on ${screen}`, () => {
       const decision = resolveKeyboardEvent(
@@ -79,23 +105,23 @@ describe('resolveKeyboardEvent', () => {
   });
 
   for (const screen of NON_PLAYING_SCREENS) {
-    it(`suppresses Arrow and WASD movement keys on ${screen}`, () => {
-      for (const { code } of MOVEMENT_KEY_CASES) {
+    for (const { code } of MOVEMENT_KEY_CASES) {
+      it(`suppresses ${code} on ${screen}`, () => {
         expect(
           resolveKeyboardEvent(createKeyboardEvent({ code }), screen),
         ).toEqual({ preventDefault: false, action: null });
-      }
-    });
+      });
+    }
   }
 
-  it('ignores unmapped keys without preventing default', () => {
-    for (const code of ['Space', 'Enter', 'Tab', 'KeyX']) {
+  for (const code of UNMAPPED_KEY_CODES) {
+    it(`ignores unmapped or prototype key code ${code}`, () => {
       expect(
         resolveKeyboardEvent(
           createKeyboardEvent({ code }),
           InputScreen.PLAYING,
         ),
       ).toEqual({ preventDefault: false, action: null });
-    }
-  });
+    });
+  }
 });

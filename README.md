@@ -65,7 +65,7 @@ visible from either side.
 
 | Path                            | Responsibility                                                          |
 | ------------------------------- | ----------------------------------------------------------------------- |
-| `src/game/index.ts`             | Narrow public API imported by renderer and E2E layers.                  |
+| `src/game/index.ts`             | Narrow public API imported by renderer, input, and E2E layers.          |
 | `src/game/types.ts`             | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).        |
 | `src/game/grid.ts`              | 6x6 torus coordinate normalization and cardinal cell stepping.          |
 | `src/game/walls.ts`             | 72-edge wall graph, degree-2 cap, DFS connectivity, add/remove.         |

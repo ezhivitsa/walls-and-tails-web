@@ -7,6 +7,7 @@ import {
   SAFE_SWIPE_ORIGIN,
 } from './testing/testData';
 import {
+  createElementTarget,
   createInputTestHarness,
   createKeyboardEvent,
   createPointerEvent,
@@ -25,7 +26,7 @@ describe('createInputController', () => {
 
     harness.controller.attach();
     harness.controller.attach();
-    expect(harness.stage.listenerCount(InputEventType.POINTER_DOWN)).toBe(1);
+    expect(harness.stage.listenerCount()).toBe(1);
     expect(harness.windowTarget.listenerCount(InputEventType.POINTER_UP)).toBe(
       1,
     );
@@ -47,29 +48,25 @@ describe('createInputController', () => {
     expect(harness.moves).toEqual(['UP']);
   });
 
-  it('dispatches all 4 cardinal swipes while PLAYING', () => {
-    const harness = createInputTestHarness();
+  for (const { end, expected } of CARDINAL_SWIPE_CASES) {
+    it(`dispatches a ${expected} swipe while PLAYING`, () => {
+      const harness = createInputTestHarness();
 
-    for (const { end } of CARDINAL_SWIPE_CASES) {
       harness.swipe(
         createPointerEvent({
           pointerId: 1,
           clientX: SAFE_SWIPE_ORIGIN.x,
           clientY: SAFE_SWIPE_ORIGIN.y,
         }),
-        createPointerEvent({
-          pointerId: 1,
-          clientX: end.x,
-          clientY: end.y,
-        }),
+        createPointerEvent({ pointerId: 1, clientX: end.x, clientY: end.y }),
       );
-    }
 
-    expect(harness.moves).toEqual(['UP', 'DOWN', 'LEFT', 'RIGHT']);
-  });
+      expect(harness.moves).toEqual([expected]);
+    });
+  }
 
   for (const screen of NON_PLAYING_SCREENS) {
-    it(`suppresses swipes and movement keys on ${screen}`, () => {
+    it(`suppresses swipes on ${screen}`, () => {
       const harness = createInputTestHarness({ initialScreen: screen });
 
       harness.swipe(
@@ -77,15 +74,39 @@ describe('createInputController', () => {
         createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
       );
 
-      for (const { code } of MOVEMENT_KEY_CASES) {
-        const keyEvent = createKeyboardEvent({ code });
-        harness.pressKey(keyEvent);
-        expect(keyEvent.defaultPrevented).toBe(false);
-      }
-
       expect(harness.moves).toEqual([]);
     });
+
+    for (const { code } of MOVEMENT_KEY_CASES) {
+      it(`suppresses ${code} on ${screen}`, () => {
+        const harness = createInputTestHarness({ initialScreen: screen });
+        const keyEvent = createKeyboardEvent({ code });
+
+        harness.pressKey(keyEvent);
+
+        expect(keyEvent.defaultPrevented).toBe(false);
+        expect(harness.moves).toEqual([]);
+      });
+    }
   }
+
+  it('ignores pointerdown on non-playing screen even if PLAYING on up', () => {
+    const harness = createInputTestHarness({
+      initialScreen: InputScreen.MAIN_MENU,
+    });
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+    harness.setScreen(InputScreen.PLAYING);
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
+    );
+
+    expect(harness.moves).toEqual([]);
+  });
 
   it('discards an in-flight swipe if screen leaves PLAYING early', () => {
     const harness = createInputTestHarness();
@@ -110,7 +131,32 @@ describe('createInputController', () => {
     expect(harness.moves).toEqual(['LEFT']);
   });
 
-  it('resets in-flight swipes on pointercancel, blur, and detach()', () => {
+  it('resets an in-flight swipe when Escape leaves and play resumes', () => {
+    const harness = createInputTestHarness();
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+    harness.pressKey(createKeyboardEvent({ code: 'Escape' }));
+    harness.setScreen(InputScreen.MAIN_MENU);
+    harness.setScreen(InputScreen.PLAYING);
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
+    );
+
+    expect(harness.getBackToMenuCount()).toBe(1);
+    expect(harness.moves).toEqual([]);
+
+    harness.swipe(
+      createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
+      createPointerEvent({ pointerId: 2, clientX: 200, clientY: 320 }),
+    );
+    expect(harness.moves).toEqual(['UP']);
+  });
+
+  it('resets in-flight swipes on cancel, blur, reset(), and detach()', () => {
     const harness = createInputTestHarness();
 
     // Cancelled pointer does not trigger on late pointerup.
@@ -138,16 +184,27 @@ describe('createInputController', () => {
       createPointerEvent({ pointerId: 2, clientX: 320, clientY: 400 }),
     );
 
-    // Detach clears active swipe across re-attach.
+    // Explicit reset() clears active swipe without detaching listeners.
     harness.stage.dispatch(
       InputEventType.POINTER_DOWN,
       createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
+    );
+    harness.controller.reset();
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 3, clientX: 320, clientY: 400 }),
+    );
+
+    // Detach clears active swipe across re-attach.
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 4, clientX: 200, clientY: 400 }),
     );
     harness.controller.detach();
     harness.controller.attach();
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
-      createPointerEvent({ pointerId: 3, clientX: 320, clientY: 400 }),
+      createPointerEvent({ pointerId: 4, clientX: 320, clientY: 400 }),
     );
 
     expect(harness.moves).toEqual([]);
@@ -165,24 +222,20 @@ describe('createInputController', () => {
     expect(harness.moves).toEqual([]);
   });
 
-  it('maps Arrow/WASD, calls preventDefault, blocks repeat/modifiers', () => {
-    const harness = createInputTestHarness();
-
-    for (const { code } of MOVEMENT_KEY_CASES) {
+  for (const { code, expected } of MOVEMENT_KEY_CASES) {
+    it(`dispatches ${expected} and prevents default for ${code}`, () => {
+      const harness = createInputTestHarness();
       const event = createKeyboardEvent({ code });
+
       harness.pressKey(event);
+
       expect(event.defaultPrevented).toBe(true);
-    }
-    expect(harness.moves).toEqual([
-      'UP',
-      'UP',
-      'DOWN',
-      'DOWN',
-      'LEFT',
-      'LEFT',
-      'RIGHT',
-      'RIGHT',
-    ]);
+      expect(harness.moves).toEqual([expected]);
+    });
+  }
+
+  it('blocks repeated, modified, defaultPrevented, and composing keys', () => {
+    const harness = createInputTestHarness();
 
     const repeated = createKeyboardEvent({ code: 'ArrowLeft', repeat: true });
     harness.pressKey(repeated);
@@ -192,51 +245,77 @@ describe('createInputController', () => {
     harness.pressKey(modified);
     expect(modified.defaultPrevented).toBe(false);
 
-    expect(harness.moves).toHaveLength(MOVEMENT_KEY_CASES.length);
-  });
-
-  it('routes Escape to onBackToMenu on non-menu screens only', () => {
-    const harness = createInputTestHarness();
-
-    for (const screen of ESCAPE_ENABLED_SCREENS) {
-      harness.setScreen(screen);
-      const escapeEvent = createKeyboardEvent({ code: 'Escape' });
-      harness.pressKey(escapeEvent);
-      expect(escapeEvent.defaultPrevented).toBe(true);
-    }
-    expect(harness.getBackToMenuCount()).toBe(ESCAPE_ENABLED_SCREENS.length);
-
-    harness.setScreen(InputScreen.MAIN_MENU);
-    const menuEscape = createKeyboardEvent({ code: 'Escape' });
-    harness.pressKey(menuEscape);
-    expect(menuEscape.defaultPrevented).toBe(false);
-    expect(harness.getBackToMenuCount()).toBe(ESCAPE_ENABLED_SCREENS.length);
-  });
-
-  it('ignores keyboard events from editable form controls only', () => {
-    const harness = createInputTestHarness();
-
-    const inputKey = createKeyboardEvent({
-      code: 'KeyW',
-      target: { tagName: 'INPUT' } as unknown as EventTarget,
+    const alreadyHandled = createKeyboardEvent({
+      code: 'Escape',
+      defaultPrevented: true,
     });
+    harness.pressKey(alreadyHandled);
+
+    const composing = createKeyboardEvent({
+      code: 'ArrowUp',
+      isComposing: true,
+    });
+    harness.pressKey(composing);
+    expect(composing.defaultPrevented).toBe(false);
+
+    expect(harness.moves).toEqual([]);
+    expect(harness.getBackToMenuCount()).toBe(0);
+  });
+
+  for (const screen of ESCAPE_ENABLED_SCREENS) {
+    it(`routes Escape to onBackToMenu on ${screen}`, () => {
+      const harness = createInputTestHarness({ initialScreen: screen });
+      const escapeEvent = createKeyboardEvent({ code: 'Escape' });
+
+      harness.pressKey(escapeEvent);
+
+      expect(escapeEvent.defaultPrevented).toBe(true);
+      expect(harness.getBackToMenuCount()).toBe(1);
+    });
+  }
+
+  it('ignores Escape on MAIN_MENU without preventing default', () => {
+    const harness = createInputTestHarness({
+      initialScreen: InputScreen.MAIN_MENU,
+    });
+    const menuEscape = createKeyboardEvent({ code: 'Escape' });
+
+    harness.pressKey(menuEscape);
+
+    expect(menuEscape.defaultPrevented).toBe(false);
+    expect(harness.getBackToMenuCount()).toBe(0);
+  });
+
+  for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT']) {
+    it(`ignores keyboard events focused inside ${tagName}`, () => {
+      const harness = createInputTestHarness();
+      const event = createKeyboardEvent({
+        code: 'KeyW',
+        target: createElementTarget(tagName),
+      });
+
+      harness.pressKey(event);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(harness.moves).toEqual([]);
+    });
+  }
+
+  it('ignores contenteditable targets while allowing focused buttons', () => {
+    const harness = createInputTestHarness();
+
     const contentEditableKey = createKeyboardEvent({
       code: 'ArrowRight',
-      target: {
-        tagName: 'DIV',
-        isContentEditable: true,
-      } as unknown as EventTarget,
+      target: createElementTarget('DIV', /* isContentEditable= */ true),
     });
     const buttonKey = createKeyboardEvent({
       code: 'ArrowRight',
-      target: { tagName: 'BUTTON' } as unknown as EventTarget,
+      target: createElementTarget('BUTTON'),
     });
 
-    harness.pressKey(inputKey);
     harness.pressKey(contentEditableKey);
     harness.pressKey(buttonKey);
 
-    expect(inputKey.defaultPrevented).toBe(false);
     expect(contentEditableKey.defaultPrevented).toBe(false);
     expect(buttonKey.defaultPrevented).toBe(true);
     expect(harness.moves).toEqual(['RIGHT']);
