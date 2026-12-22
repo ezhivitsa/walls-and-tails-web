@@ -12,7 +12,7 @@ export {
   isGameOver,
   move,
 } from './engine';
-export { normalizeCoord } from './grid';
+export { normalizeCoord, stepCell } from './grid';
 export {
   type CellCoord,
   Direction,
@@ -28,4 +28,10 @@ export {
   type WallEdge,
   WallSide,
 } from './types';
-export { isWrapWall, wallKey } from './walls';
+export {
+  isBoardConnected,
+  isMoveBlockedByWall,
+  isValidWallGraph,
+  isWrapWall,
+  wallKey,
+} from './walls';

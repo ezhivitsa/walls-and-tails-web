@@ -253,6 +253,20 @@ export function isBoardConnected(walls: readonly WallEdge[]): boolean {
 }
 
 /**
+ * Reports whether walls form a valid torus board graph: every cell touches at
+ * most MAX_WALLS_PER_CELL (2) active walls and all 36 cells stay connected.
+ */
+export function isValidWallGraph(walls: readonly WallEdge[]): boolean {
+  const blocked = buildBlockedMask(walls);
+  for (const cell of ALL_CELLS) {
+    if (countCellWallsInMask(blocked, cell) > MAX_WALLS_PER_CELL) {
+      return false;
+    }
+  }
+  return isConnectedInMask(blocked);
+}
+
+/**
  * Reports whether a wall edge can legally be added: it must be inactive, both
  * incident cells must touch fewer than 2 walls, and all 36 cells must stay
  * connected in a single component.
