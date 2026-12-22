@@ -1,6 +1,6 @@
 /**
  * Fault-tolerant StorageLike wrapper with per-key in-memory fallback
- * (`src/storage/backend/`).
+ * (`src/storage/store/`).
  *
  * Wraps every primary `getItem`, `setItem`, and `removeItem` call in
  * `try/catch` so private browsing, disabled storage, or `QuotaExceededError`

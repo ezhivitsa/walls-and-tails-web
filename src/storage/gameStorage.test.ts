@@ -34,8 +34,8 @@ afterEach(() => {
 
 describe('createGameStorage active run persistence and graph resume', () => {
   it('saves, resumes, and rebuilds torus connectivity across reload', () => {
-    const backend = new FakeStorage();
-    const sessionA = createGameStorage({ storage: backend });
+    const store = new FakeStorage();
+    const sessionA = createGameStorage({ storage: store });
 
     expect(sessionA.hasSavedGame()).toBe(false);
     expect(sessionA.loadSavedGame()).toBeNull();
@@ -44,7 +44,7 @@ describe('createGameStorage active run persistence and graph resume', () => {
     expect(sessionA.hasSavedGame()).toBe(true);
 
     // Simulate a full page reload with a fresh GameStorage over the same store.
-    const sessionB = createGameStorage({ storage: backend });
+    const sessionB = createGameStorage({ storage: store });
     const restored = sessionB.loadSavedGame();
 
     expect(restored).toEqual(VALID_MIDGAME_STATE);
@@ -65,8 +65,8 @@ describe('createGameStorage active run persistence and graph resume', () => {
   });
 
   it('reports hasSavedGame() true even when active run has score === 0', () => {
-    const backend = new FakeStorage();
-    const storage = createGameStorage({ storage: backend });
+    const store = new FakeStorage();
+    const storage = createGameStorage({ storage: store });
 
     storage.saveGameState(VALID_ZERO_SCORE_STATE);
 
@@ -75,8 +75,8 @@ describe('createGameStorage active run persistence and graph resume', () => {
   });
 
   it('clears saved state when saveGameState receives GAME_OVER', () => {
-    const backend = new FakeStorage();
-    const storage = createGameStorage({ storage: backend });
+    const store = new FakeStorage();
+    const storage = createGameStorage({ storage: store });
 
     storage.saveGameState(VALID_MIDGAME_STATE);
     expect(storage.hasSavedGame()).toBe(true);
@@ -84,7 +84,7 @@ describe('createGameStorage active run persistence and graph resume', () => {
     storage.saveGameState(VALID_GAME_OVER_STATE);
 
     expect(storage.hasSavedGame()).toBe(false);
-    expect(backend.peekRaw(StorageKey.GAME_STATE)).toBeNull();
+    expect(store.peekRaw(StorageKey.GAME_STATE)).toBeNull();
     // saveGameState is idempotent and never double-logs leaderboard scores.
     expect(storage.loadLeaderboard()).toEqual([]);
   });
@@ -93,8 +93,8 @@ describe('createGameStorage active run persistence and graph resume', () => {
 describe('createGameStorage leaderboard and atomic lifecycle archiving', () => {
   it('clears run and logs > 0 score on recordGameOver, skipping 0', () => {
     const dateSpy = spyOn(Date, 'now').mockReturnValue(BASE_UTC_MS);
-    const backend = new FakeStorage();
-    const storage = createGameStorage({ storage: backend });
+    const store = new FakeStorage();
+    const storage = createGameStorage({ storage: store });
 
     storage.saveGameState(VALID_MIDGAME_STATE);
     const result = storage.recordGameOver(VALID_GAME_OVER_STATE);
@@ -135,8 +135,8 @@ describe('createGameStorage leaderboard and atomic lifecycle archiving', () => {
       nowMs += 60_000;
       return nowMs;
     });
-    const backend = new FakeStorage();
-    const storage = createGameStorage({ storage: backend });
+    const store = new FakeStorage();
+    const storage = createGameStorage({ storage: store });
 
     storage.saveGameState(VALID_MIDGAME_STATE);
     const firstReset = storage.startNewRun(VALID_ZERO_SCORE_STATE);
@@ -146,7 +146,7 @@ describe('createGameStorage leaderboard and atomic lifecycle archiving', () => {
     expect(storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
 
     // Simulated browser refresh + repeated New Game/Reload must not double-log.
-    const reloadedStorage = createGameStorage({ storage: backend });
+    const reloadedStorage = createGameStorage({ storage: store });
     const secondReset = reloadedStorage.startNewRun(VALID_ZERO_SCORE_STATE);
 
     expect(secondReset.archivedScore).toBeNull();
@@ -156,8 +156,8 @@ describe('createGameStorage leaderboard and atomic lifecycle archiving', () => {
 
   it('atomically archives and clears saved run via abandonSavedGame()', () => {
     spyOn(Date, 'now').mockReturnValue(BASE_UTC_MS);
-    const backend = new FakeStorage();
-    const storage = createGameStorage({ storage: backend });
+    const store = new FakeStorage();
+    const storage = createGameStorage({ storage: store });
 
     storage.saveGameState(VALID_MIDGAME_STATE);
     const first = storage.abandonSavedGame();
@@ -171,8 +171,8 @@ describe('createGameStorage leaderboard and atomic lifecycle archiving', () => {
 
   it('does not double-log on Try Again after recordGameOver', () => {
     spyOn(Date, 'now').mockReturnValue(BASE_UTC_MS);
-    const backend = new FakeStorage();
-    const storage = createGameStorage({ storage: backend });
+    const store = new FakeStorage();
+    const storage = createGameStorage({ storage: store });
 
     storage.saveGameState(VALID_MIDGAME_STATE);
     storage.recordGameOver(VALID_GAME_OVER_STATE);
@@ -184,8 +184,8 @@ describe('createGameStorage leaderboard and atomic lifecycle archiving', () => {
   });
 
   it('validates nextState in startNewRun before mutating storage', () => {
-    const backend = new FakeStorage();
-    const storage = createGameStorage({ storage: backend });
+    const store = new FakeStorage();
+    const storage = createGameStorage({ storage: store });
     const invalidNext = {
       ...VALID_ZERO_SCORE_STATE,
       activeWalls: DISCONNECTED_BLOCK_WALLS,
@@ -225,11 +225,11 @@ describe('createGameStorage leaderboard and atomic lifecycle archiving', () => {
 
 describe('createGameStorage corruption and quota-failure resilience', () => {
   it('falls back cleanly on corrupt JSON and version mismatches', () => {
-    const backend = new FakeStorage({
+    const store = new FakeStorage({
       [StorageKey.GAME_STATE]: '{"version":99,"score":5}',
       [StorageKey.LEADERBOARD]: '{corrupt',
     });
-    const storage = createGameStorage({ storage: backend });
+    const storage = createGameStorage({ storage: store });
 
     expect(storage.hasSavedGame()).toBe(false);
     expect(storage.loadSavedGame()).toBeNull();
@@ -238,17 +238,17 @@ describe('createGameStorage corruption and quota-failure resilience', () => {
     // Abandoning a corrupt key cleans it up without throwing or logging.
     const abandoned = storage.abandonSavedGame();
     expect(abandoned).toEqual({ archivedScore: null, leaderboard: [] });
-    expect(backend.peekRaw(StorageKey.GAME_STATE)).toBeNull();
+    expect(store.peekRaw(StorageKey.GAME_STATE)).toBeNull();
   });
 
   it('prevents refresh double-logging even on QuotaExceededError', () => {
     spyOn(Date, 'now').mockReturnValue(BASE_UTC_MS);
-    const backend = new FakeStorage();
-    const storage = createGameStorage({ storage: backend });
+    const store = new FakeStorage();
+    const storage = createGameStorage({ storage: store });
 
     // Persist an active run before storage fills up.
     storage.saveGameState(VALID_MIDGAME_STATE);
-    backend.setFailureMode(StorageFailureMode.QUOTA_EXCEEDED_ON_SET);
+    store.setFailureMode(StorageFailureMode.QUOTA_EXCEEDED_ON_SET);
 
     // startNewRun removes GAME_STATE from primary BEFORE writing leaderboard
     // and nextState, so the old run is cleared on primary even on quota error.
@@ -257,11 +257,11 @@ describe('createGameStorage corruption and quota-failure resilience', () => {
     expect(result.archivedScore).toBe(VALID_MIDGAME_STATE.score);
     expect(result.leaderboard).toHaveLength(1);
     expect(storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
-    expect(backend.peekRaw(StorageKey.GAME_STATE)).toBeNull();
+    expect(store.peekRaw(StorageKey.GAME_STATE)).toBeNull();
 
     // After a simulated page reload, the old run cannot be resurrected.
-    backend.setFailureMode(StorageFailureMode.NONE);
-    const reloaded = createGameStorage({ storage: backend });
+    store.setFailureMode(StorageFailureMode.NONE);
+    const reloaded = createGameStorage({ storage: store });
     expect(reloaded.loadSavedGame()).toBeNull();
   });
 

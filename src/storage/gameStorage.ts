@@ -7,13 +7,13 @@
  * refresh can never double-log the same unfinished run.
  */
 import { type GameState, GameStatus, isGameOver } from '../game';
-import { SafeStorage } from './backend';
 import {
   deserializeLeaderboard,
   insertLeaderboardScore,
   serializeLeaderboard,
 } from './leaderboard';
 import { deserializeGameState, serializeGameState } from './state';
+import { SafeStorage } from './store';
 import {
   type ArchiveRunResult,
   type GameStorage,
@@ -51,7 +51,7 @@ function assertNonNegativeIntScore(score: number): void {
 class LocalGameStorage implements GameStorage {
   private readonly safeStorage: SafeStorage;
 
-  /** Creates a LocalGameStorage bound to an optional StorageLike backend. */
+  /** Creates a LocalGameStorage bound to an optional StorageLike store. */
   constructor(primary: StorageLike | null) {
     this.safeStorage = new SafeStorage(primary);
   }

@@ -49,7 +49,7 @@ export interface ArchiveRunResult {
 /** Configuration accepted by createGameStorage. */
 export interface GameStorageOptions {
   /**
-   * Injectable Web Storage backend. Omit to resolve browser `localStorage`
+   * Injectable Web Storage store. Omit to resolve browser `localStorage`
    * safely; pass `null` to run purely in memory.
    */
   readonly storage?: StorageLike | null;

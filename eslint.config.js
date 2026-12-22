@@ -83,9 +83,9 @@ const STORAGE_SELF_PATTERN = {
 };
 
 const STORAGE_SUBMODULE_DEEP_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/storage/)(?:backend|state|leaderboard)/',
+  regex: '^(?:\\.{1,2}/|src/storage/)(?:store|state|leaderboard)/',
   message:
-    'Import storage submodules through their backend/state/leaderboard barrel.',
+    'Import storage submodules through their store/state/leaderboard barrel.',
 };
 
 const STORAGE_FORBIDDEN_SLICES_PATTERN = {
@@ -541,7 +541,7 @@ export default defineConfig([
   },
   {
     files: [
-      'src/storage/backend/**/*.ts',
+      'src/storage/store/**/*.ts',
       'src/storage/state/**/*.ts',
       'src/storage/leaderboard/**/*.ts',
     ],
@@ -555,7 +555,7 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:backend|state|leaderboard|gameStorage|index)' +
+                '(?:store|state|leaderboard|gameStorage|index)' +
                 '(?:\\.[cm]?[jt]s)?(?:/|$)',
               message:
                 'Storage submodules cannot import siblings or gameStorage.',
@@ -575,7 +575,7 @@ export default defineConfig([
     ignores: [
       '**/*.test.ts',
       'src/storage/gameStorage.ts',
-      'src/storage/backend/**/*.ts',
+      'src/storage/store/**/*.ts',
       'src/storage/state/**/*.ts',
       'src/storage/leaderboard/**/*.ts',
       'src/storage/testing/**/*.ts',
@@ -594,7 +594,7 @@ export default defineConfig([
   },
   {
     files: [
-      'src/storage/backend/**/*.test.ts',
+      'src/storage/store/**/*.test.ts',
       'src/storage/state/**/*.test.ts',
       'src/storage/leaderboard/**/*.test.ts',
     ],
@@ -606,7 +606,7 @@ export default defineConfig([
   {
     files: ['src/storage/**/*.test.ts', 'src/storage/testing/**/*.ts'],
     ignores: [
-      'src/storage/backend/**/*.test.ts',
+      'src/storage/store/**/*.test.ts',
       'src/storage/state/**/*.test.ts',
       'src/storage/leaderboard/**/*.test.ts',
     ],
