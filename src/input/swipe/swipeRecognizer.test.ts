@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+
 import {
   CARDINAL_SWIPE_CASES,
   EXACT_DIAGONAL_DELTAS,

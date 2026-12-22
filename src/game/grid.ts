@@ -5,10 +5,10 @@
  * continues seamlessly on the opposite side of the board.
  */
 import {
-  FIELD_COLS,
-  FIELD_ROWS,
   type CellCoord,
   type Direction,
+  FIELD_COLS,
+  FIELD_ROWS,
 } from './types';
 
 export const BOARD_CELL_COUNT = FIELD_ROWS * FIELD_COLS;

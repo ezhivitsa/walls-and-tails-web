@@ -2,7 +2,8 @@
  * Static fixtures for Walls and Tails input controller unit tests
  * (`src/input/testing/testData.ts`).
  */
-import type { Direction } from '../../game';
+import type { Direction } from 'src/game';
+
 import { InputScreen, type PointerPoint } from '../types';
 
 /** Default mobile-portrait viewport height (CSS px) used in swipe tests. */

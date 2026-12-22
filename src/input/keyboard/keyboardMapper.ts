@@ -5,7 +5,8 @@
  * `Escape` to back-to-menu navigation while enforcing screen-state gating,
  * held-key repeat suppression, IME/handled guards, and modifier filtering.
  */
-import type { Direction } from '../../game';
+import type { Direction } from 'src/game';
+
 import { InputScreen, type KeyboardEventLike } from '../types';
 
 /** Semantic intent recognized from a keyboard event. */

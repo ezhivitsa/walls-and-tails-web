@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { createBoardCanvas, type BoardRenderState } from './index';
+
+import { type BoardRenderState, createBoardCanvas } from './index';
 import { OPENING_BOARD_STATE } from './testing/testData';
 import { createMockCanvasContext } from './testing/testUtils';
 

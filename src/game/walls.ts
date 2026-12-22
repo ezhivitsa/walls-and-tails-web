@@ -17,12 +17,12 @@ import {
   stepCell,
 } from './grid';
 import {
-  DIRECTIONS,
-  FIELD_COLS,
-  WallSide,
   type CellCoord,
   type Direction,
+  DIRECTIONS,
+  FIELD_COLS,
   type WallEdge,
+  WallSide,
 } from './types';
 
 /** Each of the 36 torus cells owns two canonical edges (TOP and RIGHT). */

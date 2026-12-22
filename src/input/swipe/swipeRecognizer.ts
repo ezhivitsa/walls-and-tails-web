@@ -7,7 +7,8 @@
  * exact 45-degree diagonals), top/bottom OS edge-gesture guards on swipe start,
  * single primary `pointerId` isolation, and clean `pointercancel` resets.
  */
-import type { Direction } from '../../game';
+import type { Direction } from 'src/game';
+
 import type { PointerEventLike, PointerPoint, SwipeConfig } from '../types';
 
 /** Default swipe thresholds in CSS pixels across mobile and desktop screens. */

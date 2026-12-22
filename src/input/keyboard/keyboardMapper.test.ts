@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+
 import {
   ESCAPE_ENABLED_SCREENS,
   MOVEMENT_KEY_CASES,

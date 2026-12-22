@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+
 import { TargetType } from '../game';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
 import { SketchPen } from './sketch/pen';

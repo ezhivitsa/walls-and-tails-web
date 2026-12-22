@@ -1,11 +1,11 @@
 import { cellsEqual, stepCell } from '../grid';
 import {
-  DIRECTIONS,
-  GameStatus,
-  TargetType,
   type CellCoord,
   type Direction,
+  DIRECTIONS,
   type GameState,
+  GameStatus,
+  TargetType,
   type WallEdge,
 } from '../types';
 import { ALL_WALLS, getIncidentWalls, wallForStep, wallKey } from '../walls';

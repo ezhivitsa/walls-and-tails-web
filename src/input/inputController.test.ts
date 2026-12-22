@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+
 import {
   CARDINAL_SWIPE_CASES,
   ESCAPE_ENABLED_SCREENS,

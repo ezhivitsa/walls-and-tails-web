@@ -1,7 +1,7 @@
 /** Public entry point for keyboard direction and menu-navigation mapping. */
 export {
-  KeyboardActionType,
-  resolveKeyboardEvent,
   type KeyboardAction,
+  KeyboardActionType,
   type KeyboardDecision,
+  resolveKeyboardEvent,
 } from './keyboardMapper';

@@ -9,10 +9,10 @@
 import { KeyboardActionType, resolveKeyboardEvent } from './keyboard';
 import { SwipeGestureTracker } from './swipe';
 import {
-  InputEventType,
-  InputScreen,
   type InputController,
   type InputControllerOptions,
+  InputEventType,
+  InputScreen,
   type InputWindowTarget,
   type KeyboardEventLike,
   type PointerEventLike,

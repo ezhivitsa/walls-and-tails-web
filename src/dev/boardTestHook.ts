@@ -6,12 +6,12 @@
  * tree-shake this module away completely.
  */
 import {
-  TARGET_TYPES,
-  WallSide,
   type CellCoord,
   type TailStep,
   type Target,
+  TARGET_TYPES,
   type WallEdge,
+  WallSide,
 } from '../game';
 import type { BoardCanvas, BoardRenderState } from '../renderer';
 

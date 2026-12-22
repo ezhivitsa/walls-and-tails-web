@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+
 import {
   canMove,
   createInitialGameState,
@@ -14,11 +15,11 @@ import {
   createTestGameState,
 } from './testing/testUtils';
 import {
+  type GameState,
   GameStatus,
   TargetType,
-  WallSide,
-  type GameState,
   type WallEdge,
+  WallSide,
 } from './types';
 import { isBoardConnected, wallForStep } from './walls';
 

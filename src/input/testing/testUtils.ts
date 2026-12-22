@@ -2,12 +2,13 @@
  * Reusable test doubles and event builders for Walls and Tails input unit tests
  * (`src/input/testing/testUtils.ts`).
  */
-import type { Direction } from '../../game';
+import type { Direction } from 'src/game';
+
 import { createInputController } from '../index';
 import {
+  type InputController,
   InputEventType,
   InputScreen,
-  type InputController,
   type InputStageTarget,
   type InputWindowTarget,
   type KeyboardEventLike,

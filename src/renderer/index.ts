@@ -12,8 +12,8 @@ import { CanvasViewport, type ViewportLayout } from './viewport';
 export type { BoardRenderState } from './boardRenderer';
 export {
   calculateViewportLayout,
-  cellToCanvas,
   type CellRect,
+  cellToCanvas,
   type ViewportLayout,
 } from './viewport';
 

@@ -1,4 +1,4 @@
-import { WallSide, type CellCoord, type WallEdge } from '../types';
+import { type CellCoord, type WallEdge, WallSide } from '../types';
 
 export type FourWallTuple = readonly [WallEdge, WallEdge, WallEdge, WallEdge];
 

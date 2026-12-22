@@ -5,11 +5,11 @@
  * sizing, active-head tint and bolder emphasis, two-digit numeral font scaling,
  * deterministic tail seeds, and `drawTail()`.
  */
-import { normalizeCoord, type CellCoord, type TailStep } from '../../../game';
-import type { SketchPen } from '../../sketch/pen';
-import { clamp } from '../../sketch/noise';
-import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
-import { cellToCanvas, type ViewportLayout } from '../../viewport';
+import { type CellCoord, normalizeCoord, type TailStep } from 'src/game';
+import { clamp } from 'src/renderer/sketch/noise';
+import type { SketchPen } from 'src/renderer/sketch/pen';
+import { BOARD_THEME, SEED_NAMESPACE } from 'src/renderer/theme';
+import { cellToCanvas, type ViewportLayout } from 'src/renderer/viewport';
 
 const TAIL_SEED_STEPS = {
   row: 151,

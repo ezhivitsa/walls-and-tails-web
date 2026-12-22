@@ -4,11 +4,15 @@
  * Owns only the static backdrop (paper texture speckles and the 5 vertical +
  * 5 horizontal interior lines with varied border overhangs).
  */
-import { FIELD_COLS, FIELD_ROWS } from '../../../game';
-import type { SketchPen } from '../../sketch/pen';
-import { clamp, createSeededRandom, type RandomFn } from '../../sketch/noise';
-import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
-import type { ViewportLayout } from '../../viewport';
+import { FIELD_COLS, FIELD_ROWS } from 'src/game';
+import {
+  clamp,
+  createSeededRandom,
+  type RandomFn,
+} from 'src/renderer/sketch/noise';
+import type { SketchPen } from 'src/renderer/sketch/pen';
+import { BOARD_THEME, SEED_NAMESPACE } from 'src/renderer/theme';
+import type { ViewportLayout } from 'src/renderer/viewport';
 
 const GRID_VERTICAL_SEED_STEP = 97;
 const GRID_HORIZONTAL_SEED_STEP = 113;

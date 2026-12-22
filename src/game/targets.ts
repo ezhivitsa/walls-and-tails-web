@@ -8,10 +8,10 @@
  */
 import { ALL_CELLS, normalizeCoord } from './grid';
 import {
-  TARGET_TYPES,
-  TargetType,
   type CellCoord,
   type Target,
+  TARGET_TYPES,
+  TargetType,
   type WallEdge,
 } from './types';
 import { addRandomWall, removeRandomWalls } from './walls';

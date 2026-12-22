@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { clamp, createSeededRandom } from '../../sketch/noise';
+
+import { clamp, createSeededRandom } from 'src/renderer/sketch/noise';
 import {
   createTestLayout,
   DrawCallKind,
   RecordingSketchPen,
   requireItem,
-} from '../../testing/testUtils';
-import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
+} from 'src/renderer/testing/testUtils';
+import { BOARD_THEME, SEED_NAMESPACE } from 'src/renderer/theme';
+
 import { drawPaperAndGrid } from './gridRenderer';
 
 const TEST_LAYOUT = createTestLayout();

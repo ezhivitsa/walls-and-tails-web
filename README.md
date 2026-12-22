@@ -101,6 +101,7 @@ bun run dev                 # Start local Vite dev server
 bun test src                # Run unit tests
 bun run typecheck           # Run TypeScript compiler check
 bun run lint                # Run ESLint
+bun run lint:fix            # Run ESLint with auto-fix (incl. import sorting)
 bun run lint:css            # Run Stylelint
 bun run format:check        # Check Prettier formatting
 bun run test:screenshots    # Run Playwright screenshot & E2E tests

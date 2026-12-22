@@ -8,9 +8,9 @@
 export { createInputController } from './inputController';
 export { DEFAULT_SWIPE_CONFIG } from './swipe';
 export {
-  InputScreen,
   type InputController,
   type InputControllerOptions,
+  InputScreen,
   type InputStageTarget,
   type InputWindowTarget,
   type SwipeConfig,

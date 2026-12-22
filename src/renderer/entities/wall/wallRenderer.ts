@@ -8,14 +8,14 @@
 import {
   isWrapWall,
   normalizeCoord,
+  type WallEdge,
   wallKey,
   WallSide,
-  type WallEdge,
-} from '../../../game';
-import type { SketchPen } from '../../sketch/pen';
-import { clamp, type Segment } from '../../sketch/noise';
-import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
-import type { ViewportLayout } from '../../viewport';
+} from 'src/game';
+import { clamp, type Segment } from 'src/renderer/sketch/noise';
+import type { SketchPen } from 'src/renderer/sketch/pen';
+import { BOARD_THEME, SEED_NAMESPACE } from 'src/renderer/theme';
+import type { ViewportLayout } from 'src/renderer/viewport';
 
 const WALL_SEED_STEPS = {
   row: 131,

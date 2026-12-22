@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import { LATE_ROUND_BOARD_STATE } from '../../testing/testData';
-import { createTestLayout, RecordingSketchPen } from '../../testing/testUtils';
-import { BOARD_THEME } from '../../theme';
+
+import { LATE_ROUND_BOARD_STATE } from 'src/renderer/testing/testData';
+import {
+  createTestLayout,
+  RecordingSketchPen,
+} from 'src/renderer/testing/testUtils';
+import { BOARD_THEME } from 'src/renderer/theme';
+
 import { drawTail, TEST_ONLY } from './tailRenderer';
 
 const { tailCircleSeed } = TEST_ONLY;

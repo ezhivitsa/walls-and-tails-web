@@ -14,18 +14,18 @@ export {
 } from './engine';
 export { normalizeCoord } from './grid';
 export {
+  type CellCoord,
+  type Direction,
   DIRECTIONS,
   FIELD_COLS,
   FIELD_ROWS,
-  GameStatus,
-  TARGET_TYPES,
-  TargetType,
-  WallSide,
-  type CellCoord,
-  type Direction,
   type GameState,
+  GameStatus,
   type TailStep,
   type Target,
+  TARGET_TYPES,
+  TargetType,
   type WallEdge,
+  WallSide,
 } from './types';
 export { isWrapWall, wallKey } from './walls';

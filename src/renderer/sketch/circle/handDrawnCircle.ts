@@ -5,14 +5,14 @@
  * full-loop over-trace, and localized partial arc retraces.
  */
 import {
+  type Circle,
   createSeededRandom,
   DEFAULT_INK_RECIPE,
   endpointTaper,
+  type RandomFn,
   randomInRange,
   samplePassNoiseProfile,
   sampleSmoothNoise,
-  type Circle,
-  type RandomFn,
   type SketchPoint,
   type SketchStroke,
   type SketchStrokeOptions,
