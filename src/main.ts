@@ -6,6 +6,7 @@
  * quarantined E2E `board:render` listener so visual tests can inject states.
  */
 import './styles/main.css';
+
 import { attachBoardTestHook } from './dev/boardTestHook';
 import { GAME_CANVAS_ELEMENT_ID, STAGE_ELEMENT_ID } from './domIds';
 import { createBoardCanvas } from './renderer';

@@ -1,10 +1,10 @@
+import type { Circle, Segment, SketchStrokeOptions } from '../sketch/noise';
 import {
-  SketchPen,
   type FrameBounds,
   type PaperGrainOptions,
+  SketchPen,
   type SketchTextOptions,
 } from '../sketch/pen';
-import type { Circle, Segment, SketchStrokeOptions } from '../sketch/noise';
 import { calculateViewportLayout, type ViewportLayout } from '../viewport';
 
 export enum DrawCallKind {

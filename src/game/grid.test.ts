@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+
 import {
   ALL_CELLS,
   BOARD_CELL_COUNT,
@@ -8,6 +9,7 @@ import {
   normalizeCoord,
   stepCell,
 } from './grid';
+import { Direction } from './types';
 
 describe('torus coordinates and cardinal stepping', () => {
   it('defines all 36 unique board cells in row-major order', () => {
@@ -19,29 +21,34 @@ describe('torus coordinates and cardinal stepping', () => {
   });
 
   it('wraps corners and edges in all four cardinal directions', () => {
-    expect(stepCell({ row: 0, col: 0 }, 'UP')).toEqual({ row: 5, col: 0 });
-    expect(stepCell({ row: 0, col: 0 }, 'LEFT')).toEqual({ row: 0, col: 5 });
-    expect(stepCell({ row: 0, col: 0 }, 'DOWN')).toEqual({ row: 1, col: 0 });
-    expect(stepCell({ row: 0, col: 0 }, 'RIGHT')).toEqual({ row: 0, col: 1 });
+    const topLeft = { row: 0, col: 0 };
+    const bottomRight = { row: 5, col: 5 };
+    const topRight = { row: 0, col: 5 };
+    const bottomLeft = { row: 5, col: 0 };
 
-    expect(stepCell({ row: 5, col: 5 }, 'DOWN')).toEqual({ row: 0, col: 5 });
-    expect(stepCell({ row: 5, col: 5 }, 'RIGHT')).toEqual({ row: 5, col: 0 });
-    expect(stepCell({ row: 5, col: 5 }, 'UP')).toEqual({ row: 4, col: 5 });
-    expect(stepCell({ row: 5, col: 5 }, 'LEFT')).toEqual({ row: 5, col: 4 });
+    expect(stepCell(topLeft, Direction.UP)).toEqual({ row: 5, col: 0 });
+    expect(stepCell(topLeft, Direction.LEFT)).toEqual({ row: 0, col: 5 });
+    expect(stepCell(topLeft, Direction.DOWN)).toEqual({ row: 1, col: 0 });
+    expect(stepCell(topLeft, Direction.RIGHT)).toEqual({ row: 0, col: 1 });
 
-    expect(stepCell({ row: 0, col: 5 }, 'UP')).toEqual({ row: 5, col: 5 });
-    expect(stepCell({ row: 0, col: 5 }, 'RIGHT')).toEqual({ row: 0, col: 0 });
-    expect(stepCell({ row: 5, col: 0 }, 'DOWN')).toEqual({ row: 0, col: 0 });
-    expect(stepCell({ row: 5, col: 0 }, 'LEFT')).toEqual({ row: 5, col: 5 });
+    expect(stepCell(bottomRight, Direction.DOWN)).toEqual({ row: 0, col: 5 });
+    expect(stepCell(bottomRight, Direction.RIGHT)).toEqual({ row: 5, col: 0 });
+    expect(stepCell(bottomRight, Direction.UP)).toEqual({ row: 4, col: 5 });
+    expect(stepCell(bottomRight, Direction.LEFT)).toEqual({ row: 5, col: 4 });
+
+    expect(stepCell(topRight, Direction.UP)).toEqual({ row: 5, col: 5 });
+    expect(stepCell(topRight, Direction.RIGHT)).toEqual({ row: 0, col: 0 });
+    expect(stepCell(bottomLeft, Direction.DOWN)).toEqual({ row: 0, col: 0 });
+    expect(stepCell(bottomLeft, Direction.LEFT)).toEqual({ row: 5, col: 5 });
   });
 
   it('uses canonical non-inverted horizontal deltas on interior cells', () => {
     const center = { row: 2, col: 3 };
 
-    expect(stepCell(center, 'UP')).toEqual({ row: 1, col: 3 });
-    expect(stepCell(center, 'DOWN')).toEqual({ row: 3, col: 3 });
-    expect(stepCell(center, 'LEFT')).toEqual({ row: 2, col: 2 });
-    expect(stepCell(center, 'RIGHT')).toEqual({ row: 2, col: 4 });
+    expect(stepCell(center, Direction.UP)).toEqual({ row: 1, col: 3 });
+    expect(stepCell(center, Direction.DOWN)).toEqual({ row: 3, col: 3 });
+    expect(stepCell(center, Direction.LEFT)).toEqual({ row: 2, col: 2 });
+    expect(stepCell(center, Direction.RIGHT)).toEqual({ row: 2, col: 4 });
   });
 
   it('normalizes negative and overflow coordinates consistently', () => {

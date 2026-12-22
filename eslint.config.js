@@ -1,64 +1,100 @@
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import eslintConfigPrettier from 'eslint-config-prettier/flat';
+import simpleImportSort from 'eslint-plugin-simple-import-sort';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+const DEEP_RELATIVE_PATTERN = {
+  regex: '^(?:\\.{1,2}|src)/(?:[^/]+/)*\\.{1,2}(?:/|$)',
+  message:
+    'Avoid ../../ or non-canonical ./.. path segments; use src/... or ' +
+    'normalized ./ or ../ imports instead.',
+};
+
 const GAME_DEEP_PATTERN = {
-  regex: '^\\.{1,2}(?:/\\.\\.)*/game/',
+  regex: '^(?:\\.{1,2}/|src/)game/',
   message: 'Import from the src/game barrel instead of deep internals.',
 };
 
 const RENDERER_DEEP_PATTERN = {
-  regex: '^\\.{1,2}(?:/\\.\\.)*/renderer/',
+  regex: '^(?:\\.{1,2}/|src/)renderer/',
   message: 'Import from src/renderer barrel instead of deep internals.',
 };
 
 const ENTITY_DEEP_PATTERN = {
-  regex: '^\\.{1,2}(?:/\\.\\.)*/entities/[^/]+/',
+  regex: '^(?:\\.{1,2}/|src/renderer/)entities/[^/]+/',
   message: 'Import entity renderers through their entities/<name> barrel.',
 };
 
 const SKETCH_DEEP_PATTERN = {
-  regex: '^\\.{1,2}(?:/\\.\\.)*/sketch/[^/]+/',
+  regex: '^(?:\\.{1,2}/|src/renderer/)sketch/[^/]+/',
   message: 'Import sketch modules through their sketch/<name> barrel.',
 };
 
+const INPUT_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)input/',
+  message: 'Import from the src/input barrel instead of deep internals.',
+};
+
+const INPUT_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)input(?:/|$)',
+  message: 'Use direct relative imports inside src/input instead of /input.',
+};
+
+const INPUT_SUBMODULE_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/input/)(?:swipe|keyboard)/',
+  message: 'Import input submodules through their swipe/keyboard barrel.',
+};
+
+const INPUT_FORBIDDEN_SLICES_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:renderer|dev|main|domIds|storage|ui|app|styles)' +
+    '(?:\\.[cm]?[jt]s)?(?:/|$)',
+  message: 'src/input may only import src/game and its own internals.',
+};
+
 const DEV_PATTERN = {
-  regex: '^\\.{1,2}(?:/\\.\\.)*/dev(?:/|$)',
+  regex: '^(?:\\.{1,2}/|src/)dev(?:/|$)',
   message: 'Only src/main.ts and E2E helpers may import src/dev.',
 };
 
 const UPPER_LAYERS_PATTERN = {
-  regex: '^\\.{1,2}(?:/\\.\\.)*/(?:main|domIds|input|storage|ui|app)(?:/|$)',
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:main|domIds|input|storage|ui|app)(?:\\.[cm]?[jt]s)?(?:/|$)',
   message: 'Lower layers cannot import bootstrap, DOM IDs, or upper slices.',
 };
 
 const TESTING_PATTERN = {
-  regex: '^\\.{1,2}(?:/\\.\\.)*/testing(?:/|$)',
+  regex: '^(?:\\.{1,2}/|src/(?:[^/]+/)*)testing(?:/|$)',
   message: 'Production modules cannot import testing helpers or fixtures.',
 };
 
 const EXTERNAL_TESTING_PATTERN = {
-  regex: '^\\.\\.(?:/\\.\\.)*/testing(?:/|$)',
+  regex: '^(?:\\.\\./|src/(?:[^/]+/)*)testing(?:/|$)',
   message: 'Tests cannot import external testing folders.',
 };
 
 const GAME_PROD_PATTERN = {
   regex:
-    '^\\.{1,2}(?:/\\.\\.)*/' +
-    '(?:renderer|dev|main|domIds|input|storage|ui|app|styles|testing)(?:/|$)',
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:renderer|dev|main|domIds|input|storage|ui|app|styles|testing)' +
+    '(?:\\.[cm]?[jt]s)?(?:/|$)',
   message: 'src/game must stay pure with zero renderer, DOM, or test imports.',
 };
 
 const GAME_TEST_PATTERN = {
   regex:
-    '^\\.{1,2}(?:/\\.\\.)*/' +
-    '(?:renderer|dev|main|domIds|input|storage|ui|app|styles)(?:/|$)',
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:renderer|dev|main|domIds|input|storage|ui|app|styles)' +
+    '(?:\\.[cm]?[jt]s)?(?:/|$)',
   message: 'src/game tests must stay pure with zero renderer or DOM imports.',
 };
 
 const RENDERER_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
   GAME_DEEP_PATTERN,
   ENTITY_DEEP_PATTERN,
   SKETCH_DEEP_PATTERN,
@@ -67,7 +103,24 @@ const RENDERER_PROD_PATTERNS = [
   TESTING_PATTERN,
 ];
 
-const RENDERER_DOM_GLOBALS = ['error', 'window', 'document'];
+const INPUT_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  INPUT_SELF_PATTERN,
+  INPUT_SUBMODULE_DEEP_PATTERN,
+  INPUT_FORBIDDEN_SLICES_PATTERN,
+  TESTING_PATTERN,
+];
+
+const INPUT_TEST_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  INPUT_SELF_PATTERN,
+  INPUT_SUBMODULE_DEEP_PATTERN,
+  INPUT_FORBIDDEN_SLICES_PATTERN,
+];
+
+const DOM_RESTRICTED_GLOBALS = ['error', 'window', 'document'];
 
 const GAME_RESTRICTED_GLOBALS = [
   'error',
@@ -76,6 +129,17 @@ const GAME_RESTRICTED_GLOBALS = [
   'localStorage',
   'sessionStorage',
   'navigator',
+];
+
+const IMPORT_SORT_GROUPS = [
+  // Side-effect imports (e.g. './styles/main.css').
+  ['^\\u0000'],
+  // Node/Bun built-ins and third-party packages.
+  ['^node:', '^bun:', '^@(?!/)\\w', '^(?!src/)\\w'],
+  // Root-based internal imports ('src/...').
+  ['^src/'],
+  // Single-level parent ('../') and same-directory ('./') relative imports.
+  ['^\\.\\.', '^\\.'],
 ];
 
 export default defineConfig([
@@ -88,6 +152,9 @@ export default defineConfig([
       ecmaVersion: 2022,
       globals: globals.browser,
     },
+    plugins: {
+      'simple-import-sort': simpleImportSort,
+    },
     rules: {
       'max-params': ['error', 3],
       'max-lines-per-function': [
@@ -96,13 +163,21 @@ export default defineConfig([
       ],
       complexity: ['error', 10],
       'max-depth': ['error', 3],
+      'no-restricted-imports': ['error', { patterns: [DEEP_RELATIVE_PATTERN] }],
+      'simple-import-sort/imports': ['error', { groups: IMPORT_SORT_GROUPS }],
+      'simple-import-sort/exports': 'error',
     },
   },
   {
     files: ['src/game/**/*.ts'],
     ignores: ['**/*.test.ts', 'src/game/testing/**/*.ts'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [GAME_PROD_PATTERN] }],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [DEEP_RELATIVE_PATTERN, GAME_PROD_PATTERN, TESTING_PATTERN],
+        },
+      ],
       'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
     },
   },
@@ -111,7 +186,16 @@ export default defineConfig([
     rules: {
       'no-restricted-imports': [
         'error',
-        { patterns: [GAME_TEST_PATTERN, EXTERNAL_TESTING_PATTERN] },
+        {
+          patterns: [
+            DEEP_RELATIVE_PATTERN,
+            GAME_TEST_PATTERN,
+            {
+              regex: '^(?:\\.\\./|src/(?!game/)(?:[^/]+/)*)testing(?:/|$)',
+              message: 'Tests cannot import external testing folders.',
+            },
+          ],
+        },
       ],
       'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
     },
@@ -124,6 +208,7 @@ export default defineConfig([
         'error',
         {
           patterns: [
+            DEEP_RELATIVE_PATTERN,
             {
               regex:
                 '^(?!\\.\\./(?:noise|line|circle|pen)$)(?:\\./)*\\.\\.(?:/|$)',
@@ -135,10 +220,15 @@ export default defineConfig([
               message:
                 'Import sketch modules through their sketch/<name> barrel.',
             },
+            {
+              regex: '^src/',
+              message:
+                'src/renderer/sketch must stay generic and self-contained.',
+            },
           ],
         },
       ],
-      'no-restricted-globals': RENDERER_DOM_GLOBALS,
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -148,17 +238,23 @@ export default defineConfig([
         'error',
         {
           patterns: [
+            DEEP_RELATIVE_PATTERN,
             {
               regex:
-                '^(?!\\.\\./(?:noise|line|circle|pen)$|' +
-                '\\.\\./\\.\\./testing/testUtils$)(?:\\./)*\\.\\.(?:/|$)',
+                '^(?!\\.\\./(?:noise|line|circle|pen)$)(?:\\./)*\\.\\.(?:/|$)',
               message:
                 'Sketch tests may only import sketch or testing/testUtils.',
+            },
+            {
+              regex: '^src/(?!renderer/testing/testUtils$)',
+              message:
+                'Sketch tests may only import sketch or ' +
+                'src/renderer/testing/testUtils.',
             },
           ],
         },
       ],
-      'no-restricted-globals': RENDERER_DOM_GLOBALS,
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -170,19 +266,23 @@ export default defineConfig([
         {
           patterns: [
             ...RENDERER_PROD_PATTERNS,
-            RENDERER_DEEP_PATTERN,
             {
-              regex: '^(?:\\./)*\\.\\.(?:/(?!\\.\\.(?:/|$))|$)',
+              regex: '^(?:\\./)*\\.\\.(?:/|$)',
               message: 'Entity renderers cannot import sibling entity folders.',
             },
             {
-              regex: '^(?:\\./)*\\.\\./\\.\\.(?:/(?:index|boardRenderer)?)?$',
+              regex: '^src/renderer/entities(?:/|$)',
+              message: 'Entity renderers cannot import sibling entity folders.',
+            },
+            {
+              regex:
+                '^src/renderer(?:/(?:index|boardRenderer)(?:\\.[cm]?[jt]s)?)?$',
               message: 'Entity renderers cannot import boardRenderer or index.',
             },
           ],
         },
       ],
-      'no-restricted-globals': RENDERER_DOM_GLOBALS,
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -196,7 +296,7 @@ export default defineConfig([
     ],
     rules: {
       'no-restricted-imports': ['error', { patterns: RENDERER_PROD_PATTERNS }],
-      'no-restricted-globals': RENDERER_DOM_GLOBALS,
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -213,6 +313,7 @@ export default defineConfig([
         'error',
         {
           patterns: [
+            DEEP_RELATIVE_PATTERN,
             GAME_DEEP_PATTERN,
             SKETCH_DEEP_PATTERN,
             DEV_PATTERN,
@@ -223,12 +324,83 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/input/swipe/**/*.ts', 'src/input/keyboard/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...INPUT_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:swipe|keyboard|inputController|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message:
+                'Input submodules cannot import siblings or inputController.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Input submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/input/**/*.ts'],
+    ignores: [
+      '**/*.test.ts',
+      'src/input/inputController.ts',
+      'src/input/swipe/**/*.ts',
+      'src/input/keyboard/**/*.ts',
+      'src/input/testing/**/*.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: INPUT_PROD_PATTERNS }],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/input/inputController.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: INPUT_PROD_PATTERNS }],
+      'no-restricted-globals': ['error', 'document'],
+    },
+  },
+  {
+    files: ['src/input/swipe/**/*.test.ts', 'src/input/keyboard/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: INPUT_TEST_PATTERNS }],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/input/**/*.test.ts', 'src/input/testing/**/*.ts'],
+    ignores: [
+      'src/input/swipe/**/*.test.ts',
+      'src/input/keyboard/**/*.test.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: INPUT_TEST_PATTERNS }],
+    },
+  },
+  {
     files: ['src/main.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          patterns: [GAME_DEEP_PATTERN, RENDERER_DEEP_PATTERN, TESTING_PATTERN],
+          patterns: [
+            DEEP_RELATIVE_PATTERN,
+            GAME_DEEP_PATTERN,
+            RENDERER_DEEP_PATTERN,
+            INPUT_DEEP_PATTERN,
+            TESTING_PATTERN,
+          ],
         },
       ],
     },
@@ -238,6 +410,7 @@ export default defineConfig([
     ignores: [
       'src/game/**/*.ts',
       'src/renderer/**/*.ts',
+      'src/input/**/*.ts',
       'src/main.ts',
       '**/*.test.ts',
       'src/**/testing/**/*.ts',
@@ -247,8 +420,10 @@ export default defineConfig([
         'error',
         {
           patterns: [
+            DEEP_RELATIVE_PATTERN,
             GAME_DEEP_PATTERN,
             RENDERER_DEEP_PATTERN,
+            INPUT_DEEP_PATTERN,
             DEV_PATTERN,
             TESTING_PATTERN,
           ],
@@ -258,14 +433,16 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.test.ts', 'src/**/testing/**/*.ts'],
-    ignores: ['src/game/**/*.ts', 'src/renderer/**/*.ts'],
+    ignores: ['src/game/**/*.ts', 'src/renderer/**/*.ts', 'src/input/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
+            DEEP_RELATIVE_PATTERN,
             GAME_DEEP_PATTERN,
             RENDERER_DEEP_PATTERN,
+            INPUT_DEEP_PATTERN,
             DEV_PATTERN,
             EXTERNAL_TESTING_PATTERN,
           ],
@@ -280,18 +457,24 @@ export default defineConfig([
         'error',
         {
           patterns: [
+            DEEP_RELATIVE_PATTERN,
             {
-              regex: '^(?:\\.\\./)+src/game/',
+              regex: '^(?:\\.\\./src/|src/)game/',
               message:
                 'Import from the src/game barrel instead of deep internals.',
             },
             {
-              regex: '^(?:\\.\\./)+src/renderer/(?!testing/testData$)',
+              regex: '^(?:\\.\\./src/|src/)renderer/(?!testing/testData$)',
               message:
                 'Import from src/renderer barrel or renderer/testing/testData.',
             },
             {
-              regex: '^(?:\\.\\./)+src/main$',
+              regex: '^(?:\\.\\./src/|src/)input/',
+              message:
+                'Import from the src/input barrel instead of deep internals.',
+            },
+            {
+              regex: '^(?:\\.\\./src/|src/)main(?:\\.[cm]?[jt]s)?$',
               message: 'E2E tests cannot import browser bootstrap src/main.',
             },
           ],
@@ -306,7 +489,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['playwright.config.ts', 'scripts/**/*.mjs'],
+    files: ['vite.config.ts', 'playwright.config.ts', 'scripts/**/*.mjs'],
     languageOptions: {
       globals: globals.node,
     },

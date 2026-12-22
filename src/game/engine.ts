@@ -17,11 +17,11 @@ import {
   spawnTarget,
 } from './targets';
 import {
-  DIRECTIONS,
-  GameStatus,
   type CellCoord,
   type Direction,
+  DIRECTIONS,
   type GameState,
+  GameStatus,
   type TailStep,
   type WallEdge,
 } from './types';

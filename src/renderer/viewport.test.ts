@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+
 import { FIELD_COLS } from '../game';
 import {
   calculateViewportLayout,

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+
 import { ALL_CELLS, BOARD_CELL_COUNT, cellKey } from './grid';
 import {
   applyTargetEffect,
@@ -18,7 +19,7 @@ import {
   createSequenceRng,
   createTestRng,
 } from './testing/testUtils';
-import { TARGET_TYPES, TargetType, WallSide, type WallEdge } from './types';
+import { TARGET_TYPES, TargetType, type WallEdge, WallSide } from './types';
 import { isBoardConnected } from './walls';
 
 afterEach(() => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+
 import { TargetType, WallSide } from '../game';
 import type { BoardRenderState } from '../renderer';
 import { attachBoardTestHook, BOARD_RENDER_EVENT } from './boardTestHook';

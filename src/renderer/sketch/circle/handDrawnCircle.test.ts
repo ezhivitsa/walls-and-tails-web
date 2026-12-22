@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { requireItem } from '../../testing/testUtils';
+
+import { requireItem } from 'src/renderer/testing/testUtils';
+
 import { buildHandDrawnCircle } from './handDrawnCircle';
 
 describe('buildHandDrawnCircle', () => {

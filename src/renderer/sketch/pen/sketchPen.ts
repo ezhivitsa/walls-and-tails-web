@@ -9,8 +9,8 @@
 import { buildHandDrawnCircle } from '../circle';
 import { buildHandDrawnLine } from '../line';
 import {
-  createSeededRandom,
   type Circle,
+  createSeededRandom,
   type Point,
   type Segment,
   type SketchPoint,

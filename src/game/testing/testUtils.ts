@@ -1,11 +1,11 @@
 import { cellsEqual, stepCell } from '../grid';
 import {
+  type CellCoord,
+  Direction,
   DIRECTIONS,
+  type GameState,
   GameStatus,
   TargetType,
-  type CellCoord,
-  type Direction,
-  type GameState,
   type WallEdge,
 } from '../types';
 import { ALL_WALLS, getIncidentWalls, wallForStep, wallKey } from '../walls';
@@ -19,10 +19,10 @@ export interface BridgeFixture {
 }
 
 const OPPOSITE_DIRECTION: Record<Direction, Direction> = {
-  UP: 'DOWN',
-  DOWN: 'UP',
-  LEFT: 'RIGHT',
-  RIGHT: 'LEFT',
+  [Direction.UP]: Direction.DOWN,
+  [Direction.DOWN]: Direction.UP,
+  [Direction.LEFT]: Direction.RIGHT,
+  [Direction.RIGHT]: Direction.LEFT,
 };
 
 /** Returns the cardinal direction opposite to the provided direction. */
@@ -103,20 +103,20 @@ export function buildSaturatedConnectedWalls(): readonly WallEdge[] {
  * whose endpoints still touch fewer than 2 walls.
  */
 export function buildTwoByTwoBridgeFixture(topLeft: CellCoord): BridgeFixture {
-  const tr = stepCell(topLeft, 'RIGHT');
-  const bl = stepCell(topLeft, 'DOWN');
-  const br = stepCell(tr, 'DOWN');
+  const tr = stepCell(topLeft, Direction.RIGHT);
+  const bl = stepCell(topLeft, Direction.DOWN);
+  const br = stepCell(tr, Direction.DOWN);
 
   const walls: WallEdge[] = [
-    wallForStep(topLeft, 'UP'),
-    wallForStep(tr, 'UP'),
-    wallForStep(topLeft, 'LEFT'),
-    wallForStep(tr, 'RIGHT'),
-    wallForStep(bl, 'LEFT'),
-    wallForStep(br, 'RIGHT'),
-    wallForStep(bl, 'DOWN'),
+    wallForStep(topLeft, Direction.UP),
+    wallForStep(tr, Direction.UP),
+    wallForStep(topLeft, Direction.LEFT),
+    wallForStep(tr, Direction.RIGHT),
+    wallForStep(bl, Direction.LEFT),
+    wallForStep(br, Direction.RIGHT),
+    wallForStep(bl, Direction.DOWN),
   ];
-  const bridge = wallForStep(br, 'DOWN');
+  const bridge = wallForStep(br, Direction.DOWN);
   return { walls, bridge };
 }
 

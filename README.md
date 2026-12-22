@@ -65,7 +65,7 @@ visible from either side.
 
 | Path                            | Responsibility                                                          |
 | ------------------------------- | ----------------------------------------------------------------------- |
-| `src/game/index.ts`             | Narrow public API imported by renderer and E2E layers.                  |
+| `src/game/index.ts`             | Narrow public API imported by renderer, input, and E2E layers.          |
 | `src/game/types.ts`             | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).        |
 | `src/game/grid.ts`              | 6x6 torus coordinate normalization and cardinal cell stepping.          |
 | `src/game/walls.ts`             | 72-edge wall graph, degree-2 cap, DFS connectivity, add/remove.         |
@@ -83,6 +83,11 @@ visible from either side.
 | `src/renderer/sketch/line/`     | Multi-pass crooked line stroke generator.                               |
 | `src/renderer/sketch/circle/`   | Multi-pass wobbly circle stroke generator.                              |
 | `src/renderer/sketch/pen/`      | Canvas2D variable-width ribbon filler, tint fill, and text.             |
+| `src/input/index.ts`            | Public `createInputController` facade and `InputScreen` enum.           |
+| `src/input/types.ts`            | Input screen/event enums and narrow pointer/keyboard interfaces.        |
+| `src/input/inputController.ts`  | DOM listener lifecycle (`attach`/`detach`) and screen-state gating.     |
+| `src/input/swipe/`              | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
+| `src/input/keyboard/`           | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
 | `src/dev/boardTestHook.ts`      | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
 | `src/domIds.ts`                 | Shared `#stage` and `#game-canvas` DOM element IDs.                     |
 | `src/main.ts`                   | Minimal browser bootstrap mounting `#stage` and `#game-canvas`.         |
@@ -96,6 +101,7 @@ bun run dev                 # Start local Vite dev server
 bun test src                # Run unit tests
 bun run typecheck           # Run TypeScript compiler check
 bun run lint                # Run ESLint
+bun run lint:fix            # Run ESLint with auto-fix (incl. import sorting)
 bun run lint:css            # Run Stylelint
 bun run format:check        # Check Prettier formatting
 bun run test:screenshots    # Run Playwright screenshot & E2E tests

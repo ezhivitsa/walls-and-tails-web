@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'bun:test';
+
 import {
   FIELD_COLS,
   FIELD_ROWS,
   isWrapWall,
+  type WallEdge,
   wallKey,
   WallSide,
-  type WallEdge,
-} from '../../../game';
-import { createTestLayout, RecordingSketchPen } from '../../testing/testUtils';
-import { BOARD_THEME } from '../../theme';
+} from 'src/game';
+import {
+  createTestLayout,
+  RecordingSketchPen,
+} from 'src/renderer/testing/testUtils';
+import { BOARD_THEME } from 'src/renderer/theme';
+
 import { drawWalls, TEST_ONLY } from './wallRenderer';
 
 const { buildWallSegments, wallStrokeSeed } = TEST_ONLY;

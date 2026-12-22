@@ -6,24 +6,24 @@
  * `+ / --`), deterministic circle/glyph seeds, ink metrics, and `drawTarget()`.
  */
 import {
-  normalizeCoord,
-  TargetType,
   type CellCoord,
+  normalizeCoord,
   type Target,
-} from '../../../game';
-import type { SketchPen } from '../../sketch/pen';
+  TargetType,
+} from 'src/game';
 import {
-  clamp,
   type Circle,
+  clamp,
   type Point,
   type Segment,
-} from '../../sketch/noise';
-import { BOARD_THEME, SEED_NAMESPACE } from '../../theme';
+} from 'src/renderer/sketch/noise';
+import type { SketchPen } from 'src/renderer/sketch/pen';
+import { BOARD_THEME, SEED_NAMESPACE } from 'src/renderer/theme';
 import {
-  cellToCanvas,
   type CellRect,
+  cellToCanvas,
   type ViewportLayout,
-} from '../../viewport';
+} from 'src/renderer/viewport';
 
 const TARGET_RADIUS_RATIO = 0.35;
 
