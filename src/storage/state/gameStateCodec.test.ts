@@ -212,7 +212,7 @@ describe('gameStateCodec', () => {
     expect(
       deserializeGameState(
         rawV1Payload({
-          target: { cell: { row: 0, col: 0 }, type: TargetType.ADD_WALL },
+          target: { cell: { row: 5, col: 0 }, type: TargetType.ADD_WALL },
         }),
       ),
     ).toBeNull();

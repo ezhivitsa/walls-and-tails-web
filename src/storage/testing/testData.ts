@@ -56,8 +56,8 @@ export const VALID_MIDGAME_STATE: GameState = {
   round: 9,
   startSteps: 4,
   steps: [
-    { cell: { row: 0, col: 5 }, number: 4 },
-    { cell: { row: 0, col: 0 }, number: 3 },
+    { cell: { row: 5, col: 4 }, number: 4 },
+    { cell: { row: 5, col: 5 }, number: 3 },
     { cell: { row: 5, col: 0 }, number: 2 },
   ],
   target: { cell: { row: 3, col: 3 }, type: TargetType.REMOVE_WALL },

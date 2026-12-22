@@ -65,8 +65,10 @@ describe('src/storage public facade', () => {
     expect(GAME_STATE_SCHEMA_VERSION).toBe(1);
     expect(LEADERBOARD_SCHEMA_VERSION).toBe(1);
     expect(MAX_LEADERBOARD_ENTRIES).toBe(10);
-    expect(StorageKey.GAME_STATE).toBe('walls_and_tails:state:v1');
-    expect(StorageKey.LEADERBOARD).toBe('walls_and_tails:leaderboard:v1');
+    expect<string>(StorageKey.GAME_STATE).toBe('walls_and_tails:state:v1');
+    expect<string>(StorageKey.LEADERBOARD).toBe(
+      'walls_and_tails:leaderboard:v1',
+    );
   });
 
   it('resolves global localStorage when storage option is omitted', () => {
