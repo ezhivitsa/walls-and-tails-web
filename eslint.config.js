@@ -617,7 +617,8 @@ export default defineConfig([
                 '^(?:\\./)*\\.\\./' +
                 '(?:gameState|leaderboard|gameStorage|index)' +
                 '(?:\\.[cm]?[jt]s)?(?:/|$)',
-              message: 'src/storage/db cannot import DAOs or gameStorage.',
+              message:
+                'src/storage/db cannot import repositories or gameStorage.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -642,7 +643,8 @@ export default defineConfig([
                 '^(?:\\./)*\\.\\./' +
                 '(?:gameState|leaderboard|gameStorage|index)' +
                 '(?:\\.[cm]?[jt]s)?(?:/|$)',
-              message: 'src/storage/db cannot import DAOs or gameStorage.',
+              message:
+                'src/storage/db cannot import repositories or gameStorage.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',

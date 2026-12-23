@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
   createDatabase,
+  createGameStateRepository,
   createGameStorage,
+  createLeaderboardRepository,
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
   GAME_STATE_RECORD_VERSION,
@@ -72,7 +74,9 @@ describe('src/storage barrel', () => {
       'walls_and_tails:leaderboard',
     );
     expect(typeof createDatabase).toBe('function');
-    expect(new MemoryDatabase()).toBeDefined();
+    const memoryDb = new MemoryDatabase();
+    expect(createGameStateRepository(memoryDb)).toBeDefined();
+    expect(createLeaderboardRepository(memoryDb)).toBeDefined();
   });
 
   it('uses globalThis.indexedDB when indexedDb option is omitted', async () => {

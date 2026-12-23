@@ -1,8 +1,12 @@
 /**
- * Narrow barrel for the active game state DAO and record validator
+ * Narrow barrel for the active game state repository and record validator
  * (`src/storage/gameState/`).
  */
-export { GameStateDao } from './gameStateDao';
+export {
+  createGameStateRepository,
+  DatabaseGameStateRepository,
+  type GameStateRepository,
+} from './gameStateRepository';
 export {
   type GameStateRecord,
   toGameStateRecord,

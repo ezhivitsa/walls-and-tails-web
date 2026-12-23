@@ -1,7 +1,7 @@
 /**
- * Unit tests for the storage-agnostic `GameStateDao` across all three database
- * implementations (`IndexedDbDatabase`, `LocalStorageDatabase`,
- * `MemoryDatabase`) (`src/storage/gameState/gameStateDao.ts`).
+ * Unit tests for `GameStateRepository` across all three database engines
+ * (`IndexedDbDatabase`, `LocalStorageDatabase`, `MemoryDatabase`)
+ * (`src/storage/gameState/gameStateRepository.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -24,7 +24,7 @@ import {
   createTestLocalStorage,
 } from '../testing/testUtils';
 import { GameStateRecordKey } from '../types';
-import { GameStateDao } from './gameStateDao';
+import { createGameStateRepository } from './gameStateRepository';
 
 interface DatabaseCase {
   readonly label: string;
@@ -47,24 +47,28 @@ const DATABASE_CASES: readonly DatabaseCase[] = [
 ];
 
 for (const { label, createDb } of DATABASE_CASES) {
-  describe(`GameStateDao on ${label}`, () => {
-    it('saves, loads, overwrites, and clears valid states', async () => {
+  describe(`GameStateRepository on ${label}`, () => {
+    it('saves, finds, checks hasActive, overwrites, and deletes', async () => {
       const db = createDb();
       try {
-        const dao = new GameStateDao(db);
-        expect(await dao.load()).toBeNull();
+        const repo = createGameStateRepository(db);
+        expect(await repo.hasActive()).toBe(false);
+        expect(await repo.findActive()).toBeNull();
 
-        await dao.save(VALID_MIDGAME_STATE);
-        const first = await dao.load();
-        const second = await dao.load();
+        await repo.save(VALID_MIDGAME_STATE);
+        expect(await repo.hasActive()).toBe(true);
+        const first = await repo.findActive();
+        const second = await repo.findActive();
         expect(first).toEqual(VALID_MIDGAME_STATE);
         expect(first).not.toBe(second);
 
-        await dao.save(VALID_ZERO_SCORE_STATE);
-        expect(await dao.load()).toEqual(VALID_ZERO_SCORE_STATE);
+        await repo.save(VALID_ZERO_SCORE_STATE);
+        expect(await repo.hasActive()).toBe(true);
+        expect(await repo.findActive()).toEqual(VALID_ZERO_SCORE_STATE);
 
-        await dao.clear();
-        expect(await dao.load()).toBeNull();
+        await repo.delete();
+        expect(await repo.hasActive()).toBe(false);
+        expect(await repo.findActive()).toBeNull();
       } finally {
         db.close();
       }
@@ -84,8 +88,9 @@ for (const { label, createDb } of DATABASE_CASES) {
               .put({ version: 99, bad: true }, GameStateRecordKey.ACTIVE);
           },
         );
-        const dao = new GameStateDao(db);
-        expect(await dao.load()).toBeNull();
+        const repo = createGameStateRepository(db);
+        expect(await repo.hasActive()).toBe(false);
+        expect(await repo.findActive()).toBeNull();
       } finally {
         db.close();
       }
@@ -94,17 +99,20 @@ for (const { label, createDb } of DATABASE_CASES) {
     it('rejects GAME_OVER or invalid states with RangeError', async () => {
       const db = createDb();
       try {
-        const dao = new GameStateDao(db);
-        await expect(dao.save(VALID_GAME_OVER_STATE)).rejects.toThrow(
+        const repo = createGameStateRepository(db);
+        expect(() => repo.assertPlayable(VALID_GAME_OVER_STATE)).toThrow(
+          RangeError,
+        );
+        await expect(repo.save(VALID_GAME_OVER_STATE)).rejects.toThrow(
           RangeError,
         );
         await expect(
-          dao.save({
+          repo.save({
             ...VALID_ZERO_SCORE_STATE,
             activeWalls: DISCONNECTED_BLOCK_WALLS,
           }),
         ).rejects.toThrow(RangeError);
-        expect(await dao.load()).toBeNull();
+        expect(await repo.findActive()).toBeNull();
       } finally {
         db.close();
       }

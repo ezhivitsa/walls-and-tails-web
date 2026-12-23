@@ -88,16 +88,16 @@ visible from either side.
 | `src/input/inputController.ts`  | DOM listener lifecycle (`attach`/`detach`) and screen-state gating.     |
 | `src/input/swipe/`              | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
 | `src/input/keyboard/`           | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
-| `src/storage/index.ts`          | Public `createGameStorage` / `createDatabase` facade and types.         |
+| `src/storage/index.ts`          | Public storage, repository, and `createDatabase` facade and types.      |
 | `src/storage/types.ts`          | Shared persistence types, enums, `LeaderboardEntry`, `GameStorage`.     |
 | `src/storage/guards.ts`         | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
-| `src/storage/gameStorage.ts`    | Storage-agnostic coordinator using `Database` and domain DAOs.          |
+| `src/storage/gameStorage.ts`    | Thin coordinator composing `GameStateRepository` and leaderboard repo.  |
 | `src/storage/db/`               | Unified `Database` interface and transparent `FallbackDatabase`.        |
 | `src/storage/db/indexedDb/`     | IndexedDB engine (v1 stores, `by_score` index, atomic transactions).    |
 | `src/storage/db/localStorage/`  | `localStorage` engine (versioned JSON envelopes, staged rollback).      |
 | `src/storage/db/memory/`        | In-memory last-resort database engine (Map-backed, staged rollback).    |
-| `src/storage/gameState/`        | Storage-agnostic `GameStateDao` and torus wall-graph validator.         |
-| `src/storage/leaderboard/`      | Storage-agnostic `LeaderboardDao` and Top-10 stable ranking rules.      |
+| `src/storage/gameState/`        | `GameStateRepository` and torus wall-graph record validator.            |
+| `src/storage/leaderboard/`      | `LeaderboardRepository` and Top-10 stable ranking rules.                |
 | `src/dev/boardTestHook.ts`      | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
 | `src/domIds.ts`                 | Shared `#stage` and `#game-canvas` DOM element IDs.                     |
 | `src/main.ts`                   | Minimal browser bootstrap mounting `#stage` and `#game-canvas`.         |

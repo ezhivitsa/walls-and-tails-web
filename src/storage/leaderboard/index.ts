@@ -1,8 +1,12 @@
 /**
- * Narrow barrel for the Top-10 leaderboard DAO and ranking rules
+ * Narrow barrel for the Top-10 leaderboard repository and ranking rules
  * (`src/storage/leaderboard/`).
  */
-export { LeaderboardDao } from './leaderboardDao';
+export {
+  createLeaderboardRepository,
+  DatabaseLeaderboardRepository,
+  type LeaderboardRepository,
+} from './leaderboardRepository';
 export {
   insertLeaderboardScore,
   type LeaderboardRecord,

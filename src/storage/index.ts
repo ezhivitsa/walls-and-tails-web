@@ -2,10 +2,10 @@
  * Public entry point for the Walls and Tails persistence layer
  * (`src/storage/`).
  *
- * External layers (UI, app orchestrator, E2E) use `createGameStorage(options)`
- * or `createDatabase(options)`. Underlying storage engines (`IndexedDB`,
- * `localStorage`, and `Memory`) all implement the single `Database` interface,
- * with automatic fallback hidden behind `createDatabase`.
+ * External layers (UI, app orchestrator, E2E) access persistence through
+ * `createGameStorage(options)` or directly via `GameStateRepository` /
+ * `LeaderboardRepository` over the unified `Database` interface
+ * (`IndexedDB -> localStorage -> Memory`).
  */
 export {
   createDatabase,
@@ -14,7 +14,17 @@ export {
   LocalStorageDatabase,
   MemoryDatabase,
 } from './db';
+export {
+  createGameStateRepository,
+  DatabaseGameStateRepository,
+  type GameStateRepository,
+} from './gameState';
 export { createGameStorage } from './gameStorage';
+export {
+  createLeaderboardRepository,
+  DatabaseLeaderboardRepository,
+  type LeaderboardRepository,
+} from './leaderboard';
 export {
   type ArchiveRunResult,
   type CreateDatabaseOptions,
