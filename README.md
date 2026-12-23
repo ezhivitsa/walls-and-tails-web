@@ -88,12 +88,13 @@ visible from either side.
 | `src/input/inputController.ts`  | DOM listener lifecycle (`attach`/`detach`) and screen-state gating.     |
 | `src/input/swipe/`              | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
 | `src/input/keyboard/`           | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
-| `src/storage/index.ts`          | Public `createGameStorage` facade, `StorageKey` enum, and schema types. |
-| `src/storage/types.ts`          | Versioned schema constants, `StorageLike`, and `GameStorage` contracts. |
-| `src/storage/gameStorage.ts`    | Auto-save/resume, Game Over clear, and atomic Reload/New Game logs.     |
-| `src/storage/store/`            | Fault-tolerant `SafeStorage` with per-key in-memory fallback.           |
-| `src/storage/state/`            | Versioned v1 game state JSON codec and torus wall-graph validation.     |
-| `src/storage/leaderboard/`      | Versioned v1 Top-10 leaderboard codec, stable sort, and ISO-UTC checks. |
+| `src/storage/index.ts`          | Public async `createGameStorage` facade, enums, and schema types.       |
+| `src/storage/types.ts`          | IndexedDB store/index enums, `LeaderboardEntry`, and `GameStorage`.     |
+| `src/storage/guards.ts`         | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
+| `src/storage/gameStorage.ts`    | Queued atomic multi-store IndexedDB coordinator with memory fallback.   |
+| `src/storage/db/`               | IndexedDB open/upgrade lifecycle and Promise transaction helpers.       |
+| `src/storage/gameState/`        | `GameStateDao` (IndexedDB + memory) and torus wall-graph validation.    |
+| `src/storage/leaderboard/`      | `LeaderboardDao` (IndexedDB + memory), Top-10 stable sort, ISO checks.  |
 | `src/dev/boardTestHook.ts`      | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
 | `src/domIds.ts`                 | Shared `#stage` and `#game-canvas` DOM element IDs.                     |
 | `src/main.ts`                   | Minimal browser bootstrap mounting `#stage` and `#game-canvas`.         |

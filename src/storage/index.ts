@@ -1,19 +1,23 @@
 /**
- * Public entry point for the Walls and Tails persistence layer (`src/storage/`).
+ * Public entry point for the Walls and Tails IndexedDB persistence layer
+ * (`src/storage/`).
  *
- * External layers (UI, app orchestrator, E2E) create a `GameStorage` service
- * via `createGameStorage(options)` for versioned auto-save/resume and Top-10
- * leaderboard persistence.
+ * External layers (UI, app orchestrator, E2E) create an async `GameStorage`
+ * service via `createGameStorage(options)` for atomic auto-save/resume and
+ * Top-10 leaderboard persistence backed by IndexedDB DAOs.
  */
 export { createGameStorage } from './gameStorage';
 export {
   type ArchiveRunResult,
-  GAME_STATE_SCHEMA_VERSION,
+  DbTransactionMode,
+  DEFAULT_STORAGE_DB_NAME,
+  GAME_STATE_RECORD_VERSION,
+  GameStateRecordKey,
   type GameStorage,
   type GameStorageOptions,
-  LEADERBOARD_SCHEMA_VERSION,
   type LeaderboardEntry,
+  LeaderboardIndex,
   MAX_LEADERBOARD_ENTRIES,
-  StorageKey,
-  type StorageLike,
+  ObjectStoreName,
+  STORAGE_DB_VERSION,
 } from './types';

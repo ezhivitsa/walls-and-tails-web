@@ -1,38 +1,49 @@
 /**
  * Shared types, enums, and schema constants for the Walls and Tails
- * persistence layer (`src/storage/`).
+ * IndexedDB persistence layer (`src/storage/`).
  *
- * Defines versioned Web Storage keys, the minimal injectable `StorageLike`
- * contract satisfied directly by browser `localStorage`, leaderboard entry
- * shapes, and the public `GameStorage` service contract.
+ * Defines database/object-store names, schema versions, leaderboard entry
+ * shapes, and the async `GameStorage` facade contract backed by DAOs.
  */
 import type { GameState } from '../game';
 
-/** Current schema version for persisted active game state snapshots. */
-export const GAME_STATE_SCHEMA_VERSION = 1;
+/** Default IndexedDB database name for Walls and Tails persistence. */
+export const DEFAULT_STORAGE_DB_NAME = 'walls_and_tails_db';
 
-/** Current schema version for persisted Top-10 leaderboard payloads. */
-export const LEADERBOARD_SCHEMA_VERSION = 1;
+/** Current IndexedDB database schema version (`onupgradeneeded`). */
+export const STORAGE_DB_VERSION = 1;
+
+/** Current record schema version stored inside active game state records. */
+export const GAME_STATE_RECORD_VERSION = 1;
 
 /** Maximum number of top scores retained in the local leaderboard. */
 export const MAX_LEADERBOARD_ENTRIES = 10;
 
-/** Namespaced, versioned keys stored in Web Storage. */
-export enum StorageKey {
-  GAME_STATE = 'walls_and_tails:state:v1',
-  LEADERBOARD = 'walls_and_tails:leaderboard:v1',
+/** IndexedDB object store names created during schema upgrades. */
+export enum ObjectStoreName {
+  GAME_STATE = 'game_state',
+  LEADERBOARD = 'leaderboard',
 }
 
-/** Minimal Web Storage interface satisfied directly by browser localStorage. */
-export interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
+/** Out-of-line key identifying the single active run in `game_state`. */
+export enum GameStateRecordKey {
+  ACTIVE = 'active',
+}
+
+/** IndexedDB index names on the `leaderboard` object store. */
+export enum LeaderboardIndex {
+  BY_SCORE = 'by_score',
+}
+
+/** IndexedDB transaction access modes. */
+export enum DbTransactionMode {
+  READ_ONLY = 'readonly',
+  READ_WRITE = 'readwrite',
 }
 
 /** Single finished or abandoned run recorded in the local Top-10 table. */
 export interface LeaderboardEntry {
-  /** Strictly positive final score (> 0). */
+  /** Strictly positive safe-integer final score (> 0). */
   readonly score: number;
   /** Locale-independent ISO-8601 UTC timestamp (e.g. 2026-12-22T20:00:00.000Z). */
   readonly endedAt: string;
@@ -40,8 +51,13 @@ export interface LeaderboardEntry {
 
 /** Result returned when clearing/replacing a run that may archive a score. */
 export interface ArchiveRunResult {
-  /** Positive score recorded into the leaderboard, or null when skipped. */
+  /**
+   * Positive score submitted to the leaderboard (even if below the Top-10
+   * cutoff), or `null` when skipped (`score === 0` or no saved run).
+   */
   readonly archivedScore: number | null;
+  /** True when the submitted score qualified for and entered the Top 10. */
+  readonly enteredLeaderboard: boolean;
   /** Up-to-date Top-10 leaderboard sorted by score descending. */
   readonly leaderboard: readonly LeaderboardEntry[];
 }
@@ -49,30 +65,54 @@ export interface ArchiveRunResult {
 /** Configuration accepted by createGameStorage. */
 export interface GameStorageOptions {
   /**
-   * Injectable Web Storage store. Omit to resolve browser `localStorage`
-   * safely; pass `null` to run purely in memory.
+   * Injectable IndexedDB factory (e.g. `fake-indexeddb`'s `new IDBFactory()`).
+   * Omit to resolve browser `indexedDB` safely; pass `null` for memory only.
    */
-  readonly storage?: StorageLike | null;
+  readonly indexedDb?: IDBFactory | null;
+  /** Optional IndexedDB database name override (defaults to walls_and_tails_db). */
+  readonly dbName?: string;
 }
 
-/** Persistence service for active game auto-save/resume and Top-10 scores. */
+/** Async persistence service for active run auto-save/resume and Top-10 scores. */
 export interface GameStorage {
   /** Loads, validates, and verifies the torus wall graph of the saved run. */
-  loadSavedGame(): GameState | null;
+  loadSavedGame(): Promise<GameState | null>;
   /** Reports whether a valid resumable saved run exists (even at score 0). */
-  hasSavedGame(): boolean;
-  /** Persists a PLAYING state, or clears saved state on GAME_OVER. */
-  saveGameState(state: GameState): void;
+  hasSavedGame(): Promise<boolean>;
+  /**
+   * Auto-saves a valid PLAYING state, or clears saved state on GAME_OVER
+   * (idempotent; never writes to the leaderboard). Throws RangeError if a
+   * PLAYING state violates domain invariants.
+   */
+  saveGameState(state: GameState): Promise<void>;
   /** Removes any persisted active game run without modifying leaderboard. */
-  clearSavedGame(): void;
+  clearSavedGame(): Promise<void>;
   /** Loads up to 10 validated leaderboard entries sorted descending. */
-  loadLeaderboard(): readonly LeaderboardEntry[];
-  /** Inserts a positive score into the Top-10 leaderboard (skips score 0). */
-  recordScore(score: number): readonly LeaderboardEntry[];
-  /** Clears saved run and logs final score (> 0) when a run reaches GAME_OVER. */
-  recordGameOver(state: GameState): ArchiveRunResult;
-  /** Atomically clears any unfinished saved run and logs its score if > 0. */
-  abandonSavedGame(): ArchiveRunResult;
-  /** Atomically archives any unfinished saved run (> 0) and saves nextState. */
-  startNewRun(nextState: GameState): ArchiveRunResult;
+  loadLeaderboard(): Promise<readonly LeaderboardEntry[]>;
+  /**
+   * Inserts a positive score into the Top-10 leaderboard (skips score 0 and
+   * skips DB writes when below the Top-10 cutoff). Throws RangeError on
+   * negative, non-integer, or unsafe scores.
+   */
+  recordScore(score: number): Promise<readonly LeaderboardEntry[]>;
+  /**
+   * Atomically clears the saved run and records a positive final score in one
+   * multi-store transaction. Call once per transition to GAME_OVER; repeated
+   * calls log the score again. Throws RangeError on PLAYING states or invalid
+   * scores.
+   */
+  recordGameOver(state: GameState): Promise<ArchiveRunResult>;
+  /**
+   * Atomically clears any unfinished saved run and archives its score (> 0)
+   * in one multi-store transaction (falling back to in-memory DAOs if DB fails).
+   */
+  abandonSavedGame(): Promise<ArchiveRunResult>;
+  /**
+   * Validates nextState up front (must be a playable PLAYING state, else throws
+   * RangeError without mutating storage), then atomically archives any saved
+   * score (> 0) and replaces the active run in one multi-store transaction.
+   */
+  startNewRun(nextState: GameState): Promise<ArchiveRunResult>;
+  /** Releases any open IndexedDB database connection handle. */
+  close(): void;
 }

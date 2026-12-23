@@ -1,5 +1,5 @@
 /**
- * Static fixtures for Walls and Tails persistence unit tests
+ * Static fixtures for Walls and Tails IndexedDB persistence unit tests
  * (`src/storage/testing/testData.ts`).
  */
 import {
@@ -64,6 +64,25 @@ export const VALID_MIDGAME_STATE: GameState = {
   activeWalls: CONNECTED_SAMPLE_WALLS,
 };
 
+/** Valid active mid-round state whose head shows 0 while boxed by walls/tail. */
+export const VALID_ZERO_HEAD_STATE: GameState = {
+  status: GameStatus.PLAYING,
+  score: 3,
+  round: 5,
+  startSteps: 3,
+  steps: [
+    { cell: { row: 3, col: 2 }, number: 3 },
+    { cell: { row: 3, col: 1 }, number: 2 },
+    { cell: { row: 2, col: 1 }, number: 1 },
+    { cell: { row: 2, col: 2 }, number: 0 },
+  ],
+  target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
+  activeWalls: [
+    { row: 2, col: 2, side: WallSide.TOP },
+    { row: 2, col: 2, side: WallSide.RIGHT },
+  ],
+};
+
 /** Valid zero-score opening GameState used to verify Continue enablement. */
 export const VALID_ZERO_SCORE_STATE: GameState = {
   status: GameStatus.PLAYING,
@@ -94,17 +113,14 @@ export const VALID_GAME_OVER_STATE: GameState = {
   ],
 };
 
-/** Corrupt raw JSON strings rejected by both state and leaderboard codecs. */
-export const MALFORMED_JSON_PAYLOADS: readonly string[] = [
+/** Non-object / invalid raw record values rejected by record validators. */
+export const NON_RECORD_VALUES: readonly unknown[] = [
+  undefined,
+  null,
   '',
-  '   ',
-  '{not-json',
-  'null',
-  '[]',
-  '42',
-  '"string"',
-  '{"version":2}',
-  '{"version":"1"}',
+  42,
+  true,
+  [],
 ];
 
 /** Sample valid leaderboard entries with scores in descending order. */

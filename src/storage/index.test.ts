@@ -1,121 +1,97 @@
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+/**
+ * Unit tests for the public `src/storage/` barrel exports and browser
+ * `globalThis.indexedDB` resolution (`src/storage/index.ts`).
+ */
+import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
   createGameStorage,
-  GAME_STATE_SCHEMA_VERSION,
-  LEADERBOARD_SCHEMA_VERSION,
+  DbTransactionMode,
+  DEFAULT_STORAGE_DB_NAME,
+  GAME_STATE_RECORD_VERSION,
+  GameStateRecordKey,
+  LeaderboardIndex,
   MAX_LEADERBOARD_ENTRIES,
-  StorageKey,
-  type StorageLike,
+  ObjectStoreName,
+  STORAGE_DB_VERSION,
 } from './index';
 import { VALID_MIDGAME_STATE } from './testing/testData';
-import { FakeStorage } from './testing/testUtils';
+import { createTestIndexedDb } from './testing/testUtils';
 
-type AssertAssignable<Target, Source extends Target> = readonly [
-  Target,
-  Source,
-];
-
-// Compile-time check that browser DOM Storage satisfies StorageLike strictly.
-const DOM_STORAGE_COMPATIBILITY: AssertAssignable<StorageLike, Storage> | null =
-  null;
-
-let originalStorageDescriptor: PropertyDescriptor | undefined;
-let storageWasStubbed = false;
-
-/** Installs a stub property descriptor on globalThis.localStorage. */
-function stubGlobalLocalStorage(descriptor: PropertyDescriptor): void {
-  originalStorageDescriptor = Object.getOwnPropertyDescriptor(
-    globalThis,
-    'localStorage',
-  );
-  storageWasStubbed = true;
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    ...descriptor,
-  });
-}
-
-/** Restores globalThis.localStorage to its exact prior state after a test. */
-function restoreGlobalLocalStorage(): void {
-  if (!storageWasStubbed) {
-    return;
-  }
-  if (originalStorageDescriptor) {
-    Object.defineProperty(
-      globalThis,
-      'localStorage',
-      originalStorageDescriptor,
-    );
-  } else {
-    Reflect.deleteProperty(globalThis, 'localStorage');
-  }
-  originalStorageDescriptor = undefined;
-  storageWasStubbed = false;
-}
+const originalIndexedDbDescriptor = Object.getOwnPropertyDescriptor(
+  globalThis,
+  'indexedDB',
+);
 
 afterEach(() => {
-  restoreGlobalLocalStorage();
-  mock.restore();
+  if (originalIndexedDbDescriptor) {
+    Object.defineProperty(globalThis, 'indexedDB', originalIndexedDbDescriptor);
+  } else {
+    Reflect.deleteProperty(globalThis, 'indexedDB');
+  }
 });
 
-describe('src/storage public facade', () => {
-  it('exposes constants and keeps DOM Storage assignable', () => {
-    expect(DOM_STORAGE_COMPATIBILITY).toBeNull();
-    expect(GAME_STATE_SCHEMA_VERSION).toBe(1);
-    expect(LEADERBOARD_SCHEMA_VERSION).toBe(1);
+describe('src/storage barrel', () => {
+  it('exports schema constants and enums with expected string values', () => {
+    expect(DEFAULT_STORAGE_DB_NAME).toBe('walls_and_tails_db');
+    expect(STORAGE_DB_VERSION).toBe(1);
+    expect(GAME_STATE_RECORD_VERSION).toBe(1);
     expect(MAX_LEADERBOARD_ENTRIES).toBe(10);
-    expect<string>(StorageKey.GAME_STATE).toBe('walls_and_tails:state:v1');
-    expect<string>(StorageKey.LEADERBOARD).toBe(
-      'walls_and_tails:leaderboard:v1',
-    );
+    expect<string>(ObjectStoreName.GAME_STATE).toBe('game_state');
+    expect<string>(ObjectStoreName.LEADERBOARD).toBe('leaderboard');
+    expect<string>(GameStateRecordKey.ACTIVE).toBe('active');
+    expect<string>(LeaderboardIndex.BY_SCORE).toBe('by_score');
+    expect<string>(DbTransactionMode.READ_ONLY).toBe('readonly');
+    expect<string>(DbTransactionMode.READ_WRITE).toBe('readwrite');
   });
 
-  it('resolves global localStorage when storage option is omitted', () => {
-    const fakeLocal = new FakeStorage();
-    stubGlobalLocalStorage({ value: fakeLocal, writable: true });
+  it('uses globalThis.indexedDB when indexedDb option is omitted', async () => {
+    const fakeIdb = createTestIndexedDb();
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      value: fakeIdb,
+    });
 
-    const storage = createGameStorage();
-    storage.saveGameState(VALID_MIDGAME_STATE);
+    const writer = createGameStorage();
+    await writer.saveGameState(VALID_MIDGAME_STATE);
+    writer.close();
 
-    expect(fakeLocal.peekRaw(StorageKey.GAME_STATE)).not.toBeNull();
-    expect(storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    const reader = createGameStorage();
+    try {
+      expect(await reader.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    } finally {
+      reader.close();
+    }
   });
 
-  it('falls back to memory when localStorage getter throws', () => {
-    spyOn(Date, 'now').mockReturnValue(
-      Date.UTC(
-        /* year= */ 2026,
-        /* monthIndex= */ 11,
-        /* date= */ 22,
-        /* hours= */ 12,
-      ),
-    );
-    stubGlobalLocalStorage({
-      get(): StorageLike {
-        throw new DOMException('localStorage disabled', 'SecurityError');
+  it('falls back to memory when indexedDB getter throws', async () => {
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      get() {
+        throw new DOMException('Blocked by sandbox', 'SecurityError');
       },
     });
 
     const storage = createGameStorage();
-    storage.saveGameState(VALID_MIDGAME_STATE);
-
-    expect(storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
-    expect(storage.recordScore(/* score= */ 9)).toHaveLength(1);
+    await storage.saveGameState(VALID_MIDGAME_STATE);
+    expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    storage.close();
   });
 
-  it('runs purely in memory when storage: null is explicitly passed', () => {
-    const fakeLocal = new FakeStorage();
-    stubGlobalLocalStorage({ value: fakeLocal, writable: true });
-
-    const storage = createGameStorage({ storage: null });
-    storage.saveGameState(VALID_MIDGAME_STATE);
-
-    expect(storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
-    expect(fakeLocal.getCallCounts()).toEqual({
-      getCalls: 0,
-      setCalls: 0,
-      removeCalls: 0,
+  it('bypasses globalThis.indexedDB when indexedDb is null', async () => {
+    let getterCalled = false;
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      get() {
+        getterCalled = true;
+        return createTestIndexedDb();
+      },
     });
+
+    const storage = createGameStorage({ indexedDb: null });
+    await storage.saveGameState(VALID_MIDGAME_STATE);
+    expect(getterCalled).toBe(false);
+    expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    storage.close();
   });
 });

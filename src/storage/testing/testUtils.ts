@@ -1,99 +1,264 @@
 /**
- * Reusable fakes and helpers for Walls and Tails persistence unit tests
- * (`src/storage/testing/testUtils.ts`).
+ * Reusable IndexedDB test factories, fault injectors, and raw record seeders
+ * for Walls and Tails persistence unit tests (`src/storage/testing/testUtils.ts`).
  */
-import type { StorageLike } from '../types';
+import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
 
-/** Configurable failure modes simulated by FakeStorage. */
-export enum StorageFailureMode {
+import { openWallsAndTailsDb, runTransaction } from '../db';
+import {
+  DbTransactionMode,
+  DEFAULT_STORAGE_DB_NAME,
+  GameStateRecordKey,
+  ObjectStoreName,
+} from '../types';
+
+/** Configurable IndexedDB fault-injection modes for resilience testing. */
+export enum StorageFaultMode {
   NONE = 'none',
-  QUOTA_EXCEEDED_ON_SET = 'quota_exceeded_on_set',
-  THROW_ON_GET = 'throw_on_get',
-  THROW_ON_REMOVE = 'throw_on_remove',
-  THROW_ON_ALL = 'throw_on_all',
+  FAIL_OPEN_SYNC = 'fail_open_sync',
+  FAIL_OPEN_ASYNC = 'fail_open_async',
+  BLOCK_OPEN = 'block_open',
+  QUOTA_ON_PUT_OR_ADD = 'quota_on_put_or_add',
 }
 
-/** In-memory StorageLike fake with fault injection and operation counters. */
-export class FakeStorage implements StorageLike {
-  private readonly store = new Map<string, string>();
-  private failureMode: StorageFailureMode;
-  private getCalls = 0;
-  private setCalls = 0;
-  private removeCalls = 0;
+/** Handle exposing an isolated IDBFactory and dynamic fault-injection toggle. */
+export interface TestIndexedDbHandle {
+  readonly indexedDb: IDBFactory;
+  setFaultMode(mode: StorageFaultMode): void;
+  getWriteTransactionCount(): number;
+}
 
-  /** Creates a FakeStorage optionally seeded with initial key/value pairs. */
-  constructor(
-    initialEntries: Readonly<Record<string, string>> = {},
-    failureMode: StorageFailureMode = StorageFailureMode.NONE,
+interface FaultState {
+  mode: StorageFaultMode;
+  writeTxCount: number;
+}
+
+/** Creates a fresh isolated W3C-compliant fake-indexeddb IDBFactory. */
+export function createTestIndexedDb(): IDBFactory {
+  return new FakeIDBFactory() as unknown as IDBFactory;
+}
+
+/** Reads a property from target with target as receiver and binds methods. */
+function forwardProperty(target: object, prop: string | symbol): unknown {
+  const value: unknown = Reflect.get(target, prop, target);
+  return typeof value === 'function' ? value.bind(target) : value;
+}
+
+/** Creates an IDBOpenDBRequest stub that fires onerror or onblocked async. */
+function createFailingOpenRequest(mode: StorageFaultMode): IDBOpenDBRequest {
+  const request = {
+    error: new DOMException('IndexedDB open failed', 'SecurityError'),
+    onerror: null as ((event: Event) => void) | null,
+    onblocked: null as ((event: IDBVersionChangeEvent) => void) | null,
+    onsuccess: null as ((event: Event) => void) | null,
+    onupgradeneeded: null as ((event: IDBVersionChangeEvent) => void) | null,
+  };
+  queueMicrotask(() => {
+    const isBlocked = mode === StorageFaultMode.BLOCK_OPEN;
+    const fakeEvent = new Event(isBlocked ? 'blocked' : 'error');
+    if (isBlocked) {
+      request.onblocked?.(fakeEvent as IDBVersionChangeEvent);
+    } else {
+      request.onerror?.(fakeEvent);
+    }
+  });
+  return request as unknown as IDBOpenDBRequest;
+}
+
+/** Wraps an IDBObjectStore so put/add abort with QuotaExceededError on demand. */
+function wrapStoreWithQuotaFault(
+  store: IDBObjectStore,
+  tx: IDBTransaction,
+  state: FaultState,
+): IDBObjectStore {
+  return new Proxy(store, {
+    get(target, prop) {
+      const isWrite = prop === 'put' || prop === 'add';
+      if (isWrite && state.mode === StorageFaultMode.QUOTA_ON_PUT_OR_ADD) {
+        return () => {
+          tx.abort();
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        };
+      }
+      return forwardProperty(target, prop);
+    },
+    set(target, prop, value) {
+      return Reflect.set(target, prop, value, target);
+    },
+  });
+}
+
+/** Wraps an IDBTransaction so objectStore() returns a fault-aware store proxy. */
+function wrapTransactionWithFaults(
+  tx: IDBTransaction,
+  state: FaultState,
+): IDBTransaction {
+  return new Proxy(tx, {
+    get(target, prop) {
+      if (prop === 'objectStore') {
+        return (name: string): IDBObjectStore =>
+          wrapStoreWithQuotaFault(target.objectStore(name), target, state);
+      }
+      return forwardProperty(target, prop);
+    },
+    set(target, prop, value) {
+      return Reflect.set(target, prop, value, target);
+    },
+  });
+}
+
+/** Wraps an IDBDatabase to count write transactions and inject quota faults. */
+function wrapDbWithFaults(db: IDBDatabase, state: FaultState): IDBDatabase {
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'transaction') {
+        return (
+          storeNames: string | Iterable<string>,
+          mode?: IDBTransactionMode,
+        ): IDBTransaction => {
+          if (mode === DbTransactionMode.READ_WRITE) {
+            state.writeTxCount += 1;
+          }
+          return wrapTransactionWithFaults(
+            target.transaction(storeNames, mode),
+            state,
+          );
+        };
+      }
+      return forwardProperty(target, prop);
+    },
+    set(target, prop, value) {
+      return Reflect.set(target, prop, value, target);
+    },
+  });
+}
+
+/** Wraps an IDBOpenDBRequest so `.result` yields a single wrapped IDBDatabase. */
+function wrapOpenRequestWithFaults(
+  request: IDBOpenDBRequest,
+  state: FaultState,
+): IDBOpenDBRequest {
+  let wrappedDb: IDBDatabase | null = null;
+  return new Proxy(request, {
+    get(target, prop) {
+      if (prop === 'result') {
+        const rawDb = target.result;
+        if (wrappedDb === null && rawDb) {
+          wrappedDb = wrapDbWithFaults(rawDb, state);
+        }
+        return wrappedDb ?? rawDb;
+      }
+      return forwardProperty(target, prop);
+    },
+    set(target, prop, value) {
+      return Reflect.set(target, prop, value, target);
+    },
+  });
+}
+
+/** Opens a real or fault-injected IDBOpenDBRequest according to state.mode. */
+function openWithFaults(
+  factory: IDBFactory,
+  state: FaultState,
+  target: { readonly name: string; readonly version?: number },
+): IDBOpenDBRequest {
+  if (state.mode === StorageFaultMode.FAIL_OPEN_SYNC) {
+    throw new DOMException('IndexedDB blocked', 'SecurityError');
+  }
+  if (
+    state.mode === StorageFaultMode.FAIL_OPEN_ASYNC ||
+    state.mode === StorageFaultMode.BLOCK_OPEN
   ) {
-    this.failureMode = failureMode;
-    for (const [key, value] of Object.entries(initialEntries)) {
-      this.store.set(key, value);
-    }
+    return createFailingOpenRequest(state.mode);
   }
+  return wrapOpenRequestWithFaults(
+    factory.open(target.name, target.version),
+    state,
+  );
+}
 
-  /** Switches the active fault-injection mode at runtime. */
-  setFailureMode(mode: StorageFailureMode): void {
-    this.failureMode = mode;
+/**
+ * Wraps an isolated fake-indexeddb IDBFactory with dynamic open/quota fault
+ * injection and write-transaction counting.
+ */
+export function createFaultyIndexedDb(
+  initialMode: StorageFaultMode = StorageFaultMode.NONE,
+): TestIndexedDbHandle {
+  const realFactory = createTestIndexedDb();
+  const state: FaultState = { mode: initialMode, writeTxCount: 0 };
+
+  const proxyFactory = new Proxy(realFactory, {
+    get(target, prop) {
+      if (prop === 'open') {
+        return (name: string, version?: number): IDBOpenDBRequest =>
+          openWithFaults(target, state, { name, version });
+      }
+      return forwardProperty(target, prop);
+    },
+    set(target, prop, value) {
+      return Reflect.set(target, prop, value, target);
+    },
+  });
+
+  return {
+    indexedDb: proxyFactory,
+    setFaultMode: (nextMode) => {
+      state.mode = nextMode;
+    },
+    getWriteTransactionCount: () => state.writeTxCount,
+  };
+}
+
+/** Directly seeds an untrusted raw game_state record bypassing validation. */
+export async function seedRawGameStateRecord(
+  indexedDb: IDBFactory,
+  rawRecord: unknown,
+  dbName: string = DEFAULT_STORAGE_DB_NAME,
+): Promise<void> {
+  const db = await openWallsAndTailsDb({ indexedDb, dbName });
+  try {
+    await runTransaction(
+      db,
+      {
+        storeNames: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) => {
+        tx.objectStore(ObjectStoreName.GAME_STATE).put(
+          rawRecord,
+          GameStateRecordKey.ACTIVE,
+        );
+      },
+    );
+  } finally {
+    db.close();
   }
+}
 
-  /** Directly writes a raw string into backing memory bypassing failure modes. */
-  seedRaw(key: string, value: string): void {
-    this.store.set(key, value);
-  }
-
-  /** Directly inspects raw backing memory without incrementing getCalls. */
-  peekRaw(key: string): string | null {
-    return this.store.get(key) ?? null;
-  }
-
-  /** Returns counts of getItem, setItem, and removeItem invocations. */
-  getCallCounts(): {
-    readonly getCalls: number;
-    readonly setCalls: number;
-    readonly removeCalls: number;
-  } {
-    return {
-      getCalls: this.getCalls,
-      setCalls: this.setCalls,
-      removeCalls: this.removeCalls,
-    };
-  }
-
-  /** Reads key from backing store or throws when configured to fail reads. */
-  getItem(key: string): string | null {
-    this.getCalls += 1;
-    if (
-      this.failureMode === StorageFailureMode.THROW_ON_GET ||
-      this.failureMode === StorageFailureMode.THROW_ON_ALL
-    ) {
-      throw new DOMException('Storage read blocked', 'SecurityError');
-    }
-    return this.store.get(key) ?? null;
-  }
-
-  /** Writes key/value to backing store or throws QuotaExceededError/SecurityError. */
-  setItem(key: string, value: string): void {
-    this.setCalls += 1;
-    if (this.failureMode === StorageFailureMode.QUOTA_EXCEEDED_ON_SET) {
-      throw new DOMException('Storage quota exceeded', 'QuotaExceededError');
-    }
-    if (this.failureMode === StorageFailureMode.THROW_ON_ALL) {
-      throw new DOMException('Storage write blocked', 'SecurityError');
-    }
-    this.store.set(key, value);
-  }
-
-  /** Removes key from backing store or throws when configured to fail deletes. */
-  removeItem(key: string): void {
-    this.removeCalls += 1;
-    if (
-      this.failureMode === StorageFailureMode.THROW_ON_REMOVE ||
-      this.failureMode === StorageFailureMode.THROW_ON_ALL
-    ) {
-      throw new DOMException('Storage remove blocked', 'SecurityError');
-    }
-    this.store.delete(key);
+/** Directly seeds untrusted raw leaderboard rows bypassing validation. */
+export async function seedRawLeaderboardRecords(
+  indexedDb: IDBFactory,
+  rawRows: readonly unknown[],
+  dbName: string = DEFAULT_STORAGE_DB_NAME,
+): Promise<void> {
+  const db = await openWallsAndTailsDb({ indexedDb, dbName });
+  try {
+    await runTransaction(
+      db,
+      {
+        storeNames: [ObjectStoreName.LEADERBOARD],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) => {
+        const store = tx.objectStore(ObjectStoreName.LEADERBOARD);
+        store.clear();
+        for (const row of rawRows) {
+          store.add(row);
+        }
+      },
+    );
+  } finally {
+    db.close();
   }
 }
 

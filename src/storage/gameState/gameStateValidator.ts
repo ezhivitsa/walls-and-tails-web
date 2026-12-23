@@ -1,11 +1,12 @@
 /**
- * Versioned v1 serializer and strict validator for persisted active game runs
- * (`src/storage/state/`).
+ * Pure structured-record validator and mapper for persisted active game runs
+ * (`src/storage/gameState/`).
  *
- * Enforces schema version 1, strict in-bounds integer coordinates, unique
- * monotonic step trails following open torus edges, non-overlapping target
- * placement, non-duplicate valid walls, and full 36-cell torus wall-graph
- * integrity (`isValidWallGraph`), then derives `status` via `isGameOver()`.
+ * Validates records read from IndexedDB (without JSON string parsing),
+ * enforcing schema version 1, safe integer counters, strict `[0..5]` board
+ * coordinates, unique monotonic trails along open torus edges, non-overlapping
+ * target placement, non-duplicate valid walls, and full 36-cell torus graph
+ * integrity (`isValidWallGraph`), deriving `GameStatus` via `isGameOver()`.
  */
 import {
   type CellCoord,
@@ -21,16 +22,18 @@ import {
   type TailStep,
   type Target,
   TARGET_TYPES,
-  TargetType,
+  type TargetType,
   type WallEdge,
   wallKey,
   WallSide,
 } from 'src/game';
 
-import { GAME_STATE_SCHEMA_VERSION } from '../types';
+import { isRecord, isSafeIntegerAtLeast, normalizeZero } from '../guards';
+import { GAME_STATE_RECORD_VERSION } from '../types';
 
-interface PersistedGameStateV1 {
-  readonly version: typeof GAME_STATE_SCHEMA_VERSION;
+/** Structured record persisted in the `game_state` IndexedDB object store. */
+export interface GameStateRecord {
+  readonly version: typeof GAME_STATE_RECORD_VERSION;
   readonly score: number;
   readonly round: number;
   readonly startSteps: number;
@@ -39,18 +42,13 @@ interface PersistedGameStateV1 {
   readonly activeWalls: readonly WallEdge[];
 }
 
-const VALID_TARGET_TYPES = new Set<string>(TARGET_TYPES);
-const VALID_WALL_SIDES = new Set<string>([WallSide.TOP, WallSide.RIGHT]);
-
-/** Checks whether value is a non-null, non-array plain object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+interface ParsedCounters {
+  readonly score: number;
+  readonly round: number;
+  readonly startSteps: number;
 }
 
-/** Checks whether value is an integer >= min. */
-function isIntegerAtLeast(value: unknown, min: number): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= min;
-}
+const WALL_SIDES: readonly WallSide[] = [WallSide.TOP, WallSide.RIGHT];
 
 /** Validates a strict in-bounds integer board coordinate ([0..5] x [0..5]). */
 function parseCellCoord(value: unknown): CellCoord | null {
@@ -59,26 +57,26 @@ function parseCellCoord(value: unknown): CellCoord | null {
   }
   const { row, col } = value;
   if (
-    !isIntegerAtLeast(row, /* min= */ 0) ||
+    !isSafeIntegerAtLeast(row, /* min= */ 0) ||
     row >= FIELD_ROWS ||
-    !isIntegerAtLeast(col, /* min= */ 0) ||
+    !isSafeIntegerAtLeast(col, /* min= */ 0) ||
     col >= FIELD_COLS
   ) {
     return null;
   }
-  return { row, col };
+  return { row: normalizeZero(row), col: normalizeZero(col) };
 }
 
-/** Validates a canonical in-bounds WallEdge with a known WallSide enum value. */
+/** Validates a canonical in-bounds WallEdge with a known WallSide member. */
 function parseWallEdge(value: unknown): WallEdge | null {
-  if (!isRecord(value) || typeof value.side !== 'string') {
+  if (!isRecord(value)) {
     return null;
   }
   const cell = parseCellCoord(value);
-  if (!cell || !VALID_WALL_SIDES.has(value.side)) {
+  const side = WALL_SIDES.find((candidate) => candidate === value.side) ?? null;
+  if (!cell || !side) {
     return null;
   }
-  const side = value.side === WallSide.TOP ? WallSide.TOP : WallSide.RIGHT;
   return { row: cell.row, col: cell.col, side };
 }
 
@@ -136,7 +134,7 @@ function parseStepAt(
   if (!cell || rawStep.number !== expectedNumber) {
     return null;
   }
-  return { cell, number: expectedNumber };
+  return { cell, number: normalizeZero(expectedNumber) };
 }
 
 /** Parses a non-empty, unique, monotonic trail following open torus edges. */
@@ -168,17 +166,9 @@ function parseSteps(
   return steps;
 }
 
-/** Maps a validated raw target type string to the corresponding TargetType. */
+/** Maps a raw persisted target type to its TargetType value, if known. */
 function resolveTargetType(value: unknown): TargetType | null {
-  if (typeof value !== 'string' || !VALID_TARGET_TYPES.has(value)) {
-    return null;
-  }
-  for (const targetType of TARGET_TYPES) {
-    if (targetType === value) {
-      return targetType;
-    }
-  }
-  return null;
+  return TARGET_TYPES.find((targetType) => targetType === value) ?? null;
 }
 
 /** Validates the active target and verifies it does not overlap the trail. */
@@ -200,28 +190,30 @@ function parseTarget(
   return overlapsTrail ? null : { cell, type };
 }
 
-interface ParsedCounters {
-  readonly score: number;
-  readonly round: number;
-  readonly startSteps: number;
-}
-
-/** Validates persisted score, round, and startSteps integer counters. */
+/** Validates persisted score, round, and startSteps safe-integer counters. */
 function parseCounters(raw: Record<string, unknown>): ParsedCounters | null {
   const { score, round, startSteps } = raw;
   if (
-    !isIntegerAtLeast(score, /* min= */ 0) ||
-    !isIntegerAtLeast(round, /* min= */ 1) ||
-    !isIntegerAtLeast(startSteps, /* min= */ 1)
+    !isSafeIntegerAtLeast(score, /* min= */ 0) ||
+    !isSafeIntegerAtLeast(round, /* min= */ 1) ||
+    !isSafeIntegerAtLeast(startSteps, /* min= */ 1)
   ) {
     return null;
   }
-  return { score, round, startSteps };
+  return {
+    score: normalizeZero(score),
+    round,
+    startSteps,
+  };
 }
 
-/** Validates a candidate parsed object and returns a playable GameState. */
-function validatePersistedPayload(raw: unknown): GameState | null {
-  if (!isRecord(raw) || raw.version !== GAME_STATE_SCHEMA_VERSION) {
+/**
+ * Validates an untrusted persisted record into a clean playable `GameState`,
+ * verifying torus wall-graph integrity and deriving status via `isGameOver()`.
+ * Returns `null` on corruption, schema mismatch, invalid graph, or GAME_OVER.
+ */
+export function validateGameStateRecord(raw: unknown): GameState | null {
+  if (!isRecord(raw) || raw.version !== GAME_STATE_RECORD_VERSION) {
     return null;
   }
   const counters = parseCounters(raw);
@@ -251,54 +243,46 @@ function validatePersistedPayload(raw: unknown): GameState | null {
     target,
     activeWalls,
   };
-  // Status is omitted from the v1 schema and must be derived via isGameOver().
+  // Status is omitted from persisted records and derived via isGameOver().
   return isGameOver(restored) ? null : restored;
 }
 
 /**
- * Serializes a valid PLAYING GameState to the versioned v1 JSON string.
- * Throws RangeError if state violates schema, coordinate, trail, or wall-graph
- * invariants so corrupted snapshots are never written to storage.
+ * Converts a valid PLAYING `GameState` into a clean structured `GameStateRecord`
+ * ready for IndexedDB storage. Throws `RangeError` if status is not PLAYING or
+ * if any counter, coordinate, trail, target, or wall-graph invariant fails.
  */
-export function serializeGameState(state: GameState): string {
-  const payload: PersistedGameStateV1 = {
-    version: GAME_STATE_SCHEMA_VERSION,
-    score: state.score,
+export function toGameStateRecord(state: GameState): GameStateRecord {
+  if (state.status !== GameStatus.PLAYING) {
+    throw new RangeError('Cannot persist a non-PLAYING GameState');
+  }
+  const record: GameStateRecord = {
+    version: GAME_STATE_RECORD_VERSION,
+    score: normalizeZero(state.score),
     round: state.round,
     startSteps: state.startSteps,
     steps: state.steps.map((step) => ({
-      cell: { row: step.cell.row, col: step.cell.col },
-      number: step.number,
+      cell: {
+        row: normalizeZero(step.cell.row),
+        col: normalizeZero(step.cell.col),
+      },
+      number: normalizeZero(step.number),
     })),
     target: {
-      cell: { row: state.target.cell.row, col: state.target.cell.col },
+      cell: {
+        row: normalizeZero(state.target.cell.row),
+        col: normalizeZero(state.target.cell.col),
+      },
       type: state.target.type,
     },
     activeWalls: state.activeWalls.map((wall) => ({
-      row: wall.row,
-      col: wall.col,
+      row: normalizeZero(wall.row),
+      col: normalizeZero(wall.col),
       side: wall.side,
     })),
   };
-  if (validatePersistedPayload(payload) === null) {
-    throw new RangeError('Cannot serialize invalid or non-playable GameState');
+  if (validateGameStateRecord(record) === null) {
+    throw new RangeError('Cannot persist invalid or terminal GameState');
   }
-  return JSON.stringify(payload);
-}
-
-/**
- * Parses and validates a versioned v1 JSON string into a playable GameState,
- * rebuilding and checking the torus wall-connectivity graph and deriving
- * GameStatus via isGameOver(). Returns null on corruption, version mismatch,
- * invalid graph invariants, or terminal GAME_OVER state.
- */
-export function deserializeGameState(rawJson: string | null): GameState | null {
-  if (typeof rawJson !== 'string' || rawJson.length === 0) {
-    return null;
-  }
-  try {
-    return validatePersistedPayload(JSON.parse(rawJson));
-  } catch {
-    return null;
-  }
+  return record;
 }

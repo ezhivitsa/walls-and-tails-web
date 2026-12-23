@@ -83,9 +83,14 @@ const STORAGE_SELF_PATTERN = {
 };
 
 const STORAGE_SUBMODULE_DEEP_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/storage/)(?:store|state|leaderboard)/',
+  regex: '^(?:\\.{1,2}/|src/storage/)(?:db|gameState|leaderboard)/',
   message:
-    'Import storage submodules through their store/state/leaderboard barrel.',
+    'Import storage submodules through their db/gameState/leaderboard barrel.',
+};
+
+const FAKE_IDB_PATTERN = {
+  regex: '^fake-indexeddb(?:/|$)',
+  message: 'fake-indexeddb is test-only and cannot be imported in prod code.',
 };
 
 const STORAGE_FORBIDDEN_SLICES_PATTERN = {
@@ -186,6 +191,7 @@ const STORAGE_PROD_PATTERNS = [
   STORAGE_SELF_PATTERN,
   STORAGE_SUBMODULE_DEEP_PATTERN,
   STORAGE_FORBIDDEN_SLICES_PATTERN,
+  FAKE_IDB_PATTERN,
   TESTING_PATTERN,
 ];
 
@@ -200,6 +206,15 @@ const STORAGE_TEST_PATTERNS = [
 const DOM_RESTRICTED_GLOBALS = ['error', 'window', 'document'];
 
 const STORAGE_PURE_RESTRICTED_GLOBALS = [
+  'error',
+  'window',
+  'document',
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+];
+
+const STORAGE_COORDINATOR_RESTRICTED_GLOBALS = [
   'error',
   'window',
   'document',
@@ -540,11 +555,7 @@ export default defineConfig([
     },
   },
   {
-    files: [
-      'src/storage/store/**/*.ts',
-      'src/storage/state/**/*.ts',
-      'src/storage/leaderboard/**/*.ts',
-    ],
+    files: ['src/storage/db/**/*.ts'],
     ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
@@ -555,10 +566,63 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:store|state|leaderboard|gameStorage|index)' +
+                '(?:gameState|leaderboard|gameStorage|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/storage/db cannot import DAOs or gameStorage.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/gameState/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:leaderboard|gameStorage|index)' +
                 '(?:\\.[cm]?[jt]s)?(?:/|$)',
               message:
-                'Storage submodules cannot import siblings or gameStorage.',
+                'src/storage/gameState cannot import leaderboard or facade.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/leaderboard/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:gameState|gameStorage|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message:
+                'src/storage/leaderboard cannot import gameState or facade.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -575,8 +639,8 @@ export default defineConfig([
     ignores: [
       '**/*.test.ts',
       'src/storage/gameStorage.ts',
-      'src/storage/store/**/*.ts',
-      'src/storage/state/**/*.ts',
+      'src/storage/db/**/*.ts',
+      'src/storage/gameState/**/*.ts',
       'src/storage/leaderboard/**/*.ts',
       'src/storage/testing/**/*.ts',
     ],
@@ -589,13 +653,13 @@ export default defineConfig([
     files: ['src/storage/gameStorage.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: STORAGE_PROD_PATTERNS }],
-      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+      'no-restricted-globals': STORAGE_COORDINATOR_RESTRICTED_GLOBALS,
     },
   },
   {
     files: [
-      'src/storage/store/**/*.test.ts',
-      'src/storage/state/**/*.test.ts',
+      'src/storage/db/**/*.test.ts',
+      'src/storage/gameState/**/*.test.ts',
       'src/storage/leaderboard/**/*.test.ts',
     ],
     rules: {
@@ -606,8 +670,8 @@ export default defineConfig([
   {
     files: ['src/storage/**/*.test.ts', 'src/storage/testing/**/*.ts'],
     ignores: [
-      'src/storage/store/**/*.test.ts',
-      'src/storage/state/**/*.test.ts',
+      'src/storage/db/**/*.test.ts',
+      'src/storage/gameState/**/*.test.ts',
       'src/storage/leaderboard/**/*.test.ts',
     ],
     rules: {

@@ -1,0 +1,241 @@
+/**
+ * Unit tests for structured GameState record validation and mapping
+ * (`src/storage/gameState/gameStateValidator.ts`).
+ */
+import { describe, expect, it } from 'bun:test';
+
+import { GameStatus, TargetType, WallSide } from 'src/game';
+
+import {
+  DEGREE_THREE_WALLS,
+  DISCONNECTED_BLOCK_WALLS,
+  NON_RECORD_VALUES,
+  VALID_GAME_OVER_STATE,
+  VALID_MIDGAME_STATE,
+  VALID_ZERO_HEAD_STATE,
+  VALID_ZERO_SCORE_STATE,
+} from '../testing/testData';
+import { GAME_STATE_RECORD_VERSION } from '../types';
+import {
+  toGameStateRecord,
+  validateGameStateRecord,
+} from './gameStateValidator';
+
+describe('toGameStateRecord and validateGameStateRecord', () => {
+  it('round-trips valid midgame, zero-score, and zero-head states', () => {
+    for (const sample of [
+      VALID_MIDGAME_STATE,
+      VALID_ZERO_SCORE_STATE,
+      VALID_ZERO_HEAD_STATE,
+    ]) {
+      const record = toGameStateRecord(sample);
+      expect(record.version).toBe(GAME_STATE_RECORD_VERSION);
+      expect('status' in record).toBe(false);
+      expect(validateGameStateRecord(record)).toEqual(sample);
+    }
+  });
+
+  it('strips unexpected fields and normalizes -0 numbers to +0', () => {
+    const valid = toGameStateRecord(VALID_ZERO_SCORE_STATE);
+    const polluted = {
+      ...valid,
+      score: -0,
+      extraField: 'ignored',
+      steps: [{ cell: { row: -0, col: -0, extra: 1 }, number: 2 }],
+      target: {
+        cell: { row: 4, col: -0 },
+        type: TargetType.ADD_WALL,
+        extra: true,
+      },
+      activeWalls: [{ row: -0, col: -0, side: WallSide.TOP, extra: 'x' }],
+    };
+
+    const restored = validateGameStateRecord(polluted);
+    expect(restored).not.toBeNull();
+    expect(Object.is(restored?.score, 0)).toBe(true);
+    expect(Object.is(restored?.steps[0]?.cell.row, 0)).toBe(true);
+    expect(Object.is(restored?.steps[0]?.cell.col, 0)).toBe(true);
+    expect(Object.is(restored?.activeWalls[0]?.row, 0)).toBe(true);
+    const restoredRecord = restored as unknown as Record<string, unknown>;
+    expect('extraField' in restoredRecord).toBe(false);
+  });
+
+  it('rejects non-record primitives, arrays, and null/undefined', () => {
+    for (const raw of NON_RECORD_VALUES) {
+      expect(validateGameStateRecord(raw)).toBeNull();
+    }
+  });
+
+  it('rejects missing or unsupported schema versions on valid records', () => {
+    const valid = toGameStateRecord(VALID_MIDGAME_STATE);
+    expect(validateGameStateRecord({ ...valid, version: 2 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, version: 0 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, version: '1' })).toBeNull();
+    expect(
+      validateGameStateRecord({ ...valid, version: undefined }),
+    ).toBeNull();
+  });
+
+  it('rejects negative, fractional, and unsafe integer counters', () => {
+    const valid = toGameStateRecord(VALID_MIDGAME_STATE);
+    const unsafe = Number.MAX_SAFE_INTEGER + 1;
+    expect(validateGameStateRecord({ ...valid, score: -1 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, score: 1.5 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, score: unsafe })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, round: 0 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, round: 1e30 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, startSteps: 0 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, startSteps: 1e30 })).toBeNull();
+  });
+
+  it('rejects out-of-bounds or non-integer cell coordinates', () => {
+    const valid = toGameStateRecord(VALID_ZERO_SCORE_STATE);
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        steps: [{ cell: { row: 6, col: 0 }, number: 2 }],
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        steps: [{ cell: { row: -1, col: 0 }, number: 2 }],
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        target: { cell: { row: 1.5, col: 2 }, type: TargetType.ADD_WALL },
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects bad wall sides, duplicates, degree > 2, and splits', () => {
+    const valid = toGameStateRecord(VALID_ZERO_SCORE_STATE);
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        activeWalls: [{ row: 0, col: 0, side: 'bottom' }],
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        activeWalls: [
+          { row: 0, col: 0, side: WallSide.TOP },
+          { row: 0, col: 0, side: WallSide.TOP },
+        ],
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        activeWalls: DEGREE_THREE_WALLS,
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        activeWalls: DISCONNECTED_BLOCK_WALLS,
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects empty, non-monotonic, duplicate, jump, and walled trails', () => {
+    const valid = toGameStateRecord(VALID_MIDGAME_STATE);
+    expect(validateGameStateRecord({ ...valid, steps: [] })).toBeNull();
+    // Non-monotonic step number
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        steps: [
+          { cell: { row: 5, col: 4 }, number: 4 },
+          { cell: { row: 5, col: 5 }, number: 4 },
+        ],
+      }),
+    ).toBeNull();
+    // Duplicate cell in trail
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        steps: [
+          { cell: { row: 5, col: 4 }, number: 4 },
+          { cell: { row: 5, col: 5 }, number: 3 },
+          { cell: { row: 5, col: 4 }, number: 2 },
+        ],
+      }),
+    ).toBeNull();
+    // Non-adjacent jump
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        steps: [
+          { cell: { row: 5, col: 4 }, number: 4 },
+          { cell: { row: 1, col: 1 }, number: 3 },
+        ],
+      }),
+    ).toBeNull();
+    // Crossing active wrap wall { row: 0, col: 0, side: TOP }
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        steps: [
+          { cell: { row: 0, col: 0 }, number: 4 },
+          { cell: { row: 5, col: 0 }, number: 3 },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects bad target types, trail overlaps, and trapped boards', () => {
+    const valid = toGameStateRecord(VALID_MIDGAME_STATE);
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        target: { cell: { row: 3, col: 3 }, type: 'unknown' },
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
+      }),
+    ).toBeNull();
+
+    const trappedRecord = {
+      version: GAME_STATE_RECORD_VERSION,
+      score: VALID_GAME_OVER_STATE.score,
+      round: VALID_GAME_OVER_STATE.round,
+      startSteps: VALID_GAME_OVER_STATE.startSteps,
+      steps: VALID_GAME_OVER_STATE.steps,
+      target: VALID_GAME_OVER_STATE.target,
+      activeWalls: VALID_GAME_OVER_STATE.activeWalls,
+    };
+    expect(validateGameStateRecord(trappedRecord)).toBeNull();
+  });
+
+  it('throws RangeError from toGameStateRecord on invalid states', () => {
+    expect(() => toGameStateRecord(VALID_GAME_OVER_STATE)).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({
+        ...VALID_MIDGAME_STATE,
+        status: GameStatus.GAME_OVER,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({ ...VALID_MIDGAME_STATE, steps: [] }),
+    ).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({
+        ...VALID_ZERO_SCORE_STATE,
+        activeWalls: DISCONNECTED_BLOCK_WALLS,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({
+        ...VALID_GAME_OVER_STATE,
+        status: GameStatus.PLAYING,
+      }),
+    ).toThrow(RangeError);
+  });
+});

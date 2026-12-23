@@ -1,8 +1,15 @@
 /**
- * Narrow barrel for Top-10 leaderboard persistence (`src/storage/leaderboard/`).
+ * Narrow barrel for Top-10 leaderboard DAOs and ranking rules
+ * (`src/storage/leaderboard/`).
  */
 export {
-  deserializeLeaderboard,
+  IndexedDbLeaderboardDao,
+  type LeaderboardDao,
+  MemoryLeaderboardDao,
+} from './leaderboardDao';
+export {
   insertLeaderboardScore,
-  serializeLeaderboard,
-} from './leaderboardCodec';
+  type LeaderboardRecord,
+  toLeaderboardRecords,
+  validateLeaderboardRecords,
+} from './leaderboardRules';

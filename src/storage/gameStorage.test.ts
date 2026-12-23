@@ -1,10 +1,13 @@
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+/**
+ * Unit tests for the async IndexedDB + DAO GameStorage coordinator
+ * (`src/storage/gameStorage.ts`).
+ */
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import {
   canMove,
   Direction,
   GameStatus,
-  isBoardConnected,
   isValidWallGraph,
   move,
 } from 'src/game';
@@ -12,271 +15,473 @@ import {
 import { createGameStorage } from './gameStorage';
 import {
   DISCONNECTED_BLOCK_WALLS,
+  SAMPLE_TIMESTAMPS,
   VALID_GAME_OVER_STATE,
   VALID_MIDGAME_STATE,
+  VALID_ZERO_HEAD_STATE,
   VALID_ZERO_SCORE_STATE,
 } from './testing/testData';
-import { FakeStorage, StorageFailureMode } from './testing/testUtils';
-import { MAX_LEADERBOARD_ENTRIES, StorageKey } from './types';
+import {
+  createFaultyIndexedDb,
+  createTestIndexedDb,
+  isoUtcAtMinute,
+  seedRawGameStateRecord,
+  seedRawLeaderboardRecords,
+  StorageFaultMode,
+} from './testing/testUtils';
+import { MAX_LEADERBOARD_ENTRIES } from './types';
 
-const BASE_UTC_MS = Date.UTC(
-  /* year= */ 2026,
-  /* monthIndex= */ 11,
-  /* date= */ 22,
-  /* hours= */ 12,
-  /* minutes= */ 0,
-  /* seconds= */ 0,
-);
+let dateNowSpy: ReturnType<typeof spyOn> | null = null;
+
+/** Stubs Date.now() to return deterministic timestamps in sequence. */
+function mockClockSequence(timestamps: readonly string[]): () => number {
+  let index = 0;
+  dateNowSpy = spyOn(Date, 'now').mockImplementation(() => {
+    const iso = timestamps[Math.min(index, timestamps.length - 1)]!;
+    index += 1;
+    return Date.parse(iso);
+  });
+  return () => index;
+}
 
 afterEach(() => {
-  mock.restore();
+  dateNowSpy?.mockRestore();
+  dateNowSpy = null;
 });
 
-describe('createGameStorage active run persistence and graph resume', () => {
-  it('saves, resumes, and rebuilds torus connectivity across reload', () => {
-    const store = new FakeStorage();
-    const sessionA = createGameStorage({ storage: store });
+describe('GameStorage save and resume lifecycle', () => {
+  it('persists and resumes midgame state with intact wall graph', async () => {
+    const indexedDb = createTestIndexedDb();
+    const writer = createGameStorage({ indexedDb });
+    await writer.saveGameState(VALID_MIDGAME_STATE);
+    writer.close();
 
-    expect(sessionA.hasSavedGame()).toBe(false);
-    expect(sessionA.loadSavedGame()).toBeNull();
+    // Fresh instance simulates page reload backed by the same IndexedDB.
+    const reader = createGameStorage({ indexedDb });
+    try {
+      expect(await reader.hasSavedGame()).toBe(true);
+      const resumed = await reader.loadSavedGame();
+      expect(resumed).toEqual(VALID_MIDGAME_STATE);
+      expect(isValidWallGraph(resumed!.activeWalls)).toBe(true);
+      expect(canMove(resumed!, Direction.DOWN)).toBe(false);
+      expect(canMove(resumed!, Direction.UP)).toBe(true);
 
-    sessionA.saveGameState(VALID_MIDGAME_STATE);
-    expect(sessionA.hasSavedGame()).toBe(true);
-
-    // Simulate a full page reload with a fresh GameStorage over the same store.
-    const sessionB = createGameStorage({ storage: store });
-    const restored = sessionB.loadSavedGame();
-
-    expect(restored).toEqual(VALID_MIDGAME_STATE);
-    if (!restored) {
-      return;
+      const stepped = move(resumed!, Direction.UP);
+      expect(stepped.steps[stepped.steps.length - 1]).toEqual({
+        cell: { row: 4, col: 0 },
+        number: 1,
+      });
+    } finally {
+      reader.close();
     }
-
-    // Torus connectivity and wall-blocking graph operate on restored state.
-    expect(isBoardConnected(restored.activeWalls)).toBe(true);
-    expect(isValidWallGraph(restored.activeWalls)).toBe(true);
-    // Active head is (5, 0); wrap-wall TOP at (0, 0) blocks stepping DOWN.
-    expect(canMove(restored, Direction.DOWN)).toBe(false);
-    expect(canMove(restored, Direction.RIGHT)).toBe(true);
-
-    const afterStep = move(restored, Direction.RIGHT);
-    expect(afterStep.steps[3]).toEqual({ cell: { row: 5, col: 1 }, number: 1 });
-    expect(afterStep.status).toBe(GameStatus.PLAYING);
   });
 
-  it('reports hasSavedGame() true even when active run has score === 0', () => {
-    const store = new FakeStorage();
-    const storage = createGameStorage({ storage: store });
+  it('persists and resumes score-0 and zero-head active states', async () => {
+    const indexedDb = createTestIndexedDb();
+    const storage = createGameStorage({ indexedDb });
+    try {
+      await storage.saveGameState(VALID_ZERO_SCORE_STATE);
+      expect(await storage.hasSavedGame()).toBe(true);
+      expect(await storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
 
-    storage.saveGameState(VALID_ZERO_SCORE_STATE);
-
-    expect(storage.hasSavedGame()).toBe(true);
-    expect(storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
+      await storage.saveGameState(VALID_ZERO_HEAD_STATE);
+      expect(await storage.loadSavedGame()).toEqual(VALID_ZERO_HEAD_STATE);
+    } finally {
+      storage.close();
+    }
   });
 
-  it('clears saved state when saveGameState receives GAME_OVER', () => {
-    const store = new FakeStorage();
-    const storage = createGameStorage({ storage: store });
+  it('clears saved state directly and on GAME_OVER save', async () => {
+    const indexedDb = createTestIndexedDb();
+    const storage = createGameStorage({ indexedDb });
+    try {
+      await storage.saveGameState(VALID_MIDGAME_STATE);
+      await storage.clearSavedGame();
+      expect(await storage.hasSavedGame()).toBe(false);
 
-    storage.saveGameState(VALID_MIDGAME_STATE);
-    expect(storage.hasSavedGame()).toBe(true);
+      await storage.saveGameState(VALID_MIDGAME_STATE);
+      await storage.saveGameState(VALID_GAME_OVER_STATE);
+      expect(await storage.hasSavedGame()).toBe(false);
+      expect(await storage.loadLeaderboard()).toEqual([]);
+    } finally {
+      storage.close();
+    }
+  });
 
-    storage.saveGameState(VALID_GAME_OVER_STATE);
+  it('rejects saving invalid PLAYING states with RangeError', async () => {
+    const indexedDb = createTestIndexedDb();
+    const storage = createGameStorage({ indexedDb });
+    try {
+      await expect(
+        storage.saveGameState({ ...VALID_MIDGAME_STATE, steps: [] }),
+      ).rejects.toThrow(RangeError);
+      await expect(
+        storage.saveGameState({
+          ...VALID_ZERO_SCORE_STATE,
+          activeWalls: DISCONNECTED_BLOCK_WALLS,
+        }),
+      ).rejects.toThrow(RangeError);
+    } finally {
+      storage.close();
+    }
+  });
 
-    expect(storage.hasSavedGame()).toBe(false);
-    expect(store.peekRaw(StorageKey.GAME_STATE)).toBeNull();
-    // saveGameState is idempotent and never double-logs leaderboard scores.
-    expect(storage.loadLeaderboard()).toEqual([]);
+  it('transparently reopens IndexedDB after close()', async () => {
+    const indexedDb = createTestIndexedDb();
+    const storage = createGameStorage({ indexedDb });
+    await storage.saveGameState(VALID_MIDGAME_STATE);
+    storage.close();
+
+    expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    storage.close();
   });
 });
 
-describe('createGameStorage leaderboard and atomic lifecycle archiving', () => {
-  it('clears run and logs > 0 score on recordGameOver, skipping 0', () => {
-    const dateSpy = spyOn(Date, 'now').mockReturnValue(BASE_UTC_MS);
-    const store = new FakeStorage();
-    const storage = createGameStorage({ storage: store });
-
-    storage.saveGameState(VALID_MIDGAME_STATE);
-    const result = storage.recordGameOver(VALID_GAME_OVER_STATE);
-
-    expect(storage.hasSavedGame()).toBe(false);
-    expect(result).toEqual({
-      archivedScore: VALID_GAME_OVER_STATE.score,
-      leaderboard: [
-        {
-          score: VALID_GAME_OVER_STATE.score,
-          endedAt: new Date(BASE_UTC_MS).toISOString(),
-        },
-      ],
-    });
-
-    // Zero-score Game Over clears saved run without appending to leaderboard.
-    storage.saveGameState(VALID_ZERO_SCORE_STATE);
-    const zeroOver = { ...VALID_GAME_OVER_STATE, score: 0 };
-    const zeroResult = storage.recordGameOver(zeroOver);
-
-    expect(storage.hasSavedGame()).toBe(false);
-    expect(zeroResult.archivedScore).toBeNull();
-    expect(zeroResult.leaderboard).toHaveLength(1);
-    expect(dateSpy).toHaveBeenCalledTimes(1);
+describe('GameStorage leaderboard and recordScore', () => {
+  it('skips score 0 without calling Date.now() or write tx', async () => {
+    const handle = createFaultyIndexedDb();
+    const getCalls = mockClockSequence(SAMPLE_TIMESTAMPS);
+    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    try {
+      const board = await storage.recordScore(/* score= */ 0);
+      expect(board).toEqual([]);
+      expect(getCalls()).toBe(0);
+      expect(handle.getWriteTransactionCount()).toBe(0);
+    } finally {
+      storage.close();
+    }
   });
 
-  it('throws RangeError if recordGameOver gets a PLAYING state', () => {
-    const storage = createGameStorage({ storage: new FakeStorage() });
-
-    expect(() => storage.recordGameOver(VALID_MIDGAME_STATE)).toThrow(
-      RangeError,
+  it('sorts scores descending, keeps ties, and caps at Top 10', async () => {
+    const indexedDb = createTestIndexedDb();
+    const timestamps = Array.from({ length: 12 }, (_, idx) =>
+      isoUtcAtMinute(idx),
     );
-  });
+    mockClockSequence(timestamps);
+    const storage = createGameStorage({ indexedDb });
+    try {
+      const scores = [5, 10, 2, 10, 8, 12, 3, 7, 15, 1, 9, 4];
+      for (const score of scores) {
+        await storage.recordScore(score);
+      }
 
-  it('atomically archives unfinished score on Reload / New Game', () => {
-    let nowMs = BASE_UTC_MS;
-    spyOn(Date, 'now').mockImplementation(() => {
-      nowMs += 60_000;
-      return nowMs;
-    });
-    const store = new FakeStorage();
-    const storage = createGameStorage({ storage: store });
-
-    storage.saveGameState(VALID_MIDGAME_STATE);
-    const firstReset = storage.startNewRun(VALID_ZERO_SCORE_STATE);
-
-    expect(firstReset.archivedScore).toBe(VALID_MIDGAME_STATE.score);
-    expect(firstReset.leaderboard).toHaveLength(1);
-    expect(storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
-
-    // Simulated browser refresh + repeated New Game/Reload must not double-log.
-    const reloadedStorage = createGameStorage({ storage: store });
-    const secondReset = reloadedStorage.startNewRun(VALID_ZERO_SCORE_STATE);
-
-    expect(secondReset.archivedScore).toBeNull();
-    expect(secondReset.leaderboard).toHaveLength(1);
-    expect(reloadedStorage.loadLeaderboard()).toEqual(firstReset.leaderboard);
-  });
-
-  it('atomically archives and clears saved run via abandonSavedGame()', () => {
-    spyOn(Date, 'now').mockReturnValue(BASE_UTC_MS);
-    const store = new FakeStorage();
-    const storage = createGameStorage({ storage: store });
-
-    storage.saveGameState(VALID_MIDGAME_STATE);
-    const first = storage.abandonSavedGame();
-    const second = storage.abandonSavedGame();
-
-    expect(first.archivedScore).toBe(VALID_MIDGAME_STATE.score);
-    expect(second.archivedScore).toBeNull();
-    expect(storage.hasSavedGame()).toBe(false);
-    expect(storage.loadLeaderboard()).toHaveLength(1);
-  });
-
-  it('does not double-log on Try Again after recordGameOver', () => {
-    spyOn(Date, 'now').mockReturnValue(BASE_UTC_MS);
-    const store = new FakeStorage();
-    const storage = createGameStorage({ storage: store });
-
-    storage.saveGameState(VALID_MIDGAME_STATE);
-    storage.recordGameOver(VALID_GAME_OVER_STATE);
-    const tryAgain = storage.startNewRun(VALID_ZERO_SCORE_STATE);
-
-    expect(tryAgain.archivedScore).toBeNull();
-    expect(storage.loadLeaderboard()).toHaveLength(1);
-    expect(storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
-  });
-
-  it('validates nextState in startNewRun before mutating storage', () => {
-    const store = new FakeStorage();
-    const storage = createGameStorage({ storage: store });
-    const invalidNext = {
-      ...VALID_ZERO_SCORE_STATE,
-      activeWalls: DISCONNECTED_BLOCK_WALLS,
-    };
-
-    storage.saveGameState(VALID_MIDGAME_STATE);
-
-    expect(() => storage.startNewRun(invalidNext)).toThrow(RangeError);
-    expect(storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
-    expect(storage.loadLeaderboard()).toEqual([]);
-  });
-
-  it('keeps Top 10 stable descending scores and skips score === 0', () => {
-    let tick = 0;
-    spyOn(Date, 'now').mockImplementation(() => {
-      tick += 1;
-      return BASE_UTC_MS + tick * 1_000;
-    });
-    const storage = createGameStorage({ storage: new FakeStorage() });
-
-    expect(storage.recordScore(/* score= */ 0)).toEqual([]);
-
-    const scores = [5, 10, 5, 30, 20, 15, 25, 40, 35, 50, 45, 5];
-    for (const score of scores) {
-      storage.recordScore(score);
+      const board = await storage.loadLeaderboard();
+      expect(board).toHaveLength(MAX_LEADERBOARD_ENTRIES);
+      expect(board.map((item) => item.score)).toEqual([
+        15, 12, 10, 10, 9, 8, 7, 5, 4, 3,
+      ]);
+      // Earlier tie (index 1) stays ahead of later tie (index 3).
+      expect(board[2]?.endedAt).toBe(timestamps[1]);
+      expect(board[3]?.endedAt).toBe(timestamps[3]);
+    } finally {
+      storage.close();
     }
+  });
 
-    const board = storage.loadLeaderboard();
-    expect(board).toHaveLength(MAX_LEADERBOARD_ENTRIES);
-    expect(board.map((entry) => entry.score)).toEqual([
-      50, 45, 40, 35, 30, 25, 20, 15, 10, 5,
-    ]);
-    // The 10th-place score 5 must be the earliest one recorded (tick 1).
-    expect(board[9]?.endedAt).toBe(new Date(BASE_UTC_MS + 1_000).toISOString());
+  it('skips DB write when score does not beat Top-10 cutoff', async () => {
+    const handle = createFaultyIndexedDb();
+    const timestamps = Array.from({ length: 12 }, (_, idx) =>
+      isoUtcAtMinute(idx),
+    );
+    mockClockSequence(timestamps);
+    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    try {
+      for (let idx = 1; idx <= MAX_LEADERBOARD_ENTRIES; idx += 1) {
+        await storage.recordScore(idx * 10);
+      }
+      const beforeBoard = await storage.loadLeaderboard();
+      // Enable quota fault on put/add: non-qualifying score must skip writes.
+      handle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+      const afterBoard = await storage.recordScore(/* score= */ 5);
+      expect(afterBoard).toEqual(beforeBoard);
+
+      // Verify storage did NOT fall back to memory (next IDB write persists).
+      handle.setFaultMode(StorageFaultMode.NONE);
+      await storage.recordScore(/* score= */ 999);
+      const reloaded = createGameStorage({ indexedDb: handle.indexedDb });
+      try {
+        expect((await reloaded.loadLeaderboard())[0]?.score).toBe(999);
+      } finally {
+        reloaded.close();
+      }
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('rejects negative, fractional, NaN, and unsafe scores', async () => {
+    const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
+    try {
+      await expect(storage.recordScore(/* score= */ -1)).rejects.toThrow(
+        RangeError,
+      );
+      await expect(storage.recordScore(/* score= */ 2.5)).rejects.toThrow(
+        RangeError,
+      );
+      await expect(storage.recordScore(Number.NaN)).rejects.toThrow(RangeError);
+      await expect(storage.recordScore(/* score= */ 1e308)).rejects.toThrow(
+        RangeError,
+      );
+    } finally {
+      storage.close();
+    }
   });
 });
 
-describe('createGameStorage corruption and quota-failure resilience', () => {
-  it('falls back cleanly on corrupt JSON and version mismatches', () => {
-    const store = new FakeStorage({
-      [StorageKey.GAME_STATE]: '{"version":99,"score":5}',
-      [StorageKey.LEADERBOARD]: '{corrupt',
-    });
-    const storage = createGameStorage({ storage: store });
+describe('GameStorage atomic multi-store transitions', () => {
+  it('recordGameOver clears saved run and logs positive score', async () => {
+    const handle = createFaultyIndexedDb();
+    mockClockSequence(SAMPLE_TIMESTAMPS);
+    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    try {
+      await storage.saveGameState(VALID_MIDGAME_STATE);
+      const txBefore = handle.getWriteTransactionCount();
 
-    expect(storage.hasSavedGame()).toBe(false);
-    expect(storage.loadSavedGame()).toBeNull();
-    expect(storage.loadLeaderboard()).toEqual([]);
-
-    // Abandoning a corrupt key cleans it up without throwing or logging.
-    const abandoned = storage.abandonSavedGame();
-    expect(abandoned).toEqual({ archivedScore: null, leaderboard: [] });
-    expect(store.peekRaw(StorageKey.GAME_STATE)).toBeNull();
+      const result = await storage.recordGameOver(VALID_GAME_OVER_STATE);
+      expect(handle.getWriteTransactionCount() - txBefore).toBe(1);
+      expect(result).toEqual({
+        archivedScore: VALID_GAME_OVER_STATE.score,
+        enteredLeaderboard: true,
+        leaderboard: [
+          {
+            score: VALID_GAME_OVER_STATE.score,
+            endedAt: SAMPLE_TIMESTAMPS[0]!,
+          },
+        ],
+      });
+      expect(await storage.hasSavedGame()).toBe(false);
+    } finally {
+      storage.close();
+    }
   });
 
-  it('prevents refresh double-logging even on QuotaExceededError', () => {
-    spyOn(Date, 'now').mockReturnValue(BASE_UTC_MS);
-    const store = new FakeStorage();
-    const storage = createGameStorage({ storage: store });
-
-    // Persist an active run before storage fills up.
-    storage.saveGameState(VALID_MIDGAME_STATE);
-    store.setFailureMode(StorageFailureMode.QUOTA_EXCEEDED_ON_SET);
-
-    // startNewRun removes GAME_STATE from primary BEFORE writing leaderboard
-    // and nextState, so the old run is cleared on primary even on quota error.
-    const result = storage.startNewRun(VALID_ZERO_SCORE_STATE);
-
-    expect(result.archivedScore).toBe(VALID_MIDGAME_STATE.score);
-    expect(result.leaderboard).toHaveLength(1);
-    expect(storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
-    expect(store.peekRaw(StorageKey.GAME_STATE)).toBeNull();
-
-    // After a simulated page reload, the old run cannot be resurrected.
-    store.setFailureMode(StorageFailureMode.NONE);
-    const reloaded = createGameStorage({ storage: store });
-    expect(reloaded.loadSavedGame()).toBeNull();
+  it('recordGameOver clears run and skips leaderboard at score 0', async () => {
+    const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
+    try {
+      await storage.saveGameState(VALID_ZERO_SCORE_STATE);
+      const result = await storage.recordGameOver({
+        ...VALID_GAME_OVER_STATE,
+        score: 0,
+      });
+      expect(result).toEqual({
+        archivedScore: null,
+        enteredLeaderboard: false,
+        leaderboard: [],
+      });
+      expect(await storage.hasSavedGame()).toBe(false);
+    } finally {
+      storage.close();
+    }
   });
 
-  it('continues operating in memory when storage throws on every call', () => {
-    spyOn(Date, 'now').mockReturnValue(BASE_UTC_MS);
-    const blocked = new FakeStorage({}, StorageFailureMode.THROW_ON_ALL);
-    const storage = createGameStorage({ storage: blocked });
+  it('recordGameOver sets enteredLeaderboard false below cutoff', async () => {
+    const timestamps = Array.from({ length: 12 }, (_, idx) =>
+      isoUtcAtMinute(idx),
+    );
+    mockClockSequence(timestamps);
+    const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
+    try {
+      for (let idx = 1; idx <= MAX_LEADERBOARD_ENTRIES; idx += 1) {
+        await storage.recordScore(idx * 10);
+      }
+      const result = await storage.recordGameOver({
+        ...VALID_GAME_OVER_STATE,
+        score: 1,
+      });
+      expect(result.archivedScore).toBe(1);
+      expect(result.enteredLeaderboard).toBe(false);
+      expect(result.leaderboard).toHaveLength(MAX_LEADERBOARD_ENTRIES);
+    } finally {
+      storage.close();
+    }
+  });
 
-    storage.saveGameState(VALID_MIDGAME_STATE);
-    expect(storage.hasSavedGame()).toBe(true);
-    expect(storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+  it('recordGameOver rejects PLAYING states without mutating', async () => {
+    const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
+    try {
+      await storage.saveGameState(VALID_MIDGAME_STATE);
+      await expect(storage.recordGameOver(VALID_MIDGAME_STATE)).rejects.toThrow(
+        RangeError,
+      );
+      expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+      expect(await storage.loadLeaderboard()).toEqual([]);
+    } finally {
+      storage.close();
+    }
+  });
 
-    const archived = storage.startNewRun(VALID_ZERO_SCORE_STATE);
-    expect(archived.archivedScore).toBe(VALID_MIDGAME_STATE.score);
-    expect(storage.loadLeaderboard()).toHaveLength(1);
-    expect(storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
+  it('abandonSavedGame archives unfinished run once', async () => {
+    const handle = createFaultyIndexedDb();
+    mockClockSequence(SAMPLE_TIMESTAMPS);
+    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    try {
+      await storage.saveGameState(VALID_MIDGAME_STATE);
+      const txBefore = handle.getWriteTransactionCount();
+
+      const first = await storage.abandonSavedGame();
+      expect(handle.getWriteTransactionCount() - txBefore).toBe(1);
+      expect(first).toEqual({
+        archivedScore: VALID_MIDGAME_STATE.score,
+        enteredLeaderboard: true,
+        leaderboard: [
+          { score: VALID_MIDGAME_STATE.score, endedAt: SAMPLE_TIMESTAMPS[0]! },
+        ],
+      });
+      expect(await storage.hasSavedGame()).toBe(false);
+
+      // Repeating abandonSavedGame is a no-op with no double-log.
+      const second = await storage.abandonSavedGame();
+      expect(second.archivedScore).toBeNull();
+      expect(second.leaderboard).toHaveLength(1);
+
+      // Score-0 saved run is cleared without adding to leaderboard.
+      await storage.saveGameState(VALID_ZERO_SCORE_STATE);
+      const zeroAbandon = await storage.abandonSavedGame();
+      expect(zeroAbandon.archivedScore).toBeNull();
+      expect(zeroAbandon.leaderboard).toHaveLength(1);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('startNewRun archives active run and avoids Try Again dupes', async () => {
+    const handle = createFaultyIndexedDb();
+    mockClockSequence(SAMPLE_TIMESTAMPS);
+    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    try {
+      await storage.saveGameState(VALID_MIDGAME_STATE);
+      const txBefore = handle.getWriteTransactionCount();
+
+      const started = await storage.startNewRun(VALID_ZERO_SCORE_STATE);
+      expect(handle.getWriteTransactionCount() - txBefore).toBe(1);
+      expect(started.archivedScore).toBe(VALID_MIDGAME_STATE.score);
+      expect(started.enteredLeaderboard).toBe(true);
+      expect(await storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
+
+      // Game Over clears saved run, so Try Again does not log a duplicate.
+      await storage.recordGameOver(VALID_GAME_OVER_STATE);
+      const retry = await storage.startNewRun(VALID_ZERO_SCORE_STATE);
+      expect(retry.archivedScore).toBeNull();
+      expect(retry.leaderboard.map((item) => item.score)).toEqual([
+        VALID_GAME_OVER_STATE.score,
+        VALID_MIDGAME_STATE.score,
+      ]);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('startNewRun validates nextState before mutating storage', async () => {
+    const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
+    try {
+      await storage.saveGameState(VALID_MIDGAME_STATE);
+      await expect(storage.startNewRun(VALID_GAME_OVER_STATE)).rejects.toThrow(
+        RangeError,
+      );
+      await expect(
+        storage.startNewRun({
+          ...VALID_MIDGAME_STATE,
+          status: GameStatus.GAME_OVER,
+        }),
+      ).rejects.toThrow(RangeError);
+      expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+      expect(await storage.loadLeaderboard()).toEqual([]);
+    } finally {
+      storage.close();
+    }
+  });
+});
+
+describe('GameStorage FIFO serialization and failure resilience', () => {
+  it('serializes concurrent ops FIFO and survives a rejection', async () => {
+    const indexedDb = createTestIndexedDb();
+    mockClockSequence(SAMPLE_TIMESTAMPS);
+    const storage = createGameStorage({ indexedDb });
+    try {
+      const stateA = { ...VALID_MIDGAME_STATE, score: 4 };
+      const stateB = { ...VALID_MIDGAME_STATE, score: 9 };
+
+      const p1 = storage.saveGameState(stateA);
+      const p2 = storage.recordScore(/* score= */ -1);
+      const p3 = storage.saveGameState(stateB);
+      const p4 = storage.startNewRun(VALID_ZERO_SCORE_STATE);
+
+      await p1;
+      await expect(p2).rejects.toThrow(RangeError);
+      await p3;
+      const result = await p4;
+
+      expect(result.archivedScore).toBe(9);
+      expect(await storage.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('recovers from corrupt game_state and leaderboard records', async () => {
+    const indexedDb = createTestIndexedDb();
+    await seedRawGameStateRecord(indexedDb, { version: 999, broken: true });
+    await seedRawLeaderboardRecords(indexedDb, [{ score: -1, endedAt: 'bad' }]);
+    mockClockSequence(SAMPLE_TIMESTAMPS);
+
+    const storage = createGameStorage({ indexedDb });
+    try {
+      expect(await storage.loadSavedGame()).toBeNull();
+      expect(await storage.hasSavedGame()).toBe(false);
+      expect(await storage.loadLeaderboard()).toEqual([]);
+
+      await storage.recordScore(/* score= */ 11);
+      expect(await storage.loadLeaderboard()).toEqual([
+        { score: 11, endedAt: SAMPLE_TIMESTAMPS[0]! },
+      ]);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('falls back to memory DAOs on IDB open failure or block', async () => {
+    mockClockSequence(SAMPLE_TIMESTAMPS);
+    for (const faultMode of [
+      StorageFaultMode.FAIL_OPEN_SYNC,
+      StorageFaultMode.FAIL_OPEN_ASYNC,
+      StorageFaultMode.BLOCK_OPEN,
+    ]) {
+      const handle = createFaultyIndexedDb(faultMode);
+      const storage = createGameStorage({ indexedDb: handle.indexedDb });
+      await storage.saveGameState(VALID_MIDGAME_STATE);
+      expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+
+      const abandoned = await storage.abandonSavedGame();
+      expect(abandoned.archivedScore).toBe(VALID_MIDGAME_STATE.score);
+      expect(await storage.hasSavedGame()).toBe(false);
+      storage.close();
+    }
+  });
+
+  it('keeps memory state on quota error and clears stale IDB run', async () => {
+    const handle = createFaultyIndexedDb();
+    mockClockSequence(SAMPLE_TIMESTAMPS);
+    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+
+    await storage.saveGameState({ ...VALID_MIDGAME_STATE, score: 3 });
+
+    // Quota hits mid-session; newer score 5 lives in memory fallback.
+    handle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    await storage.saveGameState({ ...VALID_MIDGAME_STATE, score: 5 });
+    expect((await storage.loadSavedGame())?.score).toBe(5);
+
+    const started = await storage.startNewRun(VALID_ZERO_SCORE_STATE);
+    expect(started.archivedScore).toBe(5);
+    expect(started.leaderboard[0]?.score).toBe(5);
+    storage.close();
+
+    // Fresh storage after quota lifts sees no stale score-3 run.
+    handle.setFaultMode(StorageFaultMode.NONE);
+    const reloaded = createGameStorage({ indexedDb: handle.indexedDb });
+    try {
+      expect(await reloaded.loadSavedGame()).toBeNull();
+    } finally {
+      reloaded.close();
+    }
   });
 });

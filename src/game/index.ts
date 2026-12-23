@@ -29,7 +29,6 @@ export {
   WallSide,
 } from './types';
 export {
-  isBoardConnected,
   isMoveBlockedByWall,
   isValidWallGraph,
   isWrapWall,
