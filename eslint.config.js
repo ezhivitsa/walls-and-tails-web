@@ -83,8 +83,7 @@ const STORAGE_SELF_PATTERN = {
 };
 
 const STORAGE_SELF_TEST_PATTERN = {
-  regex:
-    '^(?:\\.{1,2}/|src/)storage(?:/(?!testing/(?:testData|testUtils)$)|$)',
+  regex: '^(?:\\.{1,2}/|src/)storage(?:/(?!testing/(?:testData|testUtils)$)|$)',
   message:
     'Use relative imports inside src/storage (except src/storage/testing).',
 };
