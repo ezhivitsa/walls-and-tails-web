@@ -31,9 +31,13 @@ export interface CommandHandlersDeps {
   readonly leaderboardRepo: LeaderboardRepository;
 }
 
+type SaveGameStateContract = CommandHandler<SaveGameStateCommand>;
+type ClearSavedGameContract = CommandHandler<ClearSavedGameCommand>;
+type RecordGameOverContract = CommandHandler<RecordGameOverCommand>;
+type AbandonSavedGameContract = CommandHandler<AbandonSavedGameCommand>;
+
 /** Handles `SaveGameStateCommand`: saves PLAYING state or clears GAME_OVER. */
-export class SaveGameStateHandler
-  implements CommandHandler<SaveGameStateCommand> {
+export class SaveGameStateHandler implements SaveGameStateContract {
   private readonly gameStateRepo: GameStateRepository;
 
   /** Creates a handler bound to GameStateRepository. */
@@ -55,8 +59,7 @@ export class SaveGameStateHandler
 }
 
 /** Handles `ClearSavedGameCommand`: removes the active saved run. */
-export class ClearSavedGameHandler
-  implements CommandHandler<ClearSavedGameCommand> {
+export class ClearSavedGameHandler implements ClearSavedGameContract {
   private readonly gameStateRepo: GameStateRepository;
 
   /** Creates a handler bound to GameStateRepository. */
@@ -86,8 +89,7 @@ export class RecordScoreHandler implements CommandHandler<RecordScoreCommand> {
 }
 
 /** Handles `RecordGameOverCommand`: clears saved run & logs score atomically. */
-export class RecordGameOverHandler
-  implements CommandHandler<RecordGameOverCommand> {
+export class RecordGameOverHandler implements RecordGameOverContract {
   private readonly deps: CommandHandlersDeps;
 
   /** Creates a handler with database and repository dependencies. */
@@ -116,8 +118,7 @@ export class RecordGameOverHandler
 }
 
 /** Handles `AbandonSavedGameCommand`: clears unfinished run & logs score. */
-export class AbandonSavedGameHandler
-  implements CommandHandler<AbandonSavedGameCommand> {
+export class AbandonSavedGameHandler implements AbandonSavedGameContract {
   private readonly deps: CommandHandlersDeps;
 
   /** Creates a handler with database and repository dependencies. */

@@ -55,9 +55,10 @@ export class HasSavedGameHandler implements QueryHandler<HasSavedGameQuery> {
   }
 }
 
+type GetLeaderboardContract = QueryHandler<GetLeaderboardQuery>;
+
 /** Handles `GetLeaderboardQuery`: returns up to 10 sorted leaderboard rows. */
-export class GetLeaderboardHandler
-  implements QueryHandler<GetLeaderboardQuery> {
+export class GetLeaderboardHandler implements GetLeaderboardContract {
   private readonly leaderboardRepo: LeaderboardRepository;
 
   /** Creates a handler bound to LeaderboardRepository. */
