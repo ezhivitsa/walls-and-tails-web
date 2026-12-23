@@ -3,11 +3,11 @@
  * (`src/storage/commands/`).
  */
 export { StorageCommandBus } from './commandBus';
+export { createStorageCommandBus } from './createStorageCommandBus';
 export {
   AbandonSavedGameHandler,
   ClearSavedGameHandler,
   type CommandHandlersDeps,
-  createStorageCommandBus,
   RecordGameOverHandler,
   RecordScoreHandler,
   SaveGameStateHandler,

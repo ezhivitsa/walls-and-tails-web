@@ -92,8 +92,8 @@ visible from either side.
 | `src/storage/types.ts`          | Shared persistence types, enums, and `LeaderboardEntry`.                |
 | `src/storage/guards.ts`         | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
 | `src/storage/gameStorage.ts`    | Composition root wiring `Database`, repositories, and CQRS buses.       |
-| `src/storage/commands/`         | CQRS write side: `CommandType`, `CommandBus`, and command handlers.     |
-| `src/storage/queries/`          | CQRS read side: `QueryType`, `QueryBus`, and read-only handlers.        |
+| `src/storage/commands/`         | CQRS write side: `CommandType`, `CommandBus`, and `handlers/` files.    |
+| `src/storage/queries/`          | CQRS read side: `QueryType`, `QueryBus`, and read-only `handlers/`.     |
 | `src/storage/db/`               | Unified `Database` interface and transparent `FallbackDatabase`.        |
 | `src/storage/db/indexedDb/`     | IndexedDB engine (v1 stores, `by_score` index, atomic transactions).    |
 | `src/storage/db/localStorage/`  | `localStorage` engine (versioned JSON envelopes, staged rollback).      |

@@ -2,8 +2,8 @@
  * Narrow barrel for CQRS read queries, `QueryBus`, and handlers
  * (`src/storage/queries/`).
  */
+export { createStorageQueryBus } from './createStorageQueryBus';
 export {
-  createStorageQueryBus,
   GetLeaderboardHandler,
   GetSavedGameHandler,
   HasSavedGameHandler,

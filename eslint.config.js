@@ -83,9 +83,25 @@ const STORAGE_SELF_PATTERN = {
 };
 
 const STORAGE_SELF_TEST_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/)storage(?:/(?!testing/(?:testData|testUtils)$)|$)',
+  regex:
+    '^(?:\\.{1,2}/|src/)storage' +
+    '(?:/(?!(?:db|gameState|leaderboard|testing/(?:testData|testUtils))$)|$)',
+  message: 'Use relative imports in src/storage or allowed root barrels.',
+};
+
+const COMMAND_HANDLERS_STORAGE_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)storage' +
+    '(?:/(?!(?:db|gameState|leaderboard|guards)$)|$)',
   message:
-    'Use relative imports inside src/storage (except src/storage/testing).',
+    'Command handlers may only import db, repository, or guards barrels.',
+};
+
+const QUERY_HANDLERS_STORAGE_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)storage(?:/(?!(?:gameState|leaderboard|types)$)|$)',
+  message:
+    'Query handlers are read-only and may only import repositories or types.',
 };
 
 const STORAGE_SUBMODULE_DEEP_PATTERN = {
@@ -98,6 +114,11 @@ const STORAGE_SUBMODULE_DEEP_PATTERN = {
 const DB_ENGINE_DEEP_PATTERN = {
   regex: '^(?:\\.{1,2}/)(?:indexedDb|localStorage|memory)/',
   message: 'Import DB engines via their indexedDb/localStorage/memory barrel.',
+};
+
+const HANDLERS_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/)handlers/',
+  message: 'Import CQRS handlers through their handlers barrel.',
 };
 
 const FAKE_IDB_PATTERN = {
@@ -203,6 +224,18 @@ const STORAGE_PROD_PATTERNS = [
   STORAGE_SELF_PATTERN,
   STORAGE_SUBMODULE_DEEP_PATTERN,
   DB_ENGINE_DEEP_PATTERN,
+  HANDLERS_DEEP_PATTERN,
+  STORAGE_FORBIDDEN_SLICES_PATTERN,
+  FAKE_IDB_PATTERN,
+  TESTING_PATTERN,
+];
+
+const STORAGE_HANDLER_BASE_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  STORAGE_SUBMODULE_DEEP_PATTERN,
+  DB_ENGINE_DEEP_PATTERN,
+  HANDLERS_DEEP_PATTERN,
   STORAGE_FORBIDDEN_SLICES_PATTERN,
   FAKE_IDB_PATTERN,
   TESTING_PATTERN,
@@ -214,6 +247,7 @@ const STORAGE_TEST_PATTERNS = [
   STORAGE_SELF_TEST_PATTERN,
   STORAGE_SUBMODULE_DEEP_PATTERN,
   DB_ENGINE_DEEP_PATTERN,
+  HANDLERS_DEEP_PATTERN,
   STORAGE_FORBIDDEN_SLICES_PATTERN,
 ];
 
@@ -708,8 +742,35 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/storage/commands/**/*.ts'],
+    files: ['src/storage/commands/handlers/**/*.ts'],
     ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_HANDLER_BASE_PATTERNS,
+            COMMAND_HANDLERS_STORAGE_PATTERN,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:commandBus|createStorageCommandBus|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'Command handlers cannot import the command bus.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Command handlers cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/commands/**/*.ts'],
+    ignores: ['**/*.test.ts', 'src/storage/commands/handlers/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -733,8 +794,35 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/storage/queries/**/*.ts'],
+    files: ['src/storage/queries/handlers/**/*.ts'],
     ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_HANDLER_BASE_PATTERNS,
+            QUERY_HANDLERS_STORAGE_PATTERN,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:queryBus|createStorageQueryBus|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'Query handlers cannot import the query bus.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Query handlers cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/queries/**/*.ts'],
+    ignores: ['**/*.test.ts', 'src/storage/queries/handlers/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
