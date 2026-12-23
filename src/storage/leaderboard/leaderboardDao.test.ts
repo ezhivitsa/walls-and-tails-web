@@ -1,6 +1,6 @@
 /**
- * Unit tests for IndexedDbLeaderboardDao and MemoryLeaderboardDao
- * (`src/storage/leaderboard/leaderboardDao.ts`).
+ * Unit tests for IndexedDbLeaderboardDao, LocalStorageLeaderboardDao, and
+ * MemoryLeaderboardDao (`src/storage/leaderboard/leaderboardDao.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -10,11 +10,16 @@ import {
   SAMPLE_TIMESTAMPS,
 } from '../testing/testData';
 import {
+  createFaultyLocalStorage,
   createTestIndexedDb,
+  createTestLocalStorage,
+  LocalStorageFaultMode,
   seedRawLeaderboardRecords,
 } from '../testing/testUtils';
+import { LEADERBOARD_RECORD_VERSION, LocalStorageKey } from '../types';
 import {
   IndexedDbLeaderboardDao,
+  LocalStorageLeaderboardDao,
   MemoryLeaderboardDao,
 } from './leaderboardDao';
 
@@ -68,6 +73,59 @@ describe('IndexedDbLeaderboardDao', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe('LocalStorageLeaderboardDao', () => {
+  it('loads empty initially and persists sorted versioned rows', async () => {
+    const store = createTestLocalStorage();
+    const dao = new LocalStorageLeaderboardDao(store);
+    expect(await dao.load()).toEqual([]);
+
+    const unsorted = [
+      SAMPLE_LEADERBOARD_ENTRIES[2]!,
+      SAMPLE_LEADERBOARD_ENTRIES[0]!,
+      SAMPLE_LEADERBOARD_ENTRIES[1]!,
+    ];
+    await dao.replaceAll(unsorted);
+    expect(await dao.load()).toEqual(SAMPLE_LEADERBOARD_ENTRIES);
+  });
+
+  it('returns [] on bad JSON, wrong version, or corrupt row', async () => {
+    const handle = createFaultyLocalStorage();
+    const dao = new LocalStorageLeaderboardDao(handle.storage);
+
+    handle.setRaw(LocalStorageKey.LEADERBOARD, '{bad-json');
+    expect(await dao.load()).toEqual([]);
+
+    handle.setRaw(
+      LocalStorageKey.LEADERBOARD,
+      JSON.stringify({ version: 99, entries: SAMPLE_LEADERBOARD_ENTRIES }),
+    );
+    expect(await dao.load()).toEqual([]);
+
+    handle.setRaw(
+      LocalStorageKey.LEADERBOARD,
+      JSON.stringify({
+        version: LEADERBOARD_RECORD_VERSION,
+        entries: [{ score: 0, endedAt: 'invalid' }],
+      }),
+    );
+    expect(await dao.load()).toEqual([]);
+
+    await dao.replaceAll([SAMPLE_LEADERBOARD_ENTRIES[0]!]);
+    expect(await dao.load()).toEqual([SAMPLE_LEADERBOARD_ENTRIES[0]!]);
+  });
+
+  it('rejects invalid entries and surfaces quota errors', async () => {
+    const handle = createFaultyLocalStorage();
+    const dao = new LocalStorageLeaderboardDao(handle.storage);
+    await expect(
+      dao.replaceAll([{ score: -1, endedAt: SAMPLE_TIMESTAMPS[0]! }]),
+    ).rejects.toThrow(RangeError);
+
+    handle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await expect(dao.replaceAll(SAMPLE_LEADERBOARD_ENTRIES)).rejects.toThrow();
   });
 });
 

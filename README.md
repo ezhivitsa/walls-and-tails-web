@@ -89,12 +89,12 @@ visible from either side.
 | `src/input/swipe/`              | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
 | `src/input/keyboard/`           | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
 | `src/storage/index.ts`          | Public async `createGameStorage` facade, enums, and schema types.       |
-| `src/storage/types.ts`          | IndexedDB store/index enums, `LeaderboardEntry`, and `GameStorage`.     |
-| `src/storage/guards.ts`         | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
-| `src/storage/gameStorage.ts`    | Queued atomic multi-store IndexedDB coordinator with memory fallback.   |
+| `src/storage/types.ts`          | Store/key enums, `KeyValueStorage`, `LeaderboardEntry`, `GameStorage`.  |
+| `src/storage/guards.ts`         | Shared safe-integer, plain-object, JSON, and ISO-8601 UTC guards.       |
+| `src/storage/gameStorage.ts`    | Queued 3-tier coordinator (`IndexedDB -> localStorage -> memory`).      |
 | `src/storage/db/`               | IndexedDB open/upgrade lifecycle and Promise transaction helpers.       |
-| `src/storage/gameState/`        | `GameStateDao` (IndexedDB + memory) and torus wall-graph validation.    |
-| `src/storage/leaderboard/`      | `LeaderboardDao` (IndexedDB + memory), Top-10 stable sort, ISO checks.  |
+| `src/storage/gameState/`        | `GameStateDao` (IDB, localStorage, memory) and torus graph validator.   |
+| `src/storage/leaderboard/`      | `LeaderboardDao` (IDB, localStorage, memory) and Top-10 ranking rules.  |
 | `src/dev/boardTestHook.ts`      | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
 | `src/domIds.ts`                 | Shared `#stage` and `#game-canvas` DOM element IDs.                     |
 | `src/main.ts`                   | Minimal browser bootstrap mounting `#stage` and `#game-canvas`.         |

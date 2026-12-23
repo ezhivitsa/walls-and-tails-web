@@ -55,3 +55,12 @@ export function isIsoUtcTimestamp(value: unknown): value is string {
     .toISOString()
     .startsWith(value.slice(/* start= */ 0, ISO_DATE_SECOND_PREFIX_LENGTH));
 }
+
+/** Parses raw JSON text, returning `undefined` if the payload is malformed. */
+export function parseJsonSafe(raw: string): unknown {
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}

@@ -1,14 +1,19 @@
 /**
  * Data Access Objects for the Top-10 leaderboard (`src/storage/leaderboard/`).
  *
- * Provides `IndexedDbLeaderboardDao` (supporting standalone operations and
- * shared multi-store IndexedDB transactions) and `MemoryLeaderboardDao` for
- * session-scoped fallback when IndexedDB is unavailable or exceeds quota.
+ * Provides a 3-tier DAO stack implementing `LeaderboardDao`:
+ * 1. `IndexedDbLeaderboardDao` (primary, supporting shared multi-store tx)
+ * 2. `LocalStorageLeaderboardDao` (durable fallback when IndexedDB fails)
+ * 3. `MemoryLeaderboardDao` (session-scoped last-resort fallback)
  */
 import { requestToPromise, runTransaction } from '../db';
+import { isRecord, parseJsonSafe } from '../guards';
 import {
   DbTransactionMode,
+  type KeyValueStorage,
+  LEADERBOARD_RECORD_VERSION,
   type LeaderboardEntry,
+  LocalStorageKey,
   ObjectStoreName,
 } from '../types';
 import {
@@ -22,6 +27,14 @@ export interface LeaderboardDao {
   load(): Promise<readonly LeaderboardEntry[]>;
   /** Replaces stored leaderboard rows with validated Top-10 entries. */
   replaceAll(entries: readonly LeaderboardEntry[]): Promise<void>;
+}
+
+/** Synchronous Leaderboard DAO shared by localStorage and memory tiers. */
+export interface SyncLeaderboardDao extends LeaderboardDao {
+  /** Synchronously reads and validates stored Top-10 entries. */
+  readSync(): readonly LeaderboardEntry[];
+  /** Synchronously replaces stored entries with validated Top-10 records. */
+  replaceSync(entries: readonly LeaderboardEntry[]): void;
 }
 
 /** IndexedDB-backed DAO operating on the `leaderboard` object store. */
@@ -57,7 +70,7 @@ export class IndexedDbLeaderboardDao implements LeaderboardDao {
     }
   }
 
-  /** Loads up to 10 validated leaderboard entries in a read-only transaction. */
+  /** Loads up to 10 validated leaderboard entries in a read-only tx. */
   load(): Promise<readonly LeaderboardEntry[]> {
     return runTransaction(
       this.db,
@@ -85,8 +98,55 @@ export class IndexedDbLeaderboardDao implements LeaderboardDao {
   }
 }
 
-/** In-memory DAO mirroring Top-10 leaderboard when IndexedDB is unavailable. */
-export class MemoryLeaderboardDao implements LeaderboardDao {
+/** Durable `localStorage`-backed DAO used when IndexedDB is unavailable. */
+export class LocalStorageLeaderboardDao implements SyncLeaderboardDao {
+  private readonly store: KeyValueStorage;
+
+  /** Creates a DAO bound to a synchronous key-value storage instance. */
+  constructor(store: KeyValueStorage) {
+    this.store = store;
+  }
+
+  /** Synchronously reads, parses, and validates versioned leaderboard rows. */
+  readSync(): readonly LeaderboardEntry[] {
+    const raw = this.store.getItem(LocalStorageKey.LEADERBOARD);
+    if (raw === null) {
+      return [];
+    }
+    const parsed = parseJsonSafe(raw);
+    if (
+      !isRecord(parsed) ||
+      parsed.version !== LEADERBOARD_RECORD_VERSION ||
+      !Array.isArray(parsed.entries)
+    ) {
+      return [];
+    }
+    return validateLeaderboardRecords(parsed.entries);
+  }
+
+  /** Synchronously serializes validated Top-10 entries into `localStorage`. */
+  replaceSync(entries: readonly LeaderboardEntry[]): void {
+    const sanitized = toLeaderboardRecords(entries);
+    const payload = {
+      version: LEADERBOARD_RECORD_VERSION,
+      entries: sanitized,
+    };
+    this.store.setItem(LocalStorageKey.LEADERBOARD, JSON.stringify(payload));
+  }
+
+  /** Loads up to 10 validated leaderboard entries from `localStorage`. */
+  async load(): Promise<readonly LeaderboardEntry[]> {
+    return this.readSync();
+  }
+
+  /** Replaces stored leaderboard entries in `localStorage`. */
+  async replaceAll(entries: readonly LeaderboardEntry[]): Promise<void> {
+    this.replaceSync(entries);
+  }
+}
+
+/** Last-resort in-memory DAO used when IndexedDB and localStorage both fail. */
+export class MemoryLeaderboardDao implements SyncLeaderboardDao {
   private entries: readonly LeaderboardEntry[] = [];
 
   /** Synchronously returns defensive copies of the in-memory entries. */

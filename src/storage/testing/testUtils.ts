@@ -9,8 +9,24 @@ import {
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
   GameStateRecordKey,
+  type KeyValueStorage,
   ObjectStoreName,
 } from '../types';
+
+/** Configurable `localStorage` fault-injection modes for Tier-2 tests. */
+export enum LocalStorageFaultMode {
+  NONE = 'none',
+  THROW_ON_READ = 'throw_on_read',
+  QUOTA_ON_WRITE = 'quota_on_write',
+}
+
+/** Handle exposing an in-memory KeyValueStorage with dynamic fault toggles. */
+export interface TestLocalStorageHandle {
+  readonly storage: KeyValueStorage;
+  setFaultMode(mode: LocalStorageFaultMode): void;
+  getRaw(key: string): string | null;
+  setRaw(key: string, value: string): void;
+}
 
 /** Configurable IndexedDB fault-injection modes for resilience testing. */
 export enum StorageFaultMode {
@@ -273,4 +289,46 @@ export function isoUtcAtMinute(minuteOffset: number): string {
     /* seconds= */ 0,
   );
   return new Date(baseMs + minuteOffset * 60_000).toISOString();
+}
+
+/** Creates a plain in-memory KeyValueStorage simulating browser localStorage. */
+export function createTestLocalStorage(): KeyValueStorage {
+  return createFaultyLocalStorage().storage;
+}
+
+/** Creates an in-memory KeyValueStorage with dynamic read/quota faults. */
+export function createFaultyLocalStorage(
+  initialMode: LocalStorageFaultMode = LocalStorageFaultMode.NONE,
+): TestLocalStorageHandle {
+  const map = new Map<string, string>();
+  let mode = initialMode;
+
+  const storage: KeyValueStorage = {
+    getItem(key) {
+      if (mode === LocalStorageFaultMode.THROW_ON_READ) {
+        throw new DOMException('localStorage read blocked', 'SecurityError');
+      }
+      return map.get(key) ?? null;
+    },
+    setItem(key, value) {
+      if (mode === LocalStorageFaultMode.QUOTA_ON_WRITE) {
+        throw new DOMException('localStorage quota full', 'QuotaExceededError');
+      }
+      map.set(key, value);
+    },
+    removeItem(key) {
+      map.delete(key);
+    },
+  };
+
+  return {
+    storage,
+    setFaultMode: (nextMode) => {
+      mode = nextMode;
+    },
+    getRaw: (key) => map.get(key) ?? null,
+    setRaw: (key, value) => {
+      map.set(key, value);
+    },
+  };
 }

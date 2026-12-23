@@ -5,7 +5,9 @@
 export {
   type GameStateDao,
   IndexedDbGameStateDao,
+  LocalStorageGameStateDao,
   MemoryGameStateDao,
+  type SyncGameStateDao,
 } from './gameStateDao';
 export {
   type GameStateRecord,

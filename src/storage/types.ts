@@ -1,9 +1,10 @@
 /**
  * Shared types, enums, and schema constants for the Walls and Tails
- * IndexedDB persistence layer (`src/storage/`).
+ * persistence layer (`src/storage/`).
  *
- * Defines database/object-store names, schema versions, leaderboard entry
- * shapes, and the async `GameStorage` facade contract backed by DAOs.
+ * Defines IndexedDB store/index names, `localStorage` fallback keys, schema
+ * versions, leaderboard entry shapes, and the async `GameStorage` facade
+ * contract backed by a 3-tier DAO chain (`IndexedDB -> localStorage -> memory`).
  */
 import type { GameState } from '../game';
 
@@ -15,6 +16,9 @@ export const STORAGE_DB_VERSION = 1;
 
 /** Current record schema version stored inside active game state records. */
 export const GAME_STATE_RECORD_VERSION = 1;
+
+/** Current record schema version stored in `localStorage` leaderboard records. */
+export const LEADERBOARD_RECORD_VERSION = 1;
 
 /** Maximum number of top scores retained in the local leaderboard. */
 export const MAX_LEADERBOARD_ENTRIES = 10;
@@ -41,11 +45,24 @@ export enum DbTransactionMode {
   READ_WRITE = 'readwrite',
 }
 
+/** Namespaced keys used by the `localStorage` fallback DAO tier. */
+export enum LocalStorageKey {
+  GAME_STATE = 'walls_and_tails:game_state',
+  LEADERBOARD = 'walls_and_tails:leaderboard',
+}
+
+/** Minimal synchronous key-value storage contract satisfied by `localStorage`. */
+export interface KeyValueStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
 /** Single finished or abandoned run recorded in the local Top-10 table. */
 export interface LeaderboardEntry {
   /** Strictly positive safe-integer final score (> 0). */
   readonly score: number;
-  /** Locale-independent ISO-8601 UTC timestamp (e.g. 2026-12-22T20:00:00.000Z). */
+  /** Locale-independent ISO-8601 UTC timestamp (2026-12-22T20:00:00.000Z). */
   readonly endedAt: string;
 }
 
@@ -66,14 +83,19 @@ export interface ArchiveRunResult {
 export interface GameStorageOptions {
   /**
    * Injectable IndexedDB factory (e.g. `fake-indexeddb`'s `new IDBFactory()`).
-   * Omit to resolve browser `indexedDB` safely; pass `null` for memory only.
+   * Omit to resolve browser `indexedDB` safely; pass `null` to skip IndexedDB.
    */
   readonly indexedDb?: IDBFactory | null;
-  /** Optional IndexedDB database name override (defaults to walls_and_tails_db). */
+  /**
+   * Injectable key-value storage for the Tier-2 fallback (defaults to browser
+   * `localStorage`); pass `null` to skip `localStorage` and fall back to memory.
+   */
+  readonly localStorage?: KeyValueStorage | null;
+  /** Optional IndexedDB database name override. */
   readonly dbName?: string;
 }
 
-/** Async persistence service for active run auto-save/resume and Top-10 scores. */
+/** Async persistence service for active run auto-save and Top-10 scores. */
 export interface GameStorage {
   /** Loads, validates, and verifies the torus wall graph of the saved run. */
   loadSavedGame(): Promise<GameState | null>;
@@ -104,13 +126,13 @@ export interface GameStorage {
   recordGameOver(state: GameState): Promise<ArchiveRunResult>;
   /**
    * Atomically clears any unfinished saved run and archives its score (> 0)
-   * in one multi-store transaction (falling back to in-memory DAOs if DB fails).
+   * across the active tier (`IndexedDB -> localStorage -> memory`).
    */
   abandonSavedGame(): Promise<ArchiveRunResult>;
   /**
    * Validates nextState up front (must be a playable PLAYING state, else throws
    * RangeError without mutating storage), then atomically archives any saved
-   * score (> 0) and replaces the active run in one multi-store transaction.
+   * score (> 0) and replaces the active run.
    */
   startNewRun(nextState: GameState): Promise<ArchiveRunResult>;
   /** Releases any open IndexedDB database connection handle. */

@@ -1,6 +1,6 @@
 /**
- * Unit tests for IndexedDbGameStateDao and MemoryGameStateDao
- * (`src/storage/gameState/gameStateDao.ts`).
+ * Unit tests for IndexedDbGameStateDao, LocalStorageGameStateDao, and
+ * MemoryGameStateDao (`src/storage/gameState/gameStateDao.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -12,10 +12,18 @@ import {
   VALID_ZERO_SCORE_STATE,
 } from '../testing/testData';
 import {
+  createFaultyLocalStorage,
   createTestIndexedDb,
+  createTestLocalStorage,
+  LocalStorageFaultMode,
   seedRawGameStateRecord,
 } from '../testing/testUtils';
-import { IndexedDbGameStateDao, MemoryGameStateDao } from './gameStateDao';
+import { LocalStorageKey } from '../types';
+import {
+  IndexedDbGameStateDao,
+  LocalStorageGameStateDao,
+  MemoryGameStateDao,
+} from './gameStateDao';
 
 describe('IndexedDbGameStateDao', () => {
   it('saves, loads, overwrites, and clears valid game states', async () => {
@@ -67,6 +75,46 @@ describe('IndexedDbGameStateDao', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe('LocalStorageGameStateDao', () => {
+  it('saves, loads, overwrites, and clears valid states', async () => {
+    const store = createTestLocalStorage();
+    const dao = new LocalStorageGameStateDao(store);
+    expect(await dao.load()).toBeNull();
+
+    await dao.save(VALID_MIDGAME_STATE);
+    expect(await dao.load()).toEqual(VALID_MIDGAME_STATE);
+
+    await dao.save(VALID_ZERO_SCORE_STATE);
+    expect(await dao.load()).toEqual(VALID_ZERO_SCORE_STATE);
+
+    await dao.clear();
+    expect(await dao.load()).toBeNull();
+  });
+
+  it('returns null on invalid JSON or corrupt record payload', async () => {
+    const handle = createFaultyLocalStorage();
+    const dao = new LocalStorageGameStateDao(handle.storage);
+
+    handle.setRaw(LocalStorageKey.GAME_STATE, '{not-json');
+    expect(await dao.load()).toBeNull();
+
+    handle.setRaw(
+      LocalStorageKey.GAME_STATE,
+      JSON.stringify({ version: 99, bad: true }),
+    );
+    expect(await dao.load()).toBeNull();
+  });
+
+  it('rejects invalid states and surfaces quota errors', async () => {
+    const handle = createFaultyLocalStorage();
+    const dao = new LocalStorageGameStateDao(handle.storage);
+    await expect(dao.save(VALID_GAME_OVER_STATE)).rejects.toThrow(RangeError);
+
+    handle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await expect(dao.save(VALID_MIDGAME_STATE)).rejects.toThrow();
   });
 });
 

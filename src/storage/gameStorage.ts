@@ -1,40 +1,59 @@
 /**
- * Async IndexedDB + DAO persistence coordinator for Walls and Tails
- * (`src/storage/`).
+ * Async 3-tier persistence coordinator for Walls and Tails (`src/storage/`).
  *
- * Serializes all storage operations through a FIFO queue, executes multi-store
- * updates (`recordGameOver`, `abandonSavedGame`, `startNewRun`) inside single
- * atomic IndexedDB `readwrite` transactions across `GameStateDao` and
- * `LeaderboardDao`, and degrades seamlessly to synchronized in-memory DAOs if
- * IndexedDB is unavailable, blocked, or fails with `QuotaExceededError`.
+ * Serializes all storage operations through a FIFO queue and persists across a
+ * 3-tier DAO fallback chain:
+ * 1. **IndexedDB** (`IndexedDbGameStateDao` + `IndexedDbLeaderboardDao`) using
+ *    atomic multi-store `readwrite` transactions.
+ * 2. **`localStorage`** (`LocalStorageGameStateDao` +
+ *    `LocalStorageLeaderboardDao`) when IndexedDB is unavailable, blocked, or
+ *    fails mid-session.
+ * 3. **In-memory** (`MemoryGameStateDao` + `MemoryLeaderboardDao`) as the last
+ *    resort when both IndexedDB and `localStorage` are unavailable or full.
  */
 import { type GameState, GameStatus, isGameOver } from '../game';
 import { openWallsAndTailsDb, runTransaction } from './db';
 import {
   type GameStateRecord,
   IndexedDbGameStateDao,
+  LocalStorageGameStateDao,
   MemoryGameStateDao,
+  type SyncGameStateDao,
   toGameStateRecord,
 } from './gameState';
 import { assertNonNegativeSafeScore } from './guards';
 import {
   IndexedDbLeaderboardDao,
   insertLeaderboardScore,
+  LocalStorageLeaderboardDao,
   MemoryLeaderboardDao,
+  type SyncLeaderboardDao,
 } from './leaderboard';
 import {
   type ArchiveRunResult,
   DbTransactionMode,
   type GameStorage,
   type GameStorageOptions,
+  type KeyValueStorage,
   type LeaderboardEntry,
   ObjectStoreName,
 } from './types';
+
+enum StorageTier {
+  INDEXED_DB = 'indexed_db',
+  LOCAL_STORAGE = 'local_storage',
+  MEMORY = 'memory',
+}
 
 interface DbHandle {
   readonly db: IDBDatabase;
   readonly gameStateDao: IndexedDbGameStateDao;
   readonly leaderboardDao: IndexedDbLeaderboardDao;
+}
+
+interface SyncDaoPair {
+  readonly gameStateDao: SyncGameStateDao;
+  readonly leaderboardDao: SyncLeaderboardDao;
 }
 
 const BOTH_STORES: readonly ObjectStoreName[] = [
@@ -49,6 +68,18 @@ function resolveBrowserIndexedDb(): IDBFactory | null {
       return null;
     }
     return indexedDB;
+  } catch {
+    return null;
+  }
+}
+
+/** Safely resolves browser `localStorage`, returning null if blocked. */
+function resolveBrowserLocalStorage(): KeyValueStorage | null {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return null;
+    }
+    return localStorage;
   } catch {
     return null;
   }
@@ -93,23 +124,94 @@ function buildArchiveResult(
   };
 }
 
-/** IndexedDB-backed GameStorage coordinator with in-memory DAO fallback. */
-class IndexedDbGameStorage implements GameStorage {
+/** Executes recordScore against a synchronous DAO pair (localStorage/memory). */
+function applyRecordScoreSync(
+  pair: SyncDaoPair,
+  score: number,
+): readonly LeaderboardEntry[] {
+  const current = pair.leaderboardDao.readSync();
+  const { result, changed } = buildArchiveResult(current, score);
+  if (changed) {
+    pair.leaderboardDao.replaceSync(result.leaderboard);
+  }
+  return result.leaderboard;
+}
+
+/** Executes recordGameOver against a synchronous DAO pair. */
+function applyRecordGameOverSync(
+  pair: SyncDaoPair,
+  score: number,
+): ArchiveRunResult {
+  const current = pair.leaderboardDao.readSync();
+  const archive = buildArchiveResult(current, score);
+  if (archive.changed) {
+    pair.leaderboardDao.replaceSync(archive.result.leaderboard);
+  }
+  pair.gameStateDao.deleteSync();
+  return archive.result;
+}
+
+/** Executes abandonSavedGame or startNewRun against a synchronous DAO pair. */
+function applyArchiveAndUpdateSync(
+  pair: SyncDaoPair,
+  nextRecord: GameStateRecord | null,
+): ArchiveRunResult {
+  const saved = pair.gameStateDao.readSync();
+  const current = pair.leaderboardDao.readSync();
+  const archive = buildArchiveResult(current, saved?.score ?? null);
+  if (archive.changed) {
+    pair.leaderboardDao.replaceSync(archive.result.leaderboard);
+  }
+  if (nextRecord === null) {
+    pair.gameStateDao.deleteSync();
+  } else {
+    pair.gameStateDao.writeRecordSync(nextRecord);
+  }
+  return archive.result;
+}
+
+/** Determines the highest available starting tier from injected dependencies. */
+function resolveInitialTier(
+  indexedDb: IDBFactory | null,
+  localStorageStore: KeyValueStorage | null,
+): StorageTier {
+  if (indexedDb !== null) {
+    return StorageTier.INDEXED_DB;
+  }
+  return localStorageStore !== null
+    ? StorageTier.LOCAL_STORAGE
+    : StorageTier.MEMORY;
+}
+
+/** 3-tier GameStorage coordinator (IndexedDB -> localStorage -> Memory). */
+class TieredGameStorage implements GameStorage {
   private readonly indexedDb: IDBFactory | null;
   private readonly dbName?: string;
-  private readonly memoryStateDao = new MemoryGameStateDao();
-  private readonly memoryLeaderboardDao = new MemoryLeaderboardDao();
+  private readonly localStoragePair: SyncDaoPair | null;
+  private readonly memoryPair: SyncDaoPair = {
+    gameStateDao: new MemoryGameStateDao(),
+    leaderboardDao: new MemoryLeaderboardDao(),
+  };
   private handle: DbHandle | null = null;
-  private useMemoryFallback = false;
+  private tier: StorageTier;
+  private localStorageWarmed = false;
   private queue: Promise<void> = Promise.resolve();
 
-  /** Creates a GameStorage backed by an optional IDBFactory. */
-  constructor(indexedDb: IDBFactory | null, dbName?: string) {
+  /** Creates a GameStorage using the 3-tier fallback chain. */
+  constructor(
+    indexedDb: IDBFactory | null,
+    localStorageStore: KeyValueStorage | null,
+    dbName?: string,
+  ) {
     this.indexedDb = indexedDb;
     this.dbName = dbName;
-    if (indexedDb === null) {
-      this.useMemoryFallback = true;
-    }
+    this.localStoragePair = localStorageStore
+      ? {
+          gameStateDao: new LocalStorageGameStateDao(localStorageStore),
+          leaderboardDao: new LocalStorageLeaderboardDao(localStorageStore),
+        }
+      : null;
+    this.tier = resolveInitialTier(indexedDb, localStorageStore);
   }
 
   /** Loads and validates the active saved run, or null if unresumable. */
@@ -186,9 +288,9 @@ class IndexedDbGameStorage implements GameStorage {
     return result;
   }
 
-  /** Opens IndexedDB lazily and warms in-memory mirror DAOs once per open. */
+  /** Opens IndexedDB lazily and warms memory mirror DAOs once per open. */
   private async getHandle(): Promise<DbHandle | null> {
-    if (this.useMemoryFallback || this.indexedDb === null) {
+    if (this.tier !== StorageTier.INDEXED_DB || this.indexedDb === null) {
       return null;
     }
     if (this.handle !== null) {
@@ -207,126 +309,246 @@ class IndexedDbGameStorage implements GameStorage {
         gameStateDao: new IndexedDbGameStateDao(db),
         leaderboardDao: new IndexedDbLeaderboardDao(db),
       };
-      await this.warmMemoryMirror(handle);
+      await this.warmMemoryMirrorFromDb(handle);
       this.handle = handle;
       return handle;
     } catch {
-      this.useMemoryFallback = true;
+      await this.demoteFromIndexedDb(/* clearPrimaryState= */ false);
       return null;
     }
   }
 
   /** Seeds memory mirror DAOs from IDB so mid-session fallback retains data. */
-  private async warmMemoryMirror(handle: DbHandle): Promise<void> {
+  private async warmMemoryMirrorFromDb(handle: DbHandle): Promise<void> {
     await runTransaction(
       handle.db,
       { storeNames: BOTH_STORES, mode: DbTransactionMode.READ_ONLY },
       async (tx) => {
         const state = await handle.gameStateDao.readInTransaction(tx);
         const board = await handle.leaderboardDao.readInTransaction(tx);
-        if (state === null) {
-          this.memoryStateDao.deleteSync();
-        } else {
-          this.memoryStateDao.writeRecordSync(toGameStateRecord(state));
-        }
-        this.memoryLeaderboardDao.replaceSync(board);
+        this.mirrorGameState(state);
+        this.memoryPair.leaderboardDao.replaceSync(board);
       },
     );
   }
 
-  /** Switches permanently to memory DAOs after an unrecoverable DB failure. */
-  private async fallbackToMemory(clearPrimaryState: boolean): Promise<void> {
-    const activeHandle = this.handle;
-    this.handle = null;
-    this.useMemoryFallback = true;
-    if (activeHandle === null) {
+  /** Mirrors a validated GameState (or null) into the in-memory state DAO. */
+  private mirrorGameState(state: GameState | null): void {
+    if (state === null) {
+      this.memoryPair.gameStateDao.deleteSync();
+    } else {
+      this.memoryPair.gameStateDao.writeRecordSync(toGameStateRecord(state));
+    }
+  }
+
+  /** Warms memory mirror once from `localStorage` on first Tier-2 access. */
+  private ensureLocalStorageMirror(): void {
+    if (this.localStorageWarmed || this.localStoragePair === null) {
       return;
     }
-    if (clearPrimaryState) {
+    const saved = this.localStoragePair.gameStateDao.readSync();
+    const board = this.localStoragePair.leaderboardDao.readSync();
+    this.mirrorGameState(saved);
+    this.memoryPair.leaderboardDao.replaceSync(board);
+    this.localStorageWarmed = true;
+  }
+
+  /** Copies authoritative in-memory mirror state into `localStorage` on IDB fail. */
+  private seedLocalStorageFromMemory(clearLocalStateOnError: boolean): void {
+    if (this.localStoragePair === null) {
+      this.tier = StorageTier.MEMORY;
+      return;
+    }
+    try {
+      const board = this.memoryPair.leaderboardDao.readSync();
+      this.localStoragePair.leaderboardDao.replaceSync(board);
+      const saved = this.memoryPair.gameStateDao.readSync();
+      if (saved === null) {
+        this.localStoragePair.gameStateDao.deleteSync();
+      } else {
+        this.localStoragePair.gameStateDao.writeRecordSync(
+          toGameStateRecord(saved),
+        );
+      }
+      this.localStorageWarmed = true;
+    } catch {
+      this.demoteToMemory(clearLocalStateOnError);
+    }
+  }
+
+  /** Demotes from IndexedDB to `localStorage` (or memory if unavailable). */
+  private async demoteFromIndexedDb(clearPrimaryState: boolean): Promise<void> {
+    const activeHandle = this.handle;
+    this.handle = null;
+    if (activeHandle !== null) {
+      if (clearPrimaryState) {
+        try {
+          await activeHandle.gameStateDao.clear();
+        } catch {
+          // Best-effort clear to prevent stale run resurrection on refresh.
+        }
+      }
+      activeHandle.db.close();
+    }
+
+    if (this.localStoragePair === null) {
+      this.tier = StorageTier.MEMORY;
+      return;
+    }
+    this.tier = StorageTier.LOCAL_STORAGE;
+    // Only overwrite localStorage when migrating an already-active IDB session;
+    // on initial open failure preserve any pre-existing localStorage data.
+    if (activeHandle !== null) {
+      this.seedLocalStorageFromMemory(clearPrimaryState);
+    }
+  }
+
+  /** Demotes permanently to the last-resort in-memory DAO tier. */
+  private demoteToMemory(clearLocalState: boolean): void {
+    this.tier = StorageTier.MEMORY;
+    if (clearLocalState && this.localStoragePair !== null) {
       try {
-        await activeHandle.gameStateDao.clear();
+        this.localStoragePair.gameStateDao.deleteSync();
       } catch {
         // Best-effort clear to prevent stale run resurrection on refresh.
       }
     }
-    activeHandle.db.close();
   }
 
-  /** Loads active game state from IndexedDB or falls back to memory DAO. */
+  /** Executes a Tier-2 (`localStorage`) action with Tier-3 (memory) fallback. */
+  private runSyncFallback<T>(
+    clearLocalState: boolean,
+    runOnPair: (pair: SyncDaoPair) => T,
+    syncMemory: (value: T) => void,
+  ): T {
+    if (this.tier === StorageTier.LOCAL_STORAGE && this.localStoragePair) {
+      try {
+        this.ensureLocalStorageMirror();
+        const value = runOnPair(this.localStoragePair);
+        syncMemory(value);
+        return value;
+      } catch {
+        this.demoteToMemory(clearLocalState);
+      }
+    }
+    return runOnPair(this.memoryPair);
+  }
+
+  /** Loads active game state across IndexedDB -> localStorage -> memory. */
   private async runLoadSavedGame(): Promise<GameState | null> {
     const handle = await this.getHandle();
-    if (handle === null) {
-      return this.memoryStateDao.readSync();
-    }
-    try {
-      const loaded = await handle.gameStateDao.load();
-      if (loaded === null) {
-        this.memoryStateDao.deleteSync();
-      } else {
-        this.memoryStateDao.writeRecordSync(toGameStateRecord(loaded));
+    if (handle !== null) {
+      try {
+        const loaded = await handle.gameStateDao.load();
+        this.mirrorGameState(loaded);
+        return loaded;
+      } catch {
+        await this.demoteFromIndexedDb(/* clearPrimaryState= */ false);
       }
-      return loaded;
-    } catch {
-      await this.fallbackToMemory(/* clearPrimaryState= */ false);
-      return this.memoryStateDao.readSync();
     }
+    return this.runSyncFallback(
+      /* clearLocalState= */ false,
+      (pair) => pair.gameStateDao.readSync(),
+      (loaded) => this.mirrorGameState(loaded),
+    );
   }
 
-  /** Saves a pre-validated GameStateRecord in IndexedDB or memory DAO. */
+  /** Saves a pre-validated GameStateRecord across the active storage tier. */
   private async runSaveRecord(record: GameStateRecord): Promise<void> {
     const handle = await this.getHandle();
-    if (handle === null) {
-      this.memoryStateDao.writeRecordSync(record);
-      return;
+    if (handle !== null) {
+      try {
+        await runTransaction(
+          handle.db,
+          {
+            storeNames: [ObjectStoreName.GAME_STATE],
+            mode: DbTransactionMode.READ_WRITE,
+          },
+          (tx) => {
+            handle.gameStateDao.writeRecordInTransaction(tx, record);
+          },
+        );
+        this.memoryPair.gameStateDao.writeRecordSync(record);
+        return;
+      } catch {
+        await this.demoteFromIndexedDb(/* clearPrimaryState= */ true);
+      }
     }
-    try {
-      await runTransaction(
-        handle.db,
-        {
-          storeNames: [ObjectStoreName.GAME_STATE],
-          mode: DbTransactionMode.READ_WRITE,
-        },
-        (tx) => {
-          handle.gameStateDao.writeRecordInTransaction(tx, record);
-        },
-      );
-      this.memoryStateDao.writeRecordSync(record);
-    } catch {
-      await this.fallbackToMemory(/* clearPrimaryState= */ true);
-      this.memoryStateDao.writeRecordSync(record);
-    }
+    this.runSyncFallback(
+      /* clearLocalState= */ true,
+      (pair) => {
+        pair.gameStateDao.writeRecordSync(record);
+      },
+      () => {
+        this.memoryPair.gameStateDao.writeRecordSync(record);
+      },
+    );
   }
 
-  /** Clears the active game run in IndexedDB or memory DAO. */
+  /** Clears the active game run across the active storage tier. */
   private async runClearSavedGame(): Promise<void> {
     const handle = await this.getHandle();
-    if (handle === null) {
-      this.memoryStateDao.deleteSync();
-      return;
+    if (handle !== null) {
+      try {
+        await handle.gameStateDao.clear();
+        this.memoryPair.gameStateDao.deleteSync();
+        return;
+      } catch {
+        await this.demoteFromIndexedDb(/* clearPrimaryState= */ false);
+      }
     }
-    try {
-      await handle.gameStateDao.clear();
-      this.memoryStateDao.deleteSync();
-    } catch {
-      await this.fallbackToMemory(/* clearPrimaryState= */ false);
-      this.memoryStateDao.deleteSync();
-    }
+    this.runSyncFallback(
+      /* clearLocalState= */ false,
+      (pair) => {
+        pair.gameStateDao.deleteSync();
+      },
+      () => {
+        this.memoryPair.gameStateDao.deleteSync();
+      },
+    );
   }
 
-  /** Loads leaderboard entries from IndexedDB or falls back to memory DAO. */
+  /** Loads leaderboard entries across IndexedDB -> localStorage -> memory. */
   private async runLoadLeaderboard(): Promise<readonly LeaderboardEntry[]> {
     const handle = await this.getHandle();
-    if (handle === null) {
-      return this.memoryLeaderboardDao.readSync();
+    if (handle !== null) {
+      try {
+        const entries = await handle.leaderboardDao.load();
+        this.memoryPair.leaderboardDao.replaceSync(entries);
+        return entries;
+      } catch {
+        await this.demoteFromIndexedDb(/* clearPrimaryState= */ false);
+      }
     }
-    try {
-      const entries = await handle.leaderboardDao.load();
-      this.memoryLeaderboardDao.replaceSync(entries);
-      return entries;
-    } catch {
-      await this.fallbackToMemory(/* clearPrimaryState= */ false);
-      return this.memoryLeaderboardDao.readSync();
-    }
+    return this.runSyncFallback(
+      /* clearLocalState= */ false,
+      (pair) => pair.leaderboardDao.readSync(),
+      (entries) => {
+        this.memoryPair.leaderboardDao.replaceSync(entries);
+      },
+    );
+  }
+
+  /** Inserts a positive score inside a single IndexedDB leaderboard tx. */
+  private recordScoreInDb(
+    handle: DbHandle,
+    score: number,
+  ): Promise<readonly LeaderboardEntry[]> {
+    return runTransaction(
+      handle.db,
+      {
+        storeNames: [ObjectStoreName.LEADERBOARD],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const current = await handle.leaderboardDao.readInTransaction(tx);
+        const { result, changed } = buildArchiveResult(current, score);
+        if (changed) {
+          handle.leaderboardDao.replaceInTransaction(tx, result.leaderboard);
+        }
+        return result.leaderboard;
+      },
+    );
   }
 
   /** Inserts score into leaderboard atomically (skipping no-op writes). */
@@ -337,87 +559,69 @@ class IndexedDbGameStorage implements GameStorage {
       return this.runLoadLeaderboard();
     }
     const handle = await this.getHandle();
-    if (handle === null) {
-      return this.recordScoreInMemory(score);
+    if (handle !== null) {
+      try {
+        const updated = await this.recordScoreInDb(handle, score);
+        this.memoryPair.leaderboardDao.replaceSync(updated);
+        return updated;
+      } catch {
+        await this.demoteFromIndexedDb(/* clearPrimaryState= */ false);
+      }
     }
-    try {
-      const updated = await runTransaction(
-        handle.db,
-        {
-          storeNames: [ObjectStoreName.LEADERBOARD],
-          mode: DbTransactionMode.READ_WRITE,
-        },
-        async (tx) => {
-          const current = await handle.leaderboardDao.readInTransaction(tx);
-          const { result, changed } = buildArchiveResult(current, score);
-          if (changed) {
-            handle.leaderboardDao.replaceInTransaction(tx, result.leaderboard);
-          }
-          return result.leaderboard;
-        },
-      );
-      this.memoryLeaderboardDao.replaceSync(updated);
-      return updated;
-    } catch {
-      await this.fallbackToMemory(/* clearPrimaryState= */ false);
-      return this.recordScoreInMemory(score);
-    }
+    return this.runSyncFallback(
+      /* clearLocalState= */ false,
+      (pair) => applyRecordScoreSync(pair, score),
+      (updated) => {
+        this.memoryPair.leaderboardDao.replaceSync(updated);
+      },
+    );
   }
 
-  /** Applies recordScore against the in-memory leaderboard DAO. */
-  private recordScoreInMemory(score: number): readonly LeaderboardEntry[] {
-    const current = this.memoryLeaderboardDao.readSync();
-    const { result, changed } = buildArchiveResult(current, score);
-    if (changed) {
-      this.memoryLeaderboardDao.replaceSync(result.leaderboard);
-    }
-    return result.leaderboard;
+  /** Clears saved run and updates leaderboard inside one IndexedDB tx. */
+  private recordGameOverInDb(
+    handle: DbHandle,
+    score: number,
+  ): Promise<ArchiveRunResult> {
+    return runTransaction(
+      handle.db,
+      { storeNames: BOTH_STORES, mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        handle.gameStateDao.deleteInTransaction(tx);
+        const current = await handle.leaderboardDao.readInTransaction(tx);
+        const archive = buildArchiveResult(current, score);
+        if (archive.changed) {
+          handle.leaderboardDao.replaceInTransaction(
+            tx,
+            archive.result.leaderboard,
+          );
+        }
+        return archive.result;
+      },
+    );
   }
 
-  /** Atomically clears saved run and logs Game Over score in one tx. */
+  /** Atomically clears saved run and logs Game Over score across tiers. */
   private async runRecordGameOver(score: number): Promise<ArchiveRunResult> {
     const handle = await this.getHandle();
-    if (handle === null) {
-      return this.recordGameOverInMemory(score);
+    if (handle !== null) {
+      try {
+        const result = await this.recordGameOverInDb(handle, score);
+        this.syncMemoryAfterArchive(/* nextRecord= */ null, result.leaderboard);
+        return result;
+      } catch {
+        await this.demoteFromIndexedDb(/* clearPrimaryState= */ true);
+      }
     }
-    try {
-      const result = await runTransaction(
-        handle.db,
-        { storeNames: BOTH_STORES, mode: DbTransactionMode.READ_WRITE },
-        async (tx) => {
-          handle.gameStateDao.deleteInTransaction(tx);
-          const current = await handle.leaderboardDao.readInTransaction(tx);
-          const archive = buildArchiveResult(current, score);
-          if (archive.changed) {
-            handle.leaderboardDao.replaceInTransaction(
-              tx,
-              archive.result.leaderboard,
-            );
-          }
-          return archive.result;
-        },
-      );
-      this.memoryStateDao.deleteSync();
-      this.memoryLeaderboardDao.replaceSync(result.leaderboard);
-      return result;
-    } catch {
-      await this.fallbackToMemory(/* clearPrimaryState= */ true);
-      return this.recordGameOverInMemory(score);
-    }
+    return this.runSyncFallback(
+      /* clearLocalState= */ true,
+      (pair) => applyRecordGameOverSync(pair, score),
+      (result) => {
+        this.syncMemoryAfterArchive(/* nextRecord= */ null, result.leaderboard);
+      },
+    );
   }
 
-  /** Executes recordGameOver against the in-memory DAOs. */
-  private recordGameOverInMemory(score: number): ArchiveRunResult {
-    this.memoryStateDao.deleteSync();
-    const current = this.memoryLeaderboardDao.readSync();
-    const archive = buildArchiveResult(current, score);
-    if (archive.changed) {
-      this.memoryLeaderboardDao.replaceSync(archive.result.leaderboard);
-    }
-    return archive.result;
-  }
-
-  /** Runs the multi-store archive/replace body inside an open transaction. */
+  /** Runs the multi-store archive/replace body inside an open IDB tx. */
   private async executeArchiveInTx(
     handle: DbHandle,
     tx: IDBTransaction,
@@ -440,59 +644,50 @@ class IndexedDbGameStorage implements GameStorage {
     return archive.result;
   }
 
-  /**
-   * Atomically reads any saved run, deletes or replaces `game_state`, and
-   * archives a positive score in a single multi-store IndexedDB transaction.
-   */
+  /** Atomically archives any saved run and deletes/replaces active run. */
   private async runArchiveAndUpdate(
     nextRecord: GameStateRecord | null,
   ): Promise<ArchiveRunResult> {
     const handle = await this.getHandle();
-    if (handle === null) {
-      return this.archiveAndUpdateInMemory(nextRecord);
+    if (handle !== null) {
+      try {
+        const result = await runTransaction(
+          handle.db,
+          { storeNames: BOTH_STORES, mode: DbTransactionMode.READ_WRITE },
+          (tx) => this.executeArchiveInTx(handle, tx, nextRecord),
+        );
+        this.syncMemoryAfterArchive(nextRecord, result.leaderboard);
+        return result;
+      } catch {
+        await this.demoteFromIndexedDb(/* clearPrimaryState= */ true);
+      }
     }
-    try {
-      const result = await runTransaction(
-        handle.db,
-        { storeNames: BOTH_STORES, mode: DbTransactionMode.READ_WRITE },
-        (tx) => this.executeArchiveInTx(handle, tx, nextRecord),
-      );
-      this.syncMemoryAfterArchive(nextRecord, result.leaderboard);
-      return result;
-    } catch {
-      await this.fallbackToMemory(/* clearPrimaryState= */ true);
-      return this.archiveAndUpdateInMemory(nextRecord);
-    }
+    return this.runSyncFallback(
+      /* clearLocalState= */ true,
+      (pair) => applyArchiveAndUpdateSync(pair, nextRecord),
+      (result) => {
+        this.syncMemoryAfterArchive(nextRecord, result.leaderboard);
+      },
+    );
   }
 
-  /** Updates memory mirrors after a committed archive/replace transaction. */
+  /** Updates memory mirrors after a committed archive/replace operation. */
   private syncMemoryAfterArchive(
     nextRecord: GameStateRecord | null,
     leaderboard: readonly LeaderboardEntry[],
   ): void {
     if (nextRecord === null) {
-      this.memoryStateDao.deleteSync();
+      this.memoryPair.gameStateDao.deleteSync();
     } else {
-      this.memoryStateDao.writeRecordSync(nextRecord);
+      this.memoryPair.gameStateDao.writeRecordSync(nextRecord);
     }
-    this.memoryLeaderboardDao.replaceSync(leaderboard);
-  }
-
-  /** Executes abandonSavedGame / startNewRun against in-memory DAOs. */
-  private archiveAndUpdateInMemory(
-    nextRecord: GameStateRecord | null,
-  ): ArchiveRunResult {
-    const saved = this.memoryStateDao.readSync();
-    const current = this.memoryLeaderboardDao.readSync();
-    const archive = buildArchiveResult(current, saved?.score ?? null);
-    this.syncMemoryAfterArchive(nextRecord, archive.result.leaderboard);
-    return archive.result;
+    this.memoryPair.leaderboardDao.replaceSync(leaderboard);
   }
 }
 
 /**
- * Creates a fault-tolerant async GameStorage backed by IndexedDB + DAOs
- * (with automatic in-memory DAO fallback when IndexedDB is unavailable).
+ * Creates a fault-tolerant async GameStorage using the 3-tier DAO chain:
+ * `IndexedDB -> localStorage -> Memory` (last resort).
  */
 export function createGameStorage(
   options: GameStorageOptions = {},
@@ -501,5 +696,9 @@ export function createGameStorage(
     options.indexedDb === undefined
       ? resolveBrowserIndexedDb()
       : options.indexedDb;
-  return new IndexedDbGameStorage(indexedDb, options.dbName);
+  const localStorageStore =
+    options.localStorage === undefined
+      ? resolveBrowserLocalStorage()
+      : options.localStorage;
+  return new TieredGameStorage(indexedDb, localStorageStore, options.dbName);
 }

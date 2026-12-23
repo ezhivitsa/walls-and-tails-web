@@ -218,7 +218,6 @@ const STORAGE_COORDINATOR_RESTRICTED_GLOBALS = [
   'error',
   'window',
   'document',
-  'localStorage',
   'sessionStorage',
 ];
 

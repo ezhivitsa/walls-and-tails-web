@@ -5,7 +5,9 @@
 export {
   IndexedDbLeaderboardDao,
   type LeaderboardDao,
+  LocalStorageLeaderboardDao,
   MemoryLeaderboardDao,
+  type SyncLeaderboardDao,
 } from './leaderboardDao';
 export {
   insertLeaderboardScore,

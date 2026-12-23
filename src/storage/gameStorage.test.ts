@@ -23,13 +23,16 @@ import {
 } from './testing/testData';
 import {
   createFaultyIndexedDb,
+  createFaultyLocalStorage,
   createTestIndexedDb,
+  createTestLocalStorage,
   isoUtcAtMinute,
+  LocalStorageFaultMode,
   seedRawGameStateRecord,
   seedRawLeaderboardRecords,
   StorageFaultMode,
 } from './testing/testUtils';
-import { MAX_LEADERBOARD_ENTRIES } from './types';
+import { LocalStorageKey, MAX_LEADERBOARD_ENTRIES } from './types';
 
 let dateNowSpy: ReturnType<typeof spyOn> | null = null;
 
@@ -150,7 +153,10 @@ describe('GameStorage leaderboard and recordScore', () => {
 
     // Memory-only storage isolates Date.now() from fake-indexeddb Event timestamps.
     setMockClock(SAMPLE_TIMESTAMPS[0]!);
-    const memoryStorage = createGameStorage({ indexedDb: null });
+    const memoryStorage = createGameStorage({
+      indexedDb: null,
+      localStorage: null,
+    });
     await memoryStorage.recordScore(/* score= */ 0);
     expect(dateNowSpy).toHaveBeenCalledTimes(0);
     memoryStorage.close();
@@ -442,7 +448,7 @@ describe('GameStorage FIFO serialization and failure resilience', () => {
     }
   });
 
-  it('falls back to memory DAOs on IDB open failure or block', async () => {
+  it('falls back to memory when IDB fails without localStorage', async () => {
     setMockClock(SAMPLE_TIMESTAMPS[0]!);
     for (const faultMode of [
       StorageFaultMode.FAIL_OPEN_SYNC,
@@ -450,7 +456,10 @@ describe('GameStorage FIFO serialization and failure resilience', () => {
       StorageFaultMode.BLOCK_OPEN,
     ]) {
       const handle = createFaultyIndexedDb(faultMode);
-      const storage = createGameStorage({ indexedDb: handle.indexedDb });
+      const storage = createGameStorage({
+        indexedDb: handle.indexedDb,
+        localStorage: null,
+      });
       await storage.saveGameState(VALID_MIDGAME_STATE);
       expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
 
@@ -461,10 +470,13 @@ describe('GameStorage FIFO serialization and failure resilience', () => {
     }
   });
 
-  it('keeps memory state on quota error and clears stale IDB run', async () => {
+  it('keeps memory state on IDB quota when localStorage is null', async () => {
     const handle = createFaultyIndexedDb();
     setMockClock(SAMPLE_TIMESTAMPS[0]!);
-    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    const storage = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage: null,
+    });
 
     await storage.saveGameState({ ...VALID_MIDGAME_STATE, score: 3 });
 
@@ -480,11 +492,175 @@ describe('GameStorage FIFO serialization and failure resilience', () => {
 
     // Fresh storage after quota lifts sees no stale score-3 run.
     handle.setFaultMode(StorageFaultMode.NONE);
-    const reloaded = createGameStorage({ indexedDb: handle.indexedDb });
+    const reloaded = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage: null,
+    });
     try {
       expect(await reloaded.loadSavedGame()).toBeNull();
     } finally {
       reloaded.close();
     }
+  });
+});
+
+describe('GameStorage 3-tier fallback (IDB -> localStorage -> Memory)', () => {
+  it('persists via localStorage when indexedDb is null', async () => {
+    const localStore = createTestLocalStorage();
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    const first = createGameStorage({
+      indexedDb: null,
+      localStorage: localStore,
+    });
+    await first.saveGameState(VALID_MIDGAME_STATE);
+    await first.recordScore(/* score= */ 20);
+    first.close();
+
+    const reloaded = createGameStorage({
+      indexedDb: null,
+      localStorage: localStore,
+    });
+    expect(await reloaded.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    expect(await reloaded.loadLeaderboard()).toEqual([
+      { score: 20, endedAt: SAMPLE_TIMESTAMPS[0]! },
+    ]);
+
+    const started = await reloaded.startNewRun(VALID_ZERO_SCORE_STATE);
+    expect(started.archivedScore).toBe(VALID_MIDGAME_STATE.score);
+    expect(started.leaderboard.map((item) => item.score)).toEqual([20, 7]);
+    expect(await reloaded.loadSavedGame()).toEqual(VALID_ZERO_SCORE_STATE);
+    reloaded.close();
+  });
+
+  it('falls back to localStorage on IDB open fail without wiping', async () => {
+    const localStore = createTestLocalStorage();
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+
+    // Session 1 runs with blocked IDB and persists state + score in localStorage.
+    const blocked1 = createFaultyIndexedDb(StorageFaultMode.FAIL_OPEN_SYNC);
+    const session1 = createGameStorage({
+      indexedDb: blocked1.indexedDb,
+      localStorage: localStore,
+    });
+    await session1.saveGameState(VALID_MIDGAME_STATE);
+    await session1.recordScore(/* score= */ 18);
+    session1.close();
+
+    // Session 2 reload with IDB still failing must NOT wipe localStorage data.
+    const blocked2 = createFaultyIndexedDb(StorageFaultMode.FAIL_OPEN_ASYNC);
+    const session2 = createGameStorage({
+      indexedDb: blocked2.indexedDb,
+      localStorage: localStore,
+    });
+    expect(await session2.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    expect(await session2.loadLeaderboard()).toEqual([
+      { score: 18, endedAt: SAMPLE_TIMESTAMPS[0]! },
+    ]);
+    session2.close();
+  });
+
+  it('migrates IDB data to localStorage on mid-session quota', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localStore = createTestLocalStorage();
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+
+    const storage = createGameStorage({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localStore,
+    });
+    await storage.saveGameState({ ...VALID_MIDGAME_STATE, score: 3 });
+    await storage.recordScore(/* score= */ 20);
+
+    // Mid-session IDB quota demotes to localStorage and migrates leaderboard.
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    await storage.saveGameState({ ...VALID_MIDGAME_STATE, score: 5 });
+    storage.close();
+
+    // Reloading with IDB unavailable resumes score-5 and [20] from localStorage.
+    const reloaded = createGameStorage({
+      indexedDb: null,
+      localStorage: localStore,
+    });
+    expect((await reloaded.loadSavedGame())?.score).toBe(5);
+    expect((await reloaded.loadLeaderboard())[0]?.score).toBe(20);
+    reloaded.close();
+
+    // Primary IDB no longer retains stale score-3 run.
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    const idbOnly = createGameStorage({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: null,
+    });
+    expect(await idbOnly.loadSavedGame()).toBeNull();
+    idbOnly.close();
+  });
+
+  it('cascades IDB -> localStorage -> Memory when both fill', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localHandle = createFaultyLocalStorage();
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+
+    const storage = createGameStorage({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localHandle.storage,
+    });
+    await storage.saveGameState({ ...VALID_MIDGAME_STATE, score: 3 });
+    await storage.recordScore(/* score= */ 20);
+
+    // Both IndexedDB and localStorage hit quota -> last-resort Memory tier.
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await storage.saveGameState({ ...VALID_MIDGAME_STATE, score: 5 });
+
+    expect((await storage.loadSavedGame())?.score).toBe(5);
+    const started = await storage.startNewRun(VALID_ZERO_SCORE_STATE);
+    expect(started.archivedScore).toBe(5);
+    expect(started.leaderboard.map((item) => item.score)).toEqual([20, 5]);
+    expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+    storage.close();
+  });
+
+  it('demotes localStorage -> Memory on quota and clears key', async () => {
+    const localHandle = createFaultyLocalStorage();
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+
+    // Seed Session 1 in localStorage.
+    const seed = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await seed.saveGameState({ ...VALID_MIDGAME_STATE, score: 4 });
+    await seed.recordScore(/* score= */ 25);
+    seed.close();
+
+    // Session 2 hits quota on first write -> preserves [25] and score 6 in memory.
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    const session2 = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await session2.saveGameState({ ...VALID_MIDGAME_STATE, score: 6 });
+
+    expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+    const abandoned = await session2.abandonSavedGame();
+    expect(abandoned.archivedScore).toBe(6);
+    expect(abandoned.leaderboard.map((item) => item.score)).toEqual([25, 6]);
+    session2.close();
+  });
+
+  it('falls back to Memory when localStorage throws on read', async () => {
+    const localHandle = createFaultyLocalStorage(
+      LocalStorageFaultMode.THROW_ON_READ,
+    );
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    const storage = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await storage.saveGameState(VALID_MIDGAME_STATE);
+    expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    const result = await storage.recordGameOver(VALID_GAME_OVER_STATE);
+    expect(result.archivedScore).toBe(VALID_GAME_OVER_STATE.score);
+    storage.close();
   });
 });
