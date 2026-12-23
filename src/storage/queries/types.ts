@@ -32,9 +32,7 @@ export interface GetLeaderboardQuery {
 
 /** Discriminated union of all read queries handled by `QueryBus`. */
 export type StorageQuery =
-  | GetSavedGameQuery
-  | HasSavedGameQuery
-  | GetLeaderboardQuery;
+  GetSavedGameQuery | HasSavedGameQuery | GetLeaderboardQuery;
 
 /** Compile-time map from each `QueryType` to its exact read result type. */
 export interface QueryResultMap {

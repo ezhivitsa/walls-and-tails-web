@@ -57,8 +57,7 @@ export class HasSavedGameHandler implements QueryHandler<HasSavedGameQuery> {
 
 /** Handles `GetLeaderboardQuery`: returns up to 10 sorted leaderboard rows. */
 export class GetLeaderboardHandler
-  implements QueryHandler<GetLeaderboardQuery>
-{
+  implements QueryHandler<GetLeaderboardQuery> {
   private readonly leaderboardRepo: LeaderboardRepository;
 
   /** Creates a handler bound to LeaderboardRepository. */

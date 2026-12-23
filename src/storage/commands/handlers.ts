@@ -33,8 +33,7 @@ export interface CommandHandlersDeps {
 
 /** Handles `SaveGameStateCommand`: saves PLAYING state or clears GAME_OVER. */
 export class SaveGameStateHandler
-  implements CommandHandler<SaveGameStateCommand>
-{
+  implements CommandHandler<SaveGameStateCommand> {
   private readonly gameStateRepo: GameStateRepository;
 
   /** Creates a handler bound to GameStateRepository. */
@@ -57,8 +56,7 @@ export class SaveGameStateHandler
 
 /** Handles `ClearSavedGameCommand`: removes the active saved run. */
 export class ClearSavedGameHandler
-  implements CommandHandler<ClearSavedGameCommand>
-{
+  implements CommandHandler<ClearSavedGameCommand> {
   private readonly gameStateRepo: GameStateRepository;
 
   /** Creates a handler bound to GameStateRepository. */
@@ -89,8 +87,7 @@ export class RecordScoreHandler implements CommandHandler<RecordScoreCommand> {
 
 /** Handles `RecordGameOverCommand`: clears saved run & logs score atomically. */
 export class RecordGameOverHandler
-  implements CommandHandler<RecordGameOverCommand>
-{
+  implements CommandHandler<RecordGameOverCommand> {
   private readonly deps: CommandHandlersDeps;
 
   /** Creates a handler with database and repository dependencies. */
@@ -120,8 +117,7 @@ export class RecordGameOverHandler
 
 /** Handles `AbandonSavedGameCommand`: clears unfinished run & logs score. */
 export class AbandonSavedGameHandler
-  implements CommandHandler<AbandonSavedGameCommand>
-{
+  implements CommandHandler<AbandonSavedGameCommand> {
   private readonly deps: CommandHandlersDeps;
 
   /** Creates a handler with database and repository dependencies. */
