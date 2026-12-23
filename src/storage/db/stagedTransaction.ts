@@ -78,51 +78,53 @@ function assertWritable(mode: DbTransactionMode): void {
   }
 }
 
+interface StagedStoreContext {
+  readonly name: ObjectStoreName;
+  readonly mode: DbTransactionMode;
+  readonly load: (storeName: ObjectStoreName) => MutableStoreData;
+  readonly markDirty: (storeName: ObjectStoreName) => void;
+}
+
+/** Runs a staged mutation asynchronously after enforcing READ_WRITE mode. */
+async function mutateStagedStore(
+  context: StagedStoreContext,
+  mutate: (data: MutableStoreData) => void,
+): Promise<void> {
+  assertWritable(context.mode);
+  mutate(context.load(context.name));
+  context.markDirty(context.name);
+}
+
 /** Builds a staged DatabaseStore handle bound to one store in a transaction. */
-function createStagedStore(
-  name: ObjectStoreName,
-  mode: DbTransactionMode,
-  access: {
-    readonly load: (storeName: ObjectStoreName) => MutableStoreData;
-    readonly markDirty: (storeName: ObjectStoreName) => void;
-  },
-): DatabaseStore {
+function createStagedStore(context: StagedStoreContext): DatabaseStore {
   return {
     async get(key) {
-      const data = access.load(name);
+      const data = context.load(context.name);
       return key in data.keyed ? cloneRecord(data.keyed[key]) : undefined;
     },
     async getAll() {
-      const data = access.load(name);
+      const data = context.load(context.name);
       const keyedValues = Object.values(data.keyed).map((v) => cloneRecord(v));
       const rowValues = data.rows.map((v) => cloneRecord(v));
       return [...keyedValues, ...rowValues];
     },
-    async put(value, key) {
-      assertWritable(mode);
-      const data = access.load(name);
-      data.keyed[key] = cloneRecord(value);
-      access.markDirty(name);
-    },
-    async add(value) {
-      assertWritable(mode);
-      const data = access.load(name);
-      data.rows.push(cloneRecord(value));
-      access.markDirty(name);
-    },
-    async delete(key) {
-      assertWritable(mode);
-      const data = access.load(name);
-      delete data.keyed[key];
-      access.markDirty(name);
-    },
-    async clear() {
-      assertWritable(mode);
-      const data = access.load(name);
-      data.keyed = {};
-      data.rows = [];
-      access.markDirty(name);
-    },
+    put: (value, key) =>
+      mutateStagedStore(context, (data) => {
+        data.keyed[key] = cloneRecord(value);
+      }),
+    add: (value) =>
+      mutateStagedStore(context, (data) => {
+        data.rows.push(cloneRecord(value));
+      }),
+    delete: (key) =>
+      mutateStagedStore(context, (data) => {
+        delete data.keyed[key];
+      }),
+    clear: () =>
+      mutateStagedStore(context, (data) => {
+        data.keyed = {};
+        data.rows = [];
+      }),
   };
 }
 
@@ -177,7 +179,12 @@ export async function runStagedTransaction<T>(
           'NotFoundError',
         );
       }
-      return createStagedStore(name, options.mode, { load, markDirty });
+      return createStagedStore({
+        name,
+        mode: options.mode,
+        load,
+        markDirty,
+      });
     },
   };
 
