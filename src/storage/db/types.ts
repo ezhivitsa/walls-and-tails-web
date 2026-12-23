@@ -1,0 +1,133 @@
+/**
+ * Storage-agnostic database contracts, schema enums, and snapshot types
+ * (`src/storage/db/`).
+ *
+ * Callers (`GameStateDao`, `LeaderboardDao`, `GameStorage`) depend solely on
+ * `Database` and `DatabaseTransaction` without knowing whether data is stored
+ * in IndexedDB, `localStorage`, or in-memory maps.
+ */
+
+/** Default IndexedDB database name for Walls and Tails persistence. */
+export const DEFAULT_STORAGE_DB_NAME = 'walls_and_tails_db';
+
+/** Current IndexedDB database schema version (`onupgradeneeded`). */
+export const STORAGE_DB_VERSION = 1;
+
+/** Schema version stored inside `localStorage` per-store envelopes. */
+export const LOCAL_STORAGE_ENVELOPE_VERSION = 1;
+
+/** Logical object stores exposed by every `Database` implementation. */
+export enum ObjectStoreName {
+  GAME_STATE = 'game_state',
+  LEADERBOARD = 'leaderboard',
+}
+
+/** IndexedDB index names on the `leaderboard` object store. */
+export enum LeaderboardIndex {
+  BY_SCORE = 'by_score',
+}
+
+/** Transaction access modes supported by every `Database` implementation. */
+export enum DbTransactionMode {
+  READ_ONLY = 'readonly',
+  READ_WRITE = 'readwrite',
+}
+
+/** Namespaced `localStorage` keys mapped 1:1 to `ObjectStoreName`. */
+export enum LocalStorageKey {
+  GAME_STATE = 'walls_and_tails:game_state',
+  LEADERBOARD = 'walls_and_tails:leaderboard',
+}
+
+/** All logical object stores managed by the Walls and Tails database. */
+export const ALL_OBJECT_STORES: readonly ObjectStoreName[] = [
+  ObjectStoreName.GAME_STATE,
+  ObjectStoreName.LEADERBOARD,
+];
+
+/** Minimal synchronous key-value storage contract satisfied by `localStorage`. */
+export interface KeyValueStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+/** Operations available on one object store inside an active transaction. */
+export interface DatabaseStore {
+  /** Reads a record by out-of-line key, or `undefined` when absent. */
+  get(key: string): Promise<unknown>;
+  /** Returns all records currently stored in this object store. */
+  getAll(): Promise<readonly unknown[]>;
+  /** Inserts or replaces a record at the given out-of-line key. */
+  put(value: unknown, key: string): Promise<void>;
+  /** Appends an auto-keyed row to this object store. */
+  add(value: unknown): Promise<void>;
+  /** Deletes the record at the given out-of-line key if present. */
+  delete(key: string): Promise<void>;
+  /** Removes all records from this object store. */
+  clear(): Promise<void>;
+}
+
+/** Scoped unit of work across one or more logical object stores. */
+export interface DatabaseTransaction {
+  /** Returns a handle for one store included in the transaction scope. */
+  store(name: ObjectStoreName): DatabaseStore;
+}
+
+/** Scope and access mode for a `Database.transaction` call. */
+export interface DatabaseTransactionOptions {
+  readonly stores: readonly ObjectStoreName[];
+  readonly mode: DbTransactionMode;
+}
+
+/**
+ * Unified async database interface implemented by `IndexedDbDatabase`,
+ * `LocalStorageDatabase`, `MemoryDatabase`, and `FallbackDatabase`.
+ */
+export interface Database {
+  /** Runs `work(tx)` inside a transaction across the requested stores. */
+  transaction<T>(
+    options: DatabaseTransactionOptions,
+    work: (tx: DatabaseTransaction) => Promise<T> | T,
+  ): Promise<T>;
+  /** Releases any open underlying connection handle cleanly. */
+  close(): void;
+}
+
+/** Plain serializable snapshot of one object store's contents. */
+export interface StoreSnapshot {
+  readonly keyed: Readonly<Record<string, unknown>>;
+  readonly rows: readonly unknown[];
+}
+
+/** Complete snapshot of all object stores used when migrating between tiers. */
+export type DatabaseSnapshot = Readonly<Record<ObjectStoreName, StoreSnapshot>>;
+
+/**
+ * Extended internal contract implemented by each concrete database tier so
+ * `FallbackDatabase` can migrate data and clean stale stores transparently.
+ */
+export interface ManagedDatabase extends Database {
+  /** Captures a full consistent snapshot of all logical object stores. */
+  snapshotAll(): Promise<DatabaseSnapshot>;
+  /** Replaces all logical object stores with the provided snapshot. */
+  restoreAll(snapshot: DatabaseSnapshot): Promise<void>;
+  /** Clears a single object store (used for best-effort cleanup on demotion). */
+  clearStore(storeName: ObjectStoreName): Promise<void>;
+}
+
+/** Options configuring `createDatabase` (`IndexedDB -> localStorage -> Memory`). */
+export interface CreateDatabaseOptions {
+  /**
+   * Injectable IndexedDB factory (e.g. `fake-indexeddb`'s `new IDBFactory()`).
+   * Omit to resolve browser `indexedDB` safely; pass `null` to skip IndexedDB.
+   */
+  readonly indexedDb?: IDBFactory | null;
+  /**
+   * Injectable key-value storage for Tier 2 (defaults to browser
+   * `localStorage`); pass `null` to skip `localStorage`.
+   */
+  readonly localStorage?: KeyValueStorage | null;
+  /** Optional IndexedDB database name override. */
+  readonly dbName?: string;
+}

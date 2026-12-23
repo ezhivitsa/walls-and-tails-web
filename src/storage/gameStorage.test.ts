@@ -12,6 +12,7 @@ import {
   move,
 } from 'src/game';
 
+import { MemoryDatabase } from './db';
 import { createGameStorage } from './gameStorage';
 import {
   DISCONNECTED_BLOCK_WALLS,
@@ -661,6 +662,16 @@ describe('GameStorage 3-tier fallback (IDB -> localStorage -> Memory)', () => {
     expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
     const result = await storage.recordGameOver(VALID_GAME_OVER_STATE);
     expect(result.archivedScore).toBe(VALID_GAME_OVER_STATE.score);
+    storage.close();
+  });
+
+  it('works with any injected Database implementation directly', async () => {
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    const storage = createGameStorage({ database: new MemoryDatabase() });
+    await storage.saveGameState(VALID_MIDGAME_STATE);
+    expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    const started = await storage.startNewRun(VALID_ZERO_SCORE_STATE);
+    expect(started.archivedScore).toBe(VALID_MIDGAME_STATE.score);
     storage.close();
   });
 });

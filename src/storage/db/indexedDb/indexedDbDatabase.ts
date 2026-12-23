@@ -1,0 +1,341 @@
+/**
+ * IndexedDB implementation of the unified `Database` interface
+ * (`src/storage/db/indexedDb/`).
+ *
+ * Manages lazy database opening, v1 schema creation (`game_state` out-of-line
+ * store + `leaderboard` auto-increment store with `by_score` index),
+ * `onversionchange` cleanup, and atomic multi-store `IDBTransaction` commits.
+ */
+import {
+  ALL_OBJECT_STORES,
+  type DatabaseSnapshot,
+  type DatabaseStore,
+  type DatabaseTransaction,
+  type DatabaseTransactionOptions,
+  DbTransactionMode,
+  DEFAULT_STORAGE_DB_NAME,
+  LeaderboardIndex,
+  type ManagedDatabase,
+  ObjectStoreName,
+  STORAGE_DB_VERSION,
+  type StoreSnapshot,
+} from '../types';
+
+/** Configuration accepted by `IndexedDbDatabase`. */
+export interface IndexedDbDatabaseOptions {
+  readonly indexedDb: IDBFactory;
+  readonly dbName?: string;
+}
+
+interface TransactionSettlement<T> {
+  readonly markResult: (value: T) => void;
+  readonly fail: (error: unknown) => void;
+}
+
+/** Converts an IDBRequest into a Promise resolving on success or rejecting. */
+export function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => {
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      reject(
+        request.error ?? new DOMException('IDBRequest failed', 'UnknownError'),
+      );
+    };
+  });
+}
+
+/** Creates the v1 object stores and indexes inside `onupgradeneeded`. */
+function applySchemaUpgrade(db: IDBDatabase): void {
+  if (!db.objectStoreNames.contains(ObjectStoreName.GAME_STATE)) {
+    db.createObjectStore(ObjectStoreName.GAME_STATE);
+  }
+  if (!db.objectStoreNames.contains(ObjectStoreName.LEADERBOARD)) {
+    const store = db.createObjectStore(ObjectStoreName.LEADERBOARD, {
+      keyPath: 'id',
+      autoIncrement: true,
+    });
+    store.createIndex(LeaderboardIndex.BY_SCORE, 'score', { unique: false });
+  }
+}
+
+/** Opens (and upgrades if needed) the Walls and Tails IndexedDB database. */
+function openIdbConnection(
+  indexedDb: IDBFactory,
+  dbName: string,
+  onVersionChange: () => void,
+): Promise<IDBDatabase> {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDb.open(dbName, STORAGE_DB_VERSION);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    request.onupgradeneeded = () => {
+      applySchemaUpgrade(request.result);
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        onVersionChange();
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      reject(
+        request.error ??
+          new DOMException('Failed to open IndexedDB', 'UnknownError'),
+      );
+    };
+    request.onblocked = () => {
+      reject(new DOMException('IndexedDB upgrade blocked', 'AbortError'));
+    };
+  });
+}
+
+/** Extracts tx.error or constructs a fallback DOMException. */
+function transactionError(
+  tx: IDBTransaction,
+  message: string,
+  name: string,
+): DOMException {
+  return tx.error ?? new DOMException(message, name);
+}
+
+/** Aborts tx safely when work throws or rejects without masking the error. */
+function abortQuietly(tx: IDBTransaction): void {
+  try {
+    tx.abort();
+  } catch {
+    // Ignore if transaction already finished or aborted.
+  }
+}
+
+/** Wires oncomplete, onabort, and onerror callbacks for a transaction Promise. */
+function attachTransactionLifecycle<T>(
+  tx: IDBTransaction,
+  resolve: (value: T) => void,
+  reject: (reason?: unknown) => void,
+): TransactionSettlement<T> {
+  let settled = false;
+  let workCompleted = false;
+  let txCompleted = false;
+  let resultValue: T;
+
+  const maybeResolve = (): void => {
+    if (!settled && workCompleted && txCompleted) {
+      settled = true;
+      resolve(resultValue);
+    }
+  };
+  const fail = (error: unknown): void => {
+    if (!settled) {
+      settled = true;
+      reject(error);
+    }
+  };
+
+  tx.oncomplete = () => {
+    txCompleted = true;
+    maybeResolve();
+  };
+  tx.onabort = () => {
+    fail(transactionError(tx, 'Transaction aborted', 'AbortError'));
+  };
+  tx.onerror = () => {
+    fail(transactionError(tx, 'Transaction failed', 'UnknownError'));
+  };
+
+  return {
+    markResult: (value) => {
+      resultValue = value;
+      workCompleted = true;
+      maybeResolve();
+    },
+    fail,
+  };
+}
+
+/** Wraps a native IDBObjectStore in the unified async DatabaseStore contract. */
+function wrapIdbStore(store: IDBObjectStore): DatabaseStore {
+  return {
+    get: (key) => requestToPromise(store.get(key)),
+    getAll: () => requestToPromise(store.getAll()),
+    put: async (value, key) => {
+      await requestToPromise(store.put(value, key));
+    },
+    add: async (value) => {
+      await requestToPromise(store.add(value));
+    },
+    delete: async (key) => {
+      await requestToPromise(store.delete(key));
+    },
+    clear: async () => {
+      await requestToPromise(store.clear());
+    },
+  };
+}
+
+/** Runs `work(tx)` inside one native IDBTransaction waiting for commit. */
+function runIdbTransaction<T>(
+  db: IDBDatabase,
+  options: DatabaseTransactionOptions,
+  work: (tx: IDBTransaction) => Promise<T> | T,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction([...options.stores], options.mode);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    const settlement = attachTransactionLifecycle(tx, resolve, reject);
+    let workPromise: Promise<T>;
+    try {
+      workPromise = Promise.resolve(work(tx));
+    } catch (error) {
+      settlement.fail(error);
+      abortQuietly(tx);
+      return;
+    }
+
+    workPromise.then(
+      (value) => {
+        settlement.markResult(value);
+      },
+      (error: unknown) => {
+        settlement.fail(error);
+        abortQuietly(tx);
+      },
+    );
+  });
+}
+
+/** Captures a serializable snapshot of one IndexedDB object store. */
+async function readIdbStoreSnapshot(
+  store: IDBObjectStore,
+): Promise<StoreSnapshot> {
+  if (store.keyPath !== null) {
+    const rows: readonly unknown[] = await requestToPromise(store.getAll());
+    return { keyed: {}, rows };
+  }
+  const keys = await requestToPromise(store.getAllKeys());
+  const values: readonly unknown[] = await requestToPromise(store.getAll());
+  const keyed: Record<string, unknown> = {};
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index];
+    if (typeof key === 'string') {
+      keyed[key] = values[index];
+    }
+  }
+  return { keyed, rows: [] };
+}
+
+/** IndexedDB-backed implementation of `ManagedDatabase`. */
+export class IndexedDbDatabase implements ManagedDatabase {
+  private readonly indexedDb: IDBFactory;
+  private readonly dbName: string;
+  private db: IDBDatabase | null = null;
+
+  /** Creates a lazy IndexedDB database bound to an IDBFactory. */
+  constructor(options: IndexedDbDatabaseOptions) {
+    this.indexedDb = options.indexedDb;
+    this.dbName = options.dbName ?? DEFAULT_STORAGE_DB_NAME;
+  }
+
+  /** Executes `work(tx)` inside a native atomic IndexedDB transaction. */
+  async transaction<T>(
+    options: DatabaseTransactionOptions,
+    work: (tx: DatabaseTransaction) => Promise<T> | T,
+  ): Promise<T> {
+    const db = await this.openConnection();
+    return runIdbTransaction(db, options, (nativeTx) => {
+      const facade: DatabaseTransaction = {
+        store: (name) => wrapIdbStore(nativeTx.objectStore(name)),
+      };
+      return work(facade);
+    });
+  }
+
+  /** Captures all logical stores in one consistent read-only transaction. */
+  async snapshotAll(): Promise<DatabaseSnapshot> {
+    const db = await this.openConnection();
+    return runIdbTransaction(
+      db,
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_ONLY },
+      async (tx) => {
+        const gameState = await readIdbStoreSnapshot(
+          tx.objectStore(ObjectStoreName.GAME_STATE),
+        );
+        const leaderboard = await readIdbStoreSnapshot(
+          tx.objectStore(ObjectStoreName.LEADERBOARD),
+        );
+        return {
+          [ObjectStoreName.GAME_STATE]: gameState,
+          [ObjectStoreName.LEADERBOARD]: leaderboard,
+        };
+      },
+    );
+  }
+
+  /** Replaces all logical stores atomically inside one read-write tx. */
+  async restoreAll(snapshot: DatabaseSnapshot): Promise<void> {
+    const db = await this.openConnection();
+    await runIdbTransaction(
+      db,
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        for (const storeName of ALL_OBJECT_STORES) {
+          const store = tx.objectStore(storeName);
+          const data = snapshot[storeName];
+          await requestToPromise(store.clear());
+          for (const [key, value] of Object.entries(data.keyed)) {
+            await requestToPromise(store.put(value, key));
+          }
+          for (const row of data.rows) {
+            await requestToPromise(store.add(row));
+          }
+        }
+      },
+    );
+  }
+
+  /** Clears a single object store in one read-write transaction. */
+  async clearStore(storeName: ObjectStoreName): Promise<void> {
+    const db = await this.openConnection();
+    await runIdbTransaction(
+      db,
+      { stores: [storeName], mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        await requestToPromise(tx.objectStore(storeName).clear());
+      },
+    );
+  }
+
+  /** Closes any open IndexedDB connection handle cleanly. */
+  close(): void {
+    if (this.db !== null) {
+      this.db.close();
+      this.db = null;
+    }
+  }
+
+  /** Opens and caches the IndexedDB handle lazily until close/versionchange. */
+  private async openConnection(): Promise<IDBDatabase> {
+    if (this.db !== null) {
+      return this.db;
+    }
+    const db = await openIdbConnection(this.indexedDb, this.dbName, () => {
+      this.db = null;
+    });
+    this.db = db;
+    return db;
+  }
+}

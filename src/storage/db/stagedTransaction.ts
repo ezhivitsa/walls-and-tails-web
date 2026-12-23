@@ -1,0 +1,187 @@
+/**
+ * Shared copy-on-write transaction staging, cloning, and scope validation for
+ * synchronous database engines (`LocalStorageDatabase` and `MemoryDatabase`).
+ *
+ * Ensures both `localStorage` and in-memory databases enforce the same
+ * transaction scope, read-only guard, defensive cloning, and all-or-nothing
+ * rollback semantics on thrown errors as IndexedDB.
+ */
+import {
+  type DatabaseStore,
+  type DatabaseTransaction,
+  type DatabaseTransactionOptions,
+  DbTransactionMode,
+  type ObjectStoreName,
+  type StoreSnapshot,
+} from './types';
+
+/** Mutable in-transaction working copy of a single object store. */
+export interface MutableStoreData {
+  keyed: Record<string, unknown>;
+  rows: unknown[];
+}
+
+/** Backing adapter supplying load and commit hooks for a staged transaction. */
+export interface StagedTransactionAdapter {
+  /** Loads a fresh mutable copy of the store's current committed contents. */
+  readStore(name: ObjectStoreName): MutableStoreData;
+  /** Commits all modified stores atomically when the transaction completes. */
+  commitStores(dirty: ReadonlyMap<ObjectStoreName, MutableStoreData>): void;
+}
+
+/** Creates an empty mutable store snapshot. */
+export function createEmptyStoreData(): MutableStoreData {
+  return { keyed: {}, rows: [] };
+}
+
+/** Clones structured data so caller mutations never corrupt stored records. */
+export function cloneRecord<T>(value: T): T {
+  return structuredClone(value);
+}
+
+/** Converts an immutable StoreSnapshot into a fresh MutableStoreData copy. */
+export function toMutableStoreData(snapshot: StoreSnapshot): MutableStoreData {
+  const keyed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(snapshot.keyed)) {
+    keyed[key] = cloneRecord(value);
+  }
+  return {
+    keyed,
+    rows: snapshot.rows.map((row) => cloneRecord(row)),
+  };
+}
+
+/** Converts a MutableStoreData into an immutable defensive StoreSnapshot. */
+export function toStoreSnapshot(data: MutableStoreData): StoreSnapshot {
+  const keyed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data.keyed)) {
+    keyed[key] = cloneRecord(value);
+  }
+  return {
+    keyed,
+    rows: data.rows.map((row) => cloneRecord(row)),
+  };
+}
+
+/** Reports whether a store contains zero keyed entries and zero rows. */
+export function isStoreEmpty(data: MutableStoreData): boolean {
+  return Object.keys(data.keyed).length === 0 && data.rows.length === 0;
+}
+
+/** Asserts that a write operation is permitted in the active transaction mode. */
+function assertWritable(mode: DbTransactionMode): void {
+  if (mode !== DbTransactionMode.READ_WRITE) {
+    throw new DOMException(
+      'Cannot mutate store inside a readonly transaction',
+      'ReadOnlyError',
+    );
+  }
+}
+
+/** Builds a staged DatabaseStore handle bound to one store in a transaction. */
+function createStagedStore(
+  name: ObjectStoreName,
+  mode: DbTransactionMode,
+  access: {
+    readonly load: (storeName: ObjectStoreName) => MutableStoreData;
+    readonly markDirty: (storeName: ObjectStoreName) => void;
+  },
+): DatabaseStore {
+  return {
+    async get(key) {
+      const data = access.load(name);
+      return key in data.keyed ? cloneRecord(data.keyed[key]) : undefined;
+    },
+    async getAll() {
+      const data = access.load(name);
+      const keyedValues = Object.values(data.keyed).map((v) => cloneRecord(v));
+      const rowValues = data.rows.map((v) => cloneRecord(v));
+      return [...keyedValues, ...rowValues];
+    },
+    async put(value, key) {
+      assertWritable(mode);
+      const data = access.load(name);
+      data.keyed[key] = cloneRecord(value);
+      access.markDirty(name);
+    },
+    async add(value) {
+      assertWritable(mode);
+      const data = access.load(name);
+      data.rows.push(cloneRecord(value));
+      access.markDirty(name);
+    },
+    async delete(key) {
+      assertWritable(mode);
+      const data = access.load(name);
+      delete data.keyed[key];
+      access.markDirty(name);
+    },
+    async clear() {
+      assertWritable(mode);
+      const data = access.load(name);
+      data.keyed = {};
+      data.rows = [];
+      access.markDirty(name);
+    },
+  };
+}
+
+/** Collects dirty staged stores and commits them through the backing adapter. */
+function commitDirtyStores(
+  dirtyNames: ReadonlySet<ObjectStoreName>,
+  staged: ReadonlyMap<ObjectStoreName, MutableStoreData>,
+  adapter: StagedTransactionAdapter,
+): void {
+  if (dirtyNames.size === 0) {
+    return;
+  }
+  const dirty = new Map<ObjectStoreName, MutableStoreData>();
+  for (const name of dirtyNames) {
+    dirty.set(name, staged.get(name)!);
+  }
+  adapter.commitStores(dirty);
+}
+
+/**
+ * Executes `work(tx)` against copy-on-write staged store copies and commits
+ * modified stores only if `work(tx)` succeeds (rolling back automatically if
+ * `work(tx)` throws or rejects).
+ */
+export async function runStagedTransaction<T>(
+  options: DatabaseTransactionOptions,
+  adapter: StagedTransactionAdapter,
+  work: (tx: DatabaseTransaction) => Promise<T> | T,
+): Promise<T> {
+  const allowed = new Set<ObjectStoreName>(options.stores);
+  const staged = new Map<ObjectStoreName, MutableStoreData>();
+  const dirtyNames = new Set<ObjectStoreName>();
+
+  const load = (name: ObjectStoreName): MutableStoreData => {
+    const existing = staged.get(name);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const loaded = adapter.readStore(name);
+    staged.set(name, loaded);
+    return loaded;
+  };
+  const markDirty = (name: ObjectStoreName): void => {
+    dirtyNames.add(name);
+  };
+
+  const tx: DatabaseTransaction = {
+    store(name) {
+      if (!allowed.has(name)) {
+        throw new DOMException(
+          `Store "${name}" is not in transaction scope`,
+          'NotFoundError',
+        );
+      }
+      return createStagedStore(name, options.mode, { load, markDirty });
+    },
+  };
+
+  const result = await work(tx);
+  commitDirtyStores(dirtyNames, staged, adapter);
+  return result;
+}

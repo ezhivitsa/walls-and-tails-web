@@ -6,15 +6,17 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
+  createDatabase,
   createGameStorage,
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
   GAME_STATE_RECORD_VERSION,
   GameStateRecordKey,
-  LEADERBOARD_RECORD_VERSION,
   LeaderboardIndex,
+  LOCAL_STORAGE_ENVELOPE_VERSION,
   LocalStorageKey,
   MAX_LEADERBOARD_ENTRIES,
+  MemoryDatabase,
   ObjectStoreName,
   STORAGE_DB_VERSION,
 } from './index';
@@ -51,11 +53,11 @@ afterEach(() => {
 });
 
 describe('src/storage barrel', () => {
-  it('exports schema constants and enums with expected string values', () => {
+  it('exports schema constants, database constructors, and enums', () => {
     expect(DEFAULT_STORAGE_DB_NAME).toBe('walls_and_tails_db');
     expect(STORAGE_DB_VERSION).toBe(1);
     expect(GAME_STATE_RECORD_VERSION).toBe(1);
-    expect(LEADERBOARD_RECORD_VERSION).toBe(1);
+    expect(LOCAL_STORAGE_ENVELOPE_VERSION).toBe(1);
     expect(MAX_LEADERBOARD_ENTRIES).toBe(10);
     expect<string>(ObjectStoreName.GAME_STATE).toBe('game_state');
     expect<string>(ObjectStoreName.LEADERBOARD).toBe('leaderboard');
@@ -69,6 +71,8 @@ describe('src/storage barrel', () => {
     expect<string>(LocalStorageKey.LEADERBOARD).toBe(
       'walls_and_tails:leaderboard',
     );
+    expect(typeof createDatabase).toBe('function');
+    expect(new MemoryDatabase()).toBeDefined();
   });
 
   it('uses globalThis.indexedDB when indexedDb option is omitted', async () => {

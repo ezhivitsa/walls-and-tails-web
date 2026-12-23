@@ -1,14 +1,8 @@
 /**
- * Narrow barrel for Top-10 leaderboard DAOs and ranking rules
+ * Narrow barrel for the Top-10 leaderboard DAO and ranking rules
  * (`src/storage/leaderboard/`).
  */
-export {
-  IndexedDbLeaderboardDao,
-  type LeaderboardDao,
-  LocalStorageLeaderboardDao,
-  MemoryLeaderboardDao,
-  type SyncLeaderboardDao,
-} from './leaderboardDao';
+export { LeaderboardDao } from './leaderboardDao';
 export {
   insertLeaderboardScore,
   type LeaderboardRecord,

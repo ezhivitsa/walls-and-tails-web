@@ -4,7 +4,7 @@
  */
 import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
 
-import { openWallsAndTailsDb, runTransaction } from '../db';
+import { IndexedDbDatabase } from '../db';
 import {
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
@@ -231,19 +231,17 @@ export async function seedRawGameStateRecord(
   rawRecord: unknown,
   dbName: string = DEFAULT_STORAGE_DB_NAME,
 ): Promise<void> {
-  const db = await openWallsAndTailsDb({ indexedDb, dbName });
+  const db = new IndexedDbDatabase({ indexedDb, dbName });
   try {
-    await runTransaction(
-      db,
+    await db.transaction(
       {
-        storeNames: [ObjectStoreName.GAME_STATE],
+        stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_WRITE,
       },
-      (tx) => {
-        tx.objectStore(ObjectStoreName.GAME_STATE).put(
-          rawRecord,
-          GameStateRecordKey.ACTIVE,
-        );
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(rawRecord, GameStateRecordKey.ACTIVE);
       },
     );
   } finally {
@@ -257,19 +255,18 @@ export async function seedRawLeaderboardRecords(
   rawRows: readonly unknown[],
   dbName: string = DEFAULT_STORAGE_DB_NAME,
 ): Promise<void> {
-  const db = await openWallsAndTailsDb({ indexedDb, dbName });
+  const db = new IndexedDbDatabase({ indexedDb, dbName });
   try {
-    await runTransaction(
-      db,
+    await db.transaction(
       {
-        storeNames: [ObjectStoreName.LEADERBOARD],
+        stores: [ObjectStoreName.LEADERBOARD],
         mode: DbTransactionMode.READ_WRITE,
       },
-      (tx) => {
-        const store = tx.objectStore(ObjectStoreName.LEADERBOARD);
-        store.clear();
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.LEADERBOARD);
+        await store.clear();
         for (const row of rawRows) {
-          store.add(row);
+          await store.add(row);
         }
       },
     );

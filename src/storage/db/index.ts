@@ -1,11 +1,34 @@
 /**
- * Narrow barrel for IndexedDB connection and transaction helpers
- * (`src/storage/db/`).
+ * Public entry point for the unified database abstraction (`src/storage/db/`).
+ *
+ * Exposes one storage-agnostic `Database` interface backed by three concrete
+ * implementations (`IndexedDbDatabase`, `LocalStorageDatabase`,
+ * `MemoryDatabase`) and `createDatabase` for transparent 3-tier fallback.
  */
+export { createDatabase, FallbackDatabase } from './fallbackDatabase';
 export {
-  type OpenDatabaseOptions,
-  openWallsAndTailsDb,
+  IndexedDbDatabase,
+  type IndexedDbDatabaseOptions,
   requestToPromise,
-  runTransaction,
-  type TransactionOptions,
-} from './database';
+} from './indexedDb';
+export { LocalStorageDatabase } from './localStorage';
+export { MemoryDatabase } from './memory';
+export {
+  ALL_OBJECT_STORES,
+  type CreateDatabaseOptions,
+  type Database,
+  type DatabaseSnapshot,
+  type DatabaseStore,
+  type DatabaseTransaction,
+  type DatabaseTransactionOptions,
+  DbTransactionMode,
+  DEFAULT_STORAGE_DB_NAME,
+  type KeyValueStorage,
+  LeaderboardIndex,
+  LOCAL_STORAGE_ENVELOPE_VERSION,
+  LocalStorageKey,
+  type ManagedDatabase,
+  ObjectStoreName,
+  STORAGE_DB_VERSION,
+  type StoreSnapshot,
+} from './types';

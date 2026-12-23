@@ -82,10 +82,22 @@ const STORAGE_SELF_PATTERN = {
     'Use direct relative imports inside src/storage instead of /storage.',
 };
 
+const STORAGE_SELF_TEST_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)storage(?:/(?!testing/(?:testData|testUtils)$)|$)',
+  message:
+    'Use relative imports inside src/storage (except src/storage/testing).',
+};
+
 const STORAGE_SUBMODULE_DEEP_PATTERN = {
   regex: '^(?:\\.{1,2}/|src/storage/)(?:db|gameState|leaderboard)/',
   message:
     'Import storage submodules through their db/gameState/leaderboard barrel.',
+};
+
+const DB_ENGINE_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/)(?:indexedDb|localStorage|memory)/',
+  message: 'Import DB engines via their indexedDb/localStorage/memory barrel.',
 };
 
 const FAKE_IDB_PATTERN = {
@@ -190,6 +202,7 @@ const STORAGE_PROD_PATTERNS = [
   GAME_DEEP_PATTERN,
   STORAGE_SELF_PATTERN,
   STORAGE_SUBMODULE_DEEP_PATTERN,
+  DB_ENGINE_DEEP_PATTERN,
   STORAGE_FORBIDDEN_SLICES_PATTERN,
   FAKE_IDB_PATTERN,
   TESTING_PATTERN,
@@ -198,8 +211,9 @@ const STORAGE_PROD_PATTERNS = [
 const STORAGE_TEST_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
   GAME_DEEP_PATTERN,
-  STORAGE_SELF_PATTERN,
+  STORAGE_SELF_TEST_PATTERN,
   STORAGE_SUBMODULE_DEEP_PATTERN,
+  DB_ENGINE_DEEP_PATTERN,
   STORAGE_FORBIDDEN_SLICES_PATTERN,
 ];
 
@@ -554,8 +568,45 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/storage/db/**/*.ts'],
+    files: [
+      'src/storage/db/indexedDb/**/*.ts',
+      'src/storage/db/localStorage/**/*.ts',
+      'src/storage/db/memory/**/*.ts',
+    ],
     ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:indexedDb|localStorage|memory|fallbackDatabase|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message:
+                'Database engines cannot import sibling engines or fallback.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Database engines cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/db/**/*.ts'],
+    ignores: [
+      '**/*.test.ts',
+      'src/storage/db/fallbackDatabase.ts',
+      'src/storage/db/indexedDb/**/*.ts',
+      'src/storage/db/localStorage/**/*.ts',
+      'src/storage/db/memory/**/*.ts',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -577,6 +628,31 @@ export default defineConfig([
         },
       ],
       'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/db/fallbackDatabase.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:gameState|leaderboard|gameStorage|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/storage/db cannot import DAOs or gameStorage.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_COORDINATOR_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -637,7 +713,6 @@ export default defineConfig([
     files: ['src/storage/**/*.ts'],
     ignores: [
       '**/*.test.ts',
-      'src/storage/gameStorage.ts',
       'src/storage/db/**/*.ts',
       'src/storage/gameState/**/*.ts',
       'src/storage/leaderboard/**/*.ts',
@@ -646,13 +721,6 @@ export default defineConfig([
     rules: {
       'no-restricted-imports': ['error', { patterns: STORAGE_PROD_PATTERNS }],
       'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
-    },
-  },
-  {
-    files: ['src/storage/gameStorage.ts'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: STORAGE_PROD_PATTERNS }],
-      'no-restricted-globals': STORAGE_COORDINATOR_RESTRICTED_GLOBALS,
     },
   },
   {
