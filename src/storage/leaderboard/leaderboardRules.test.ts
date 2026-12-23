@@ -108,22 +108,14 @@ describe('insertLeaderboardScore', () => {
   });
 
   it('throws RangeError on negative, unsafe, or non-ISO inputs', () => {
-    const validTs = SAMPLE_TIMESTAMPS[0]!;
-    expect(() =>
-      insertLeaderboardScore([], /* score= */ -1, validTs),
-    ).toThrow(RangeError);
-    expect(() =>
-      insertLeaderboardScore([], /* score= */ 1.5, validTs),
-    ).toThrow(RangeError);
-    expect(() =>
-      insertLeaderboardScore([], /* score= */ Number.NaN, validTs),
-    ).toThrow(RangeError);
-    expect(() =>
-      insertLeaderboardScore([], /* score= */ 1e308, validTs),
-    ).toThrow(RangeError);
-    expect(() =>
-      insertLeaderboardScore([], /* score= */ 5, '2026-02-31T00:00:00.000Z'),
-    ).toThrow(RangeError);
+    const ts = SAMPLE_TIMESTAMPS[0]!;
+    for (const score of [-1, 1.5, Number.NaN, 1e308]) {
+      const insert = () => insertLeaderboardScore([], score, ts);
+      expect(insert).toThrow(RangeError);
+    }
+    const invalidDate = () =>
+      insertLeaderboardScore([], /* score= */ 5, '2026-02-31T00:00:00.000Z');
+    expect(invalidDate).toThrow(RangeError);
   });
 });
 
