@@ -1,0 +1,73 @@
+/**
+ * CQRS command types, discriminated union, and `CommandBus` / `CommandHandler`
+ * contracts (`src/storage/commands/`).
+ *
+ * Commands express write intent and return `Promise<void>` strictly; callers
+ * read updated state through the `QueryBus`.
+ */
+import type { GameState } from 'src/game';
+
+/** Exhaustive discriminator enum for all persistence write commands. */
+export enum CommandType {
+  SAVE_GAME_STATE = 'storage:save_game_state',
+  CLEAR_SAVED_GAME = 'storage:clear_saved_game',
+  RECORD_SCORE = 'storage:record_score',
+  RECORD_GAME_OVER = 'storage:record_game_over',
+  ABANDON_SAVED_GAME = 'storage:abandon_saved_game',
+  START_NEW_RUN = 'storage:start_new_run',
+}
+
+/** Auto-saves a PLAYING state, or clears the saved run on GAME_OVER. */
+export interface SaveGameStateCommand {
+  readonly type: CommandType.SAVE_GAME_STATE;
+  readonly state: GameState;
+}
+
+/** Deletes any persisted active game run without modifying leaderboard. */
+export interface ClearSavedGameCommand {
+  readonly type: CommandType.CLEAR_SAVED_GAME;
+}
+
+/** Records a final score into the Top-10 leaderboard (skips score 0). */
+export interface RecordScoreCommand {
+  readonly type: CommandType.RECORD_SCORE;
+  readonly score: number;
+}
+
+/** Atomically clears saved run and logs final score on GAME_OVER transition. */
+export interface RecordGameOverCommand {
+  readonly type: CommandType.RECORD_GAME_OVER;
+  readonly state: GameState;
+}
+
+/** Atomically clears any unfinished saved run and archives its score (> 0). */
+export interface AbandonSavedGameCommand {
+  readonly type: CommandType.ABANDON_SAVED_GAME;
+}
+
+/** Validates nextState up front, then atomically archives old run and saves. */
+export interface StartNewRunCommand {
+  readonly type: CommandType.START_NEW_RUN;
+  readonly nextState: GameState;
+}
+
+/** Discriminated union of all write commands handled by `CommandBus`. */
+export type StorageCommand =
+  | SaveGameStateCommand
+  | ClearSavedGameCommand
+  | RecordScoreCommand
+  | RecordGameOverCommand
+  | AbandonSavedGameCommand
+  | StartNewRunCommand;
+
+/** Single-responsibility handler executing one concrete write command type. */
+export interface CommandHandler<C extends StorageCommand> {
+  /** Applies the command's state mutations against persistence. */
+  handle(command: C): Promise<void>;
+}
+
+/** Write-side CQRS bus routing commands to their registered handlers. */
+export interface CommandBus {
+  /** Dispatches a write command to its registered handler. */
+  dispatch(command: StorageCommand): Promise<void>;
+}

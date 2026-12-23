@@ -86,29 +86,24 @@ for (const { label, createDb } of DATABASE_CASES) {
       }
     });
 
-    it('records scores, skips 0, caps Top 10, and reports entry', async () => {
+    it('records scores, skips 0, and caps at Top 10', async () => {
       const db = createDb();
       try {
         const repo = createLeaderboardRepository(db);
-        const zeroResult = await repo.recordScore(/* score= */ 0);
-        expect(zeroResult).toEqual({
-          archivedScore: null,
-          enteredLeaderboard: false,
-          leaderboard: [],
-        });
+        await repo.recordScore(/* score= */ 0);
+        expect(await repo.findTop()).toEqual([]);
 
         for (let idx = 1; idx <= MAX_LEADERBOARD_ENTRIES; idx += 1) {
           pinClock(isoUtcAtMinute(idx));
-          const submitted = await repo.recordScore(idx * 10);
-          expect(submitted.archivedScore).toBe(idx * 10);
-          expect(submitted.enteredLeaderboard).toBe(true);
+          await repo.recordScore(idx * 10);
         }
 
+        const before = await repo.findTop();
         pinClock(isoUtcAtMinute(/* minuteOffset= */ 20));
-        const below = await repo.recordScore(/* score= */ 5);
-        expect(below.archivedScore).toBe(5);
-        expect(below.enteredLeaderboard).toBe(false);
-        expect(below.leaderboard).toHaveLength(MAX_LEADERBOARD_ENTRIES);
+        await repo.recordScore(/* score= */ 5);
+        const after = await repo.findTop();
+        expect(after).toEqual(before);
+        expect(after).toHaveLength(MAX_LEADERBOARD_ENTRIES);
       } finally {
         db.close();
       }

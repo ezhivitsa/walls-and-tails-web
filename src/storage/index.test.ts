@@ -6,10 +6,13 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
+  CommandType,
   createDatabase,
   createGameStateRepository,
   createGameStorage,
   createLeaderboardRepository,
+  createStorageCommandBus,
+  createStorageQueryBus,
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
   GAME_STATE_RECORD_VERSION,
@@ -20,6 +23,7 @@ import {
   MAX_LEADERBOARD_ENTRIES,
   MemoryDatabase,
   ObjectStoreName,
+  QueryType,
   STORAGE_DB_VERSION,
 } from './index';
 import { VALID_MIDGAME_STATE } from './testing/testData';
@@ -55,7 +59,7 @@ afterEach(() => {
 });
 
 describe('src/storage barrel', () => {
-  it('exports schema constants, database constructors, and enums', () => {
+  it('exports CQRS buses, enums, databases, and repositories', () => {
     expect(DEFAULT_STORAGE_DB_NAME).toBe('walls_and_tails_db');
     expect(STORAGE_DB_VERSION).toBe(1);
     expect(GAME_STATE_RECORD_VERSION).toBe(1);
@@ -73,7 +77,12 @@ describe('src/storage barrel', () => {
     expect<string>(LocalStorageKey.LEADERBOARD).toBe(
       'walls_and_tails:leaderboard',
     );
+    expect<string>(CommandType.SAVE_GAME_STATE).toBe('storage:save_game_state');
+    expect<string>(QueryType.GET_SAVED_GAME).toBe('storage:get_saved_game');
+
     expect(typeof createDatabase).toBe('function');
+    expect(typeof createStorageCommandBus).toBe('function');
+    expect(typeof createStorageQueryBus).toBe('function');
     const memoryDb = new MemoryDatabase();
     expect(createGameStateRepository(memoryDb)).toBeDefined();
     expect(createLeaderboardRepository(memoryDb)).toBeDefined();
@@ -87,12 +96,17 @@ describe('src/storage barrel', () => {
     });
 
     const writer = createGameStorage({ localStorage: null });
-    await writer.saveGameState(VALID_MIDGAME_STATE);
+    await writer.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+    });
     writer.close();
 
     const reader = createGameStorage({ localStorage: null });
     try {
-      expect(await reader.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+      expect(
+        await reader.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+      ).toEqual(VALID_MIDGAME_STATE);
     } finally {
       reader.close();
     }
@@ -106,11 +120,16 @@ describe('src/storage barrel', () => {
     });
 
     const writer = createGameStorage({ indexedDb: null });
-    await writer.saveGameState(VALID_MIDGAME_STATE);
+    await writer.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+    });
     writer.close();
 
     const reader = createGameStorage({ indexedDb: null });
-    expect(await reader.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    expect(
+      await reader.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toEqual(VALID_MIDGAME_STATE);
     reader.close();
   });
 
@@ -129,8 +148,13 @@ describe('src/storage barrel', () => {
     });
 
     const storage = createGameStorage();
-    await storage.saveGameState(VALID_MIDGAME_STATE);
-    expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    await storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+    });
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toEqual(VALID_MIDGAME_STATE);
     storage.close();
   });
 
@@ -153,10 +177,15 @@ describe('src/storage barrel', () => {
     });
 
     const storage = createGameStorage({ indexedDb: null, localStorage: null });
-    await storage.saveGameState(VALID_MIDGAME_STATE);
+    await storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+    });
     expect(idbGetterCalled).toBe(false);
     expect(localGetterCalled).toBe(false);
-    expect(await storage.loadSavedGame()).toEqual(VALID_MIDGAME_STATE);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toEqual(VALID_MIDGAME_STATE);
     storage.close();
   });
 });

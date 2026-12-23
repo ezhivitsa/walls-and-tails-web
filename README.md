@@ -88,10 +88,12 @@ visible from either side.
 | `src/input/inputController.ts`  | DOM listener lifecycle (`attach`/`detach`) and screen-state gating.     |
 | `src/input/swipe/`              | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
 | `src/input/keyboard/`           | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
-| `src/storage/index.ts`          | Public storage, repository, and `createDatabase` facade and types.      |
-| `src/storage/types.ts`          | Shared persistence types, enums, `LeaderboardEntry`, `GameStorage`.     |
+| `src/storage/index.ts`          | Public CQRS `createGameStorage`, buses, repositories, and types.        |
+| `src/storage/types.ts`          | Shared persistence types, enums, and `LeaderboardEntry`.                |
 | `src/storage/guards.ts`         | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
-| `src/storage/gameStorage.ts`    | Thin coordinator composing `GameStateRepository` and leaderboard repo.  |
+| `src/storage/gameStorage.ts`    | Composition root wiring `Database`, repositories, and CQRS buses.       |
+| `src/storage/commands/`         | CQRS write side: `CommandType`, `CommandBus`, and command handlers.     |
+| `src/storage/queries/`          | CQRS read side: `QueryType`, `QueryBus`, and read-only handlers.        |
 | `src/storage/db/`               | Unified `Database` interface and transparent `FallbackDatabase`.        |
 | `src/storage/db/indexedDb/`     | IndexedDB engine (v1 stores, `by_score` index, atomic transactions).    |
 | `src/storage/db/localStorage/`  | `localStorage` engine (versioned JSON envelopes, staged rollback).      |

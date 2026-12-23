@@ -89,9 +89,10 @@ const STORAGE_SELF_TEST_PATTERN = {
 };
 
 const STORAGE_SUBMODULE_DEEP_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/storage/)(?:db|gameState|leaderboard)/',
-  message:
-    'Import storage submodules through their db/gameState/leaderboard barrel.',
+  regex:
+    '^(?:\\.{1,2}/|src/storage/)' +
+    '(?:db|gameState|leaderboard|commands|queries)/',
+  message: 'Import storage submodules through their folder barrel.',
 };
 
 const DB_ENGINE_DEEP_PATTERN = {
@@ -615,10 +616,9 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:gameState|leaderboard|gameStorage|index)' +
+                '(?:gameState|leaderboard|commands|queries|gameStorage|index)' +
                 '(?:\\.[cm]?[jt]s)?(?:/|$)',
-              message:
-                'src/storage/db cannot import repositories or gameStorage.',
+              message: 'src/storage/db cannot import upper storage layers.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -641,10 +641,9 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:gameState|leaderboard|gameStorage|index)' +
+                '(?:gameState|leaderboard|commands|queries|gameStorage|index)' +
                 '(?:\\.[cm]?[jt]s)?(?:/|$)',
-              message:
-                'src/storage/db cannot import repositories or gameStorage.',
+              message: 'src/storage/db cannot import upper storage layers.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -668,10 +667,9 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:leaderboard|gameStorage|index)' +
+                '(?:leaderboard|commands|queries|gameStorage|index)' +
                 '(?:\\.[cm]?[jt]s)?(?:/|$)',
-              message:
-                'src/storage/gameState cannot import leaderboard or facade.',
+              message: 'src/storage/gameState cannot import upper layers.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -695,10 +693,60 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:gameState|gameStorage|index)' +
+                '(?:gameState|commands|queries|gameStorage|index)' +
                 '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/storage/leaderboard cannot import upper layers.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/commands/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:queries|gameStorage|index)(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'CQRS commands cannot import queries or gameStorage.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/queries/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:commands|db|gameStorage|index)(?:\\.[cm]?[jt]s)?(?:/|$)',
               message:
-                'src/storage/leaderboard cannot import gameState or facade.',
+                'CQRS queries are read-only and cannot import commands or db.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -717,6 +765,8 @@ export default defineConfig([
       'src/storage/db/**/*.ts',
       'src/storage/gameState/**/*.ts',
       'src/storage/leaderboard/**/*.ts',
+      'src/storage/commands/**/*.ts',
+      'src/storage/queries/**/*.ts',
       'src/storage/testing/**/*.ts',
     ],
     rules: {
@@ -729,6 +779,8 @@ export default defineConfig([
       'src/storage/db/**/*.test.ts',
       'src/storage/gameState/**/*.test.ts',
       'src/storage/leaderboard/**/*.test.ts',
+      'src/storage/commands/**/*.test.ts',
+      'src/storage/queries/**/*.test.ts',
     ],
     rules: {
       'no-restricted-imports': ['error', { patterns: STORAGE_TEST_PATTERNS }],
@@ -741,6 +793,8 @@ export default defineConfig([
       'src/storage/db/**/*.test.ts',
       'src/storage/gameState/**/*.test.ts',
       'src/storage/leaderboard/**/*.test.ts',
+      'src/storage/commands/**/*.test.ts',
+      'src/storage/queries/**/*.test.ts',
     ],
     rules: {
       'no-restricted-imports': ['error', { patterns: STORAGE_TEST_PATTERNS }],

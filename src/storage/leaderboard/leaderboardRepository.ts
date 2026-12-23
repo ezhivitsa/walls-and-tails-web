@@ -13,7 +13,7 @@ import {
   ObjectStoreName,
 } from '../db';
 import { assertNonNegativeSafeScore } from '../guards';
-import type { ArchiveRunResult, LeaderboardEntry } from '../types';
+import type { LeaderboardEntry } from '../types';
 import {
   insertLeaderboardScore,
   toLeaderboardRecords,
@@ -32,11 +32,11 @@ export interface LeaderboardRepository {
   /** Replaces stored leaderboard entries with validated Top-10 records. */
   replaceAll(entries: readonly LeaderboardEntry[]): Promise<void>;
   /**
-   * Submits a non-negative safe-integer score (skips score 0 without writes or
-   * timestamp calls, skips writes below Top-10 cutoff). Throws RangeError on
-   * negative, non-integer, or unsafe scores.
+   * Submits a non-negative safe-integer score (skips score 0 with zero DB
+   * transactions or timestamp calls, skips writes below Top-10 cutoff).
+   * Throws RangeError on negative, non-integer, or unsafe scores.
    */
-  recordScore(score: number): Promise<ArchiveRunResult>;
+  recordScore(score: number): Promise<void>;
   /** Loads validated Top-10 entries inside an existing transaction. */
   findTopInTransaction(
     tx: DatabaseTransaction,
@@ -50,7 +50,7 @@ export interface LeaderboardRepository {
   recordScoreInTransaction(
     tx: DatabaseTransaction,
     score: number,
-  ): Promise<ArchiveRunResult>;
+  ): Promise<void>;
 }
 
 /** `Database`-backed implementation of `LeaderboardRepository`. */
@@ -89,30 +89,20 @@ export class DatabaseLeaderboardRepository implements LeaderboardRepository {
   async recordScoreInTransaction(
     tx: DatabaseTransaction,
     score: number,
-  ): Promise<ArchiveRunResult> {
+  ): Promise<void> {
     assertNonNegativeSafeScore(score);
-    const current = await this.findTopInTransaction(tx);
     if (score === 0) {
-      return {
-        archivedScore: null,
-        enteredLeaderboard: false,
-        leaderboard: current,
-      };
+      return;
     }
+    const current = await this.findTopInTransaction(tx);
     const updated = insertLeaderboardScore(
       current,
       score,
       currentIsoUtcTimestamp(),
     );
-    const enteredLeaderboard = updated !== current;
-    if (enteredLeaderboard) {
+    if (updated !== current) {
       await this.replaceAllInTransaction(tx, updated);
     }
-    return {
-      archivedScore: score,
-      enteredLeaderboard,
-      leaderboard: updated,
-    };
   }
 
   /** Loads up to 10 validated leaderboard entries in a read-only tx. */
@@ -138,18 +128,13 @@ export class DatabaseLeaderboardRepository implements LeaderboardRepository {
     );
   }
 
-  /** Submits a score (opens a read-only tx when 0, read-write when > 0). */
-  async recordScore(score: number): Promise<ArchiveRunResult> {
+  /** Submits a score (no-op with zero transactions when score === 0). */
+  async recordScore(score: number): Promise<void> {
     assertNonNegativeSafeScore(score);
     if (score === 0) {
-      const leaderboard = await this.findTop();
-      return {
-        archivedScore: null,
-        enteredLeaderboard: false,
-        leaderboard,
-      };
+      return;
     }
-    return this.db.transaction(
+    await this.db.transaction(
       {
         stores: [ObjectStoreName.LEADERBOARD],
         mode: DbTransactionMode.READ_WRITE,

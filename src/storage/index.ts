@@ -1,12 +1,26 @@
 /**
- * Public entry point for the Walls and Tails persistence layer
+ * Public entry point for the Walls and Tails CQRS persistence layer
  * (`src/storage/`).
  *
- * External layers (UI, app orchestrator, E2E) access persistence through
- * `createGameStorage(options)` or directly via `GameStateRepository` /
- * `LeaderboardRepository` over the unified `Database` interface
- * (`IndexedDB -> localStorage -> Memory`).
+ * External layers (UI, app orchestrator, E2E) create a `GameStorage` via
+ * `createGameStorage(options)` and dispatch write commands via `commandBus` or
+ * execute read queries via `queryBus`. Underneath, Repositories operate over
+ * one unified `Database` interface (`IndexedDB -> localStorage -> Memory`).
  */
+export {
+  type AbandonSavedGameCommand,
+  type ClearSavedGameCommand,
+  type CommandBus,
+  type CommandHandler,
+  CommandType,
+  createStorageCommandBus,
+  type RecordGameOverCommand,
+  type RecordScoreCommand,
+  type SaveGameStateCommand,
+  type StartNewRunCommand,
+  type StorageCommand,
+  StorageCommandBus,
+} from './commands';
 export {
   createDatabase,
   FallbackDatabase,
@@ -19,14 +33,26 @@ export {
   DatabaseGameStateRepository,
   type GameStateRepository,
 } from './gameState';
-export { createGameStorage } from './gameStorage';
+export { createGameStorage, type GameStorage } from './gameStorage';
 export {
   createLeaderboardRepository,
   DatabaseLeaderboardRepository,
   type LeaderboardRepository,
 } from './leaderboard';
 export {
-  type ArchiveRunResult,
+  createStorageQueryBus,
+  type GetLeaderboardQuery,
+  type GetSavedGameQuery,
+  type HasSavedGameQuery,
+  type QueryBus,
+  type QueryHandler,
+  type QueryResult,
+  type QueryResultMap,
+  QueryType,
+  type StorageQuery,
+  StorageQueryBus,
+} from './queries';
+export {
   type CreateDatabaseOptions,
   type Database,
   type DatabaseStore,
@@ -36,7 +62,6 @@ export {
   DEFAULT_STORAGE_DB_NAME,
   GAME_STATE_RECORD_VERSION,
   GameStateRecordKey,
-  type GameStorage,
   type GameStorageOptions,
   type KeyValueStorage,
   type LeaderboardEntry,
