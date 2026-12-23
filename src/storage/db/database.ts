@@ -110,6 +110,15 @@ interface TransactionSettlement<T> {
   readonly fail: (error: unknown) => void;
 }
 
+/** Extracts tx.error or constructs a fallback DOMException. */
+function transactionError(
+  tx: IDBTransaction,
+  message: string,
+  name: string,
+): DOMException {
+  return tx.error ?? new DOMException(message, name);
+}
+
 /** Wires oncomplete, onabort, and onerror callbacks for a transaction Promise. */
 function attachTransactionLifecycle<T>(
   tx: IDBTransaction,
@@ -127,13 +136,11 @@ function attachTransactionLifecycle<T>(
       resolve(resultValue);
     }
   };
-
   const fail = (error: unknown): void => {
-    if (settled) {
-      return;
+    if (!settled) {
+      settled = true;
+      reject(error);
     }
-    settled = true;
-    reject(error);
   };
 
   tx.oncomplete = () => {
@@ -141,10 +148,10 @@ function attachTransactionLifecycle<T>(
     maybeResolve();
   };
   tx.onabort = () => {
-    fail(tx.error ?? new DOMException('Transaction aborted', 'AbortError'));
+    fail(transactionError(tx, 'Transaction aborted', 'AbortError'));
   };
   tx.onerror = () => {
-    fail(tx.error ?? new DOMException('Transaction failed', 'UnknownError'));
+    fail(transactionError(tx, 'Transaction failed', 'UnknownError'));
   };
 
   return {

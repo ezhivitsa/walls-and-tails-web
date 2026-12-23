@@ -33,15 +33,14 @@ import { MAX_LEADERBOARD_ENTRIES } from './types';
 
 let dateNowSpy: ReturnType<typeof spyOn> | null = null;
 
-/** Stubs Date.now() to return deterministic timestamps in sequence. */
-function mockClockSequence(timestamps: readonly string[]): () => number {
-  let index = 0;
-  dateNowSpy = spyOn(Date, 'now').mockImplementation(() => {
-    const iso = timestamps[Math.min(index, timestamps.length - 1)]!;
-    index += 1;
-    return Date.parse(iso);
-  });
-  return () => index;
+/** Pins Date.now() to a constant ISO UTC instant so IDB events cannot drift it. */
+function setMockClock(isoTimestamp: string): void {
+  const epochMs = Date.parse(isoTimestamp);
+  if (dateNowSpy === null) {
+    dateNowSpy = spyOn(Date, 'now').mockReturnValue(epochMs);
+  } else {
+    dateNowSpy.mockReturnValue(epochMs);
+  }
 }
 
 afterEach(() => {
@@ -138,18 +137,23 @@ describe('GameStorage save and resume lifecycle', () => {
 });
 
 describe('GameStorage leaderboard and recordScore', () => {
-  it('skips score 0 without calling Date.now() or write tx', async () => {
+  it('skips score 0 without write tx or calling Date.now', async () => {
     const handle = createFaultyIndexedDb();
-    const getCalls = mockClockSequence(SAMPLE_TIMESTAMPS);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       const board = await storage.recordScore(/* score= */ 0);
       expect(board).toEqual([]);
-      expect(getCalls()).toBe(0);
       expect(handle.getWriteTransactionCount()).toBe(0);
     } finally {
       storage.close();
     }
+
+    // Memory-only storage isolates Date.now() from fake-indexeddb Event timestamps.
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    const memoryStorage = createGameStorage({ indexedDb: null });
+    await memoryStorage.recordScore(/* score= */ 0);
+    expect(dateNowSpy).toHaveBeenCalledTimes(0);
+    memoryStorage.close();
   });
 
   it('sorts scores descending, keeps ties, and caps at Top 10', async () => {
@@ -157,11 +161,11 @@ describe('GameStorage leaderboard and recordScore', () => {
     const timestamps = Array.from({ length: 12 }, (_, idx) =>
       isoUtcAtMinute(idx),
     );
-    mockClockSequence(timestamps);
     const storage = createGameStorage({ indexedDb });
     try {
       const scores = [5, 10, 2, 10, 8, 12, 3, 7, 15, 1, 9, 4];
-      for (const score of scores) {
+      for (const [idx, score] of scores.entries()) {
+        setMockClock(timestamps[idx]!);
         await storage.recordScore(score);
       }
 
@@ -180,23 +184,22 @@ describe('GameStorage leaderboard and recordScore', () => {
 
   it('skips DB write when score does not beat Top-10 cutoff', async () => {
     const handle = createFaultyIndexedDb();
-    const timestamps = Array.from({ length: 12 }, (_, idx) =>
-      isoUtcAtMinute(idx),
-    );
-    mockClockSequence(timestamps);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       for (let idx = 1; idx <= MAX_LEADERBOARD_ENTRIES; idx += 1) {
+        setMockClock(isoUtcAtMinute(idx));
         await storage.recordScore(idx * 10);
       }
       const beforeBoard = await storage.loadLeaderboard();
       // Enable quota fault on put/add: non-qualifying score must skip writes.
       handle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+      setMockClock(isoUtcAtMinute(/* minuteOffset= */ 20));
       const afterBoard = await storage.recordScore(/* score= */ 5);
       expect(afterBoard).toEqual(beforeBoard);
 
       // Verify storage did NOT fall back to memory (next IDB write persists).
       handle.setFaultMode(StorageFaultMode.NONE);
+      setMockClock(isoUtcAtMinute(/* minuteOffset= */ 21));
       await storage.recordScore(/* score= */ 999);
       const reloaded = createGameStorage({ indexedDb: handle.indexedDb });
       try {
@@ -231,7 +234,7 @@ describe('GameStorage leaderboard and recordScore', () => {
 describe('GameStorage atomic multi-store transitions', () => {
   it('recordGameOver clears saved run and logs positive score', async () => {
     const handle = createFaultyIndexedDb();
-    mockClockSequence(SAMPLE_TIMESTAMPS);
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       await storage.saveGameState(VALID_MIDGAME_STATE);
@@ -275,15 +278,13 @@ describe('GameStorage atomic multi-store transitions', () => {
   });
 
   it('recordGameOver sets enteredLeaderboard false below cutoff', async () => {
-    const timestamps = Array.from({ length: 12 }, (_, idx) =>
-      isoUtcAtMinute(idx),
-    );
-    mockClockSequence(timestamps);
     const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
     try {
       for (let idx = 1; idx <= MAX_LEADERBOARD_ENTRIES; idx += 1) {
+        setMockClock(isoUtcAtMinute(idx));
         await storage.recordScore(idx * 10);
       }
+      setMockClock(isoUtcAtMinute(/* minuteOffset= */ 20));
       const result = await storage.recordGameOver({
         ...VALID_GAME_OVER_STATE,
         score: 1,
@@ -312,7 +313,7 @@ describe('GameStorage atomic multi-store transitions', () => {
 
   it('abandonSavedGame archives unfinished run once', async () => {
     const handle = createFaultyIndexedDb();
-    mockClockSequence(SAMPLE_TIMESTAMPS);
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       await storage.saveGameState(VALID_MIDGAME_STATE);
@@ -346,7 +347,7 @@ describe('GameStorage atomic multi-store transitions', () => {
 
   it('startNewRun archives active run and avoids Try Again dupes', async () => {
     const handle = createFaultyIndexedDb();
-    mockClockSequence(SAMPLE_TIMESTAMPS);
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       await storage.saveGameState(VALID_MIDGAME_STATE);
@@ -395,19 +396,21 @@ describe('GameStorage atomic multi-store transitions', () => {
 describe('GameStorage FIFO serialization and failure resilience', () => {
   it('serializes concurrent ops FIFO and survives a rejection', async () => {
     const indexedDb = createTestIndexedDb();
-    mockClockSequence(SAMPLE_TIMESTAMPS);
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb });
     try {
       const stateA = { ...VALID_MIDGAME_STATE, score: 4 };
       const stateB = { ...VALID_MIDGAME_STATE, score: 9 };
 
       const p1 = storage.saveGameState(stateA);
-      const p2 = storage.recordScore(/* score= */ -1);
+      const p2Check = expect(
+        storage.recordScore(/* score= */ -1),
+      ).rejects.toThrow(RangeError);
       const p3 = storage.saveGameState(stateB);
       const p4 = storage.startNewRun(VALID_ZERO_SCORE_STATE);
 
       await p1;
-      await expect(p2).rejects.toThrow(RangeError);
+      await p2Check;
       await p3;
       const result = await p4;
 
@@ -422,7 +425,7 @@ describe('GameStorage FIFO serialization and failure resilience', () => {
     const indexedDb = createTestIndexedDb();
     await seedRawGameStateRecord(indexedDb, { version: 999, broken: true });
     await seedRawLeaderboardRecords(indexedDb, [{ score: -1, endedAt: 'bad' }]);
-    mockClockSequence(SAMPLE_TIMESTAMPS);
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
 
     const storage = createGameStorage({ indexedDb });
     try {
@@ -440,7 +443,7 @@ describe('GameStorage FIFO serialization and failure resilience', () => {
   });
 
   it('falls back to memory DAOs on IDB open failure or block', async () => {
-    mockClockSequence(SAMPLE_TIMESTAMPS);
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
     for (const faultMode of [
       StorageFaultMode.FAIL_OPEN_SYNC,
       StorageFaultMode.FAIL_OPEN_ASYNC,
@@ -460,7 +463,7 @@ describe('GameStorage FIFO serialization and failure resilience', () => {
 
   it('keeps memory state on quota error and clears stale IDB run', async () => {
     const handle = createFaultyIndexedDb();
-    mockClockSequence(SAMPLE_TIMESTAMPS);
+    setMockClock(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
 
     await storage.saveGameState({ ...VALID_MIDGAME_STATE, score: 3 });
