@@ -89,7 +89,7 @@ visible from either side.
 | `src/input/inputController.ts`   | DOM listener lifecycle (`attach`/`detach`) and screen-state gating.     |
 | `src/input/swipe/`               | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
 | `src/input/keyboard/`            | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
-| `src/storage/index.ts`           | Public CQRS `createGameStorage`, buses, repositories, and types.        |
+| `src/storage/index.ts`           | Public CQRS `createGameStorage`, databases, repositories, and types.    |
 | `src/storage/types.ts`           | Shared persistence types, enums, and `LeaderboardEntry`.                |
 | `src/storage/guards.ts`          | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
 | `src/storage/gameStorage.ts`     | Composition root wiring `Database`, repositories, and CQRS buses.       |

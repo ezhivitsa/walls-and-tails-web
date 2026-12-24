@@ -1294,13 +1294,17 @@ export default defineConfig([
       'src/ui/utils/**/*.test.{ts,tsx}',
       'src/ui/state/**/*.test.{ts,tsx}',
       'src/ui/testing/recordingCallbacks.{ts,tsx}',
+      'src/ui/testing/testData.{ts,tsx}',
     ],
     rules: {
       'no-restricted-imports': ['error', { patterns: UI_TEST_PATTERNS }],
     },
   },
   {
-    files: ['src/ui/testing/recordingCallbacks.{ts,tsx}'],
+    files: [
+      'src/ui/testing/recordingCallbacks.{ts,tsx}',
+      'src/ui/testing/testData.{ts,tsx}',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -1309,6 +1313,19 @@ export default defineConfig([
             ...UI_TEST_PATTERNS,
             REACT_FORBIDDEN_PATTERN,
             UI_DOM_IDS_FORBIDDEN_PATTERN,
+            UI_PARENT_BARREL_PATTERN,
+            UI_REACT_HARNESS_FORBIDDEN_PATTERN,
+            {
+              regex:
+                '^(?:(?:\\./)*\\.\\./|src/ui/)' +
+                '(?:components|state|gameUi|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message:
+                'Pure UI test helpers cannot import UI components or state.',
+            },
+            {
+              regex: '^\\./testUtils(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: UI_REACT_HARNESS_FORBIDDEN_PATTERN.message,
+            },
           ],
         },
       ],

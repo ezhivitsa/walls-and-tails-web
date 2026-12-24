@@ -158,8 +158,9 @@ describe('SketchPen', () => {
 
       expect(moveToSpy).toHaveBeenCalledWith(10, 22);
       expect(lineToSpy).toHaveBeenCalledTimes(3);
-      expect(lineToSpy).toHaveBeenCalledWith(10, 22);
-      expect(lineToSpy).toHaveBeenCalledWith(10, 18);
+      expect(lineToSpy).toHaveBeenNthCalledWith(1, 10, 22);
+      expect(lineToSpy).toHaveBeenNthCalledWith(2, 10, 18);
+      expect(lineToSpy).toHaveBeenNthCalledWith(3, 10, 18);
       expect(closePathSpy).toHaveBeenCalledTimes(1);
       expect(mockCtx.getFillCalls()).toBe(1);
     });
