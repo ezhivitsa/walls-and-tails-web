@@ -183,7 +183,9 @@ describe('createBoardCanvas', () => {
     board.render(OPENING_BOARD_STATE);
     expect(mockCtx.getClearRectCalls()).toBe(clearsAfterDestroy);
   });
+});
 
+describe('CanvasViewport', () => {
   it('skips re-registering listeners on repeat attach while re-running update', () => {
     activeFakes = installBrowserFakes();
     const mockCtx = createMockCanvasContext();

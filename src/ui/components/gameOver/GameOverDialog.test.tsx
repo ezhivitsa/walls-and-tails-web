@@ -154,7 +154,7 @@ describe('GameOverDialog', () => {
       ui.setBusy(true);
       menuBtn.blur();
     });
-    expect(document.activeElement).not.toBe(tryAgainBtn);
+    expect(document.activeElement).not.toBe(menuBtn);
     act(() => {
       ui.setBusy(false);
     });
@@ -165,6 +165,7 @@ describe('GameOverDialog', () => {
       ui.gameOver.setVisible(false);
       tryAgainBtn.blur();
     });
+    expect(document.activeElement).not.toBe(tryAgainBtn);
     act(() => {
       ui.gameOver.setVisible(true);
     });
