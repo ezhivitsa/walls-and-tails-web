@@ -13,7 +13,6 @@ export {
   type CommandBus,
   type CommandHandler,
   CommandType,
-  createStorageCommandBus,
   type RecordGameOverCommand,
   type RecordScoreCommand,
   type SaveGameStateCommand,
@@ -35,7 +34,6 @@ export {
   type LeaderboardRepository,
 } from './leaderboard';
 export {
-  createStorageQueryBus,
   type GetLeaderboardQuery,
   type GetSavedGameQuery,
   type GetSavedRunQuery,
@@ -53,17 +51,8 @@ export {
   type DatabaseStore,
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
-  DbTransactionMode,
-  DEFAULT_STORAGE_DB_NAME,
-  GAME_STATE_RECORD_VERSION,
-  GameStateRecordKey,
   type GameStorageOptions,
   type KeyValueStorage,
   type LeaderboardEntry,
-  LeaderboardIndex,
-  LOCAL_STORAGE_ENVELOPE_VERSION,
-  LocalStorageKey,
   MAX_LEADERBOARD_ENTRIES,
-  ObjectStoreName,
-  STORAGE_DB_VERSION,
 } from './types';

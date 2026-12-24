@@ -139,6 +139,7 @@ bun run lint:css               # Run Stylelint
 bun run format                 # Format files with Prettier
 bun run format:check           # Check Prettier formatting
 bun run build                  # Typecheck + production Vite bundle
+bun run build:bundle           # Production Vite bundle without typechecking
 bun run verify:prod-bundle     # Verify E2E hooks are stripped from dist/
 bun run preview                # Preview production build locally
 bun run test:screenshots       # Run Playwright screenshot & E2E tests

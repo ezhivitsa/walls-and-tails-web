@@ -31,6 +31,7 @@ import {
 } from './testing/testUtils';
 
 let dateNowSpy: ReturnType<typeof spyOn> | null = null;
+let mathRandomSpy: ReturnType<typeof spyOn> | null = null;
 const originalCryptoDescriptor = Object.getOwnPropertyDescriptor(
   globalThis,
   'crypto',
@@ -39,6 +40,8 @@ const originalCryptoDescriptor = Object.getOwnPropertyDescriptor(
 afterEach(() => {
   dateNowSpy?.mockRestore();
   dateNowSpy = null;
+  mathRandomSpy?.mockRestore();
+  mathRandomSpy = null;
   if (originalCryptoDescriptor) {
     Object.defineProperty(globalThis, 'crypto', originalCryptoDescriptor);
   } else {
@@ -375,6 +378,13 @@ describe('createGameApp', () => {
 
     expect(getInput().getResetCount()).toBe(1);
 
+    // Ordinary moves inside PLAYING must not reset the input controller.
+    getInput().triggerMove(Direction.UP);
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getActiveState()?.steps).toHaveLength(4);
+    expect(getInput().getResetCount()).toBe(1);
+
     getInput().triggerBack();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
@@ -455,29 +465,43 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('generates distinct fallback run IDs when crypto.randomUUID is unavailable', async () => {
-    Object.defineProperty(globalThis, 'crypto', {
-      configurable: true,
-      value: undefined,
-    });
-    const db = new MemoryDatabase();
-    const { app, storage, getUi } = mountTestApp(db);
-    await app.init();
+  const fallbackCryptoCases: readonly {
+    readonly label: string;
+    readonly value: unknown;
+  }[] = [
+    { label: 'crypto is undefined', value: undefined },
+    { label: 'crypto lacks randomUUID', value: {} },
+  ];
 
-    getUi().callbacks.onNewGame();
-    await flushAsyncWork();
-    const firstRun = await storage.queryBus.execute({
-      type: QueryType.GET_SAVED_RUN,
-    });
-    expect(firstRun?.runId).toMatch(/^run-\d+-\d+-[a-z0-9]+$/);
+  for (const cryptoCase of fallbackCryptoCases) {
+    it(`generates distinct counter-backed fallback run IDs when ${cryptoCase.label}`, async () => {
+      dateNowSpy = spyOn(Date, 'now').mockReturnValue(
+        Date.parse(APP_SAMPLE_TIMESTAMP),
+      );
+      mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0.5);
+      Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: cryptoCase.value,
+      });
+      const db = new MemoryDatabase();
+      const { app, storage, getUi } = mountTestApp(db);
+      await app.init();
 
-    getUi().callbacks.onReloadGame();
-    await flushAsyncWork();
-    const secondRun = await storage.queryBus.execute({
-      type: QueryType.GET_SAVED_RUN,
+      getUi().callbacks.onNewGame();
+      await flushAsyncWork();
+      const firstRun = await storage.queryBus.execute({
+        type: QueryType.GET_SAVED_RUN,
+      });
+      expect(firstRun?.runId).toMatch(/^run-\d+-\d+-[a-z0-9]+$/);
+
+      getUi().callbacks.onReloadGame();
+      await flushAsyncWork();
+      const secondRun = await storage.queryBus.execute({
+        type: QueryType.GET_SAVED_RUN,
+      });
+      expect(secondRun?.runId).toMatch(/^run-\d+-\d+-[a-z0-9]+$/);
+      expect(secondRun?.runId).not.toBe(firstRun?.runId);
+      app.destroy();
     });
-    expect(secondRun?.runId).toMatch(/^run-\d+-\d+-[a-z0-9]+$/);
-    expect(secondRun?.runId).not.toBe(firstRun?.runId);
-    app.destroy();
-  });
+  }
 });

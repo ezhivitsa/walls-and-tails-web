@@ -2,27 +2,25 @@
  * Unit tests for `RecordScoreHandler`
  * (`src/storage/commands/handlers/recordScoreHandler.ts`).
  */
-import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 
 import { MemoryDatabase } from 'src/storage/db';
 import { createLeaderboardRepository } from 'src/storage/leaderboard';
 import { SAMPLE_TIMESTAMPS } from 'src/storage/testing/testData';
+import { createClockPinner } from 'src/storage/testing/testUtils';
 
 import { CommandType } from '../types';
 import { RecordScoreHandler } from './recordScoreHandler';
 
-let dateNowSpy: ReturnType<typeof spyOn> | null = null;
+const clock = createClockPinner();
 
 afterEach(() => {
-  dateNowSpy?.mockRestore();
-  dateNowSpy = null;
+  clock.restore();
 });
 
 describe('RecordScoreHandler', () => {
   it('records positive scores and skips score 0', async () => {
-    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
-      Date.parse(SAMPLE_TIMESTAMPS[0]!),
-    );
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const repo = createLeaderboardRepository(new MemoryDatabase());
     const handler = new RecordScoreHandler(repo);
 

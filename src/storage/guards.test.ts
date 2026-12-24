@@ -14,13 +14,17 @@ import {
 import { NON_RECORD_VALUES } from './testing/testData';
 
 describe('isRecord', () => {
-  it('accepts plain objects and rejects primitives, null, and arrays', () => {
+  it('accepts plain objects', () => {
     expect(isRecord({})).toBe(true);
     expect(isRecord({ score: 5 })).toBe(true);
-    for (const value of NON_RECORD_VALUES) {
-      expect(isRecord(value)).toBe(false);
-    }
   });
+
+  for (const value of NON_RECORD_VALUES) {
+    const label = JSON.stringify(value) ?? String(value);
+    it(`rejects non-record value ${label}`, () => {
+      expect(isRecord(value)).toBe(false);
+    });
+  }
 });
 
 describe('isSafeIntegerAtLeast', () => {
@@ -67,32 +71,43 @@ describe('assertNonNegativeSafeScore', () => {
     ).not.toThrow();
   });
 
-  it('throws RangeError on negative, fractional, NaN, or unsafe scores', () => {
-    for (const invalid of [
-      -1,
-      1.5,
-      Number.NaN,
-      Number.POSITIVE_INFINITY,
-      Number.MAX_SAFE_INTEGER + 1,
-    ]) {
+  for (const invalid of [
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
+    it(`throws RangeError for invalid score ${invalid}`, () => {
       expect(() => assertNonNegativeSafeScore(invalid)).toThrow(RangeError);
-    }
-  });
+    });
+  }
 });
 
 describe('isIsoUtcTimestamp', () => {
-  it('accepts strict ISO-8601 UTC timestamps with/without ms', () => {
+  it('accepts strict ISO-8601 UTC timestamps including leap days and ms', () => {
     expect(isIsoUtcTimestamp('2026-12-22T10:00:00.000Z')).toBe(true);
     expect(isIsoUtcTimestamp('2026-12-22T10:00:00Z')).toBe(true);
     expect(isIsoUtcTimestamp('2026-12-22T10:00:00.5Z')).toBe(true);
+    expect(isIsoUtcTimestamp('2024-02-29T00:00:00Z')).toBe(true);
   });
 
-  it('rejects offsets, locale dates, rollovers, and non-strings', () => {
-    expect(isIsoUtcTimestamp('2026-12-22T10:00:00+02:00')).toBe(false);
-    expect(isIsoUtcTimestamp('12/22/2026')).toBe(false);
-    expect(isIsoUtcTimestamp('2026-02-31T10:00:00.000Z')).toBe(false);
-    expect(isIsoUtcTimestamp('2026-13-01T10:00:00.000Z')).toBe(false);
-    expect(isIsoUtcTimestamp(123456789)).toBe(false);
-    expect(isIsoUtcTimestamp(null)).toBe(false);
-  });
+  const invalidTimestamps: readonly unknown[] = [
+    '2026-12-22T10:00:00+02:00',
+    '12/22/2026',
+    '2026-02-31T10:00:00.000Z',
+    '2025-02-29T00:00:00Z',
+    '2026-13-01T10:00:00.000Z',
+    '2026-12-22T10:00:00.1234Z',
+    '2026-12-22T10:00:00z',
+    '2026-12-22t10:00:00Z',
+    123456789,
+    null,
+  ];
+
+  for (const invalid of invalidTimestamps) {
+    it(`rejects invalid timestamp ${JSON.stringify(invalid)}`, () => {
+      expect(isIsoUtcTimestamp(invalid)).toBe(false);
+    });
+  }
 });

@@ -7,7 +7,7 @@
 /** Deterministic pseudo-random float generator returning values in [0, 1). */
 export type RandomFn = () => number;
 
-/** Inclusive `[min, max]` numeric interval used for ink recipe sampling. */
+/** Lower and upper bounds (`[min, max)`) used for ink recipe sampling. */
 export type NumericRange = readonly [min: number, max: number];
 
 /** 2D point in logical CSS canvas pixels. */
@@ -156,7 +156,7 @@ export function createSeededRandom(seed: number): RandomFn {
   };
 }
 
-/** Samples a uniformly distributed number within [min, max]. */
+/** Samples a uniformly distributed number within `[min, max)`. */
 export function randomInRange(rand: RandomFn, range: NumericRange): number {
   const [min, max] = range;
   return min + rand() * (max - min);

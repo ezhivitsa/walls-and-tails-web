@@ -1,8 +1,8 @@
 /**
  * Public entry point for the React UI layer (`src/ui/`).
  *
- * Exposes the mount host (`mountReactGameUi`), UI view contracts, and pure
- * formatting/continue helpers while keeping React components and Redux store
+ * Exposes `mountReactGameUi`, UI view contracts, the Continue predicate, and
+ * leaderboard placeholders while keeping React components and Redux store
  * internals private to `src/ui/`.
  */
 export { mountReactGameUi } from './gameUi';

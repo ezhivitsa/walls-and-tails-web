@@ -67,20 +67,19 @@ function applySchemaUpgrade(db: IDBDatabase): void {
   }
 }
 
-/** Extracts request.error or constructs a fallback open/blocked error. */
-function openFailError(
-  request: IDBOpenDBRequest,
-  blocked: boolean,
-): DOMException {
-  if (blocked) {
-    return new DOMException(
-      'IndexedDB upgrade blocked',
-      DomExceptionName.ABORT_ERROR,
-    );
-  }
+/** Extracts request.error or constructs a fallback open DOMException. */
+function openRequestError(request: IDBOpenDBRequest): DOMException {
   return (
     request.error ??
     new DOMException('Failed to open IndexedDB', DomExceptionName.UNKNOWN_ERROR)
+  );
+}
+
+/** Constructs an AbortError when IndexedDB schema upgrade is blocked. */
+function openBlockedError(): DOMException {
+  return new DOMException(
+    'IndexedDB upgrade blocked',
+    DomExceptionName.ABORT_ERROR,
   );
 }
 
@@ -111,22 +110,27 @@ function openIdbConnection(
       resolve(db);
     };
     request.onerror = () => {
-      reject(openFailError(request, /* blocked= */ false));
+      reject(openRequestError(request));
     };
     request.onblocked = () => {
-      reject(openFailError(request, /* blocked= */ true));
+      reject(openBlockedError());
     };
   });
 }
 
-/** Extracts tx.error or constructs a fallback abort/failure DOMException. */
-function txFailError(tx: IDBTransaction, aborted: boolean): DOMException {
+/** Extracts tx.error or constructs a fallback abort DOMException. */
+function abortedTransactionError(tx: IDBTransaction): DOMException {
   return (
     tx.error ??
-    new DOMException(
-      aborted ? 'Transaction aborted' : 'Transaction failed',
-      aborted ? DomExceptionName.ABORT_ERROR : DomExceptionName.UNKNOWN_ERROR,
-    )
+    new DOMException('Transaction aborted', DomExceptionName.ABORT_ERROR)
+  );
+}
+
+/** Extracts tx.error or constructs a fallback failure DOMException. */
+function failedTransactionError(tx: IDBTransaction): DOMException {
+  return (
+    tx.error ??
+    new DOMException('Transaction failed', DomExceptionName.UNKNOWN_ERROR)
   );
 }
 
@@ -167,8 +171,8 @@ function attachTransactionLifecycle<T>(
     txCompleted = true;
     maybeResolve();
   };
-  tx.onabort = () => fail(txFailError(tx, /* aborted= */ true));
-  tx.onerror = () => fail(txFailError(tx, /* aborted= */ false));
+  tx.onabort = () => fail(abortedTransactionError(tx));
+  tx.onerror = () => fail(failedTransactionError(tx));
 
   return {
     markResult: (value) => {

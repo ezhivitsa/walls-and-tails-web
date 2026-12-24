@@ -31,8 +31,11 @@ export interface DatabaseCase {
 
 /** Controllable `Date.now()` spy handle for deterministic timestamp tests. */
 export interface ClockPinner {
+  /** Pins `Date.now()` to `isoTimestamp`, throwing RangeError if invalid. */
   pin(isoTimestamp: string): void;
+  /** Counts all `Date.now()` calls since the first pin or last restore. */
   getCallCount(): number;
+  /** Restores `Date.now()` and resets the accumulated call counter. */
   restore(): void;
 }
 
@@ -390,22 +393,29 @@ export function createDatabaseCases(): readonly DatabaseCase[] {
 /** Creates a controllable `Date.now()` spy handle for deterministic tests. */
 export function createClockPinner(): ClockPinner {
   let spy: ReturnType<typeof spyOn> | null = null;
+  let installedNow: (() => number) | null = null;
   let currentEpochMs = 0;
   let callCount = 0;
   return {
     pin(isoTimestamp) {
-      currentEpochMs = Date.parse(isoTimestamp);
-      if (spy === null) {
+      const epochMs = Date.parse(isoTimestamp);
+      if (!Number.isFinite(epochMs)) {
+        throw new RangeError(`Invalid ISO timestamp: ${isoTimestamp}`);
+      }
+      currentEpochMs = epochMs;
+      if (spy === null || Date.now !== installedNow) {
         spy = spyOn(Date, 'now').mockImplementation(() => {
           callCount += 1;
           return currentEpochMs;
         });
+        installedNow = Date.now;
       }
     },
     getCallCount: () => callCount,
     restore() {
       spy?.mockRestore();
       spy = null;
+      installedNow = null;
       callCount = 0;
     },
   };

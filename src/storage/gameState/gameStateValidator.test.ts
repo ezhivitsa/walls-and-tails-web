@@ -314,10 +314,10 @@ describe('validateGameStateRun', () => {
     });
   });
 
-  it('rejects empty or non-string runId values with null', () => {
-    const valid = toGameStateRecord(VALID_MIDGAME_STATE);
-    for (const badRunId of ['', null, 123, true, {}]) {
+  for (const badRunId of ['', null, 123, true, {}]) {
+    it(`rejects invalid runId ${JSON.stringify(badRunId)} with null`, () => {
+      const valid = toGameStateRecord(VALID_MIDGAME_STATE);
       expect(validateGameStateRun({ ...valid, runId: badRunId })).toBeNull();
-    }
-  });
+    });
+  }
 });

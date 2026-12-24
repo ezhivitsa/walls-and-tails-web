@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { createRecordingCallbacks } from '../testing/recordingCallbacks';
 import { UI_LEADERBOARD_ENTRIES } from '../testing/testData';
-import { createRecordingCallbacks } from '../testing/testUtils';
 import {
   selectBusy,
   selectCanContinue,

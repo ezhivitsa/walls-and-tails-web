@@ -41,9 +41,7 @@ export function cloneRecord<T>(value: T): T {
 }
 
 /** Deep-clones a store's keyed map and row list into a fresh mutable copy. */
-function cloneStoreData(
-  source: StoreSnapshot | MutableStoreData,
-): MutableStoreData {
+function cloneStoreData(source: StoreSnapshot): MutableStoreData {
   const keyed: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(source.keyed)) {
     keyed[key] = cloneRecord(value);

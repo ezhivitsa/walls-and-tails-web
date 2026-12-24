@@ -24,17 +24,17 @@ describe('SketchPen', () => {
       const saveSpy = spyOn(mockCtx.ctx, 'save');
       const restoreSpy = spyOn(mockCtx.ctx, 'restore');
       const transformSpy = spyOn(mockCtx.ctx, 'setTransform');
+      const clearRectSpy = spyOn(mockCtx.ctx, 'clearRect');
+      const draw = mock(() => undefined);
       const pen = new SketchPen(mockCtx.ctx);
-      let drew = false;
 
-      pen.withFrame({ dpr: 2, width: 400, height: 300 }, () => {
-        drew = true;
-      });
+      pen.withFrame({ dpr: 2, width: 400, height: 300 }, draw);
 
-      expect(drew).toBe(true);
+      expect(draw).toHaveBeenCalledTimes(1);
       expect(saveSpy).toHaveBeenCalledTimes(1);
       expect(transformSpy).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
-      expect(mockCtx.getClearRectCalls()).toBe(1);
+      expect(clearRectSpy).toHaveBeenCalledTimes(1);
+      expect(clearRectSpy).toHaveBeenCalledWith(0, 0, 400, 300);
       expect(restoreSpy).toHaveBeenCalledTimes(1);
     });
 
@@ -116,6 +116,7 @@ describe('SketchPen', () => {
     it('traces and fills a closed ribbon for multi-point strokes', () => {
       const mockCtx = createMockCanvasContext();
       const curveSpy = spyOn(mockCtx.ctx, 'quadraticCurveTo');
+      const closePathSpy = spyOn(mockCtx.ctx, 'closePath');
       const restoreSpy = spyOn(mockCtx.ctx, 'restore');
       const pen = new SketchPen(mockCtx.ctx);
 
@@ -132,8 +133,35 @@ describe('SketchPen', () => {
       );
 
       expect(curveSpy).toHaveBeenCalled();
+      expect(closePathSpy).toHaveBeenCalledTimes(1);
       expect(mockCtx.getFillCalls()).toBe(1);
       expect(restoreSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses a finite fallback normal for coincident vertices', () => {
+      const mockCtx = createMockCanvasContext();
+      const moveToSpy = spyOn(mockCtx.ctx, 'moveTo');
+      const lineToSpy = spyOn(mockCtx.ctx, 'lineTo');
+      const closePathSpy = spyOn(mockCtx.ctx, 'closePath');
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.drawStroke(
+        {
+          points: [
+            { x: 10, y: 20, width: 4 },
+            { x: 10, y: 20, width: 4 },
+          ],
+          alpha: 0.8,
+        },
+        TEST_INK_COLOR,
+      );
+
+      expect(moveToSpy).toHaveBeenCalledWith(10, 22);
+      expect(lineToSpy).toHaveBeenCalledTimes(3);
+      expect(lineToSpy).toHaveBeenCalledWith(10, 22);
+      expect(lineToSpy).toHaveBeenCalledWith(10, 18);
+      expect(closePathSpy).toHaveBeenCalledTimes(1);
+      expect(mockCtx.getFillCalls()).toBe(1);
     });
 
     it('restores canvas state even when ribbon fill throws', () => {
@@ -160,8 +188,8 @@ describe('SketchPen', () => {
     });
   });
 
-  describe('drawLine and drawCircle', () => {
-    it('renders every generated pass for lines and circles', () => {
+  describe('drawLine', () => {
+    it('renders primary, overtrace, and requested retrace passes', () => {
       const mockCtx = createMockCanvasContext();
       const pen = new SketchPen(mockCtx.ctx);
 
@@ -171,8 +199,16 @@ describe('SketchPen', () => {
         seed: 1,
         retraceCount: 1,
       });
+
       // Primary + overtrace + 1 retrace = 3 passes.
       expect(mockCtx.getFillCalls()).toBe(3);
+    });
+  });
+
+  describe('drawCircle', () => {
+    it('renders primary, overtrace, and requested retrace passes', () => {
+      const mockCtx = createMockCanvasContext();
+      const pen = new SketchPen(mockCtx.ctx);
 
       pen.drawCircle({ cx: 30, cy: 30, radius: 14 }, '#222', {
         baseWidth: 2,
@@ -180,8 +216,9 @@ describe('SketchPen', () => {
         seed: 2,
         retraceCount: 2,
       });
-      // Adds primary + overtrace + 2 retraces = 4 passes (total 7).
-      expect(mockCtx.getFillCalls()).toBe(7);
+
+      // Primary + overtrace + 2 retraces = 4 passes.
+      expect(mockCtx.getFillCalls()).toBe(4);
     });
   });
 
@@ -198,18 +235,24 @@ describe('SketchPen', () => {
       });
     }
 
-    it('draws a filled circle for a positive radius and restores on throw', () => {
+    it('draws a filled circle for a positive radius', () => {
       const mockCtx = createMockCanvasContext();
       const pen = new SketchPen(mockCtx.ctx);
 
       pen.fillTintCircle({ cx: 40, cy: 40, radius: 18 }, TEST_TINT_COLOR);
+
       expect(mockCtx.getArcCalls()).toBe(1);
       expect(mockCtx.getFillCalls()).toBe(1);
+    });
 
+    it('restores canvas state even when tint fill throws', () => {
+      const mockCtx = createMockCanvasContext();
       const restoreSpy = spyOn(mockCtx.ctx, 'restore');
       spyOn(mockCtx.ctx, 'fill').mockImplementation(() => {
         throw new Error('tint failed');
       });
+      const pen = new SketchPen(mockCtx.ctx);
+
       expect(() =>
         pen.fillTintCircle({ cx: 40, cy: 40, radius: 18 }, TEST_TINT_COLOR),
       ).toThrow('tint failed');
@@ -218,9 +261,18 @@ describe('SketchPen', () => {
   });
 
   describe('drawCenteredText', () => {
-    it('configures centered font weight and restores state on throw', () => {
+    it('configures bold centered typography before calling fillText', () => {
       const mockCtx = createMockCanvasContext();
-      const fillTextSpy = spyOn(mockCtx.ctx, 'fillText');
+      let capturedFont = '';
+      let capturedAlign = '';
+      let capturedBaseline = '';
+      const fillTextSpy = spyOn(mockCtx.ctx, 'fillText').mockImplementation(
+        () => {
+          capturedFont = mockCtx.ctx.font;
+          capturedAlign = mockCtx.ctx.textAlign;
+          capturedBaseline = mockCtx.ctx.textBaseline;
+        },
+      );
       const pen = new SketchPen(mockCtx.ctx);
 
       pen.drawCenteredText({
@@ -232,15 +284,42 @@ describe('SketchPen', () => {
         bold: true,
       });
 
-      expect(mockCtx.ctx.font.startsWith('700 20px ')).toBe(true);
-      expect(mockCtx.ctx.textAlign).toBe('center');
-      expect(mockCtx.ctx.textBaseline).toBe('middle');
-      expect(fillTextSpy).toHaveBeenCalledWith('4', 50, 60 + 20 * 0.03);
+      expect(capturedFont.startsWith('700 20px ')).toBe(true);
+      expect(capturedAlign).toBe('center');
+      expect(capturedBaseline).toBe('middle');
+      expect(fillTextSpy).toHaveBeenCalledWith('4', 50, 60.6);
+    });
 
+    it('uses regular weight 500 when bold is omitted', () => {
+      const mockCtx = createMockCanvasContext();
+      let capturedFont = '';
+      const fillTextSpy = spyOn(mockCtx.ctx, 'fillText').mockImplementation(
+        () => {
+          capturedFont = mockCtx.ctx.font;
+        },
+      );
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.drawCenteredText({
+        text: '3',
+        x: 50,
+        y: 60,
+        fontSize: 20,
+        color: TEST_INK_COLOR,
+      });
+
+      expect(capturedFont.startsWith('500 20px ')).toBe(true);
+      expect(fillTextSpy).toHaveBeenCalledWith('3', 50, 60.6);
+    });
+
+    it('restores canvas state even when fillText throws', () => {
+      const mockCtx = createMockCanvasContext();
       const restoreSpy = spyOn(mockCtx.ctx, 'restore');
-      fillTextSpy.mockImplementation(() => {
+      spyOn(mockCtx.ctx, 'fillText').mockImplementation(() => {
         throw new Error('text failed');
       });
+      const pen = new SketchPen(mockCtx.ctx);
+
       expect(() =>
         pen.drawCenteredText({
           text: '3',

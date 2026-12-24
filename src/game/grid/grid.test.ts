@@ -93,9 +93,9 @@ describe('pickRandomIndex', () => {
     expect(pickRandomIndex(/* length= */ 5)).toBe(4);
   });
 
-  it('rejects non-positive or non-integer lengths with RangeError', () => {
-    for (const invalid of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+  for (const invalid of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    it(`rejects invalid length ${invalid} with RangeError`, () => {
       expect(() => pickRandomIndex(invalid)).toThrow(RangeError);
-    }
-  });
+    });
+  }
 });

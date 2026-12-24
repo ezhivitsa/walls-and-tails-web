@@ -2,7 +2,7 @@
  * Unit tests for `RecordGameOverHandler`
  * (`src/storage/commands/handlers/recordGameOverHandler.ts`).
  */
-import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 
 import { MemoryDatabase } from 'src/storage/db';
 import {
@@ -16,22 +16,20 @@ import {
   VALID_MIDGAME_STATE,
   VALID_ZERO_SCORE_STATE,
 } from 'src/storage/testing/testData';
+import { createClockPinner } from 'src/storage/testing/testUtils';
 
 import { CommandType } from '../types';
 import { RecordGameOverHandler } from './recordGameOverHandler';
 
-let dateNowSpy: ReturnType<typeof spyOn> | null = null;
+const clock = createClockPinner();
 
 afterEach(() => {
-  dateNowSpy?.mockRestore();
-  dateNowSpy = null;
+  clock.restore();
 });
 
 describe('RecordGameOverHandler', () => {
   it('atomically clears saved run and records GAME_OVER score', async () => {
-    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
-      Date.parse(SAMPLE_TIMESTAMPS[0]!),
-    );
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const db = new MemoryDatabase();
     const gameStateRepo = createGameStateRepository(db);
     const leaderboardRepo = createLeaderboardRepository(db);

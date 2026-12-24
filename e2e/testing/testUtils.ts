@@ -96,7 +96,7 @@ export async function readCanvasDataUrl(page: Page): Promise<string> {
 /** Polls until the canvas matches the stage dimensions and optional width. */
 async function waitForCanvasStageDimensions(
   page: Page,
-  expectedWidth: number | null,
+  expectedWidth?: number,
 ): Promise<void> {
   await expect
     .poll(async () =>
@@ -114,7 +114,7 @@ async function waitForCanvasStageDimensions(
           if (dims.some((size) => size <= 0)) {
             return false;
           }
-          const matchesWidth = targetWidth === null || w === targetWidth;
+          const matchesWidth = targetWidth === undefined || w === targetWidth;
           return (
             matchesWidth &&
             canvas.style.width === `${w}px` &&
@@ -142,7 +142,23 @@ export async function waitForCanvasSize(
 
 /** Waits until the canvas matches the current stage dimensions and paints. */
 export async function waitForCanvasStageMatch(page: Page): Promise<void> {
-  await waitForCanvasStageDimensions(page, /* expectedWidth= */ null);
+  await waitForCanvasStageDimensions(page);
+}
+
+/** Validates the raw `app:test:done` event detail returned from the browser. */
+function parseAppTestDoneDetail(raw: unknown): AppTestDoneDetail {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { ok: false, error: 'Missing detail' };
+  }
+  const ok: unknown = Reflect.get(raw, 'ok');
+  const error: unknown = Reflect.get(raw, 'error');
+  if (typeof ok !== 'boolean') {
+    return { ok: false, error: 'Invalid detail payload' };
+  }
+  return {
+    ok,
+    error: typeof error === 'string' ? error : undefined,
+  };
 }
 
 /** Dispatches a typed `app:test` seed event and throws if the seed fails. */
@@ -150,26 +166,25 @@ export async function dispatchAppTestEvent(
   page: Page,
   detail: AppTestDetail,
 ): Promise<void> {
-  const result = await page.evaluate(
-    async ({ eventName, doneEventName, payload }) => {
-      return new Promise<AppTestDoneDetail>((resolve) => {
+  const rawResult: unknown = await page.evaluate(
+    ({ eventName, doneEventName, payload }) =>
+      new Promise<unknown>((resolve) => {
         window.addEventListener(
           doneEventName,
           (event) => {
-            const custom = event as CustomEvent<AppTestDoneDetail>;
-            resolve(custom.detail ?? { ok: false, error: 'Missing detail' });
+            resolve(event instanceof CustomEvent ? event.detail : null);
           },
           { once: true },
         );
         window.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
-      });
-    },
+      }),
     {
       eventName: APP_TEST_EVENT,
       doneEventName: APP_TEST_DONE_EVENT,
       payload: detail,
     },
   );
+  const result = parseAppTestDoneDetail(rawResult);
   if (!result.ok) {
     throw new Error(`app:test failed: ${result.error ?? 'unknown error'}`);
   }
