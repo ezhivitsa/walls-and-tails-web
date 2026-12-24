@@ -1,6 +1,6 @@
 /*
- * BEM styles for the live Game HUD (`SCORE: <N>`, circular Reload & Menu
- * icon buttons) adapting between top bar and compact landscape side-rail.
+ * Scoped BEM styles for the live `GameHud` component (`SCORE: <N>`, circular
+ * Reload & Menu icon buttons) (`src/ui/hud/GameHud.tsx`).
  */
 
 .hud {

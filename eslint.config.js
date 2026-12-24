@@ -395,7 +395,14 @@ const IMPORT_SORT_GROUPS = [
 ];
 
 export default defineConfig([
-  globalIgnores(['dist', 'coverage', 'playwright-report', 'test-results']),
+  globalIgnores([
+    'dist',
+    'coverage',
+    'playwright-report',
+    'test-results',
+    '**/*.module.css.d.ts',
+    '**/*.module.d.css.ts',
+  ]),
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

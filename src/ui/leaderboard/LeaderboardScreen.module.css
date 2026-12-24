@@ -1,6 +1,7 @@
 /*
- * BEM styles for the Top-10 Leaderboard screen (10 fixed numbered rows on
- * notebook paper, switching to a 2x5 grid in compact landscape viewports).
+ * Scoped BEM styles for the Top-10 `LeaderboardScreen` component (10 fixed
+ * numbered rows switching to a 2x5 grid in compact landscape viewports)
+ * (`src/ui/leaderboard/LeaderboardScreen.tsx`).
  */
 
 .leaderboard {

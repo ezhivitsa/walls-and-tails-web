@@ -7,6 +7,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { HUD_ELEMENT_ID, HUD_SCORE_ELEMENT_ID } from 'src/domIds';
 
 import { GameHud } from './GameHud';
+import styles from './GameHud.module.css';
 
 describe('GameHud', () => {
   it('toggles visibility, hidden modifier, and inert state', () => {
@@ -22,7 +23,7 @@ describe('GameHud', () => {
 
     const header = container.querySelector(`#${HUD_ELEMENT_ID}`) as HTMLElement;
     expect(header.hidden).toBe(true);
-    expect(header.classList.contains('hud--hidden')).toBe(true);
+    expect(header.classList.contains(styles['hud--hidden'])).toBe(true);
     expect(header.inert).toBe(false);
 
     rerender(
@@ -36,7 +37,7 @@ describe('GameHud', () => {
     );
 
     expect(header.hidden).toBe(false);
-    expect(header.classList.contains('hud--hidden')).toBe(false);
+    expect(header.classList.contains(styles['hud--hidden'])).toBe(false);
     expect(header.inert).toBe(true);
   });
 

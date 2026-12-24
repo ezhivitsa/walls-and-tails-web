@@ -21,6 +21,7 @@ import {
 } from 'src/domIds';
 
 import { mountReactGameUi } from './gameUi';
+import styles from './GameUiShell.module.css';
 import { getRequiredElement } from './testing/testUtils';
 import type { GameUiCallbacks, MountedGameUiHost } from './types';
 
@@ -62,7 +63,7 @@ describe('mountReactGameUi and GameUiShell', () => {
       });
 
       const root = getRequiredElement(mountNode, GAME_ROOT_ELEMENT_ID);
-      expect(root.classList.contains('game--playing')).toBe(true);
+      expect(root.classList.contains(styles['game--playing'])).toBe(true);
       expect(
         getRequiredElement(mountNode, HUD_SCORE_ELEMENT_ID).textContent,
       ).toBe('14');

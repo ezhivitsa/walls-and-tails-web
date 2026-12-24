@@ -7,8 +7,11 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import {
   LEADERBOARD_BACK_BUTTON_ID,
+  LEADERBOARD_DATE_TEST_ID,
   LEADERBOARD_ELEMENT_ID,
   LEADERBOARD_LIST_ELEMENT_ID,
+  LEADERBOARD_RANK_TEST_ID,
+  LEADERBOARD_SCORE_TEST_ID,
 } from 'src/domIds';
 
 import {
@@ -21,6 +24,7 @@ import {
   UI_LEADERBOARD_ENTRIES,
 } from '../testing/testData';
 import { LeaderboardScreen } from './LeaderboardScreen';
+import styles from './LeaderboardScreen.module.css';
 
 /** Extracts rank, score, date text, and empty state from a rendered row. */
 function readRow(rows: NodeListOf<Element>, index: number) {
@@ -29,10 +33,13 @@ function readRow(rows: NodeListOf<Element>, index: number) {
     throw new Error(`Expected leaderboard row at index ${index}`);
   }
   return {
-    isEmpty: row.classList.contains('leaderboard__row--empty'),
-    rank: row.querySelector('.leaderboard__rank')?.textContent,
-    score: row.querySelector('.leaderboard__score')?.textContent,
-    date: row.querySelector('.leaderboard__date')?.textContent,
+    isEmpty: row.classList.contains(styles['leaderboard__row--empty']),
+    rank: row.querySelector(`[data-testid="${LEADERBOARD_RANK_TEST_ID}"]`)
+      ?.textContent,
+    score: row.querySelector(`[data-testid="${LEADERBOARD_SCORE_TEST_ID}"]`)
+      ?.textContent,
+    date: row.querySelector(`[data-testid="${LEADERBOARD_DATE_TEST_ID}"]`)
+      ?.textContent,
   };
 }
 
@@ -52,7 +59,9 @@ describe('LeaderboardScreen', () => {
       `#${LEADERBOARD_ELEMENT_ID}`,
     ) as HTMLElement;
     expect(section.hidden).toBe(true);
-    expect(section.classList.contains('leaderboard--hidden')).toBe(true);
+    expect(section.classList.contains(styles['leaderboard--hidden'])).toBe(
+      true,
+    );
 
     rerender(
       <LeaderboardScreen
@@ -64,7 +73,9 @@ describe('LeaderboardScreen', () => {
       />,
     );
     expect(section.hidden).toBe(false);
-    expect(section.classList.contains('leaderboard--hidden')).toBe(false);
+    expect(section.classList.contains(styles['leaderboard--hidden'])).toBe(
+      false,
+    );
 
     const rows = container.querySelectorAll(
       `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,

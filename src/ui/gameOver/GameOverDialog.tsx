@@ -13,6 +13,7 @@ import {
 } from 'src/domIds';
 
 import { SketchButton, SketchButtonVariant } from '../button';
+import styles from './GameOverDialog.module.css';
 
 const CANCEL_EVENT = 'cancel';
 
@@ -96,19 +97,19 @@ function GameOverActions({
   onBackToMenu,
 }: GameOverActionsProps) {
   return (
-    <div className="game-over__actions">
+    <div className={styles['game-over__actions']}>
       <SketchButton
         id={GAME_OVER_TRY_AGAIN_BUTTON_ID}
         ref={tryAgainRef}
         variant={SketchButtonVariant.PRIMARY}
-        className="game-over__button"
+        className={styles['game-over__button']}
         onClick={onTryAgain}
       >
         Try Again
       </SketchButton>
       <SketchButton
         id={GAME_OVER_MENU_BUTTON_ID}
-        className="game-over__button"
+        className={styles['game-over__button']}
         onClick={onBackToMenu}
       >
         Go to Menu
@@ -120,9 +121,12 @@ function GameOverActions({
 /** Renders the Game Over final score readout. */
 function GameOverScore({ finalScore }: { readonly finalScore: number }) {
   return (
-    <p className="game-over__score">
-      <span className="game-over__score-label">Final score</span>
-      <span id={GAME_OVER_SCORE_ELEMENT_ID} className="game-over__score-value">
+    <p className={styles['game-over__score']}>
+      <span className={styles['game-over__score-label']}>Final score</span>
+      <span
+        id={GAME_OVER_SCORE_ELEMENT_ID}
+        className={styles['game-over__score-value']}
+      >
         {finalScore}
       </span>
     </p>
@@ -143,16 +147,20 @@ export function GameOverDialog({
   useModalVisibility({ dialogRef, tryAgainRef, visible });
   useModalCancel(dialogRef, onBackToMenu);
 
+  const dialogClass = visible
+    ? styles['game-over']
+    : `${styles['game-over']} ${styles['game-over--hidden']}`;
+
   return (
     <dialog
       ref={dialogRef}
       id={GAME_OVER_ELEMENT_ID}
-      className={visible ? 'game-over' : 'game-over game-over--hidden'}
+      className={dialogClass}
       aria-labelledby={GAME_OVER_HEADING_ID}
       inert={busy}
     >
-      <div className="game-over__card">
-        <h2 id={GAME_OVER_HEADING_ID} className="game-over__title">
+      <div className={styles['game-over__card']}>
+        <h2 id={GAME_OVER_HEADING_ID} className={styles['game-over__title']}>
           Game over
         </h2>
         <GameOverScore finalScore={finalScore} />

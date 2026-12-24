@@ -1,10 +1,12 @@
 /**
- * Shared hand-drawn `.sketch-button` React component backed by
- * `src/styles/button.css` (`src/ui/button/`).
+ * Shared hand-drawn `SketchButton` React component with scoped CSS Module
+ * styles (`src/ui/button/`).
  */
 import type { ButtonHTMLAttributes, Ref } from 'react';
 
-/** Visual variants matching BEM modifiers on `.sketch-button`. */
+import styles from './SketchButton.module.css';
+
+/** Visual variants matching BEM modifiers on `SketchButton`. */
 export enum SketchButtonVariant {
   DEFAULT = 'default',
   PRIMARY = 'primary',
@@ -19,13 +21,17 @@ export interface SketchButtonProps extends NativeButtonProps {
   readonly ref?: Ref<HTMLButtonElement>;
 }
 
+const BASE_CLASS = styles['sketch-button'];
+const PRIMARY_CLASS = styles['sketch-button--primary'];
+const ICON_CLASS = styles['sketch-button--icon'];
+
 const VARIANT_CLASSES: Readonly<Record<SketchButtonVariant, string>> = {
-  [SketchButtonVariant.DEFAULT]: 'sketch-button',
-  [SketchButtonVariant.PRIMARY]: 'sketch-button sketch-button--primary',
-  [SketchButtonVariant.ICON]: 'sketch-button sketch-button--icon',
+  [SketchButtonVariant.DEFAULT]: BASE_CLASS,
+  [SketchButtonVariant.PRIMARY]: `${BASE_CLASS} ${PRIMARY_CLASS}`,
+  [SketchButtonVariant.ICON]: `${BASE_CLASS} ${ICON_CLASS}`,
 };
 
-/** Combines the `.sketch-button` variant classes with caller BEM classes. */
+/** Combines the scoped button variant classes with caller BEM classes. */
 function buildButtonClassName(
   variant: SketchButtonVariant,
   extraClass?: string,
@@ -34,7 +40,7 @@ function buildButtonClassName(
   return extraClass ? `${base} ${extraClass}` : base;
 }
 
-/** Renders a hand-drawn notebook button with consistent BEM styling. */
+/** Renders a hand-drawn notebook button with consistent scoped BEM styling. */
 export function SketchButton({
   variant = SketchButtonVariant.DEFAULT,
   className,

@@ -13,6 +13,7 @@ import {
 } from 'src/domIds';
 
 import { GameOverDialog } from './GameOverDialog';
+import styles from './GameOverDialog.module.css';
 
 describe('GameOverDialog', () => {
   it('opens natively with showModal, focuses Try Again, and closes cleanly', () => {
@@ -33,7 +34,7 @@ describe('GameOverDialog', () => {
       `#${GAME_OVER_TRY_AGAIN_BUTTON_ID}`,
     ) as HTMLButtonElement;
     expect(dialog.open).toBe(false);
-    expect(dialog.classList.contains('game-over--hidden')).toBe(true);
+    expect(dialog.classList.contains(styles['game-over--hidden'])).toBe(true);
 
     rerender(
       <GameOverDialog
@@ -46,7 +47,7 @@ describe('GameOverDialog', () => {
     );
 
     expect(dialog.open).toBe(true);
-    expect(dialog.classList.contains('game-over--hidden')).toBe(false);
+    expect(dialog.classList.contains(styles['game-over--hidden'])).toBe(false);
     expect(document.activeElement).toBe(tryAgainBtn);
     expect(
       container.querySelector(`#${GAME_OVER_SCORE_ELEMENT_ID}`)?.textContent,

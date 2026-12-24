@@ -1,7 +1,6 @@
 /*
- * Shared hand-drawn `.sketch-button` BEM block providing consistent border,
- * offset shadow, hover/press elevation, keyboard focus outline, and reduced
- * motion handling across all UI screens.
+ * Scoped BEM styles for the shared hand-drawn `SketchButton` component
+ * (`src/ui/button/SketchButton.tsx`).
  */
 
 .sketch-button {
@@ -19,13 +18,13 @@
     box-shadow 120ms ease;
 }
 
-.sketch-button:hover {
+.sketch-button:hover:not(:disabled) {
   background-color: var(--color-hover-tint);
   box-shadow: var(--sketch-shadow-hover);
   transform: translateY(-1px);
 }
 
-.sketch-button:active {
+.sketch-button:active:not(:disabled) {
   transform: translateY(1px);
 }
 
@@ -45,7 +44,7 @@
   color: var(--color-ink-strong);
 }
 
-.sketch-button--primary:hover {
+.sketch-button--primary:hover:not(:disabled) {
   background-color: rgb(45 138 86 / 18%);
 }
 
@@ -54,8 +53,8 @@
     transition: none;
   }
 
-  .sketch-button:hover,
-  .sketch-button:active {
+  .sketch-button:hover:not(:disabled),
+  .sketch-button:active:not(:disabled) {
     transform: none;
   }
 }

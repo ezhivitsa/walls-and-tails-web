@@ -1,6 +1,7 @@
 /*
- * BEM styles for the translucent paper Game Over overlay keeping the trapped
- * 6x6 board clearly visible underneath.
+ * Scoped BEM styles for the translucent paper `GameOverDialog` modal keeping
+ * the trapped 6x6 board clearly visible underneath
+ * (`src/ui/gameOver/GameOverDialog.tsx`).
  */
 
 .game-over {

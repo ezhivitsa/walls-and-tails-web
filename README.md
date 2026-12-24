@@ -105,14 +105,14 @@ visible from either side.
 | `src/ui/types.ts`               | `GameUi`, `GameUiState`, `MountedGameUiHost`, and callback contracts.   |
 | `src/ui/state/`                 | Pure reactive `GameUiStore` (`useSyncExternalStore` bridge).            |
 | `src/ui/formatting/`            | Pure UTC `MM/dd/yyyy`, 10-row placeholder, and `Continue` helpers.      |
-| `src/ui/button/`                | Shared hand-drawn `.sketch-button` React component (`SketchButton`).    |
-| `src/ui/hud/`                   | React Game HUD (`SCORE`, Reload, Menu icon buttons).                    |
-| `src/ui/menu/`                  | React Main Menu (`New Game`, `Continue Game`, `Leaderboard`).           |
-| `src/ui/gameOver/`              | React modal `<dialog>` Game Over overlay (`Try Again`, `Go to Menu`).   |
-| `src/ui/leaderboard/`           | React Top-10 Leaderboard screen (10 numbered rows + Back button).       |
-| `src/ui/GameUiShell.tsx`        | Root React shell rendering all UI overlays around the Canvas2D stage.   |
+| `src/ui/button/`                | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
+| `src/ui/hud/`                   | React Game HUD (`SCORE`, Reload, Menu) and colocated CSS Module.        |
+| `src/ui/menu/`                  | React Main Menu (`New Game`, `Continue`, `Leaderboard`) + CSS Module.   |
+| `src/ui/gameOver/`              | React modal `<dialog>` Game Over overlay and colocated CSS Module.      |
+| `src/ui/leaderboard/`           | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
+| `src/ui/GameUiShell.tsx`        | Root React shell + CSS Module rendering overlays around the canvas.     |
 | `src/app/index.ts`              | Public `createGameApp` orchestrator connecting all game slices.         |
-| `src/styles/`                   | Modular BEM stylesheets (`main`, `hud`, `menu`, `game-over`, etc.).     |
+| `src/styles/main.css`           | Global paper palette tokens (`:root`) and viewport resets only.         |
 | `src/dev/boardTestHook.ts`      | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
 | `src/dev/appTestHook.ts`        | Quarantined E2E `app:test` bridge (tree-shaken in prod).                |
 | `src/domIds.ts`                 | Shared DOM element IDs for root, HUD, canvas, menu, and screens.        |
@@ -125,7 +125,8 @@ visible from either side.
 bun install                 # Install dependencies
 bun run dev                 # Start local Vite dev server
 bun test src                # Run unit tests
-bun run typecheck           # Run TypeScript compiler check
+bun run css:types           # Generate TypeScript declarations for CSS Modules
+bun run typecheck           # Generate CSS Module types + TypeScript check
 bun run lint                # Run ESLint
 bun run lint:fix            # Run ESLint with auto-fix (incl. import sorting)
 bun run lint:css            # Run Stylelint

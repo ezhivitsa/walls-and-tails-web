@@ -10,6 +10,7 @@ import {
 } from 'src/domIds';
 
 import { SketchButton, SketchButtonVariant } from '../button';
+import styles from './GameHud.module.css';
 import { MenuIcon, ReloadIcon } from './HudIcons';
 
 /** Props controlling the live Game HUD bar / compact landscape side-rail. */
@@ -29,11 +30,11 @@ interface HudActionsProps {
 /** Renders the circular Restart and Main Menu icon buttons inside the HUD. */
 function HudActions({ onReload, onOpenMenu }: HudActionsProps) {
   return (
-    <div className="hud__actions">
+    <div className={styles.hud__actions}>
       <SketchButton
         id={HUD_RELOAD_BUTTON_ID}
         variant={SketchButtonVariant.ICON}
-        className="hud__button"
+        className={styles.hud__button}
         aria-label="Restart game"
         title="Restart game"
         onClick={onReload}
@@ -43,7 +44,7 @@ function HudActions({ onReload, onOpenMenu }: HudActionsProps) {
       <SketchButton
         id={HUD_MENU_BUTTON_ID}
         variant={SketchButtonVariant.ICON}
-        className="hud__button"
+        className={styles.hud__button}
         aria-label="Open main menu"
         title="Main menu"
         onClick={onOpenMenu}
@@ -62,16 +63,20 @@ export function GameHud({
   onReload,
   onOpenMenu,
 }: GameHudProps) {
+  const hudClass = visible
+    ? styles.hud
+    : `${styles.hud} ${styles['hud--hidden']}`;
+
   return (
     <header
       id={HUD_ELEMENT_ID}
-      className={visible ? 'hud' : 'hud hud--hidden'}
+      className={hudClass}
       hidden={!visible}
       inert={inert}
     >
-      <div className="hud__score" aria-live="polite" aria-atomic="true">
-        <span className="hud__score-label">SCORE:</span>
-        <span id={HUD_SCORE_ELEMENT_ID} className="hud__score-value">
+      <div className={styles.hud__score} aria-live="polite" aria-atomic="true">
+        <span className={styles['hud__score-label']}>SCORE:</span>
+        <span id={HUD_SCORE_ELEMENT_ID} className={styles['hud__score-value']}>
           {score}
         </span>
       </div>

@@ -7,9 +7,12 @@ import { type RefObject, useEffect, useRef } from 'react';
 
 import {
   LEADERBOARD_BACK_BUTTON_ID,
+  LEADERBOARD_DATE_TEST_ID,
   LEADERBOARD_ELEMENT_ID,
   LEADERBOARD_HEADING_ID,
   LEADERBOARD_LIST_ELEMENT_ID,
+  LEADERBOARD_RANK_TEST_ID,
+  LEADERBOARD_SCORE_TEST_ID,
 } from 'src/domIds';
 import type { LeaderboardEntry } from 'src/storage';
 
@@ -19,6 +22,7 @@ import {
   projectLeaderboardRows,
 } from '../formatting';
 import { BackArrowIcon } from './BackArrowIcon';
+import styles from './LeaderboardScreen.module.css';
 
 /** Props controlling the Top-10 Leaderboard overlay and Back focus. */
 export interface LeaderboardScreenProps {
@@ -53,11 +57,11 @@ function useLeaderboardFocus(options: LeaderboardFocusOptions): void {
 /** Renders the Leaderboard heading and subtitle header block. */
 function LeaderboardHeader() {
   return (
-    <header className="leaderboard__header">
-      <h2 id={LEADERBOARD_HEADING_ID} className="leaderboard__title">
+    <header className={styles.leaderboard__header}>
+      <h2 id={LEADERBOARD_HEADING_ID} className={styles.leaderboard__title}>
         Leaderboard
       </h2>
-      <p className="leaderboard__subtitle">Top 10 Scores</p>
+      <p className={styles.leaderboard__subtitle}>Top 10 Scores</p>
     </header>
   );
 }
@@ -65,14 +69,44 @@ function LeaderboardHeader() {
 /** Renders one numbered score or placeholder row inside the leaderboard. */
 function LeaderboardRow({ row }: { readonly row: LeaderboardRowViewModel }) {
   const rowClass = row.isEmpty
-    ? 'leaderboard__row leaderboard__row--empty'
-    : 'leaderboard__row';
+    ? `${styles.leaderboard__row} ${styles['leaderboard__row--empty']}`
+    : styles.leaderboard__row;
   return (
     <li className={rowClass}>
-      <span className="leaderboard__rank">{row.rankLabel}</span>
-      <span className="leaderboard__score">{row.scoreText}</span>
-      <span className="leaderboard__date">{row.dateText}</span>
+      <span
+        className={styles.leaderboard__rank}
+        data-testid={LEADERBOARD_RANK_TEST_ID}
+      >
+        {row.rankLabel}
+      </span>
+      <span
+        className={styles.leaderboard__score}
+        data-testid={LEADERBOARD_SCORE_TEST_ID}
+      >
+        {row.scoreText}
+      </span>
+      <span
+        className={styles.leaderboard__date}
+        data-testid={LEADERBOARD_DATE_TEST_ID}
+      >
+        {row.dateText}
+      </span>
     </li>
+  );
+}
+
+/** Renders the ordered 10-row Top-10 list. */
+function LeaderboardList({
+  rows,
+}: {
+  readonly rows: readonly LeaderboardRowViewModel[];
+}) {
+  return (
+    <ol id={LEADERBOARD_LIST_ELEMENT_ID} className={styles.leaderboard__list}>
+      {rows.map((row) => (
+        <LeaderboardRow key={row.rank} row={row} />
+      ))}
+    </ol>
   );
 }
 
@@ -87,26 +121,25 @@ export function LeaderboardScreen({
   const backButtonRef = useRef<HTMLButtonElement>(null);
   useLeaderboardFocus({ visible, busy, focusToken, backButtonRef });
   const rows = projectLeaderboardRows(entries);
+  const screenClass = visible
+    ? styles.leaderboard
+    : `${styles.leaderboard} ${styles['leaderboard--hidden']}`;
 
   return (
     <section
       id={LEADERBOARD_ELEMENT_ID}
-      className={visible ? 'leaderboard' : 'leaderboard leaderboard--hidden'}
+      className={screenClass}
       aria-labelledby={LEADERBOARD_HEADING_ID}
       hidden={!visible}
       inert={busy}
     >
-      <div className="leaderboard__panel">
+      <div className={styles.leaderboard__panel}>
         <LeaderboardHeader />
-        <ol id={LEADERBOARD_LIST_ELEMENT_ID} className="leaderboard__list">
-          {rows.map((row) => (
-            <LeaderboardRow key={row.rank} row={row} />
-          ))}
-        </ol>
+        <LeaderboardList rows={rows} />
         <SketchButton
           id={LEADERBOARD_BACK_BUTTON_ID}
           ref={backButtonRef}
-          className="leaderboard__back"
+          className={styles.leaderboard__back}
           onClick={onBackToMenu}
         >
           <BackArrowIcon />

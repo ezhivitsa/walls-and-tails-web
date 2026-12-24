@@ -12,6 +12,7 @@ import {
 } from 'src/domIds';
 
 import { GameOverDialog } from './gameOver';
+import styles from './GameUiShell.module.css';
 import { GameHud } from './hud';
 import { LeaderboardScreen } from './leaderboard';
 import { MainMenu } from './menu';
@@ -47,14 +48,14 @@ const GameCanvasStage = memo(function GameCanvasStage({
     <div
       id={STAGE_ELEMENT_ID}
       ref={stageRef}
-      className="game__stage"
+      className={styles.game__stage}
       inert={stageCovered}
       aria-hidden={stageCovered || undefined}
     >
       <canvas
         id={GAME_CANVAS_ELEMENT_ID}
         ref={canvasRef}
-        className="game__canvas"
+        className={styles.game__canvas}
         role="application"
         aria-label="Walls and Tails game field"
       />
@@ -101,11 +102,14 @@ export function GameUiShell({
   canvasRef,
 }: GameUiShellProps) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const rootClass = state.playingLayout
+    ? `${styles.game} ${styles['game--playing']}`
+    : styles.game;
 
   return (
     <main
       id={GAME_ROOT_ELEMENT_ID}
-      className={state.playingLayout ? 'game game--playing' : 'game'}
+      className={rootClass}
       aria-busy={state.busy || undefined}
     >
       <GameHud

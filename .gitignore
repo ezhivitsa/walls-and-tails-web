@@ -6,6 +6,8 @@ dist/
 coverage/
 playwright-report/
 test-results/
+*.module.css.d.ts
+*.module.d.css.ts
 
 # Logs
 *.log

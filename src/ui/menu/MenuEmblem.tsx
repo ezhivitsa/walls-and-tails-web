@@ -2,6 +2,7 @@
  * Hand-drawn notebook emblem SVG shown at the top of the Main Menu
  * (`src/ui/menu/`).
  */
+import styles from './MainMenu.module.css';
 
 /** Renders the crossed grid lines and red wall divider inside the emblem. */
 function EmblemGrid() {
@@ -72,7 +73,7 @@ function EmblemTokens() {
 export function MenuEmblem() {
   return (
     <svg
-      className="menu__emblem"
+      className={styles.menu__emblem}
       viewBox="0 0 72 72"
       fill="none"
       aria-hidden="true"

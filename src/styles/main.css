@@ -1,6 +1,7 @@
 /*
- * Notebook-paper design tokens, viewport resets, and core `.game` BEM shell
- * styles for Walls and Tails.
+ * Global notebook-paper design tokens and document-level viewport resets for
+ * Walls and Tails. Component styles live alongside their React components in
+ * colocated CSS Modules (`src/ui/**/*.module.css`).
  */
 
 :root {
@@ -52,48 +53,4 @@ body {
 
   /* Prevent mobile pull-to-refresh and rubber-band overscroll during play. */
   overscroll-behavior: none;
-}
-
-.game {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-
-  /* Dynamic viewport height avoids clipping behind collapsible mobile bars. */
-  height: 100dvh;
-  padding: var(--safe-y) var(--safe-x);
-  background: radial-gradient(circle, transparent 35%, var(--color-edge));
-}
-
-.game__stage {
-  flex: 1;
-
-  /* Allow the flex item to shrink below canvas height in landscape mode. */
-  min-height: 0;
-  min-width: 0;
-  width: 100%;
-  touch-action: none;
-  user-select: none;
-}
-
-.game__canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-
-  /* Disable native touch pan/zoom so pointer swipes map cleanly to moves. */
-  touch-action: none;
-}
-
-@media (orientation: landscape) and (height <= 500px) {
-  .game--playing {
-    flex-direction: row;
-    align-items: stretch;
-  }
-
-  .game--playing .game__stage {
-    height: 100%;
-  }
 }

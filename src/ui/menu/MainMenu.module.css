@@ -1,6 +1,6 @@
 /*
- * BEM styles for the hand-drawn notebook-paper Main Menu screen
- * (`New Game`, `Continue Game`, `Leaderboard`).
+ * Scoped BEM styles for the hand-drawn notebook `MainMenu` component
+ * (`New Game`, `Continue Game`, `Leaderboard`) (`src/ui/menu/MainMenu.tsx`).
  */
 
 .menu {
@@ -88,7 +88,7 @@
   letter-spacing: 0.04em;
 }
 
-.menu__button--disabled {
+.menu__button.menu__button--disabled {
   border-style: dashed;
   border-color: var(--color-ink-muted);
   background-color: transparent;
@@ -98,8 +98,8 @@
   cursor: not-allowed;
 }
 
-.menu__button--disabled:hover,
-.menu__button--disabled:active {
+.menu__button.menu__button--disabled:hover,
+.menu__button.menu__button--disabled:active {
   background-color: transparent;
   box-shadow: none;
   transform: none;

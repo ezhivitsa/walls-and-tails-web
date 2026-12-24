@@ -2,12 +2,13 @@
  * Hand-drawn SVG icons rendered inside the live Game HUD buttons
  * (`src/ui/hud/`).
  */
+import styles from './GameHud.module.css';
 
 /** Hand-drawn circular restart arrow icon for the HUD Reload button. */
 export function ReloadIcon() {
   return (
     <svg
-      className="hud__icon"
+      className={styles.hud__icon}
       viewBox="0 0 32 32"
       fill="none"
       aria-hidden="true"
@@ -40,7 +41,7 @@ export function ReloadIcon() {
 export function MenuIcon() {
   return (
     <svg
-      className="hud__icon"
+      className={styles.hud__icon}
       viewBox="0 0 32 32"
       fill="none"
       aria-hidden="true"

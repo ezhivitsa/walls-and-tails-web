@@ -12,6 +12,7 @@ import {
 } from 'src/domIds';
 
 import { SketchButton, SketchButtonVariant } from '../button';
+import styles from './MainMenu.module.css';
 import { MenuEmblem } from './MenuEmblem';
 
 /** Props controlling the Main Menu overlay and primary keyboard focus. */
@@ -75,8 +76,8 @@ function ContinueMenuButton({
   onContinueGame,
 }: ContinueButtonProps) {
   const className = canContinue
-    ? 'menu__button'
-    : 'menu__button menu__button--disabled';
+    ? styles.menu__button
+    : `${styles.menu__button} ${styles['menu__button--disabled']}`;
   return (
     <SketchButton
       id={MENU_CONTINUE_BUTTON_ID}
@@ -105,12 +106,12 @@ function MenuActions({
   onOpenLeaderboard,
 }: MenuActionsProps) {
   return (
-    <nav className="menu__actions" aria-label="Primary actions">
+    <nav className={styles.menu__actions} aria-label="Primary actions">
       <SketchButton
         id={MENU_NEW_GAME_BUTTON_ID}
         ref={newGameRef}
         variant={SketchButtonVariant.PRIMARY}
-        className="menu__button"
+        className={styles.menu__button}
         onClick={onNewGame}
       >
         New Game
@@ -122,12 +123,23 @@ function MenuActions({
       />
       <SketchButton
         id={MENU_LEADERBOARD_BUTTON_ID}
-        className="menu__button"
+        className={styles.menu__button}
         onClick={onOpenLeaderboard}
       >
         Leaderboard
       </SketchButton>
     </nav>
+  );
+}
+
+/** Renders the hand-drawn emblem, game title, and subtitle header. */
+function MenuBrand() {
+  return (
+    <div className={styles.menu__brand}>
+      <MenuEmblem />
+      <h1 className={styles.menu__title}>Walls and Tails</h1>
+      <p className={styles.menu__subtitle}>6&times;6 Torus Puzzle</p>
+    </div>
   );
 }
 
@@ -146,20 +158,20 @@ export function MainMenu(props: MainMenuProps) {
     newGameRef,
   });
 
+  const menuClass = visible
+    ? styles.menu
+    : `${styles.menu} ${styles['menu--hidden']}`;
+
   return (
     <section
       id={MAIN_MENU_ELEMENT_ID}
-      className={visible ? 'menu' : 'menu menu--hidden'}
+      className={menuClass}
       aria-label="Main Menu"
       hidden={!visible}
       inert={busy}
     >
-      <div className="menu__panel">
-        <div className="menu__brand">
-          <MenuEmblem />
-          <h1 className="menu__title">Walls and Tails</h1>
-          <p className="menu__subtitle">6&times;6 Torus Puzzle</p>
-        </div>
+      <div className={styles.menu__panel}>
+        <MenuBrand />
         <MenuActions
           canContinue={canContinue}
           newGameRef={newGameRef}

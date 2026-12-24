@@ -7,11 +7,6 @@
  * for deterministic UI visual tests). Production builds tree-shake both hooks.
  */
 import './styles/main.css';
-import './styles/button.css';
-import './styles/hud.css';
-import './styles/menu.css';
-import './styles/game-over.css';
-import './styles/leaderboard.css';
 
 import { createGameApp } from './app';
 import { attachAppTestHook, isBoardOnlyTestMode } from './dev/appTestHook';

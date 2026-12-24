@@ -23,8 +23,10 @@ import {
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
   LEADERBOARD_BACK_BUTTON_ID,
+  LEADERBOARD_DATE_TEST_ID,
   LEADERBOARD_ELEMENT_ID,
   LEADERBOARD_LIST_ELEMENT_ID,
+  LEADERBOARD_SCORE_TEST_ID,
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
@@ -219,14 +221,16 @@ test('renders Top-10 Leaderboard with MM/dd/yyyy and placeholders', async ({
   await expect(page.locator(`#${LEADERBOARD_BACK_BUTTON_ID}`)).toBeFocused();
   const rows = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`);
   await expect(rows).toHaveCount(10);
-  await expect(rows.nth(0).locator('.leaderboard__score')).toHaveText('42');
-  await expect(rows.nth(0).locator('.leaderboard__date')).toHaveText(
+  await expect(rows.nth(0).getByTestId(LEADERBOARD_SCORE_TEST_ID)).toHaveText(
+    '42',
+  );
+  await expect(rows.nth(0).getByTestId(LEADERBOARD_DATE_TEST_ID)).toHaveText(
     '12/20/2026',
   );
-  await expect(rows.nth(4).locator('.leaderboard__score')).toHaveText(
+  await expect(rows.nth(4).getByTestId(LEADERBOARD_SCORE_TEST_ID)).toHaveText(
     SCORE_PLACEHOLDER,
   );
-  await expect(rows.nth(4).locator('.leaderboard__date')).toHaveText(
+  await expect(rows.nth(4).getByTestId(LEADERBOARD_DATE_TEST_ID)).toHaveText(
     DATE_PLACEHOLDER,
   );
   await waitForAnimationFrame(page);
@@ -278,7 +282,8 @@ test('supports full New Game, reload persistence, Continue, and Reload flow', as
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
   await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
   const firstScore = page
-    .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li .leaderboard__score`)
+    .locator(`#${LEADERBOARD_LIST_ELEMENT_ID}`)
+    .getByTestId(LEADERBOARD_SCORE_TEST_ID)
     .first();
   await expect(firstScore).toHaveText('7');
 

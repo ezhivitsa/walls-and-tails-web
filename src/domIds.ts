@@ -24,3 +24,6 @@ export const LEADERBOARD_ELEMENT_ID = 'leaderboard-screen';
 export const LEADERBOARD_HEADING_ID = 'leaderboard-heading';
 export const LEADERBOARD_LIST_ELEMENT_ID = 'leaderboard-list';
 export const LEADERBOARD_BACK_BUTTON_ID = 'leaderboard-back';
+export const LEADERBOARD_RANK_TEST_ID = 'leaderboard-rank';
+export const LEADERBOARD_SCORE_TEST_ID = 'leaderboard-score';
+export const LEADERBOARD_DATE_TEST_ID = 'leaderboard-date';

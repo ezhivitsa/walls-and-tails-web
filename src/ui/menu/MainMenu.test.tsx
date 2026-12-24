@@ -11,6 +11,7 @@ import {
 } from 'src/domIds';
 
 import { MainMenu } from './MainMenu';
+import styles from './MainMenu.module.css';
 
 describe('MainMenu', () => {
   it('shows and hides the menu section and reflects busy inertness', () => {
@@ -30,7 +31,7 @@ describe('MainMenu', () => {
       `#${MAIN_MENU_ELEMENT_ID}`,
     ) as HTMLElement;
     expect(section.hidden).toBe(true);
-    expect(section.classList.contains('menu--hidden')).toBe(true);
+    expect(section.classList.contains(styles['menu--hidden'])).toBe(true);
 
     rerender(
       <MainMenu
@@ -45,7 +46,7 @@ describe('MainMenu', () => {
     );
 
     expect(section.hidden).toBe(false);
-    expect(section.classList.contains('menu--hidden')).toBe(false);
+    expect(section.classList.contains(styles['menu--hidden'])).toBe(false);
     expect(section.inert).toBe(true);
   });
 
@@ -67,7 +68,9 @@ describe('MainMenu', () => {
       name: 'Continue Game',
     }) as HTMLButtonElement;
     expect(continueBtn.disabled).toBe(true);
-    expect(continueBtn.classList.contains('menu__button--disabled')).toBe(true);
+    expect(
+      continueBtn.classList.contains(styles['menu__button--disabled']),
+    ).toBe(true);
     expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(continueBtn);
     expect(calls).toEqual([]);
@@ -85,9 +88,9 @@ describe('MainMenu', () => {
     );
 
     expect(continueBtn.disabled).toBe(false);
-    expect(continueBtn.classList.contains('menu__button--disabled')).toBe(
-      false,
-    );
+    expect(
+      continueBtn.classList.contains(styles['menu__button--disabled']),
+    ).toBe(false);
     expect(continueBtn.hasAttribute('aria-disabled')).toBe(false);
     fireEvent.click(continueBtn);
     expect(calls).toEqual(['continue']);
