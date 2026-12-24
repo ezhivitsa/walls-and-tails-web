@@ -231,7 +231,7 @@ class WallsAndTailsApp implements GameApp {
     }
     this.transitionPending = true;
     this.ui.setBusy(true);
-    let afterBusy: (() => void) | void;
+    let afterBusy: (() => void) | void = undefined;
     try {
       if (this.initPromise !== null) {
         await this.initPromise;
