@@ -3,66 +3,28 @@
  * (`IndexedDbDatabase`, `LocalStorageDatabase`, `MemoryDatabase`)
  * (`src/storage/leaderboard/leaderboardRepository.ts`).
  */
-import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 
-import {
-  type Database,
-  DbTransactionMode,
-  IndexedDbDatabase,
-  LocalStorageDatabase,
-  MemoryDatabase,
-  ObjectStoreName,
-} from '../db';
+import { DbTransactionMode, ObjectStoreName } from '../db';
 import {
   SAMPLE_LEADERBOARD_ENTRIES,
   SAMPLE_TIMESTAMPS,
 } from '../testing/testData';
 import {
-  createTestIndexedDb,
-  createTestLocalStorage,
+  createClockPinner,
+  createDatabaseCases,
   isoUtcAtMinute,
 } from '../testing/testUtils';
 import { MAX_LEADERBOARD_ENTRIES } from '../types';
 import { createLeaderboardRepository } from './leaderboardRepository';
 
-interface DatabaseCase {
-  readonly label: string;
-  readonly createDb: () => Database;
-}
-
-const DATABASE_CASES: readonly DatabaseCase[] = [
-  {
-    label: 'IndexedDbDatabase',
-    createDb: () => new IndexedDbDatabase({ indexedDb: createTestIndexedDb() }),
-  },
-  {
-    label: 'LocalStorageDatabase',
-    createDb: () => new LocalStorageDatabase(createTestLocalStorage()),
-  },
-  {
-    label: 'MemoryDatabase',
-    createDb: () => new MemoryDatabase(),
-  },
-];
-
-let dateNowSpy: ReturnType<typeof spyOn> | null = null;
-
-/** Pins Date.now() to a constant ISO UTC instant for deterministic timestamps. */
-function pinClock(iso: string): void {
-  const epochMs = Date.parse(iso);
-  if (dateNowSpy === null) {
-    dateNowSpy = spyOn(Date, 'now').mockReturnValue(epochMs);
-  } else {
-    dateNowSpy.mockReturnValue(epochMs);
-  }
-}
+const clock = createClockPinner();
 
 afterEach(() => {
-  dateNowSpy?.mockRestore();
-  dateNowSpy = null;
+  clock.restore();
 });
 
-for (const { label, createDb } of DATABASE_CASES) {
+for (const { label, createDb } of createDatabaseCases()) {
   describe(`LeaderboardRepository on ${label}`, () => {
     it('finds empty list initially and stores sorted copies', async () => {
       const db = createDb();
@@ -94,12 +56,12 @@ for (const { label, createDb } of DATABASE_CASES) {
         expect(await repo.findTop()).toEqual([]);
 
         for (let idx = 1; idx <= MAX_LEADERBOARD_ENTRIES; idx += 1) {
-          pinClock(isoUtcAtMinute(idx));
+          clock.pin(isoUtcAtMinute(idx));
           await repo.recordScore(idx * 10);
         }
 
         const before = await repo.findTop();
-        pinClock(isoUtcAtMinute(/* minuteOffset= */ 20));
+        clock.pin(isoUtcAtMinute(/* minuteOffset= */ 20));
         await repo.recordScore(/* score= */ 5);
         const after = await repo.findTop();
         expect(after).toEqual(before);

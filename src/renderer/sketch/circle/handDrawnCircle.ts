@@ -119,7 +119,7 @@ function buildOvertraceCirclePass(
 function buildRetraceCirclePasses(
   circle: Circle,
   context: StrokeBuildContext,
-): SketchStroke[] {
+): readonly SketchStroke[] {
   const { baseWidth, wobble, segments, retraceCount, rand } = context;
   const { retrace } = DEFAULT_INK_RECIPE;
   const safeRetraces = Math.max(0, Math.floor(retraceCount));
@@ -160,7 +160,7 @@ function buildRetraceCirclePasses(
 export function buildHandDrawnCircle(
   circle: Circle,
   options: SketchStrokeOptions,
-): SketchStroke[] {
+): readonly SketchStroke[] {
   const context: StrokeBuildContext = {
     baseWidth: options.baseWidth,
     wobble: options.wobble,

@@ -86,7 +86,8 @@ const STORAGE_SELF_PATTERN = {
 const STORAGE_SELF_TEST_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)storage' +
-    '(?:/(?!(?:db|gameState|leaderboard|testing/(?:testData|testUtils))$)|$)',
+    '(?:/(?!(?:db|gameState|leaderboard|types|' +
+    'testing/(?:testData|testUtils))$)|$)',
   message: 'Use relative imports in src/storage or allowed root barrels.',
 };
 
@@ -175,7 +176,7 @@ const UI_SELF_TEST_PATTERN = {
 const UI_SUBMODULE_DEEP_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/ui/)(?:utils|state)/|' +
-    '^(?:\\.{1,2}/|src/ui/components/)' +
+    '^(?:\\.{1,2}/(?:components/)?|src/ui/components/)' +
     '(?:backArrowIcon|button|gameOver|hud|leaderboard|' +
     'menu|menuEmblem|menuIcon|reloadIcon|shell)/',
   message: 'Import UI submodules through their folder barrel.',
@@ -210,9 +211,14 @@ const DEV_DEEP_PATTERN = {
   message: 'Import from the src/dev barrel instead of deep internals.',
 };
 
+const DEV_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev(?:/|$)',
+  message: 'Use direct relative imports inside src/dev instead of /dev.',
+};
+
 const DEV_PATTERN = {
   regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev(?:/|$)',
-  message: 'Only src/main.ts and E2E helpers may import src/dev.',
+  message: 'Only src/main.ts and E2E tests may import src/dev.',
 };
 
 const UPPER_LAYERS_PATTERN = {
@@ -380,7 +386,14 @@ const APP_TEST_PATTERNS = [
   APP_FORBIDDEN_SLICES_PATTERN,
 ];
 
-const DOM_RESTRICTED_GLOBALS = ['error', 'window', 'document'];
+const DOM_RESTRICTED_GLOBALS = [
+  'error',
+  'window',
+  'document',
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+];
 
 const STORAGE_PURE_RESTRICTED_GLOBALS = [
   'error',
@@ -389,6 +402,7 @@ const STORAGE_PURE_RESTRICTED_GLOBALS = [
   'localStorage',
   'sessionStorage',
   'indexedDB',
+  'navigator',
 ];
 
 const STORAGE_COORDINATOR_RESTRICTED_GLOBALS = [
@@ -404,6 +418,7 @@ const GAME_RESTRICTED_GLOBALS = [
   'document',
   'localStorage',
   'sessionStorage',
+  'indexedDB',
   'navigator',
 ];
 
@@ -568,6 +583,7 @@ export default defineConfig([
         {
           patterns: [
             DEEP_RELATIVE_PATTERN,
+            REACT_FORBIDDEN_PATTERN,
             {
               regex:
                 '^(?!\\.\\./(?:noise|line|circle|pen)$)(?:\\./)*\\.\\.(?:/|$)',
@@ -598,6 +614,7 @@ export default defineConfig([
         {
           patterns: [
             DEEP_RELATIVE_PATTERN,
+            REACT_FORBIDDEN_PATTERN,
             {
               regex:
                 '^(?!\\.\\./(?:noise|line|circle|pen)$)(?:\\./)*\\.\\.(?:/|$)',
@@ -673,7 +690,9 @@ export default defineConfig([
         {
           patterns: [
             DEEP_RELATIVE_PATTERN,
+            REACT_FORBIDDEN_PATTERN,
             GAME_DEEP_PATTERN,
+            ENTITY_DEEP_PATTERN,
             SKETCH_DEEP_PATTERN,
             DEV_PATTERN,
             UPPER_LAYERS_PATTERN,
@@ -1210,8 +1229,29 @@ export default defineConfig([
   },
   {
     files: ['src/ui/**/*.test.{ts,tsx}', 'src/ui/testing/**/*.{ts,tsx}'],
+    ignores: ['src/ui/utils/**/*.test.ts', 'src/ui/state/**/*.test.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: UI_TEST_PATTERNS }],
+    },
+  },
+  {
+    files: ['src/ui/utils/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...UI_TEST_PATTERNS, REACT_FORBIDDEN_PATTERN] },
+      ],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/ui/state/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...UI_TEST_PATTERNS, REDUX_REACT_FORBIDDEN_PATTERN] },
+      ],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -1252,14 +1292,60 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/dev/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            DEEP_RELATIVE_PATTERN,
+            REACT_FORBIDDEN_PATTERN,
+            GAME_DEEP_PATTERN,
+            RENDERER_DEEP_PATTERN,
+            INPUT_DEEP_PATTERN,
+            STORAGE_DEEP_PATTERN,
+            UI_DEEP_PATTERN,
+            APP_DEEP_PATTERN,
+            DEV_SELF_PATTERN,
+            TESTING_PATTERN,
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/dev/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            DEEP_RELATIVE_PATTERN,
+            REACT_FORBIDDEN_PATTERN,
+            GAME_DEEP_PATTERN,
+            RENDERER_DEEP_PATTERN,
+            INPUT_DEEP_PATTERN,
+            STORAGE_DEEP_PATTERN,
+            UI_DEEP_PATTERN,
+            APP_DEEP_PATTERN,
+            DEV_SELF_PATTERN,
+            EXTERNAL_TESTING_PATTERN,
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['src/**/*.{ts,tsx}'],
     ignores: [
-      'src/game/**/*.ts',
-      'src/renderer/**/*.ts',
-      'src/input/**/*.ts',
-      'src/storage/**/*.ts',
+      'src/game/**/*.{ts,tsx}',
+      'src/renderer/**/*.{ts,tsx}',
+      'src/input/**/*.{ts,tsx}',
+      'src/storage/**/*.{ts,tsx}',
       'src/ui/**/*.{ts,tsx}',
-      'src/app/**/*.ts',
+      'src/app/**/*.{ts,tsx}',
+      'src/dev/**/*.{ts,tsx}',
       'src/main.ts',
       '**/*.test.{ts,tsx}',
       'src/**/testing/**/*.{ts,tsx}',
@@ -1287,12 +1373,13 @@ export default defineConfig([
   {
     files: ['src/**/*.test.{ts,tsx}', 'src/**/testing/**/*.{ts,tsx}'],
     ignores: [
-      'src/game/**/*.ts',
-      'src/renderer/**/*.ts',
-      'src/input/**/*.ts',
-      'src/storage/**/*.ts',
+      'src/game/**/*.{ts,tsx}',
+      'src/renderer/**/*.{ts,tsx}',
+      'src/input/**/*.{ts,tsx}',
+      'src/storage/**/*.{ts,tsx}',
       'src/ui/**/*.{ts,tsx}',
-      'src/app/**/*.ts',
+      'src/app/**/*.{ts,tsx}',
+      'src/dev/**/*.{ts,tsx}',
     ],
     rules: {
       'no-restricted-imports': [
@@ -1322,6 +1409,7 @@ export default defineConfig([
         {
           patterns: [
             DEEP_RELATIVE_PATTERN,
+            REACT_FORBIDDEN_PATTERN,
             {
               regex: '^(?:\\.\\./src/|src/)game/',
               message:
@@ -1373,7 +1461,13 @@ export default defineConfig([
     },
   },
   {
-    files: ['vite.config.ts', 'playwright.config.ts', 'scripts/**/*.mjs'],
+    files: [
+      'eslint.config.js',
+      'vite.config.ts',
+      'playwright.config.ts',
+      'scripts/**/*.mjs',
+      'tests/**/*.ts',
+    ],
     languageOptions: {
       globals: globals.node,
     },

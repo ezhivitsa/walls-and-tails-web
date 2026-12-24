@@ -116,7 +116,7 @@ function buildOvertracePass(
 function buildRetracePasses(
   segment: Segment,
   context: StrokeBuildContext,
-): SketchStroke[] {
+): readonly SketchStroke[] {
   const { baseWidth, wobble, segments, retraceCount, rand } = context;
   const { retrace } = DEFAULT_INK_RECIPE;
   const safeRetraces = Math.max(0, Math.floor(retraceCount));
@@ -157,7 +157,7 @@ function buildRetracePasses(
 export function buildHandDrawnLine(
   segment: Segment,
   options: SketchStrokeOptions,
-): SketchStroke[] {
+): readonly SketchStroke[] {
   const context: StrokeBuildContext = {
     baseWidth: options.baseWidth,
     wobble: options.wobble,

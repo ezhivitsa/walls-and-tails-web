@@ -11,6 +11,7 @@ import {
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
   DbTransactionMode,
+  DomExceptionName,
   type ObjectStoreName,
   type StoreSnapshot,
 } from './types';
@@ -39,28 +40,28 @@ export function cloneRecord<T>(value: T): T {
   return structuredClone(value);
 }
 
-/** Converts an immutable StoreSnapshot into a fresh MutableStoreData copy. */
-export function toMutableStoreData(snapshot: StoreSnapshot): MutableStoreData {
+/** Deep-clones a store's keyed map and row list into a fresh mutable copy. */
+function cloneStoreData(
+  source: StoreSnapshot | MutableStoreData,
+): MutableStoreData {
   const keyed: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(snapshot.keyed)) {
+  for (const [key, value] of Object.entries(source.keyed)) {
     keyed[key] = cloneRecord(value);
   }
   return {
     keyed,
-    rows: snapshot.rows.map((row) => cloneRecord(row)),
+    rows: source.rows.map((row) => cloneRecord(row)),
   };
+}
+
+/** Converts an immutable StoreSnapshot into a fresh MutableStoreData copy. */
+export function toMutableStoreData(snapshot: StoreSnapshot): MutableStoreData {
+  return cloneStoreData(snapshot);
 }
 
 /** Converts a MutableStoreData into an immutable defensive StoreSnapshot. */
 export function toStoreSnapshot(data: MutableStoreData): StoreSnapshot {
-  const keyed: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(data.keyed)) {
-    keyed[key] = cloneRecord(value);
-  }
-  return {
-    keyed,
-    rows: data.rows.map((row) => cloneRecord(row)),
-  };
+  return cloneStoreData(data);
 }
 
 /** Reports whether a store contains zero keyed entries and zero rows. */
@@ -73,7 +74,7 @@ function assertWritable(mode: DbTransactionMode): void {
   if (mode !== DbTransactionMode.READ_WRITE) {
     throw new DOMException(
       'Cannot mutate store inside a readonly transaction',
-      'ReadOnlyError',
+      DomExceptionName.READ_ONLY_ERROR,
     );
   }
 }
@@ -176,7 +177,7 @@ export async function runStagedTransaction<T>(
       if (!allowed.has(name)) {
         throw new DOMException(
           `Store "${name}" is not in transaction scope`,
-          'NotFoundError',
+          DomExceptionName.NOT_FOUND_ERROR,
         );
       }
       return createStagedStore({

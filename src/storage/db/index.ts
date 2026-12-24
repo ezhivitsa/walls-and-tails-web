@@ -23,6 +23,7 @@ export {
   type DatabaseTransactionOptions,
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
+  DomExceptionName,
   type KeyValueStorage,
   LeaderboardIndex,
   LOCAL_STORAGE_ENVELOPE_VERSION,

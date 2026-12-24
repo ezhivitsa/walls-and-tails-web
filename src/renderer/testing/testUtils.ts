@@ -1,3 +1,7 @@
+/**
+ * Reusable layout fixtures, mock 2D canvas context, and recording pen test
+ * doubles for `src/renderer/` unit tests (`src/renderer/testing/testUtils.ts`).
+ */
 import type { Circle, Segment, SketchStrokeOptions } from '../sketch/noise';
 import {
   type FrameBounds,
@@ -7,31 +11,36 @@ import {
 } from '../sketch/pen';
 import { calculateViewportLayout, type ViewportLayout } from '../viewport';
 
+/** Primitive draw categories recorded chronologically by `RecordingSketchPen`. */
 export enum DrawCallKind {
-  PAPER_GRAIN = 'paperGrain',
+  PAPER_GRAIN = 'paper_grain',
   LINE = 'line',
   CIRCLE = 'circle',
   TINT = 'tint',
   TEXT = 'text',
 }
 
+/** Captured `SketchPen.drawLine` call arguments. */
 export interface RecordedLineCall {
   readonly segment: Segment;
   readonly color: string;
   readonly options: SketchStrokeOptions;
 }
 
+/** Captured `SketchPen.drawCircle` call arguments. */
 export interface RecordedCircleCall {
   readonly circle: Circle;
   readonly color: string;
   readonly options: SketchStrokeOptions;
 }
 
+/** Captured `SketchPen.fillTintCircle` call arguments. */
 export interface RecordedTintCall {
   readonly circle: Circle;
   readonly color: string;
 }
 
+/** Lightweight 2D canvas context stub and call counters for unit tests. */
 export interface MockCanvasContextResult {
   readonly ctx: CanvasRenderingContext2D;
   readonly getArcCalls: () => number;

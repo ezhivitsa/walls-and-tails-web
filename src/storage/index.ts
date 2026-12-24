@@ -19,18 +19,10 @@ export {
   type SaveGameStateCommand,
   type StartNewRunCommand,
   type StorageCommand,
-  StorageCommandBus,
 } from './commands';
-export {
-  createDatabase,
-  FallbackDatabase,
-  IndexedDbDatabase,
-  LocalStorageDatabase,
-  MemoryDatabase,
-} from './db';
+export { createDatabase, MemoryDatabase } from './db';
 export {
   createGameStateRepository,
-  DatabaseGameStateRepository,
   type GameStateRepository,
   RunConflictError,
   type SavedGameRun,
@@ -40,7 +32,6 @@ export { createGameStorage, type GameStorage } from './gameStorage';
 export { isIsoUtcTimestamp } from './guards';
 export {
   createLeaderboardRepository,
-  DatabaseLeaderboardRepository,
   type LeaderboardRepository,
 } from './leaderboard';
 export {
@@ -55,7 +46,6 @@ export {
   type QueryResultMap,
   QueryType,
   type StorageQuery,
-  StorageQueryBus,
 } from './queries';
 export {
   type CreateDatabaseOptions,

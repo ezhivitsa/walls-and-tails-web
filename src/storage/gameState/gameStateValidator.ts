@@ -2,7 +2,7 @@
  * Pure structured-record validator and mapper for persisted active game runs
  * (`src/storage/gameState/`).
  *
- * Validates records read from IndexedDB (without JSON string parsing),
+ * Validates records read from the database (without JSON string parsing),
  * enforcing schema version 1, safe integer counters, strict `[0..5]` board
  * coordinates, unique monotonic trails along open torus edges, non-overlapping
  * target placement, non-duplicate valid walls, and full 36-cell torus graph
@@ -31,7 +31,7 @@ import {
 import { isRecord, isSafeIntegerAtLeast, normalizeZero } from '../guards';
 import { GAME_STATE_RECORD_VERSION } from '../types';
 
-/** Structured record persisted in the `game_state` IndexedDB object store. */
+/** Structured record persisted in the `game_state` database object store. */
 export interface GameStateRecord {
   readonly version: typeof GAME_STATE_RECORD_VERSION;
   readonly runId?: string;
@@ -272,7 +272,7 @@ export function validateGameStateRecord(raw: unknown): GameState | null {
 
 /**
  * Converts a valid PLAYING `GameState` into a clean structured `GameStateRecord`
- * ready for IndexedDB storage. Throws `RangeError` if status is not PLAYING or
+ * ready for database storage. Throws `RangeError` if status is not PLAYING or
  * if any counter, coordinate, trail, target, wall-graph, or runId fails.
  */
 export function toGameStateRecord(

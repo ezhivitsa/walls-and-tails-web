@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { GameStateRecordKey } from 'src/storage/types';
+
 import {
   ALL_OBJECT_STORES,
   DbTransactionMode,
@@ -19,7 +21,9 @@ describe('MemoryDatabase', () => {
     await db.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put(record, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(record, GameStateRecordKey.ACTIVE);
         await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 12 });
       },
     );
@@ -30,7 +34,8 @@ describe('MemoryDatabase', () => {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_ONLY,
       },
-      (tx) => tx.store(ObjectStoreName.GAME_STATE).get('active'),
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
     )) as { score: number; nested: { a: number } };
     expect(loaded).toEqual({ score: 5, nested: { a: 1 } });
 
@@ -40,7 +45,8 @@ describe('MemoryDatabase', () => {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_ONLY,
       },
-      (tx) => tx.store(ObjectStoreName.GAME_STATE).get('active'),
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
     );
     expect(secondRead).toEqual({ score: 5, nested: { a: 1 } });
   });
@@ -53,7 +59,9 @@ describe('MemoryDatabase', () => {
         mode: DbTransactionMode.READ_WRITE,
       },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put({ score: 3 }, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 3 }, GameStateRecordKey.ACTIVE);
       },
     );
 
@@ -63,7 +71,7 @@ describe('MemoryDatabase', () => {
         async (tx) => {
           await tx
             .store(ObjectStoreName.GAME_STATE)
-            .put({ score: 8 }, 'active');
+            .put({ score: 8 }, GameStateRecordKey.ACTIVE);
           await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 20 });
           throw new RangeError('Abort memory tx');
         },
@@ -72,7 +80,7 @@ describe('MemoryDatabase', () => {
 
     const snapshot = await db.snapshotAll();
     expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({
-      active: { score: 3 },
+      [GameStateRecordKey.ACTIVE]: { score: 3 },
     });
     expect(snapshot[ObjectStoreName.LEADERBOARD].rows).toEqual([]);
   });
@@ -86,7 +94,9 @@ describe('MemoryDatabase', () => {
           mode: DbTransactionMode.READ_ONLY,
         },
         async (tx) => {
-          await tx.store(ObjectStoreName.GAME_STATE).put({ a: 1 }, 'active');
+          await tx
+            .store(ObjectStoreName.GAME_STATE)
+            .put({ a: 1 }, GameStateRecordKey.ACTIVE);
         },
       ),
     ).rejects.toThrow();
@@ -102,7 +112,10 @@ describe('MemoryDatabase', () => {
     ).rejects.toThrow();
 
     await db.restoreAll({
-      [ObjectStoreName.GAME_STATE]: { keyed: { active: { a: 1 } }, rows: [] },
+      [ObjectStoreName.GAME_STATE]: {
+        keyed: { [GameStateRecordKey.ACTIVE]: { a: 1 } },
+        rows: [],
+      },
       [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: [{ score: 10 }] },
     });
     await db.clearStore(ObjectStoreName.GAME_STATE);

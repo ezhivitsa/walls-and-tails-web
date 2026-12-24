@@ -1,8 +1,24 @@
+/**
+ * Shared Playwright canvas, board-hook, and app-seeding helpers for E2E specs
+ * (`e2e/testing/testUtils.ts`).
+ */
 import { expect, type Page } from '@playwright/test';
 
-import { BOARD_RENDER_EVENT } from 'src/dev';
-import { GAME_CANVAS_ELEMENT_ID, STAGE_ELEMENT_ID } from 'src/domIds';
-import type { CellCoord } from 'src/game';
+import {
+  APP_TEST_DONE_EVENT,
+  APP_TEST_EVENT,
+  AppTestAction,
+  type AppTestDetail,
+  type AppTestDoneDetail,
+  BOARD_RENDER_EVENT,
+} from 'src/dev';
+import {
+  GAME_CANVAS_ELEMENT_ID,
+  HUD_ELEMENT_ID,
+  MENU_CONTINUE_BUTTON_ID,
+  STAGE_ELEMENT_ID,
+} from 'src/domIds';
+import type { CellCoord, GameState } from 'src/game';
 import {
   type BoardRenderState,
   calculateViewportLayout,
@@ -12,6 +28,7 @@ import {
 const GAME_CANVAS_SELECTOR = `#${GAME_CANVAS_ELEMENT_ID}`;
 const CANVAS_PNG_MIME_TYPE = 'image/png';
 
+/** Page-space screenshot clip rectangle covering one 6x6 board cell. */
 export interface ClipRect {
   readonly x: number;
   readonly y: number;
@@ -76,10 +93,10 @@ export async function readCanvasDataUrl(page: Page): Promise<string> {
   );
 }
 
-/** Waits until the canvas matches the resized stage width and height. */
-export async function waitForCanvasSize(
+/** Polls until the canvas matches the stage dimensions and optional width. */
+async function waitForCanvasStageDimensions(
   page: Page,
-  expectedWidth: number,
+  expectedWidth: number | null,
 ): Promise<void> {
   await expect
     .poll(async () =>
@@ -93,8 +110,13 @@ export async function waitForCanvasSize(
           const rect = stage.getBoundingClientRect();
           const w = Math.round(rect.width);
           const h = Math.round(rect.height);
+          const dims = [w, h, canvas.width, canvas.height];
+          if (dims.some((size) => size <= 0)) {
+            return false;
+          }
+          const matchesWidth = targetWidth === null || w === targetWidth;
           return (
-            w === targetWidth &&
+            matchesWidth &&
             canvas.style.width === `${w}px` &&
             canvas.style.height === `${h}px`
           );
@@ -110,37 +132,64 @@ export async function waitForCanvasSize(
   await waitForAnimationFrame(page);
 }
 
+/** Waits until the canvas matches the resized stage width and height. */
+export async function waitForCanvasSize(
+  page: Page,
+  expectedWidth: number,
+): Promise<void> {
+  await waitForCanvasStageDimensions(page, expectedWidth);
+}
+
 /** Waits until the canvas matches the current stage dimensions and paints. */
 export async function waitForCanvasStageMatch(page: Page): Promise<void> {
-  await expect
-    .poll(async () =>
-      page.evaluate(
-        ({ stageId, canvasId }) => {
-          const stage = document.getElementById(stageId);
-          const canvas = document.getElementById(canvasId);
-          if (!stage || !(canvas instanceof HTMLCanvasElement)) {
-            return false;
-          }
-          const rect = stage.getBoundingClientRect();
-          const w = Math.round(rect.width);
-          const h = Math.round(rect.height);
-          return (
-            w > 0 &&
-            h > 0 &&
-            canvas.width > 0 &&
-            canvas.height > 0 &&
-            canvas.style.width === `${w}px` &&
-            canvas.style.height === `${h}px`
-          );
-        },
-        {
-          stageId: STAGE_ELEMENT_ID,
-          canvasId: GAME_CANVAS_ELEMENT_ID,
-        },
-      ),
-    )
-    .toBe(true);
+  await waitForCanvasStageDimensions(page, /* expectedWidth= */ null);
+}
+
+/** Dispatches a typed `app:test` seed event and throws if the seed fails. */
+export async function dispatchAppTestEvent(
+  page: Page,
+  detail: AppTestDetail,
+): Promise<void> {
+  const result = await page.evaluate(
+    async ({ eventName, doneEventName, payload }) => {
+      return new Promise<AppTestDoneDetail>((resolve) => {
+        window.addEventListener(
+          doneEventName,
+          (event) => {
+            const custom = event as CustomEvent<AppTestDoneDetail>;
+            resolve(custom.detail ?? { ok: false, error: 'Missing detail' });
+          },
+          { once: true },
+        );
+        window.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
+      });
+    },
+    {
+      eventName: APP_TEST_EVENT,
+      doneEventName: APP_TEST_DONE_EVENT,
+      payload: detail,
+    },
+  );
+  if (!result.ok) {
+    throw new Error(`app:test failed: ${result.error ?? 'unknown error'}`);
+  }
   await waitForAnimationFrame(page);
+}
+
+/** Seeds a playable run, reloads, clicks Continue Game, and waits for paint. */
+export async function openSeededPlayState(
+  page: Page,
+  state: GameState,
+): Promise<void> {
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_SAVED_GAME,
+    state,
+  });
+  await page.reload();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
+  await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await waitForCanvasStageMatch(page);
 }
 
 /** Computes the page-space clip rectangle for a single 6x6 board cell. */

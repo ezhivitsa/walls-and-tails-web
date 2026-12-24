@@ -9,6 +9,7 @@ import {
   createTestIndexedDb,
   StorageFaultMode,
 } from 'src/storage/testing/testUtils';
+import { GameStateRecordKey } from 'src/storage/types';
 
 import {
   ALL_OBJECT_STORES,
@@ -29,7 +30,9 @@ describe('IndexedDbDatabase', () => {
         mode: DbTransactionMode.READ_WRITE,
       },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put({ v: 1 }, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ v: 1 }, GameStateRecordKey.ACTIVE);
       },
     );
     db.close();
@@ -65,7 +68,8 @@ describe('IndexedDbDatabase', () => {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_ONLY,
       },
-      (tx) => tx.store(ObjectStoreName.GAME_STATE).get('active'),
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
     );
     expect(read).toEqual({ v: 1 });
     db.close();
@@ -79,14 +83,14 @@ describe('IndexedDbDatabase', () => {
         async (tx) => {
           await tx
             .store(ObjectStoreName.GAME_STATE)
-            .put({ score: 7 }, 'active');
+            .put({ score: 7 }, GameStateRecordKey.ACTIVE);
           await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 10 });
         },
       );
 
       const snapshot = await db.snapshotAll();
       expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({
-        active: { score: 7 },
+        [GameStateRecordKey.ACTIVE]: { score: 7 },
       });
       expect(snapshot[ObjectStoreName.LEADERBOARD].rows).toHaveLength(1);
 
@@ -108,7 +112,7 @@ describe('IndexedDbDatabase', () => {
           async (tx) => {
             await tx
               .store(ObjectStoreName.GAME_STATE)
-              .put({ score: 9 }, 'active');
+              .put({ score: 9 }, GameStateRecordKey.ACTIVE);
             throw new RangeError('Abort tx');
           },
         ),
@@ -119,7 +123,8 @@ describe('IndexedDbDatabase', () => {
           stores: [ObjectStoreName.GAME_STATE],
           mode: DbTransactionMode.READ_ONLY,
         },
-        (tx) => tx.store(ObjectStoreName.GAME_STATE).get('active'),
+        (tx) =>
+          tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
       );
       expect(after).toBeUndefined();
     } finally {
@@ -132,7 +137,7 @@ describe('IndexedDbDatabase', () => {
     try {
       await db.restoreAll({
         [ObjectStoreName.GAME_STATE]: {
-          keyed: { active: { score: 4 } },
+          keyed: { [GameStateRecordKey.ACTIVE]: { score: 4 } },
           rows: [],
         },
         [ObjectStoreName.LEADERBOARD]: {
@@ -143,7 +148,7 @@ describe('IndexedDbDatabase', () => {
 
       const snapshot = await db.snapshotAll();
       expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({
-        active: { score: 4 },
+        [GameStateRecordKey.ACTIVE]: { score: 4 },
       });
       expect(snapshot[ObjectStoreName.LEADERBOARD].rows).toHaveLength(1);
     } finally {

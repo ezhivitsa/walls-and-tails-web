@@ -15,7 +15,9 @@ export const MAX_DEVICE_PIXEL_RATIO = 3;
  * Keep in sync with `--board-max-width` in `src/styles/main.css`.
  */
 export const MAX_FIELD_SIZE_PX = 600;
+const RESIZE_EVENT = 'resize';
 
+/** Centered square 6x6 board geometry and HiDPI scaling for one viewport. */
 export interface ViewportLayout {
   readonly width: number;
   readonly height: number;
@@ -26,6 +28,7 @@ export interface ViewportLayout {
   readonly cellSize: number;
 }
 
+/** Logical bounding box and center coordinates for one 6x6 board cell. */
 export interface CellRect {
   readonly x: number;
   readonly y: number;
@@ -147,7 +150,7 @@ export class CanvasViewport {
         this.resizeObserver.observe(this.container);
       }
 
-      window.addEventListener('resize', this.handleWindowResize, {
+      window.addEventListener(RESIZE_EVENT, this.handleWindowResize, {
         passive: true,
       });
       this.attached = true;
@@ -164,7 +167,7 @@ export class CanvasViewport {
     this.attached = false;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
-    window.removeEventListener('resize', this.handleWindowResize);
+    window.removeEventListener(RESIZE_EVENT, this.handleWindowResize);
   }
 
   /**

@@ -14,12 +14,16 @@ import {
   type DatabaseTransactionOptions,
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
+  DomExceptionName,
   LeaderboardIndex,
   type ManagedDatabase,
   ObjectStoreName,
   STORAGE_DB_VERSION,
   type StoreSnapshot,
 } from '../types';
+
+const LEADERBOARD_KEY_PATH = 'id';
+const LEADERBOARD_SCORE_KEY_PATH = 'score';
 
 /** Configuration accepted by `IndexedDbDatabase`. */
 export interface IndexedDbDatabaseOptions {
@@ -40,7 +44,8 @@ export function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
     };
     request.onerror = () => {
       reject(
-        request.error ?? new DOMException('IDBRequest failed', 'UnknownError'),
+        request.error ??
+          new DOMException('IDBRequest failed', DomExceptionName.UNKNOWN_ERROR),
       );
     };
   });
@@ -53,10 +58,12 @@ function applySchemaUpgrade(db: IDBDatabase): void {
   }
   if (!db.objectStoreNames.contains(ObjectStoreName.LEADERBOARD)) {
     const store = db.createObjectStore(ObjectStoreName.LEADERBOARD, {
-      keyPath: 'id',
+      keyPath: LEADERBOARD_KEY_PATH,
       autoIncrement: true,
     });
-    store.createIndex(LeaderboardIndex.BY_SCORE, 'score', { unique: false });
+    store.createIndex(LeaderboardIndex.BY_SCORE, LEADERBOARD_SCORE_KEY_PATH, {
+      unique: false,
+    });
   }
 }
 
@@ -89,11 +96,19 @@ function openIdbConnection(
     request.onerror = () => {
       reject(
         request.error ??
-          new DOMException('Failed to open IndexedDB', 'UnknownError'),
+          new DOMException(
+            'Failed to open IndexedDB',
+            DomExceptionName.UNKNOWN_ERROR,
+          ),
       );
     };
     request.onblocked = () => {
-      reject(new DOMException('IndexedDB upgrade blocked', 'AbortError'));
+      reject(
+        new DOMException(
+          'IndexedDB upgrade blocked',
+          DomExceptionName.ABORT_ERROR,
+        ),
+      );
     };
   });
 }
@@ -102,7 +117,7 @@ function openIdbConnection(
 function transactionError(
   tx: IDBTransaction,
   message: string,
-  name: string,
+  name: DomExceptionName,
 ): DOMException {
   return tx.error ?? new DOMException(message, name);
 }
@@ -145,10 +160,18 @@ function attachTransactionLifecycle<T>(
     maybeResolve();
   };
   tx.onabort = () => {
-    fail(transactionError(tx, 'Transaction aborted', 'AbortError'));
+    fail(
+      transactionError(tx, 'Transaction aborted', DomExceptionName.ABORT_ERROR),
+    );
   };
   tx.onerror = () => {
-    fail(transactionError(tx, 'Transaction failed', 'UnknownError'));
+    fail(
+      transactionError(
+        tx,
+        'Transaction failed',
+        DomExceptionName.UNKNOWN_ERROR,
+      ),
+    );
   };
 
   return {

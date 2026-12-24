@@ -2,9 +2,9 @@
  * Storage-agnostic database contracts, schema enums, and snapshot types
  * (`src/storage/db/`).
  *
- * Callers (`GameStateDao`, `LeaderboardDao`, `GameStorage`) depend solely on
- * `Database` and `DatabaseTransaction` without knowing whether data is stored
- * in IndexedDB, `localStorage`, or in-memory maps.
+ * Callers (`GameStateRepository`, `LeaderboardRepository`, `GameStorage`)
+ * depend solely on `Database` and `DatabaseTransaction` without knowing whether
+ * data is stored in IndexedDB, `localStorage`, or in-memory maps.
  */
 
 /** Default IndexedDB database name for Walls and Tails persistence. */
@@ -31,6 +31,16 @@ export enum LeaderboardIndex {
 export enum DbTransactionMode {
   READ_ONLY = 'readonly',
   READ_WRITE = 'readwrite',
+}
+
+/** Standard WebIDL DOMException names raised or inspected by DB tiers. */
+export enum DomExceptionName {
+  ABORT_ERROR = 'AbortError',
+  NOT_FOUND_ERROR = 'NotFoundError',
+  QUOTA_EXCEEDED_ERROR = 'QuotaExceededError',
+  READ_ONLY_ERROR = 'ReadOnlyError',
+  SECURITY_ERROR = 'SecurityError',
+  UNKNOWN_ERROR = 'UnknownError',
 }
 
 /** Namespaced `localStorage` keys mapped 1:1 to `ObjectStoreName`. */

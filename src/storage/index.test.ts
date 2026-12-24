@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'bun:test';
 
+import { DomExceptionName } from './db';
 import {
   CommandType,
   createDatabase,
@@ -137,13 +138,19 @@ describe('src/storage barrel', () => {
     Object.defineProperty(globalThis, 'indexedDB', {
       configurable: true,
       get() {
-        throw new DOMException('Blocked by sandbox', 'SecurityError');
+        throw new DOMException(
+          'Blocked by sandbox',
+          DomExceptionName.SECURITY_ERROR,
+        );
       },
     });
     Object.defineProperty(globalThis, 'localStorage', {
       configurable: true,
       get() {
-        throw new DOMException('Blocked by sandbox', 'SecurityError');
+        throw new DOMException(
+          'Blocked by sandbox',
+          DomExceptionName.SECURITY_ERROR,
+        );
       },
     });
 

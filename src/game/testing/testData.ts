@@ -1,6 +1,10 @@
+/**
+ * Static fixtures for Walls and Tails pure game-engine unit tests
+ * (`src/game/testing/testData.ts`).
+ */
 import { type CellCoord, type WallEdge, WallSide } from '../types';
 
-export type FourWallTuple = readonly [WallEdge, WallEdge, WallEdge, WallEdge];
+type FourWallTuple = readonly [WallEdge, WallEdge, WallEdge, WallEdge];
 
 /** Static 6x6 Hamiltonian cycle covering all 36 torus board cells. */
 export const HAMILTONIAN_CYCLE: readonly CellCoord[] = [

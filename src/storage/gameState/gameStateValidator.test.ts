@@ -19,6 +19,7 @@ import { GAME_STATE_RECORD_VERSION } from '../types';
 import {
   toGameStateRecord,
   validateGameStateRecord,
+  validateGameStateRun,
 } from './gameStateValidator';
 
 describe('toGameStateRecord and validateGameStateRecord', () => {
@@ -295,5 +296,28 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
 
     const withRunId = toGameStateRecord(polluted as never, 'real-run');
     expect(withRunId.runId).toBe('real-run');
+  });
+});
+
+describe('validateGameStateRun', () => {
+  it('preserves non-empty runId and maps omitted legacy runId to null', () => {
+    const withRun = toGameStateRecord(VALID_MIDGAME_STATE, 'run-42');
+    expect(validateGameStateRun(withRun)).toEqual({
+      state: VALID_MIDGAME_STATE,
+      runId: 'run-42',
+    });
+
+    const legacy = toGameStateRecord(VALID_MIDGAME_STATE);
+    expect(validateGameStateRun(legacy)).toEqual({
+      state: VALID_MIDGAME_STATE,
+      runId: null,
+    });
+  });
+
+  it('rejects empty or non-string runId values with null', () => {
+    const valid = toGameStateRecord(VALID_MIDGAME_STATE);
+    for (const badRunId of ['', null, 123, true, {}]) {
+      expect(validateGameStateRun({ ...valid, runId: badRunId })).toBeNull();
+    }
   });
 });

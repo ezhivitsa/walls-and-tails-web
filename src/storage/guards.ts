@@ -3,7 +3,7 @@
  *
  * Centralizes plain-object, safe-integer, negative-zero, and strict ISO-8601
  * UTC timestamp checks across the state validator, leaderboard rules, and
- * persistence coordinator.
+ * database repositories.
  */
 const ISO_UTC_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;

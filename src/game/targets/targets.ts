@@ -6,7 +6,7 @@
  * type from the updated wall count and places it on any of the 35 non-head
  * cells.
  */
-import { ALL_CELLS, normalizeCoord } from '../grid';
+import { ALL_CELLS, normalizeCoord, pickRandomIndex } from '../grid';
 import {
   type CellCoord,
   type Target,
@@ -19,9 +19,9 @@ import { addRandomWall, removeRandomWalls } from '../walls';
 /** Minimum allowed displayed startSteps after RemoveTailAddWall reductions. */
 export const MIN_START_STEPS = 1;
 /** Wall-count breakpoints defining the two-segment linear probability curve. */
-export const PROBABILITY_MIN_WALLS = 2;
-export const PROBABILITY_MID_WALLS = 25;
-export const PROBABILITY_MAX_WALLS = 50;
+const PROBABILITY_MIN_WALLS = 2;
+const PROBABILITY_MID_WALLS = 25;
+const PROBABILITY_MAX_WALLS = 50;
 /** Sum of weights across all four target types at every valid wall count. */
 export const PROBABILITY_TOTAL = 100;
 
@@ -236,11 +236,7 @@ export function getTargetCandidateCells(
  */
 export function pickTargetCell(headCell: CellCoord): CellCoord {
   const candidates = getTargetCandidateCells(headCell);
-  const index = Math.min(
-    candidates.length - 1,
-    Math.floor(Math.random() * candidates.length),
-  );
-  const chosen = candidates[index];
+  const chosen = candidates[pickRandomIndex(candidates.length)];
   if (!chosen) {
     throw new RangeError('No candidate cells available for target placement');
   }

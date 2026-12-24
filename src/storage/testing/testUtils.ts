@@ -1,10 +1,18 @@
 /**
- * Reusable IndexedDB test factories, fault injectors, and raw record seeders
- * for Walls and Tails persistence unit tests (`src/storage/testing/testUtils.ts`).
+ * Reusable database test factories, fault injectors, clock pinners, and raw
+ * record seeders for Walls and Tails persistence unit tests
+ * (`src/storage/testing/testUtils.ts`).
  */
+import { spyOn } from 'bun:test';
 import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
 
-import { IndexedDbDatabase } from '../db';
+import {
+  type Database,
+  DomExceptionName,
+  IndexedDbDatabase,
+  LocalStorageDatabase,
+  MemoryDatabase,
+} from '../db';
 import {
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
@@ -12,6 +20,21 @@ import {
   type KeyValueStorage,
   ObjectStoreName,
 } from '../types';
+
+const MS_PER_MINUTE = 60_000;
+
+/** Parameterized database engine entry for cross-tier repository tests. */
+export interface DatabaseCase {
+  readonly label: string;
+  readonly createDb: () => Database;
+}
+
+/** Controllable `Date.now()` spy handle for deterministic timestamp tests. */
+export interface ClockPinner {
+  pin(isoTimestamp: string): void;
+  getCallCount(): number;
+  restore(): void;
+}
 
 /** Configurable `localStorage` fault-injection modes for Tier-2 tests. */
 export enum LocalStorageFaultMode {
@@ -63,7 +86,10 @@ function forwardProperty(target: object, prop: string | symbol): unknown {
 /** Creates an IDBOpenDBRequest stub that fires onerror or onblocked async. */
 function createFailingOpenRequest(mode: StorageFaultMode): IDBOpenDBRequest {
   const request = {
-    error: new DOMException('IndexedDB open failed', 'SecurityError'),
+    error: new DOMException(
+      'IndexedDB open failed',
+      DomExceptionName.SECURITY_ERROR,
+    ),
     onerror: null as ((event: Event) => void) | null,
     onblocked: null as ((event: IDBVersionChangeEvent) => void) | null,
     onsuccess: null as ((event: Event) => void) | null,
@@ -93,7 +119,10 @@ function wrapStoreWithQuotaFault(
       if (isWrite && state.mode === StorageFaultMode.QUOTA_ON_PUT_OR_ADD) {
         return () => {
           tx.abort();
-          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+          throw new DOMException(
+            'Quota exceeded',
+            DomExceptionName.QUOTA_EXCEEDED_ERROR,
+          );
         };
       }
       return forwardProperty(target, prop);
@@ -179,7 +208,10 @@ function openWithFaults(
   target: { readonly name: string; readonly version?: number },
 ): IDBOpenDBRequest {
   if (state.mode === StorageFaultMode.FAIL_OPEN_SYNC) {
-    throw new DOMException('IndexedDB blocked', 'SecurityError');
+    throw new DOMException(
+      'IndexedDB blocked',
+      DomExceptionName.SECURITY_ERROR,
+    );
   }
   if (
     state.mode === StorageFaultMode.FAIL_OPEN_ASYNC ||
@@ -285,7 +317,7 @@ export function isoUtcAtMinute(minuteOffset: number): string {
     /* minutes= */ 0,
     /* seconds= */ 0,
   );
-  return new Date(baseMs + minuteOffset * 60_000).toISOString();
+  return new Date(baseMs + minuteOffset * MS_PER_MINUTE).toISOString();
 }
 
 /** Creates a plain in-memory KeyValueStorage simulating browser localStorage. */
@@ -303,13 +335,19 @@ export function createFaultyLocalStorage(
   const storage: KeyValueStorage = {
     getItem(key) {
       if (mode === LocalStorageFaultMode.THROW_ON_READ) {
-        throw new DOMException('localStorage read blocked', 'SecurityError');
+        throw new DOMException(
+          'localStorage read blocked',
+          DomExceptionName.SECURITY_ERROR,
+        );
       }
       return map.get(key) ?? null;
     },
     setItem(key, value) {
       if (mode === LocalStorageFaultMode.QUOTA_ON_WRITE) {
-        throw new DOMException('localStorage quota full', 'QuotaExceededError');
+        throw new DOMException(
+          'localStorage quota full',
+          DomExceptionName.QUOTA_EXCEEDED_ERROR,
+        );
       }
       map.set(key, value);
     },
@@ -326,6 +364,49 @@ export function createFaultyLocalStorage(
     getRaw: (key) => map.get(key) ?? null,
     setRaw: (key, value) => {
       map.set(key, value);
+    },
+  };
+}
+
+/** Builds fresh database cases covering IndexedDB, localStorage, and Memory. */
+export function createDatabaseCases(): readonly DatabaseCase[] {
+  return [
+    {
+      label: 'IndexedDbDatabase',
+      createDb: () =>
+        new IndexedDbDatabase({ indexedDb: createTestIndexedDb() }),
+    },
+    {
+      label: 'LocalStorageDatabase',
+      createDb: () => new LocalStorageDatabase(createTestLocalStorage()),
+    },
+    {
+      label: 'MemoryDatabase',
+      createDb: () => new MemoryDatabase(),
+    },
+  ];
+}
+
+/** Creates a controllable `Date.now()` spy handle for deterministic tests. */
+export function createClockPinner(): ClockPinner {
+  let spy: ReturnType<typeof spyOn> | null = null;
+  let currentEpochMs = 0;
+  let callCount = 0;
+  return {
+    pin(isoTimestamp) {
+      currentEpochMs = Date.parse(isoTimestamp);
+      if (spy === null) {
+        spy = spyOn(Date, 'now').mockImplementation(() => {
+          callCount += 1;
+          return currentEpochMs;
+        });
+      }
+    },
+    getCallCount: () => callCount,
+    restore() {
+      spy?.mockRestore();
+      spy = null;
+      callCount = 0;
     },
   };
 }
