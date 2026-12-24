@@ -1,6 +1,7 @@
 # Walls and Tails
 
-Hand-drawn 6x6 torus puzzle game in TypeScript, Vite, Bun, and HTML5 Canvas.
+Hand-drawn 6x6 torus puzzle game in TypeScript, Vite, Bun, HTML5 Canvas, and
+React (for non-game UI screens).
 
 ## Game Rules
 
@@ -100,13 +101,16 @@ visible from either side.
 | `src/storage/db/memory/`        | In-memory last-resort database engine (Map-backed, staged rollback).    |
 | `src/storage/gameState/`        | `GameStateRepository` and torus wall-graph record validator.            |
 | `src/storage/leaderboard/`      | `LeaderboardRepository` and Top-10 stable ranking rules.                |
-| `src/ui/index.ts`               | Public browser UI binder (`createBrowserGameUi`) and UI formatters.     |
-| `src/ui/types.ts`               | Narrow DOM element interfaces, `GameUi`, and view callback contracts.   |
+| `src/ui/index.ts`               | Public React UI host (`mountReactGameUi`), components, and formatters.  |
+| `src/ui/types.ts`               | `GameUi`, `GameUiState`, `MountedGameUiHost`, and callback contracts.   |
+| `src/ui/state/`                 | Pure reactive `GameUiStore` (`useSyncExternalStore` bridge).            |
 | `src/ui/formatting/`            | Pure UTC `MM/dd/yyyy`, 10-row placeholder, and `Continue` helpers.      |
-| `src/ui/hud/`                   | Live `SCORE` counter, Reload button, and Menu button HUD view.          |
-| `src/ui/menu/`                  | Main Menu screen (`New Game`, `Continue Game`, `Leaderboard`).          |
-| `src/ui/gameOver/`              | Translucent Game Over overlay (`Try Again`, `Go to Menu`).              |
-| `src/ui/leaderboard/`           | Fixed 10-row Top-10 Leaderboard screen and Back button view.            |
+| `src/ui/button/`                | Shared hand-drawn `.sketch-button` React component (`SketchButton`).    |
+| `src/ui/hud/`                   | React Game HUD (`SCORE`, Reload, Menu icon buttons).                    |
+| `src/ui/menu/`                  | React Main Menu (`New Game`, `Continue Game`, `Leaderboard`).           |
+| `src/ui/gameOver/`              | React modal `<dialog>` Game Over overlay (`Try Again`, `Go to Menu`).   |
+| `src/ui/leaderboard/`           | React Top-10 Leaderboard screen (10 numbered rows + Back button).       |
+| `src/ui/GameUiShell.tsx`        | Root React shell rendering all UI overlays around the Canvas2D stage.   |
 | `src/app/index.ts`              | Public `createGameApp` orchestrator connecting all game slices.         |
 | `src/styles/`                   | Modular BEM stylesheets (`main`, `hud`, `menu`, `game-over`, etc.).     |
 | `src/dev/boardTestHook.ts`      | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |

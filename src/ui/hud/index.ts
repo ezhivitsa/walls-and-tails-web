@@ -1,4 +1,4 @@
 /**
- * Narrow barrel for the Game HUD view (`src/ui/hud/`).
+ * Narrow barrel for the React Game HUD component (`src/ui/hud/`).
  */
-export { createGameHud, type GameHudOptions } from './gameHud';
+export { GameHud, type GameHudProps } from './GameHud';

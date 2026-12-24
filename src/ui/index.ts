@@ -1,10 +1,12 @@
 /**
- * Public entry point for the Walls and Tails UI shell (`src/ui/`).
- *
- * Exposes pure formatting/projection helpers (`formatIsoDateMmDdYyyy`,
- * `projectLeaderboardRows`, `canContinueSavedGame`), individual screen view
- * factories, and `createBrowserGameUi`.
+ * Public entry point for the React UI shell and pure formatting helpers
+ * (`src/ui/`).
  */
+export {
+  SketchButton,
+  type SketchButtonProps,
+  SketchButtonVariant,
+} from './button';
 export {
   canContinueSavedGame,
   DATE_PLACEHOLDER,
@@ -14,25 +16,28 @@ export {
   projectLeaderboardRows,
   SCORE_PLACEHOLDER,
 } from './formatting';
-export { createGameOverOverlay, type GameOverOverlayOptions } from './gameOver';
-export { createBrowserGameUi } from './gameUi';
-export { createGameHud, type GameHudOptions } from './hud';
+export { GameOverDialog, type GameOverDialogProps } from './gameOver';
+export { mountReactGameUi } from './gameUi';
+export { GameUiShell, type GameUiShellProps } from './GameUiShell';
+export { GameHud, type GameHudProps } from './hud';
 export {
-  createLeaderboardView,
-  type LeaderboardViewOptions,
+  LeaderboardScreen,
+  type LeaderboardScreenProps,
 } from './leaderboard';
-export { createMainMenuView, type MainMenuViewOptions } from './menu';
+export { MainMenu, type MainMenuProps } from './menu';
+export {
+  createGameUiStore,
+  type GameUiStore,
+  INITIAL_GAME_UI_STATE,
+} from './state';
 export type {
   BackgroundIsolationOptions,
   GameHudView,
   GameOverOverlayView,
   GameUi,
   GameUiCallbacks,
+  GameUiState,
   LeaderboardView,
   MainMenuView,
-  UiButtonLike,
-  UiCancelEventLike,
-  UiDialogLike,
-  UiElementLike,
-  UiListContainerLike,
+  MountedGameUiHost,
 } from './types';

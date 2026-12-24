@@ -1,4 +1,4 @@
 /**
- * Narrow barrel for the Main Menu view (`src/ui/menu/`).
+ * Narrow barrel for the React Main Menu component (`src/ui/menu/`).
  */
-export { createMainMenuView, type MainMenuViewOptions } from './mainMenuView';
+export { MainMenu, type MainMenuProps } from './MainMenu';

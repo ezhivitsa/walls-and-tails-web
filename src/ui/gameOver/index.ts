@@ -1,7 +1,4 @@
 /**
- * Narrow barrel for the Game Over overlay view (`src/ui/gameOver/`).
+ * Narrow barrel for the React modal Game Over dialog (`src/ui/gameOver/`).
  */
-export {
-  createGameOverOverlay,
-  type GameOverOverlayOptions,
-} from './gameOverOverlay';
+export { GameOverDialog, type GameOverDialogProps } from './GameOverDialog';

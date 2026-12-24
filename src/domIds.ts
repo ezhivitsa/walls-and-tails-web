@@ -1,4 +1,5 @@
 /** Shared DOM element IDs linking index.html, src/main.ts, src/ui/, and E2E. */
+export const APP_ROOT_ELEMENT_ID = 'app-root';
 export const GAME_ROOT_ELEMENT_ID = 'game-root';
 export const STAGE_ELEMENT_ID = 'stage';
 export const GAME_CANVAS_ELEMENT_ID = 'game-canvas';
@@ -14,10 +15,12 @@ export const MENU_CONTINUE_BUTTON_ID = 'menu-continue';
 export const MENU_LEADERBOARD_BUTTON_ID = 'menu-leaderboard';
 
 export const GAME_OVER_ELEMENT_ID = 'game-over';
+export const GAME_OVER_HEADING_ID = 'game-over-heading';
 export const GAME_OVER_SCORE_ELEMENT_ID = 'game-over-score';
 export const GAME_OVER_TRY_AGAIN_BUTTON_ID = 'game-over-try-again';
 export const GAME_OVER_MENU_BUTTON_ID = 'game-over-menu';
 
 export const LEADERBOARD_ELEMENT_ID = 'leaderboard-screen';
+export const LEADERBOARD_HEADING_ID = 'leaderboard-heading';
 export const LEADERBOARD_LIST_ELEMENT_ID = 'leaderboard-list';
 export const LEADERBOARD_BACK_BUTTON_ID = 'leaderboard-back';

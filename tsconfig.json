@@ -7,6 +7,7 @@
       "src/*": ["./src/*"]
     },
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
     "types": ["vite/client", "bun"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -18,5 +19,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "e2e", "vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "tests", "e2e", "vite.config.ts", "playwright.config.ts"]
 }

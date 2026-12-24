@@ -6,6 +6,11 @@
  * tree-shake this module away completely.
  */
 import {
+  GAME_CANVAS_ELEMENT_ID,
+  GAME_ROOT_ELEMENT_ID,
+  STAGE_ELEMENT_ID,
+} from '../domIds';
+import {
   type CellCoord,
   type TailStep,
   type Target,
@@ -94,12 +99,23 @@ export function attachBoardTestHook(
   };
 }
 
+/** DOM elements mounted for quarantined board-only canvas regression tests. */
+export interface BoardOnlyStageNodes {
+  readonly stage: HTMLElement;
+  readonly canvas: HTMLCanvasElement;
+}
+
 /**
- * Inserts the legacy bare-canvas heading inside `root` for board-only visual
+ * Mounts the legacy bare-canvas shell inside `appRoot` for board-only visual
  * regression tests without shipping dead markup or CSS into production.
  */
-export function mountBoardOnlyChrome(root: HTMLElement): void {
-  const title = root.ownerDocument.createElement('h1');
+export function mountBoardOnlyStage(appRoot: HTMLElement): BoardOnlyStageNodes {
+  const doc = appRoot.ownerDocument;
+  const root = doc.createElement('main');
+  root.id = GAME_ROOT_ELEMENT_ID;
+  root.className = 'game';
+
+  const title = doc.createElement('h1');
   title.textContent = 'Walls and Tails';
   title.style.margin = '0';
   title.style.padding = '0.75rem 1rem 0';
@@ -108,5 +124,19 @@ export function mountBoardOnlyChrome(root: HTMLElement): void {
   title.style.fontWeight = '600';
   title.style.letterSpacing = '0.08em';
   title.style.textTransform = 'uppercase';
-  root.prepend(title);
+
+  const stage = doc.createElement('div');
+  stage.id = STAGE_ELEMENT_ID;
+  stage.className = 'game__stage';
+
+  const canvas = doc.createElement('canvas');
+  canvas.id = GAME_CANVAS_ELEMENT_ID;
+  canvas.className = 'game__canvas';
+  canvas.setAttribute('role', 'application');
+  canvas.setAttribute('aria-label', 'Walls and Tails game field');
+
+  stage.append(canvas);
+  root.append(title, stage);
+  appRoot.replaceChildren(root);
+  return { stage, canvas };
 }

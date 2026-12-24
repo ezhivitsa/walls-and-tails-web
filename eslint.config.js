@@ -1,6 +1,7 @@
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import eslintConfigPrettier from 'eslint-config-prettier/flat';
+import reactHooks from 'eslint-plugin-react-hooks';
 import simpleImportSort from 'eslint-plugin-simple-import-sort';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -126,6 +127,11 @@ const FAKE_IDB_PATTERN = {
   message: 'fake-indexeddb is test-only and cannot be imported in prod code.',
 };
 
+const REACT_FORBIDDEN_PATTERN = {
+  regex: '^react(?:-dom)?(?:/|$)',
+  message: 'Only src/ui React components may import react or react-dom.',
+};
+
 const STORAGE_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
@@ -151,7 +157,9 @@ const UI_SELF_TEST_PATTERN = {
 };
 
 const UI_SUBMODULE_DEEP_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/ui/)(?:formatting|hud|menu|gameOver|leaderboard)/',
+  regex:
+    '^(?:\\.{1,2}/|src/ui/)' +
+    '(?:formatting|state|button|hud|menu|gameOver|leaderboard)/',
   message: 'Import UI submodules through their folder barrel.',
 };
 
@@ -219,6 +227,7 @@ const GAME_TEST_PATTERN = {
 
 const GAME_PROD_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_SELF_PATTERN,
   GAME_SUBMODULE_DEEP_PATTERN,
   GAME_PROD_PATTERN,
@@ -227,6 +236,7 @@ const GAME_PROD_PATTERNS = [
 
 const GAME_TEST_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_SELF_PATTERN,
   GAME_SUBMODULE_DEEP_PATTERN,
   GAME_TEST_PATTERN,
@@ -238,6 +248,7 @@ const GAME_TEST_PATTERNS = [
 
 const RENDERER_PROD_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_DEEP_PATTERN,
   ENTITY_DEEP_PATTERN,
   SKETCH_DEEP_PATTERN,
@@ -248,6 +259,7 @@ const RENDERER_PROD_PATTERNS = [
 
 const INPUT_PROD_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_DEEP_PATTERN,
   INPUT_SELF_PATTERN,
   INPUT_SUBMODULE_DEEP_PATTERN,
@@ -257,6 +269,7 @@ const INPUT_PROD_PATTERNS = [
 
 const INPUT_TEST_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_DEEP_PATTERN,
   INPUT_SELF_PATTERN,
   INPUT_SUBMODULE_DEEP_PATTERN,
@@ -265,6 +278,7 @@ const INPUT_TEST_PATTERNS = [
 
 const STORAGE_PROD_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_DEEP_PATTERN,
   STORAGE_SELF_PATTERN,
   STORAGE_SUBMODULE_DEEP_PATTERN,
@@ -277,6 +291,7 @@ const STORAGE_PROD_PATTERNS = [
 
 const STORAGE_HANDLER_BASE_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_DEEP_PATTERN,
   STORAGE_SUBMODULE_DEEP_PATTERN,
   DB_ENGINE_DEEP_PATTERN,
@@ -288,6 +303,7 @@ const STORAGE_HANDLER_BASE_PATTERNS = [
 
 const STORAGE_TEST_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_DEEP_PATTERN,
   STORAGE_SELF_TEST_PATTERN,
   STORAGE_SUBMODULE_DEEP_PATTERN,
@@ -317,6 +333,7 @@ const UI_TEST_PATTERNS = [
 
 const APP_PROD_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_DEEP_PATTERN,
   RENDERER_DEEP_PATTERN,
   INPUT_DEEP_PATTERN,
@@ -329,6 +346,7 @@ const APP_PROD_PATTERNS = [
 
 const APP_TEST_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
   GAME_DEEP_PATTERN,
   RENDERER_DEEP_PATTERN,
   INPUT_DEEP_PATTERN,
@@ -381,7 +399,7 @@ export default defineConfig([
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['**/*.{js,mjs,ts}'],
+    files: ['**/*.{js,mjs,ts,tsx}'],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.browser,
@@ -400,6 +418,16 @@ export default defineConfig([
       'no-restricted-imports': ['error', { patterns: [DEEP_RELATIVE_PATTERN] }],
       'simple-import-sort/imports': ['error', { groups: IMPORT_SORT_GROUPS }],
       'simple-import-sort/exports': 'error',
+    },
+  },
+  {
+    files: ['src/ui/**/*.{ts,tsx}'],
+    plugins: {
+      'react-hooks': reactHooks,
+    },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'error',
     },
   },
   {
@@ -976,8 +1004,70 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/ui/formatting/**/*.ts'],
-    ignores: ['**/*.test.ts'],
+    files: ['src/ui/formatting/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...UI_PROD_PATTERNS,
+            REACT_FORBIDDEN_PATTERN,
+            {
+              regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'src/ui/formatting must stay pure without DOM IDs.',
+            },
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:state|button|hud|menu|gameOver|leaderboard|gameUi|' +
+                'GameUiShell|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'src/ui/formatting cannot import UI views or state.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'UI submodules cannot import the parent src/ui barrel.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/ui/state/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...UI_PROD_PATTERNS,
+            REACT_FORBIDDEN_PATTERN,
+            {
+              regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'src/ui/state must stay pure without DOM IDs.',
+            },
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:button|hud|menu|gameOver|leaderboard|gameUi|' +
+                'GameUiShell|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'src/ui/state cannot import UI components.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'UI submodules cannot import the parent src/ui barrel.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/ui/button/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -985,15 +1075,15 @@ export default defineConfig([
           patterns: [
             ...UI_PROD_PATTERNS,
             {
-              regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]s)?(?:/|$)',
-              message: 'src/ui/formatting must stay pure without DOM IDs.',
+              regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'SketchButton receives id via props, not domIds.',
             },
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:hud|menu|gameOver|leaderboard|gameUi|index)' +
-                '(?:\\.[cm]?[jt]s)?(?:/|$)',
-              message: 'src/ui/formatting cannot import UI views.',
+                '(?:state|hud|menu|gameOver|leaderboard|gameUi|' +
+                'GameUiShell|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'SketchButton cannot import UI screens or store.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -1007,12 +1097,12 @@ export default defineConfig([
   },
   {
     files: [
-      'src/ui/hud/**/*.ts',
-      'src/ui/menu/**/*.ts',
-      'src/ui/gameOver/**/*.ts',
-      'src/ui/leaderboard/**/*.ts',
+      'src/ui/hud/**/*.{ts,tsx}',
+      'src/ui/menu/**/*.{ts,tsx}',
+      'src/ui/gameOver/**/*.{ts,tsx}',
+      'src/ui/leaderboard/**/*.{ts,tsx}',
     ],
-    ignores: ['**/*.test.ts'],
+    ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -1020,15 +1110,11 @@ export default defineConfig([
           patterns: [
             ...UI_PROD_PATTERNS,
             {
-              regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]s)?(?:/|$)',
-              message: 'UI views receive elements via options, not domIds.',
-            },
-            {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:hud|menu|gameOver|leaderboard|gameUi|index)' +
-                '(?:\\.[cm]?[jt]s)?(?:/|$)',
-              message: 'UI views cannot import sibling views or gameUi.',
+                '(?:state|hud|menu|gameOver|leaderboard|gameUi|' +
+                'GameUiShell|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'UI screens cannot import sibling screens or store.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -1041,15 +1127,17 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/ui/**/*.ts'],
+    files: ['src/ui/**/*.{ts,tsx}'],
     ignores: [
-      '**/*.test.ts',
-      'src/ui/formatting/**/*.ts',
-      'src/ui/hud/**/*.ts',
-      'src/ui/menu/**/*.ts',
-      'src/ui/gameOver/**/*.ts',
-      'src/ui/leaderboard/**/*.ts',
-      'src/ui/testing/**/*.ts',
+      '**/*.test.{ts,tsx}',
+      'src/ui/formatting/**/*.{ts,tsx}',
+      'src/ui/state/**/*.{ts,tsx}',
+      'src/ui/button/**/*.{ts,tsx}',
+      'src/ui/hud/**/*.{ts,tsx}',
+      'src/ui/menu/**/*.{ts,tsx}',
+      'src/ui/gameOver/**/*.{ts,tsx}',
+      'src/ui/leaderboard/**/*.{ts,tsx}',
+      'src/ui/testing/**/*.{ts,tsx}',
     ],
     rules: {
       'no-restricted-imports': ['error', { patterns: UI_PROD_PATTERNS }],
@@ -1057,10 +1145,9 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/ui/**/*.test.ts', 'src/ui/testing/**/*.ts'],
+    files: ['src/ui/**/*.test.{ts,tsx}', 'src/ui/testing/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', { patterns: UI_TEST_PATTERNS }],
-      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -1086,6 +1173,7 @@ export default defineConfig([
         {
           patterns: [
             DEEP_RELATIVE_PATTERN,
+            REACT_FORBIDDEN_PATTERN,
             GAME_DEEP_PATTERN,
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
@@ -1099,17 +1187,17 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}'],
     ignores: [
       'src/game/**/*.ts',
       'src/renderer/**/*.ts',
       'src/input/**/*.ts',
       'src/storage/**/*.ts',
-      'src/ui/**/*.ts',
+      'src/ui/**/*.{ts,tsx}',
       'src/app/**/*.ts',
       'src/main.ts',
-      '**/*.test.ts',
-      'src/**/testing/**/*.ts',
+      '**/*.test.{ts,tsx}',
+      'src/**/testing/**/*.{ts,tsx}',
     ],
     rules: {
       'no-restricted-imports': [
@@ -1117,6 +1205,7 @@ export default defineConfig([
         {
           patterns: [
             DEEP_RELATIVE_PATTERN,
+            REACT_FORBIDDEN_PATTERN,
             GAME_DEEP_PATTERN,
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
@@ -1131,13 +1220,13 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/**/*.test.ts', 'src/**/testing/**/*.ts'],
+    files: ['src/**/*.test.{ts,tsx}', 'src/**/testing/**/*.{ts,tsx}'],
     ignores: [
       'src/game/**/*.ts',
       'src/renderer/**/*.ts',
       'src/input/**/*.ts',
       'src/storage/**/*.ts',
-      'src/ui/**/*.ts',
+      'src/ui/**/*.{ts,tsx}',
       'src/app/**/*.ts',
     ],
     rules: {
@@ -1146,6 +1235,7 @@ export default defineConfig([
         {
           patterns: [
             DEEP_RELATIVE_PATTERN,
+            REACT_FORBIDDEN_PATTERN,
             GAME_DEEP_PATTERN,
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
@@ -1207,7 +1297,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['**/*.{test,spec}.ts'],
+    files: ['**/*.{test,spec}.{ts,tsx}'],
     rules: {
       'max-lines-per-function': 'off',
     },

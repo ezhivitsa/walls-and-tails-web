@@ -1,59 +1,8 @@
 /**
- * Shared UI view contracts and DOM binding types (`src/ui/`).
+ * Shared UI view contracts, React store state snapshot, and mount host types
+ * (`src/ui/`).
  */
 import type { LeaderboardEntry } from 'src/storage';
-
-/** Minimal DOM element contract allowing pure Bun tests without a browser. */
-export interface UiElementLike {
-  textContent: string | null;
-  hidden: boolean | string;
-  inert: boolean;
-  setAttribute(name: string, value: string): void;
-  removeAttribute(name: string): void;
-  classList: {
-    add(...tokens: string[]): void;
-    remove(...tokens: string[]): void;
-    toggle(token: string, force?: boolean): boolean;
-  };
-}
-
-/** Minimal button contract extending UiElementLike with click & focus. */
-export interface UiButtonLike extends UiElementLike {
-  disabled: boolean;
-  focus(): void;
-  addEventListener(type: string, listener: () => void): void;
-  removeEventListener(type: string, listener: () => void): void;
-}
-
-/** Minimal cancel event contract fired by native `<dialog>` on Escape. */
-export interface UiCancelEventLike {
-  preventDefault(): void;
-}
-
-/** Minimal native `<dialog>` contract supporting modal show/close & cancel. */
-export interface UiDialogLike extends UiElementLike {
-  readonly open: boolean;
-  showModal(): void;
-  close(): void;
-  addEventListener(
-    type: string,
-    listener: (event: UiCancelEventLike) => void,
-  ): void;
-  removeEventListener(
-    type: string,
-    listener: (event: UiCancelEventLike) => void,
-  ): void;
-}
-
-/** Minimal list container contract for rendering fixed leaderboard rows. */
-export interface UiListContainerLike<T extends UiElementLike = HTMLElement> {
-  replaceChildren(...nodes: T[]): void;
-  readonly ownerDocument: {
-    createElement(tagName: string): T & {
-      append(...nodes: T[]): void;
-    };
-  };
-}
 
 /** Background inert/aria-hidden isolation flags managed by `GameUi`. */
 export interface BackgroundIsolationOptions {
@@ -112,4 +61,30 @@ export interface GameUi {
   setBackgroundIsolation(options: BackgroundIsolationOptions): void;
   setBusy(busy: boolean): void;
   destroy(): void;
+}
+
+/** Immutable snapshot of all non-canvas UI state rendered by React. */
+export interface GameUiState {
+  readonly playingLayout: boolean;
+  readonly stageCovered: boolean;
+  readonly hudInert: boolean;
+  readonly busy: boolean;
+  readonly hudVisible: boolean;
+  readonly hudScore: number;
+  readonly menuVisible: boolean;
+  readonly canContinue: boolean;
+  readonly menuFocusToken: number;
+  readonly gameOverVisible: boolean;
+  readonly gameOverScore: number;
+  readonly leaderboardVisible: boolean;
+  readonly leaderboardEntries: readonly LeaderboardEntry[];
+  readonly leaderboardFocusToken: number;
+}
+
+/** Mounted React UI host exposing the stable canvas/stage DOM elements. */
+export interface MountedGameUiHost {
+  readonly stage: HTMLElement;
+  readonly canvas: HTMLCanvasElement;
+  bindCallbacks(callbacks: GameUiCallbacks): GameUi;
+  unmount(): void;
 }
