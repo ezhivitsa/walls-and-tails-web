@@ -1,41 +1,38 @@
 /**
- * Unit tests for the pure reactive `GameUiStore` (`src/ui/state/uiStore.ts`).
+ * Unit tests for the Redux Toolkit UI slice, store, selector, and `GameUi`
+ * dispatch adapter (`src/ui/state/`).
  */
 import { describe, expect, it } from 'bun:test';
 
 import { UI_LEADERBOARD_ENTRIES } from '../testing/testData';
-import { createGameUiStore, INITIAL_GAME_UI_STATE } from './uiStore';
+import { selectUiState } from './selectors';
+import { INITIAL_GAME_UI_STATE } from './uiSlice';
+import { createGameUiAdapter, createGameUiStore } from './uiStore';
 
-describe('createGameUiStore', () => {
-  it('starts with INITIAL_GAME_UI_STATE and notifies only on real changes', () => {
+describe('Redux Toolkit UI store', () => {
+  it('starts with INITIAL_GAME_UI_STATE and preserves reference on no-op writes', () => {
     const store = createGameUiStore();
-    const ui = store.createGameUi();
-    let notifications = 0;
-    const unsubscribe = store.subscribe(() => {
-      notifications += 1;
-    });
+    const ui = createGameUiAdapter(store);
 
-    expect(store.getSnapshot()).toEqual(INITIAL_GAME_UI_STATE);
+    const initial = selectUiState(store.getState());
+    expect(initial).toEqual(INITIAL_GAME_UI_STATE);
 
     ui.hud.setScore(0);
-    expect(notifications).toBe(0);
+    expect(selectUiState(store.getState())).toBe(initial);
 
     ui.hud.setScore(12);
-    expect(store.getSnapshot().hudScore).toBe(12);
-    expect(notifications).toBe(1);
+    const updated = selectUiState(store.getState());
+    expect(updated.hudScore).toBe(12);
+    expect(updated).not.toBe(initial);
 
     ui.hud.setScore(12);
-    expect(notifications).toBe(1);
-
-    unsubscribe();
-    ui.hud.setScore(15);
-    expect(notifications).toBe(1);
+    expect(selectUiState(store.getState())).toBe(updated);
   });
 
-  it('tracks screen visibility, layout, isolation, busy, and focus tokens', () => {
+  it('tracks screen visibility, layout, isolation, busy, entries, and focus tokens', () => {
     const store = createGameUiStore();
     let destroyed = false;
-    const ui = store.createGameUi(() => {
+    const ui = createGameUiAdapter(store, () => {
       destroyed = true;
     });
 
@@ -52,7 +49,7 @@ describe('createGameUiStore', () => {
     ui.leaderboard.setEntries(UI_LEADERBOARD_ENTRIES);
     ui.leaderboard.focusBack();
 
-    const snapshot = store.getSnapshot();
+    const snapshot = selectUiState(store.getState());
     expect(snapshot.playingLayout).toBe(true);
     expect(snapshot.stageCovered).toBe(true);
     expect(snapshot.hudInert).toBe(true);

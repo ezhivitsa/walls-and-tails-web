@@ -1,150 +1,124 @@
 /**
- * Pure reactive state store bridging imperative `GameApp` UI commands to React
- * components via `useSyncExternalStore` (`src/ui/state/`).
+ * Redux Toolkit store factory and `GameUi` dispatch adapter bridging
+ * `GameApp` commands to the Redux UI store (`src/ui/state/`).
  */
-import type { LeaderboardEntry } from 'src/storage';
+import { configureStore } from '@reduxjs/toolkit';
 
 import type {
   GameHudView,
   GameOverOverlayView,
   GameUi,
-  GameUiState,
   LeaderboardView,
   MainMenuView,
 } from '../types';
+import { uiActions, uiReducer } from './uiSlice';
 
-/** External store interface consumed by React's `useSyncExternalStore`. */
-export interface GameUiStore {
-  getSnapshot(): GameUiState;
-  subscribe(listener: () => void): () => void;
-  createGameUi(onDestroy?: () => void): GameUi;
+/** Creates a fresh Redux Toolkit store instance for a mounted UI root. */
+export function createGameUiStore() {
+  return configureStore({
+    reducer: {
+      ui: uiReducer,
+    },
+  });
 }
 
-/** Initial hidden state before `GameApp.init()` presents the Main Menu. */
-export const INITIAL_GAME_UI_STATE: GameUiState = {
-  playingLayout: false,
-  stageCovered: false,
-  hudInert: false,
-  busy: false,
-  hudVisible: false,
-  hudScore: 0,
-  menuVisible: false,
-  canContinue: false,
-  menuFocusToken: 0,
-  gameOverVisible: false,
-  gameOverScore: 0,
-  leaderboardVisible: false,
-  leaderboardEntries: [],
-  leaderboardFocusToken: 0,
-};
+/** Concrete Redux Toolkit store type returned by `createGameUiStore`. */
+export type GameUiStore = ReturnType<typeof createGameUiStore>;
 
-type StatePatch = Partial<GameUiState>;
-type PatchFn = (patch: StatePatch) => void;
-type BumpFn = (field: 'menuFocusToken' | 'leaderboardFocusToken') => void;
+/** Root state shape of the UI Redux store. */
+export type UiRootState = ReturnType<GameUiStore['getState']>;
+
+/** Typed dispatch function for the UI Redux store. */
+export type UiDispatch = GameUiStore['dispatch'];
+
+interface PrimaryControllers {
+  readonly hud: GameHudView;
+  readonly menu: MainMenuView;
+}
 
 interface SecondaryControllers {
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
 }
 
-/** Reports whether `patch` changes at least one property of `current`. */
-function hasStateChange(current: GameUiState, patch: StatePatch): boolean {
-  for (const key of Object.keys(patch) as (keyof GameUiState)[]) {
-    if (!Object.is(current[key], patch[key])) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Builds HUD and Main Menu `GameUi` controllers bound to `patch`/`bump`. */
-function createPrimaryControllers(
-  patch: PatchFn,
-  bump: BumpFn,
-): { readonly hud: GameHudView; readonly menu: MainMenuView } {
+/** Builds HUD and Main Menu `GameUi` controllers dispatching Redux actions. */
+function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
   const noop = (): void => undefined;
   return {
     hud: {
-      setVisible: (hudVisible) => patch({ hudVisible }),
-      setScore: (hudScore) => patch({ hudScore }),
+      setVisible: (visible) => {
+        dispatch(uiActions.setHudVisible(visible));
+      },
+      setScore: (score) => {
+        dispatch(uiActions.setHudScore(score));
+      },
       destroy: noop,
     },
     menu: {
-      setVisible: (menuVisible) => patch({ menuVisible }),
-      setCanContinue: (canContinue) => patch({ canContinue }),
-      focusPrimary: () => bump('menuFocusToken'),
+      setVisible: (visible) => {
+        dispatch(uiActions.setMenuVisible(visible));
+      },
+      setCanContinue: (canContinue) => {
+        dispatch(uiActions.setCanContinue(canContinue));
+      },
+      focusPrimary: () => {
+        dispatch(uiActions.requestMenuFocus());
+      },
       destroy: noop,
     },
   };
 }
 
-/** Builds Game Over and Leaderboard sub-controllers bound to `patch`/`bump`. */
+/** Builds Game Over and Leaderboard controllers dispatching Redux actions. */
 function createSecondaryControllers(
-  patch: PatchFn,
-  bump: BumpFn,
+  dispatch: UiDispatch,
 ): SecondaryControllers {
   const noop = (): void => undefined;
   return {
     gameOver: {
-      setVisible: (gameOverVisible) => patch({ gameOverVisible }),
-      setFinalScore: (gameOverScore) => patch({ gameOverScore }),
+      setVisible: (visible) => {
+        dispatch(uiActions.setGameOverVisible(visible));
+      },
+      setFinalScore: (score) => {
+        dispatch(uiActions.setGameOverScore(score));
+      },
       destroy: noop,
     },
     leaderboard: {
-      setVisible: (leaderboardVisible) => patch({ leaderboardVisible }),
-      setEntries: (entries: readonly LeaderboardEntry[]) =>
-        patch({ leaderboardEntries: [...entries] }),
-      focusBack: () => bump('leaderboardFocusToken'),
+      setVisible: (visible) => {
+        dispatch(uiActions.setLeaderboardVisible(visible));
+      },
+      setEntries: (entries) => {
+        dispatch(uiActions.setLeaderboardEntries(entries));
+      },
+      focusBack: () => {
+        dispatch(uiActions.requestLeaderboardFocus());
+      },
       destroy: noop,
     },
   };
 }
 
-/** Builds a `GameUi` adapter that mutates store state and clears listeners. */
-function buildGameUiAdapter(
-  patch: PatchFn,
-  bump: BumpFn,
-  destroyStore: () => void,
+/** Creates a `GameUi` adapter dispatching actions into a Redux `store`. */
+export function createGameUiAdapter(
+  store: GameUiStore,
+  onDestroy?: () => void,
 ): GameUi {
+  const { dispatch } = store;
   return {
-    ...createPrimaryControllers(patch, bump),
-    ...createSecondaryControllers(patch, bump),
-    setPlayingLayout: (playingLayout) => patch({ playingLayout }),
-    setBackgroundIsolation: ({ stageCovered, hudInert }) =>
-      patch({ stageCovered, hudInert }),
-    setBusy: (busy) => patch({ busy }),
-    destroy: destroyStore,
-  };
-}
-
-/** Creates a pure external UI store notifying React subscribers on changes. */
-export function createGameUiStore(): GameUiStore {
-  let state: GameUiState = INITIAL_GAME_UI_STATE;
-  const listeners = new Set<() => void>();
-
-  const patch: PatchFn = (update) => {
-    if (!hasStateChange(state, update)) {
-      return;
-    }
-    state = { ...state, ...update };
-    for (const listener of listeners) {
-      listener();
-    }
-  };
-  const bump: BumpFn = (field) => patch({ [field]: state[field] + 1 });
-
-  return {
-    getSnapshot: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+    ...createPrimaryControllers(dispatch),
+    ...createSecondaryControllers(dispatch),
+    setPlayingLayout: (playing) => {
+      dispatch(uiActions.setPlayingLayout(playing));
     },
-    createGameUi: (onDestroy) =>
-      buildGameUiAdapter(patch, bump, () => {
-        listeners.clear();
-        onDestroy?.();
-      }),
+    setBackgroundIsolation: (options) => {
+      dispatch(uiActions.setBackgroundIsolation(options));
+    },
+    setBusy: (busy) => {
+      dispatch(uiActions.setBusy(busy));
+    },
+    destroy: () => {
+      onDestroy?.();
+    },
   };
 }

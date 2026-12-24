@@ -5,13 +5,14 @@
 import { describe, expect, it } from 'bun:test';
 import { act, render } from '@testing-library/react';
 import { createRef } from 'react';
+import { Provider } from 'react-redux';
 
 import {
   GAME_ROOT_ELEMENT_ID,
   HUD_ELEMENT_ID,
   HUD_SCORE_ELEMENT_ID,
 } from 'src/domIds';
-import { createGameUiStore } from 'src/ui/state';
+import { createGameUiAdapter, createGameUiStore } from 'src/ui/state';
 import { getRequiredElement } from 'src/ui/testing/testUtils';
 import type { GameUiCallbacks } from 'src/ui/types';
 
@@ -31,17 +32,18 @@ const NOOP_CALLBACKS: GameUiCallbacks = {
 describe('GameUiShell', () => {
   it('toggles playing layout class, busy state, and stage/HUD isolation', () => {
     const store = createGameUiStore();
-    const ui = store.createGameUi();
+    const ui = createGameUiAdapter(store);
     const stageRef = createRef<HTMLDivElement>();
     const canvasRef = createRef<HTMLCanvasElement>();
 
     const { container } = render(
-      <GameUiShell
-        store={store}
-        callbacks={NOOP_CALLBACKS}
-        stageRef={stageRef}
-        canvasRef={canvasRef}
-      />,
+      <Provider store={store}>
+        <GameUiShell
+          callbacks={NOOP_CALLBACKS}
+          stageRef={stageRef}
+          canvasRef={canvasRef}
+        />
+      </Provider>,
     );
 
     const root = getRequiredElement(container, GAME_ROOT_ELEMENT_ID);

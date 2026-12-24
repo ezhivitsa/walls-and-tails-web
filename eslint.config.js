@@ -128,8 +128,13 @@ const FAKE_IDB_PATTERN = {
 };
 
 const REACT_FORBIDDEN_PATTERN = {
-  regex: '^react(?:-dom)?(?:/|$)',
-  message: 'Only src/ui React components may import react or react-dom.',
+  regex: '^(?:react(?:-dom|-redux)?|@reduxjs/toolkit)(?:/|$)',
+  message: 'Only src/ui may import React or Redux packages.',
+};
+
+const REDUX_REACT_FORBIDDEN_PATTERN = {
+  regex: '^react(?:-dom|-redux)?(?:/|$)',
+  message: 'src/ui/state must stay pure Redux without React bindings.',
 };
 
 const STORAGE_FORBIDDEN_SLICES_PATTERN = {
@@ -1062,7 +1067,7 @@ export default defineConfig([
         {
           patterns: [
             ...UI_PROD_PATTERNS,
-            REACT_FORBIDDEN_PATTERN,
+            REDUX_REACT_FORBIDDEN_PATTERN,
             {
               regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]sx?)?(?:/|$)',
               message: 'src/ui/state must stay pure without DOM IDs.',

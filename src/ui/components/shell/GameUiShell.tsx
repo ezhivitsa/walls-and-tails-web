@@ -3,14 +3,15 @@
  * `GameOverDialog`, `LeaderboardScreen`) around the stable Canvas2D stage
  * (`src/ui/components/shell/`).
  */
-import { memo, type RefObject, useSyncExternalStore } from 'react';
+import { memo, type RefObject } from 'react';
+import { useSelector } from 'react-redux';
 
 import {
   GAME_CANVAS_ELEMENT_ID,
   GAME_ROOT_ELEMENT_ID,
   STAGE_ELEMENT_ID,
 } from 'src/domIds';
-import type { GameUiStore } from 'src/ui/state';
+import { selectUiState } from 'src/ui/state';
 import type { GameUiCallbacks, GameUiState } from 'src/ui/types';
 
 import { GameOverDialog } from '../gameOver';
@@ -19,9 +20,8 @@ import { LeaderboardScreen } from '../leaderboard';
 import { MainMenu } from '../menu';
 import styles from './GameUiShell.module.css';
 
-/** Props connecting `GameUiShell` to `GameUiStore`, callbacks, and refs. */
+/** Props connecting `GameUiShell` to callbacks and stable canvas refs. */
 export interface GameUiShellProps {
-  readonly store: GameUiStore;
   readonly callbacks: GameUiCallbacks;
   readonly stageRef: RefObject<HTMLDivElement | null>;
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -94,14 +94,13 @@ function GameOverlays({ state, callbacks }: GameOverlaysProps) {
   );
 }
 
-/** Subscribes to `GameUiStore` and renders the responsive app UI. */
+/** Reads UI state from Redux and renders the responsive Walls and Tails UI. */
 export function GameUiShell({
-  store,
   callbacks,
   stageRef,
   canvasRef,
 }: GameUiShellProps) {
-  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const state = useSelector(selectUiState);
   const rootClass = state.playingLayout
     ? `${styles.game} ${styles['game--playing']}`
     : styles.game;

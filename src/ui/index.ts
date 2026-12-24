@@ -18,9 +18,15 @@ export {
 } from './components';
 export { mountReactGameUi } from './gameUi';
 export {
+  createGameUiAdapter,
   createGameUiStore,
   type GameUiStore,
   INITIAL_GAME_UI_STATE,
+  selectUiState,
+  uiActions,
+  type UiDispatch,
+  uiReducer,
+  type UiRootState,
 } from './state';
 export type {
   BackgroundIsolationOptions,

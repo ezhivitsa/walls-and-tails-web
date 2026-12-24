@@ -1,12 +1,14 @@
 /**
- * React DOM mount adapter connecting `GameUiShell` to `src/main.ts` and
- * `GameApp` while keeping Canvas2D owned by `src/renderer` (`src/ui/`).
+ * React DOM mount adapter connecting `GameUiShell` (wrapped in a Redux Toolkit
+ * `Provider`) to `src/main.ts` and `GameApp` while keeping Canvas2D owned by
+ * `src/renderer` (`src/ui/`).
  */
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
+import { Provider } from 'react-redux';
 
 import { GameUiShell } from './components';
-import { createGameUiStore } from './state';
+import { createGameUiAdapter, createGameUiStore } from './state';
 import type { GameUiCallbacks, MountedGameUiHost } from './types';
 
 interface CallbackHolder {
@@ -56,12 +58,13 @@ export function mountReactGameUi(rootElement: HTMLElement): MountedGameUiHost {
 
   flushSync(() => {
     reactRoot.render(
-      <GameUiShell
-        store={store}
-        callbacks={createCallbackProxy(callbacksRef)}
-        stageRef={stageRef}
-        canvasRef={canvasRef}
-      />,
+      <Provider store={store}>
+        <GameUiShell
+          callbacks={createCallbackProxy(callbacksRef)}
+          stageRef={stageRef}
+          canvasRef={canvasRef}
+        />
+      </Provider>,
     );
   });
 
@@ -75,7 +78,7 @@ export function mountReactGameUi(rootElement: HTMLElement): MountedGameUiHost {
     canvas: canvasRef.current,
     bindCallbacks: (callbacks) => {
       callbacksRef.current = callbacks;
-      return store.createGameUi(unmount);
+      return createGameUiAdapter(store, unmount);
     },
     unmount,
   };
