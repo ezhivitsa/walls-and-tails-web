@@ -20,10 +20,7 @@ export { GameOverDialog, type GameOverDialogProps } from './gameOver';
 export { mountReactGameUi } from './gameUi';
 export { GameUiShell, type GameUiShellProps } from './GameUiShell';
 export { GameHud, type GameHudProps } from './hud';
-export {
-  LeaderboardScreen,
-  type LeaderboardScreenProps,
-} from './leaderboard';
+export { LeaderboardScreen, type LeaderboardScreenProps } from './leaderboard';
 export { MainMenu, type MainMenuProps } from './menu';
 export {
   createGameUiStore,

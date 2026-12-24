@@ -82,10 +82,7 @@ describe('LeaderboardScreen', () => {
     const { container } = render(
       <LeaderboardScreen
         visible
-        entries={[
-          ...UI_LEADERBOARD_ENTRIES,
-          UI_INVALID_DATE_LEADERBOARD_ENTRY,
-        ]}
+        entries={[...UI_LEADERBOARD_ENTRIES, UI_INVALID_DATE_LEADERBOARD_ENTRY]}
         busy={false}
         focusToken={0}
         onBackToMenu={() => undefined}

@@ -11,10 +11,7 @@ export enum SketchButtonVariant {
   ICON = 'icon',
 }
 
-type NativeButtonProps = Omit<
-  ButtonHTMLAttributes<HTMLButtonElement>,
-  'type'
->;
+type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'>;
 
 /** Props accepted by `SketchButton` (always rendered with `type="button"`). */
 export interface SketchButtonProps extends NativeButtonProps {
