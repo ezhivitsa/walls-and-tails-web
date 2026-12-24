@@ -150,16 +150,28 @@ const UI_SELF_PATTERN = {
   message: 'Use direct relative imports inside src/ui instead of /ui.',
 };
 
+const UI_SELF_COMPONENT_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)ui(?:/(?!(?:utils|types)$)|$)',
+  message: 'UI components may only import src/ui/utils or src/ui/types.',
+};
+
+const UI_SELF_SHELL_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)ui(?:/(?!(?:state|utils|types)$)|$)',
+  message: 'GameUiShell may only import src/ui/state, utils, or types.',
+};
+
 const UI_SELF_TEST_PATTERN = {
   regex:
-    '^(?:\\.{1,2}/|src/)ui' + '(?:/(?!(?:testing/(?:testData|testUtils))$)|$)',
-  message: 'Use relative imports inside src/ui or allowed testing helpers.',
+    '^(?:\\.{1,2}/|src/)ui' +
+    '(?:/(?!(?:state|utils|types|testing/(?:testData|testUtils))$)|$)',
+  message: 'Use relative imports inside src/ui or allowed internal barrels.',
 };
 
 const UI_SUBMODULE_DEEP_PATTERN = {
   regex:
-    '^(?:\\.{1,2}/|src/ui/)' +
-    '(?:formatting|state|button|hud|menu|gameOver|leaderboard)/',
+    '^(?:\\.{1,2}/|src/ui/)(?:utils|state)/|' +
+    '^(?:\\.{1,2}/|src/ui/components/)' +
+    '(?:button|hud|menu|gameOver|leaderboard|shell)/',
   message: 'Import UI submodules through their folder barrel.',
 };
 
@@ -312,15 +324,16 @@ const STORAGE_TEST_PATTERNS = [
   STORAGE_FORBIDDEN_SLICES_PATTERN,
 ];
 
-const UI_PROD_PATTERNS = [
+const UI_COMPONENT_BASE_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
   GAME_DEEP_PATTERN,
   STORAGE_DEEP_PATTERN,
-  UI_SELF_PATTERN,
   UI_SUBMODULE_DEEP_PATTERN,
   UI_FORBIDDEN_SLICES_PATTERN,
   TESTING_PATTERN,
 ];
+
+const UI_PROD_PATTERNS = [...UI_COMPONENT_BASE_PATTERNS, UI_SELF_PATTERN];
 
 const UI_TEST_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
@@ -1011,7 +1024,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/ui/formatting/**/*.{ts,tsx}'],
+    files: ['src/ui/utils/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
@@ -1022,14 +1035,13 @@ export default defineConfig([
             REACT_FORBIDDEN_PATTERN,
             {
               regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'src/ui/formatting must stay pure without DOM IDs.',
+              message: 'src/ui/utils must stay pure without DOM IDs.',
             },
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:state|button|hud|menu|gameOver|leaderboard|gameUi|' +
-                'GameUiShell|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'src/ui/formatting cannot import UI views or state.',
+                '(?:components|state|gameUi|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'src/ui/utils cannot import UI components or state.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -1058,9 +1070,8 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:button|hud|menu|gameOver|leaderboard|gameUi|' +
-                'GameUiShell|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'src/ui/state cannot import UI components.',
+                '(?:components|utils|gameUi|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'src/ui/state cannot import UI components or utils.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -1073,7 +1084,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/ui/button/**/*.{ts,tsx}'],
+    files: ['src/ui/components/button/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
@@ -1086,15 +1097,8 @@ export default defineConfig([
               message: 'SketchButton receives id via props, not domIds.',
             },
             {
-              regex:
-                '^(?:\\./)*\\.\\./' +
-                '(?:state|hud|menu|gameOver|leaderboard|gameUi|' +
-                'GameUiShell|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'SketchButton cannot import UI screens or store.',
-            },
-            {
-              regex: '^(?:\\./)*\\.\\./?$',
-              message: 'UI submodules cannot import the parent src/ui barrel.',
+              regex: '^(?:\\./)*\\.\\.(?:/|$)',
+              message: 'SketchButton cannot import sibling components.',
             },
           ],
         },
@@ -1104,10 +1108,10 @@ export default defineConfig([
   },
   {
     files: [
-      'src/ui/hud/**/*.{ts,tsx}',
-      'src/ui/menu/**/*.{ts,tsx}',
-      'src/ui/gameOver/**/*.{ts,tsx}',
-      'src/ui/leaderboard/**/*.{ts,tsx}',
+      'src/ui/components/hud/**/*.{ts,tsx}',
+      'src/ui/components/menu/**/*.{ts,tsx}',
+      'src/ui/components/gameOver/**/*.{ts,tsx}',
+      'src/ui/components/leaderboard/**/*.{ts,tsx}',
     ],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
@@ -1115,17 +1119,45 @@ export default defineConfig([
         'error',
         {
           patterns: [
-            ...UI_PROD_PATTERNS,
+            ...UI_COMPONENT_BASE_PATTERNS,
+            UI_SELF_COMPONENT_PATTERN,
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:state|hud|menu|gameOver|leaderboard|gameUi|' +
-                'GameUiShell|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'UI screens cannot import sibling screens or store.',
+                '(?:hud|menu|gameOver|leaderboard|shell|index)' +
+                '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'UI screens cannot import sibling screens or shell.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
-              message: 'UI submodules cannot import the parent src/ui barrel.',
+              message:
+                'UI components cannot import the parent components barrel.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/ui/components/shell/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...UI_COMPONENT_BASE_PATTERNS,
+            UI_SELF_SHELL_PATTERN,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./(?:button|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'GameUiShell composes screen barrels, not button/index.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message:
+                'GameUiShell cannot import the parent components barrel.',
             },
           ],
         },
@@ -1137,13 +1169,14 @@ export default defineConfig([
     files: ['src/ui/**/*.{ts,tsx}'],
     ignores: [
       '**/*.test.{ts,tsx}',
-      'src/ui/formatting/**/*.{ts,tsx}',
+      'src/ui/utils/**/*.{ts,tsx}',
       'src/ui/state/**/*.{ts,tsx}',
-      'src/ui/button/**/*.{ts,tsx}',
-      'src/ui/hud/**/*.{ts,tsx}',
-      'src/ui/menu/**/*.{ts,tsx}',
-      'src/ui/gameOver/**/*.{ts,tsx}',
-      'src/ui/leaderboard/**/*.{ts,tsx}',
+      'src/ui/components/button/**/*.{ts,tsx}',
+      'src/ui/components/hud/**/*.{ts,tsx}',
+      'src/ui/components/menu/**/*.{ts,tsx}',
+      'src/ui/components/gameOver/**/*.{ts,tsx}',
+      'src/ui/components/leaderboard/**/*.{ts,tsx}',
+      'src/ui/components/shell/**/*.{ts,tsx}',
       'src/ui/testing/**/*.{ts,tsx}',
     ],
     rules: {

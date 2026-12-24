@@ -1,27 +1,22 @@
 /**
- * Public entry point for the React UI shell and pure formatting helpers
- * (`src/ui/`).
+ * Public entry point for the React UI layer (`src/ui/`).
  */
 export {
+  GameHud,
+  type GameHudProps,
+  GameOverDialog,
+  type GameOverDialogProps,
+  GameUiShell,
+  type GameUiShellProps,
+  LeaderboardScreen,
+  type LeaderboardScreenProps,
+  MainMenu,
+  type MainMenuProps,
   SketchButton,
   type SketchButtonProps,
   SketchButtonVariant,
-} from './button';
-export {
-  canContinueSavedGame,
-  DATE_PLACEHOLDER,
-  formatIsoDateMmDdYyyy,
-  LEADERBOARD_ROW_COUNT,
-  type LeaderboardRowViewModel,
-  projectLeaderboardRows,
-  SCORE_PLACEHOLDER,
-} from './formatting';
-export { GameOverDialog, type GameOverDialogProps } from './gameOver';
+} from './components';
 export { mountReactGameUi } from './gameUi';
-export { GameUiShell, type GameUiShellProps } from './GameUiShell';
-export { GameHud, type GameHudProps } from './hud';
-export { LeaderboardScreen, type LeaderboardScreenProps } from './leaderboard';
-export { MainMenu, type MainMenuProps } from './menu';
 export {
   createGameUiStore,
   type GameUiStore,
@@ -38,3 +33,12 @@ export type {
   MainMenuView,
   MountedGameUiHost,
 } from './types';
+export {
+  canContinueSavedGame,
+  DATE_PLACEHOLDER,
+  formatIsoDateMmDdYyyy,
+  LEADERBOARD_ROW_COUNT,
+  type LeaderboardRowViewModel,
+  projectLeaderboardRows,
+  SCORE_PLACEHOLDER,
+} from './utils';

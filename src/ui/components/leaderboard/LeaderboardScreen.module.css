@@ -1,0 +1,165 @@
+/*
+ * Scoped BEM styles for the Top-10 `LeaderboardScreen` component (10 fixed
+ * numbered rows switching to a 2x5 grid in compact landscape viewports)
+ * (`src/ui/components/leaderboard/LeaderboardScreen.tsx`).
+ */
+
+.leaderboard {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: max(0.85rem, var(--safe-y)) max(1rem, var(--safe-x));
+  background: radial-gradient(
+    circle,
+    rgb(250 249 245 / 94%) 30%,
+    rgb(236 232 220 / 97%)
+  );
+}
+
+.leaderboard--hidden {
+  display: none;
+}
+
+.leaderboard__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  max-width: 25rem;
+  max-height: 100%;
+  margin: auto;
+  padding: 1.4rem 1.5rem;
+  border: 2px solid var(--color-ui-ink);
+  border-radius: var(--sketch-radius);
+  background-color: var(--color-paper-card);
+  box-shadow: 4px 5px 0 rgb(104 116 173 / 22%);
+}
+
+.leaderboard__header {
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.leaderboard__title {
+  margin: 0;
+  color: var(--color-ink-strong);
+  font-size: clamp(1.35rem, 3.8vmin, 1.65rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.leaderboard__subtitle {
+  margin: 0.2rem 0 0;
+  color: var(--color-ui-ink-deep);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.leaderboard__list {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leaderboard__row {
+  display: grid;
+  grid-template-columns: 2.25rem 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.25rem;
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-ink-strong);
+  font-size: 0.98rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard__row:last-child {
+  border-bottom: none;
+}
+
+.leaderboard__row--empty {
+  color: var(--color-ink-muted);
+}
+
+.leaderboard__rank {
+  color: var(--color-ui-ink-deep);
+  font-weight: 700;
+}
+
+.leaderboard__row--empty .leaderboard__rank {
+  color: var(--color-ink-muted);
+}
+
+.leaderboard__score {
+  font-weight: 700;
+}
+
+.leaderboard__date {
+  font-size: 0.88rem;
+  letter-spacing: 0.03em;
+}
+
+.leaderboard__back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 1rem;
+  font-size: 0.96rem;
+  letter-spacing: 0.04em;
+}
+
+.leaderboard__back-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  pointer-events: none;
+}
+
+@media (orientation: landscape) and (height <= 500px) {
+  .leaderboard__panel {
+    gap: 0.65rem;
+    max-width: 42rem;
+    padding: 0.9rem 1.35rem;
+  }
+
+  .leaderboard__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(5, auto);
+    grid-auto-flow: column;
+    column-gap: 1.75rem;
+  }
+
+  .leaderboard__row {
+    padding: 0.3rem 0.2rem;
+    font-size: 0.9rem;
+  }
+
+  .leaderboard__row:nth-child(5),
+  .leaderboard__row:nth-child(10) {
+    border-bottom: none;
+  }
+
+  .leaderboard__back {
+    align-self: center;
+    width: auto;
+    min-width: 12rem;
+    min-height: 2.4rem;
+    padding: 0.4rem 1.25rem;
+  }
+}

@@ -5,7 +5,7 @@
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 
-import { GameUiShell } from './GameUiShell';
+import { GameUiShell } from './components';
 import { createGameUiStore } from './state';
 import type { GameUiCallbacks, MountedGameUiHost } from './types';
 
