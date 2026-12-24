@@ -96,20 +96,14 @@ describe('createMainMenuView', () => {
   });
 
   it('detaches all button listeners on destroy', () => {
-    const {
-      menu,
-      newGameButton,
-      continueButton,
-      leaderboardButton,
-      calls,
-    } = mountMenu();
-    menu.setCanContinue(true);
+    const mounted = mountMenu();
+    mounted.menu.setCanContinue(true);
 
-    menu.destroy();
-    newGameButton.click();
-    continueButton.click();
-    leaderboardButton.click();
+    mounted.menu.destroy();
+    mounted.newGameButton.click();
+    mounted.continueButton.click();
+    mounted.leaderboardButton.click();
 
-    expect(calls).toEqual([]);
+    expect(mounted.calls).toEqual([]);
   });
 });

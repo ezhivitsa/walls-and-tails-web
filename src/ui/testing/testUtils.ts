@@ -34,9 +34,11 @@ export interface FakeUiDialog extends FakeUiElement, UiDialogLike {
   getListenerCount(type: string): number;
 }
 
+type FakeListBase = UiListContainerLike<FakeUiElement>;
+type CancelListener = (event: UiCancelEventLike) => void;
+
 /** Fake list container recording rendered `<li>` items via replaceChildren. */
-export interface FakeUiListContainer
-  extends UiListContainerLike<FakeUiElement> {
+export interface FakeUiListContainer extends FakeListBase {
   readonly items: FakeUiElement[];
 }
 
@@ -125,9 +127,7 @@ export function createFakeButton(): FakeUiButton {
 }
 
 /** Dispatches a cancel event to all registered `cancel` listeners. */
-function fireCancelListeners(
-  listeners: Map<string, Set<(event: UiCancelEventLike) => void>>,
-): { defaultPrevented: boolean } {
+function fireCancelListeners(listeners: Map<string, Set<CancelListener>>) {
   let defaultPrevented = false;
   const event: UiCancelEventLike = {
     preventDefault: () => {
@@ -143,7 +143,7 @@ function fireCancelListeners(
 /** Creates a FakeUiDialog emulating native `<dialog>.showModal()` & cancel. */
 export function createFakeDialog(): FakeUiDialog {
   const base = createFakeElement('dialog');
-  const listeners = new Map<string, Set<(event: UiCancelEventLike) => void>>();
+  const listeners = new Map<string, Set<CancelListener>>();
   let open = false;
   let showModalCount = 0;
   let closeCount = 0;
@@ -162,8 +162,7 @@ export function createFakeDialog(): FakeUiDialog {
       closeCount += 1;
     },
     addEventListener(type, listener) {
-      const set =
-        listeners.get(type) ?? new Set<(event: UiCancelEventLike) => void>();
+      const set = listeners.get(type) ?? new Set<CancelListener>();
       set.add(listener);
       listeners.set(type, set);
     },

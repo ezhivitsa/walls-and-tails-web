@@ -82,11 +82,7 @@ function mountTestApp(
 }
 
 /** Seeds a playable run into `db`, initializes `app`, and enters PLAYING. */
-async function seedAndContinue(
-  db: Database,
-  state: GameState,
-  runId?: string,
-) {
+async function seedAndContinue(db: Database, state: GameState, runId?: string) {
   const seedStorage = createGameStorage({ database: db });
   await seedStorage.commandBus.dispatch({
     type: CommandType.SAVE_GAME_STATE,
