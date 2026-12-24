@@ -253,29 +253,6 @@ const DEV_FORBIDDEN_SLICES_PATTERN = {
     'src/dev may only import game, renderer, storage, domIds, and itself.',
 };
 
-const DEV_BASE_PATTERNS = [
-  DEEP_RELATIVE_PATTERN,
-  REACT_FORBIDDEN_PATTERN,
-  GAME_DEEP_PATTERN,
-  RENDERER_DEEP_PATTERN,
-  INPUT_DEEP_PATTERN,
-  STORAGE_DEEP_PATTERN,
-  UI_DEEP_PATTERN,
-  APP_DEEP_PATTERN,
-  DEV_SELF_PATTERN,
-  DEV_FORBIDDEN_SLICES_PATTERN,
-];
-
-const DEV_PROD_PATTERNS = [...DEV_BASE_PATTERNS, TESTING_PATTERN];
-
-const DEV_TEST_PATTERNS = [
-  ...DEV_BASE_PATTERNS,
-  {
-    regex: '^src/(?!dev/)(?:[^/]+/)*testing(?:/|$)',
-    message: 'Tests cannot import external testing folders.',
-  },
-];
-
 const DEV_PATTERN = {
   regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev(?:/|$)',
   message: 'Only src/main.ts and E2E tests may import src/dev.',
@@ -444,6 +421,29 @@ const APP_TEST_PATTERNS = [
   UI_DEEP_PATTERN,
   APP_SELF_PATTERN,
   APP_FORBIDDEN_SLICES_PATTERN,
+];
+
+const DEV_BASE_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
+  GAME_DEEP_PATTERN,
+  RENDERER_DEEP_PATTERN,
+  INPUT_DEEP_PATTERN,
+  STORAGE_DEEP_PATTERN,
+  UI_DEEP_PATTERN,
+  APP_DEEP_PATTERN,
+  DEV_SELF_PATTERN,
+  DEV_FORBIDDEN_SLICES_PATTERN,
+];
+
+const DEV_PROD_PATTERNS = [...DEV_BASE_PATTERNS, TESTING_PATTERN];
+
+const DEV_TEST_PATTERNS = [
+  ...DEV_BASE_PATTERNS,
+  {
+    regex: '^src/(?!dev/)(?:[^/]+/)*testing(?:/|$)',
+    message: 'Tests cannot import external testing folders.',
+  },
 ];
 
 const BASE_RESTRICTED_GLOBALS = [
