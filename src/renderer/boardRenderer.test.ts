@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { TargetType } from '../game';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
@@ -115,6 +115,31 @@ describe('BoardRenderer', () => {
     expect(aliasedPen.circleCalls).toEqual(canonicalPen.circleCalls);
     expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
     expect(aliasedPen.textCalls).toEqual(canonicalPen.textCalls);
+  });
+});
+
+describe('SketchPen.drawPaperGrain', () => {
+  afterEach(() => {
+    mock.restore();
+  });
+
+  it('restores canvas state even when drawing throws mid-loop', () => {
+    const mockCtx = createMockCanvasContext();
+    const restoreSpy = spyOn(mockCtx.ctx, 'restore');
+    spyOn(mockCtx.ctx, 'fill').mockImplementation(() => {
+      throw new Error('fill failed');
+    });
+    const pen = new SketchPen(mockCtx.ctx);
+
+    expect(() =>
+      pen.drawPaperGrain({
+        width: 200,
+        height: 200,
+        seed: 7,
+        color: BOARD_THEME.paperGrain,
+      }),
+    ).toThrow('fill failed');
+    expect(restoreSpy).toHaveBeenCalledTimes(1);
   });
 });
 

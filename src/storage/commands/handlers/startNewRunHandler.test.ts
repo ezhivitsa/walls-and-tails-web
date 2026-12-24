@@ -71,4 +71,30 @@ describe('StartNewRunHandler', () => {
     expect(await gameStateRepo.findActive()).toEqual(VALID_MIDGAME_STATE);
     expect(await leaderboardRepo.findTop()).toEqual([]);
   });
+
+  it('rejects invalid empty runId up front before opening a transaction', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    await gameStateRepo.save(VALID_MIDGAME_STATE);
+    const txSpy = spyOn(db, 'transaction');
+
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+    await expect(
+      handler.handle({
+        type: CommandType.START_NEW_RUN,
+        nextState: VALID_ZERO_SCORE_STATE,
+        runId: '',
+      }),
+    ).rejects.toThrow(RangeError);
+
+    expect(txSpy).not.toHaveBeenCalled();
+    txSpy.mockRestore();
+    expect(await gameStateRepo.findActive()).toEqual(VALID_MIDGAME_STATE);
+    expect(await leaderboardRepo.findTop()).toEqual([]);
+  });
 });

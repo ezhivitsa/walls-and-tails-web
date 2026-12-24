@@ -9,10 +9,11 @@ const DIST_DIR = 'dist';
 const FORBIDDEN_MARKERS = [
   'board:render',
   'app:test',
+  'app:test:done',
   'e2e=board',
-  'applyExternalState',
-  'game--board-only',
-  'game__title',
+  'seed_saved_game',
+  'seed_leaderboard',
+  'mountBoardOnlyStage',
 ];
 const SCANNED_EXTENSIONS = ['.js', '.mjs', '.css', '.html'];
 

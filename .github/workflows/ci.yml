@@ -33,7 +33,7 @@ jobs:
         run: bun run format:check
 
       - name: Build
-        run: bun run build
+        run: bunx vite build
 
       - name: Verify E2E test hook is stripped from production bundle
         run: bun run verify:prod-bundle

@@ -66,6 +66,28 @@ describe('calculateViewportLayout', () => {
     expect(clampedHigh.dpr).toBe(MAX_DEVICE_PIXEL_RATIO);
     expect(clampedLow.dpr).toBe(1);
   });
+
+  it('falls back to safe finite bounds for NaN, Infinity, and negative inputs', () => {
+    const nanLayout = calculateViewportLayout(
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NaN,
+    );
+    const negativeLayout = calculateViewportLayout(
+      /* rawWidth= */ -20,
+      Number.NEGATIVE_INFINITY,
+      /* rawDpr= */ -2,
+    );
+
+    for (const layout of [nanLayout, negativeLayout]) {
+      expect(layout.width).toBe(1);
+      expect(layout.height).toBe(1);
+      expect(layout.dpr).toBe(1);
+      expect(layout.fieldSize).toBe(FIELD_COLS);
+      expect(Number.isFinite(layout.fieldX)).toBe(true);
+      expect(Number.isFinite(layout.fieldY)).toBe(true);
+    }
+  });
 });
 
 describe('cellToCanvas', () => {

@@ -40,9 +40,12 @@ export function calculateViewportLayout(
   rawHeight: number,
   rawDpr = 1,
 ): ViewportLayout {
-  const width = Math.max(1, Math.round(rawWidth));
-  const height = Math.max(1, Math.round(rawHeight));
-  const dpr = clamp(rawDpr || 1, /* min= */ 1, MAX_DEVICE_PIXEL_RATIO);
+  const safeWidth = Number.isFinite(rawWidth) ? rawWidth : 1;
+  const safeHeight = Number.isFinite(rawHeight) ? rawHeight : 1;
+  const safeDpr = Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1;
+  const width = Math.max(1, Math.round(safeWidth));
+  const height = Math.max(1, Math.round(safeHeight));
+  const dpr = clamp(safeDpr, /* min= */ 1, MAX_DEVICE_PIXEL_RATIO);
 
   // Reserve breathing room around the 6x6 field for grid overhangs and
   // mirrored outer torus wrap walls so strokes never clip at canvas edges.
@@ -106,6 +109,7 @@ export class CanvasViewport {
   private readonly container: HTMLElement;
   private readonly onResize: (layout: ViewportLayout) => void;
   private resizeObserver: ResizeObserver | null = null;
+  private attached = false;
   private readonly handleWindowResize: () => void;
 
   /** Creates a viewport controller bound to a canvas and stage container. */
@@ -127,6 +131,10 @@ export class CanvasViewport {
    * layout calculation.
    */
   attach(): ViewportLayout {
+    if (this.attached) {
+      return this.update();
+    }
+
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
         this.update();
@@ -137,12 +145,14 @@ export class CanvasViewport {
     window.addEventListener('resize', this.handleWindowResize, {
       passive: true,
     });
+    this.attached = true;
 
     return this.update();
   }
 
   /** Stops observing container and window resize events. */
   detach(): void {
+    this.attached = false;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     window.removeEventListener('resize', this.handleWindowResize);

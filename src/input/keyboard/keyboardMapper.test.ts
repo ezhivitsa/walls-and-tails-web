@@ -125,4 +125,21 @@ describe('resolveKeyboardEvent', () => {
       ).toEqual({ preventDefault: false, action: null });
     });
   }
+
+  it('rejects unknown runtime InputScreen for both move and Escape keys', () => {
+    const unknownScreen = 'unknown' as InputScreen;
+
+    expect(() =>
+      resolveKeyboardEvent(
+        createKeyboardEvent({ code: 'ArrowRight' }),
+        unknownScreen,
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      resolveKeyboardEvent(
+        createKeyboardEvent({ code: 'Escape' }),
+        unknownScreen,
+      ),
+    ).toThrow(RangeError);
+  });
 });

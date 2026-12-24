@@ -88,4 +88,24 @@ describe('GameOverDialog', () => {
     expect(cancelEvent.defaultPrevented).toBe(true);
     expect(calls).toEqual(['try-again', 'back-to-menu', 'back-to-menu']);
   });
+
+  it('defers Try Again focus while busy and focuses once inert lifts', () => {
+    const { container, ui } = renderWithUiStore(<GameOverDialog />);
+    const tryAgainBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      GAME_OVER_TRY_AGAIN_BUTTON_ID,
+    );
+
+    act(() => {
+      ui.setBusy(true);
+      ui.gameOver.setFinalScore(15);
+      ui.gameOver.setVisible(true);
+    });
+    expect(document.activeElement).not.toBe(tryAgainBtn);
+
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(document.activeElement).toBe(tryAgainBtn);
+  });
 });

@@ -27,8 +27,13 @@ const CANCEL_EVENT = 'cancel';
 
 interface ModalVisibilityOptions {
   readonly dialogRef: RefObject<HTMLDialogElement | null>;
-  readonly tryAgainRef: RefObject<HTMLButtonElement | null>;
   readonly visible: boolean;
+}
+
+interface GameOverFocusOptions {
+  readonly visible: boolean;
+  readonly busy: boolean;
+  readonly tryAgainRef: RefObject<HTMLButtonElement | null>;
 }
 
 interface GameOverActionsProps {
@@ -38,7 +43,6 @@ interface GameOverActionsProps {
 /** Syncs native `<dialog>` open/close state before sibling focus effects. */
 function useModalVisibility({
   dialogRef,
-  tryAgainRef,
   visible,
 }: ModalVisibilityOptions): void {
   useLayoutEffect(() => {
@@ -50,11 +54,10 @@ function useModalVisibility({
       if (!dialog.open) {
         dialog.showModal();
       }
-      tryAgainRef.current?.focus();
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [dialogRef, tryAgainRef, visible]);
+  }, [dialogRef, visible]);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -64,6 +67,27 @@ function useModalVisibility({
       }
     };
   }, [dialogRef]);
+}
+
+/** Focuses Try Again once the modal dialog is open and no longer inert. */
+function useGameOverFocus({
+  visible,
+  busy,
+  tryAgainRef,
+}: GameOverFocusOptions): void {
+  const hasFocusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!visible) {
+      hasFocusedRef.current = false;
+      return;
+    }
+    if (busy || hasFocusedRef.current) {
+      return;
+    }
+    hasFocusedRef.current = true;
+    tryAgainRef.current?.focus();
+  }, [visible, busy, tryAgainRef]);
 }
 
 /** Intercepts native `<dialog>` cancel requests and routes to Main Menu. */
@@ -137,7 +161,8 @@ export function GameOverDialog() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const tryAgainRef = useRef<HTMLButtonElement>(null);
 
-  useModalVisibility({ dialogRef, tryAgainRef, visible });
+  useModalVisibility({ dialogRef, visible });
+  useGameOverFocus({ visible, busy, tryAgainRef });
   useModalCancel(dialogRef);
 
   const dialogClass = visible

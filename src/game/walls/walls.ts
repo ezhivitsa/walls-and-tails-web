@@ -49,15 +49,30 @@ function buildAllWalls(cells: readonly CellCoord[]): readonly WallEdge[] {
 
 export const ALL_WALLS: readonly WallEdge[] = buildAllWalls(ALL_CELLS);
 
+/** Exhaustively maps a canonical `WallSide` to its 0/1 slot offset. */
+function wallSideOffset(side: WallSide): 0 | 1 {
+  switch (side) {
+    case WallSide.TOP:
+      return 0;
+    case WallSide.RIGHT:
+      return 1;
+    default: {
+      const unexpected: never = side;
+      throw new RangeError(`Unexpected wall side: ${String(unexpected)}`);
+    }
+  }
+}
+
 /** Computes a flat 0..71 index for a canonical undirected wall edge. */
 function wallIndex(wall: WallEdge): number {
   // Packs TOP at even indices and RIGHT at odd indices for Uint8Array lookup.
-  return cellIndex(wall) * 2 + (wall.side === WallSide.TOP ? 0 : 1);
+  return cellIndex(wall) * 2 + wallSideOffset(wall.side);
 }
 
 /** Returns a stable string key for a canonical undirected wall edge. */
 export function wallKey(wall: WallEdge): string {
   const { row, col } = normalizeCoord(wall);
+  wallSideOffset(wall.side);
   return `${row},${col},${wall.side}`;
 }
 
@@ -95,7 +110,7 @@ export function getWallEndpoints(
 ): readonly [CellCoord, CellCoord] {
   const origin = normalizeCoord(wall);
   const direction: Direction =
-    wall.side === WallSide.TOP ? Direction.UP : Direction.RIGHT;
+    wallSideOffset(wall.side) === 0 ? Direction.UP : Direction.RIGHT;
   return [origin, stepCell(origin, direction)];
 }
 
@@ -110,10 +125,7 @@ export function getIncidentWalls(cell: CellCoord): readonly WallEdge[] {
  */
 export function isWrapWall(wall: WallEdge): boolean {
   const { row, col } = normalizeCoord(wall);
-  return (
-    (wall.side === WallSide.TOP && row === 0) ||
-    (wall.side === WallSide.RIGHT && col === FIELD_COLS - 1)
-  );
+  return wallSideOffset(wall.side) === 0 ? row === 0 : col === FIELD_COLS - 1;
 }
 
 /** Builds a 72-slot byte mask marking active wall edges. */

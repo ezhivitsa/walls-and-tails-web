@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { type BoardRenderState, createBoardCanvas } from './index';
 import { OPENING_BOARD_STATE } from './testing/testData';
 import { createMockCanvasContext } from './testing/testUtils';
+import { CanvasViewport } from './viewport';
 
 interface BrowserFakeEnv {
   readonly triggerResize: () => void;
@@ -172,5 +173,30 @@ describe('createBoardCanvas', () => {
     activeFakes.triggerResize();
     board.render(OPENING_BOARD_STATE);
     expect(mockCtx.getClearRectCalls()).toBe(clearsAfterDestroy);
+  });
+
+  it('keeps CanvasViewport.attach idempotent without leaking observers', () => {
+    activeFakes = installBrowserFakes();
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    let resizeCount = 0;
+    const viewport = new CanvasViewport(canvas, stage, () => {
+      resizeCount += 1;
+    });
+
+    viewport.attach();
+    viewport.attach();
+    expect(activeFakes.getObserverCount()).toBe(1);
+    expect(activeFakes.getWindowListenerCount()).toBe(1);
+    expect(resizeCount).toBe(2);
+
+    viewport.detach();
+    expect(activeFakes.getDisconnectCount()).toBe(1);
+    expect(activeFakes.getWindowListenerCount()).toBe(0);
+
+    viewport.attach();
+    expect(activeFakes.getObserverCount()).toBe(2);
+    expect(activeFakes.getWindowListenerCount()).toBe(1);
+    viewport.detach();
   });
 });
