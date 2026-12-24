@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { BOARD_ONLY_QUERY_PARAM } from 'src/dev/appTestHook';
 import { TARGET_TYPES, WallSide } from 'src/game';
 import type { BoardRenderState } from 'src/renderer';
 import {
@@ -19,7 +20,7 @@ import {
   waitForReadyCanvas,
 } from './testing/testUtils';
 
-const APP_URL = '/';
+const APP_URL = `/?${BOARD_ONLY_QUERY_PARAM}`;
 const PAGE_ERROR_EVENT = 'pageerror';
 const MAX_BOARD_DIFF_PIXELS = 30;
 const MAX_GLYPH_DIFF_PIXELS = 0;

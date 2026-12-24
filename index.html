@@ -3,21 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Hand-drawn 6x6 torus puzzle game where every step leaves a blocking tail and walls reshape the board."
+    />
     <meta name="theme-color" content="#faf9f5" />
     <title>Walls and Tails</title>
   </head>
   <body>
-    <main class="game">
-      <h1 class="game__title">Walls and Tails</h1>
-      <div id="stage" class="game__stage">
-        <canvas
-          id="game-canvas"
-          class="game__canvas"
-          role="application"
-          aria-label="Walls and Tails game field"
-        ></canvas>
-      </div>
-    </main>
+    <div id="app-root" class="app-root"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

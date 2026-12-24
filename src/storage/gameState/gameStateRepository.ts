@@ -16,9 +16,26 @@ import {
 } from '../db';
 import { GameStateRecordKey } from '../types';
 import {
+  type SavedGameRun,
   toGameStateRecord,
-  validateGameStateRecord,
+  validateGameStateRun,
 } from './gameStateValidator';
+
+/** Thrown when a stale tab tries to update/finish a replaced or deleted run. */
+export class RunConflictError extends Error {
+  /** Creates a RunConflictError indicating the active run identity changed. */
+  constructor(message = 'Active saved run was replaced or cleared.') {
+    super(message);
+    this.name = 'RunConflictError';
+  }
+}
+
+/** Options for conditionally saving a playable `GameState` for an owned run. */
+export interface SaveForRunOptions {
+  readonly state: GameState;
+  readonly expectedRunId: string | null;
+  readonly runId?: string;
+}
 
 /** Repository contract for managing the active resumable `GameState`. */
 export interface GameStateRepository {
@@ -26,16 +43,35 @@ export interface GameStateRepository {
   assertPlayable(state: GameState): void;
   /** Returns the validated active run, or `null` if absent or corrupt. */
   findActive(): Promise<GameState | null>;
+  /** Returns the validated active run and its `runId`, or `null`. */
+  findActiveRun(): Promise<SavedGameRun | null>;
   /** Reports whether a valid resumable active run exists (even at score 0). */
   hasActive(): Promise<boolean>;
-  /** Validates and persists a playable `GameState`. */
-  save(state: GameState): Promise<void>;
+  /** Validates and persists a playable `GameState` with optional `runId`. */
+  save(state: GameState, runId?: string): Promise<void>;
+  /** Saves only if the persisted active run matches `expectedRunId`. */
+  saveForRun(options: SaveForRunOptions): Promise<void>;
   /** Deletes any persisted active run. */
   delete(): Promise<void>;
+  /** Deletes only if the persisted active run matches `expectedRunId`. */
+  deleteForRun(expectedRunId: string | null): Promise<void>;
   /** Reads and validates the active run inside an existing transaction. */
   findActiveInTransaction(tx: DatabaseTransaction): Promise<GameState | null>;
+  /** Reads and validates the active run + `runId` inside an existing tx. */
+  findActiveRunInTransaction(
+    tx: DatabaseTransaction,
+  ): Promise<SavedGameRun | null>;
+  /** Verifies the active run inside `tx` matches `expectedRunId`, or throws. */
+  assertActiveRunInTransaction(
+    tx: DatabaseTransaction,
+    expectedRunId: string | null,
+  ): Promise<SavedGameRun>;
   /** Validates and writes a playable `GameState` inside an existing tx. */
-  saveInTransaction(tx: DatabaseTransaction, state: GameState): Promise<void>;
+  saveInTransaction(
+    tx: DatabaseTransaction,
+    state: GameState,
+    runId?: string,
+  ): Promise<void>;
   /** Deletes the active run inside an existing transaction. */
   deleteInTransaction(tx: DatabaseTransaction): Promise<void>;
 }
@@ -54,22 +90,42 @@ export class DatabaseGameStateRepository implements GameStateRepository {
     toGameStateRecord(state);
   }
 
+  /** Reads and validates the active run + `runId` inside an existing tx. */
+  async findActiveRunInTransaction(
+    tx: DatabaseTransaction,
+  ): Promise<SavedGameRun | null> {
+    const raw: unknown = await tx
+      .store(ObjectStoreName.GAME_STATE)
+      .get(GameStateRecordKey.ACTIVE);
+    return validateGameStateRun(raw);
+  }
+
   /** Reads and validates the active run inside an existing transaction. */
   async findActiveInTransaction(
     tx: DatabaseTransaction,
   ): Promise<GameState | null> {
-    const raw: unknown = await tx
-      .store(ObjectStoreName.GAME_STATE)
-      .get(GameStateRecordKey.ACTIVE);
-    return validateGameStateRecord(raw);
+    return (await this.findActiveRunInTransaction(tx))?.state ?? null;
+  }
+
+  /** Verifies the active run inside `tx` matches `expectedRunId`, or throws. */
+  async assertActiveRunInTransaction(
+    tx: DatabaseTransaction,
+    expectedRunId: string | null,
+  ): Promise<SavedGameRun> {
+    const current = await this.findActiveRunInTransaction(tx);
+    if (current === null || current.runId !== expectedRunId) {
+      throw new RunConflictError();
+    }
+    return current;
   }
 
   /** Validates and writes a playable `GameState` inside an existing tx. */
   async saveInTransaction(
     tx: DatabaseTransaction,
     state: GameState,
+    runId?: string,
   ): Promise<void> {
-    const record = toGameStateRecord(state);
+    const record = toGameStateRecord(state, runId);
     await tx
       .store(ObjectStoreName.GAME_STATE)
       .put(record, GameStateRecordKey.ACTIVE);
@@ -82,31 +138,51 @@ export class DatabaseGameStateRepository implements GameStateRepository {
       .delete(GameStateRecordKey.ACTIVE);
   }
 
-  /** Loads and validates the active run in a read-only transaction. */
-  findActive(): Promise<GameState | null> {
+  /** Loads and validates the active run + `runId` in a read-only tx. */
+  findActiveRun(): Promise<SavedGameRun | null> {
     return this.db.transaction(
       {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_ONLY,
       },
-      (tx) => this.findActiveInTransaction(tx),
+      (tx) => this.findActiveRunInTransaction(tx),
     );
+  }
+
+  /** Loads and validates the active run in a read-only transaction. */
+  async findActive(): Promise<GameState | null> {
+    return (await this.findActiveRun())?.state ?? null;
   }
 
   /** Reports whether a valid resumable active run exists (even at score 0). */
   async hasActive(): Promise<boolean> {
-    return (await this.findActive()) !== null;
+    return (await this.findActiveRun()) !== null;
   }
 
   /** Validates and persists a playable `GameState` in a read-write tx. */
-  async save(state: GameState): Promise<void> {
-    this.assertPlayable(state);
+  async save(state: GameState, runId?: string): Promise<void> {
+    toGameStateRecord(state, runId);
     await this.db.transaction(
       {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_WRITE,
       },
-      (tx) => this.saveInTransaction(tx, state),
+      (tx) => this.saveInTransaction(tx, state, runId),
+    );
+  }
+
+  /** Saves only if the persisted active run matches `expectedRunId`. */
+  async saveForRun(options: SaveForRunOptions): Promise<void> {
+    toGameStateRecord(options.state, options.runId);
+    await this.db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await this.assertActiveRunInTransaction(tx, options.expectedRunId);
+        await this.saveInTransaction(tx, options.state, options.runId);
+      },
     );
   }
 
@@ -118,6 +194,20 @@ export class DatabaseGameStateRepository implements GameStateRepository {
         mode: DbTransactionMode.READ_WRITE,
       },
       (tx) => this.deleteInTransaction(tx),
+    );
+  }
+
+  /** Deletes only if the persisted active run matches `expectedRunId`. */
+  deleteForRun(expectedRunId: string | null): Promise<void> {
+    return this.db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await this.assertActiveRunInTransaction(tx, expectedRunId);
+        await this.deleteInTransaction(tx);
+      },
     );
   }
 }

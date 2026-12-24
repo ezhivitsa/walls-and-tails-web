@@ -1,0 +1,89 @@
+/**
+ * Root React UI shell rendering all non-game screens (`GameHud`, `MainMenu`,
+ * `GameOverDialog`, `LeaderboardScreen`) around the stable Canvas2D stage
+ * (`src/ui/components/shell/`).
+ */
+import { memo, type RefObject } from 'react';
+import { useSelector } from 'react-redux';
+
+import {
+  GAME_CANVAS_ELEMENT_ID,
+  GAME_ROOT_ELEMENT_ID,
+  STAGE_ELEMENT_ID,
+} from 'src/domIds';
+import {
+  selectBusy,
+  selectPlayingLayout,
+  selectStageCovered,
+} from 'src/ui/state';
+
+import { GameOverDialog } from '../gameOver';
+import { GameHud } from '../hud';
+import { LeaderboardScreen } from '../leaderboard';
+import { MainMenu } from '../menu';
+import styles from './GameUiShell.module.css';
+
+/** Props connecting `GameUiShell` to the stable `#stage` and canvas refs. */
+export interface GameUiShellProps {
+  readonly stageRef: RefObject<HTMLDivElement | null>;
+  readonly canvasRef: RefObject<HTMLCanvasElement | null>;
+}
+
+interface GameCanvasStageProps {
+  readonly stageCovered: boolean;
+  readonly stageRef: RefObject<HTMLDivElement | null>;
+  readonly canvasRef: RefObject<HTMLCanvasElement | null>;
+}
+
+/** Memoized Canvas2D host so unrelated UI updates never touch canvas DOM. */
+const GameCanvasStage = memo(function GameCanvasStage({
+  stageCovered,
+  stageRef,
+  canvasRef,
+}: GameCanvasStageProps) {
+  return (
+    <div
+      id={STAGE_ELEMENT_ID}
+      ref={stageRef}
+      className={styles.game__stage}
+      inert={stageCovered}
+      aria-hidden={stageCovered || undefined}
+    >
+      <canvas
+        id={GAME_CANVAS_ELEMENT_ID}
+        ref={canvasRef}
+        className={styles.game__canvas}
+        role="application"
+        aria-label="Walls and Tails game field"
+      />
+    </div>
+  );
+});
+
+/** Reads layout state from Redux and renders all screens around canvas. */
+export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
+  const playingLayout = useSelector(selectPlayingLayout);
+  const busy = useSelector(selectBusy);
+  const stageCovered = useSelector(selectStageCovered);
+  const rootClass = playingLayout
+    ? `${styles.game} ${styles['game--playing']}`
+    : styles.game;
+
+  return (
+    <main
+      id={GAME_ROOT_ELEMENT_ID}
+      className={rootClass}
+      aria-busy={busy || undefined}
+    >
+      <GameHud />
+      <GameCanvasStage
+        stageCovered={stageCovered}
+        stageRef={stageRef}
+        canvasRef={canvasRef}
+      />
+      <MainMenu />
+      <GameOverDialog />
+      <LeaderboardScreen />
+    </main>
+  );
+}

@@ -6,11 +6,13 @@
  */
 import type { GameState } from 'src/game';
 
+import type { SavedGameRun } from '../gameState';
 import type { LeaderboardEntry } from '../types';
 
 /** Exhaustive discriminator enum for all persistence read queries. */
 export enum QueryType {
   GET_SAVED_GAME = 'storage:get_saved_game',
+  GET_SAVED_RUN = 'storage:get_saved_run',
   HAS_SAVED_GAME = 'storage:has_saved_game',
   GET_LEADERBOARD = 'storage:get_leaderboard',
 }
@@ -18,6 +20,11 @@ export enum QueryType {
 /** Loads and validates the active resumable saved run, or `null`. */
 export interface GetSavedGameQuery {
   readonly type: QueryType.GET_SAVED_GAME;
+}
+
+/** Loads the active resumable saved run paired with its `runId`, or `null`. */
+export interface GetSavedRunQuery {
+  readonly type: QueryType.GET_SAVED_RUN;
 }
 
 /** Checks whether a valid resumable saved run exists (even at score 0). */
@@ -32,11 +39,15 @@ export interface GetLeaderboardQuery {
 
 /** Discriminated union of all read queries handled by `QueryBus`. */
 export type StorageQuery =
-  GetSavedGameQuery | HasSavedGameQuery | GetLeaderboardQuery;
+  | GetSavedGameQuery
+  | GetSavedRunQuery
+  | HasSavedGameQuery
+  | GetLeaderboardQuery;
 
 /** Compile-time map from each `QueryType` to its exact read result type. */
 export interface QueryResultMap {
   readonly [QueryType.GET_SAVED_GAME]: GameState | null;
+  readonly [QueryType.GET_SAVED_RUN]: SavedGameRun | null;
   readonly [QueryType.HAS_SAVED_GAME]: boolean;
   readonly [QueryType.GET_LEADERBOARD]: readonly LeaderboardEntry[];
 }

@@ -1,0 +1,10 @@
+/*
+ * Scoped BEM styles for the hand-drawn `BackArrowIcon` component
+ * (`src/ui/components/backArrowIcon/BackArrowIcon.tsx`).
+ */
+
+.back-arrow-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  pointer-events: none;
+}

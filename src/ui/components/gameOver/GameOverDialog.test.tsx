@@ -1,0 +1,91 @@
+/**
+ * Unit tests for the React modal `GameOverDialog` component
+ * (`src/ui/components/gameOver/GameOverDialog.tsx`).
+ */
+import { describe, expect, it } from 'bun:test';
+import { act, fireEvent } from '@testing-library/react';
+
+import {
+  GAME_OVER_ELEMENT_ID,
+  GAME_OVER_MENU_BUTTON_ID,
+  GAME_OVER_SCORE_ELEMENT_ID,
+  GAME_OVER_TRY_AGAIN_BUTTON_ID,
+} from 'src/domIds';
+import {
+  getRequiredElement,
+  renderWithUiStore,
+} from 'src/ui/testing/testUtils';
+
+import { GameOverDialog } from './GameOverDialog';
+import styles from './GameOverDialog.module.css';
+
+describe('GameOverDialog', () => {
+  it('opens natively with showModal, focuses Try Again, and closes cleanly', () => {
+    const { container, ui, unmount } = renderWithUiStore(<GameOverDialog />);
+
+    const dialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+    const tryAgainBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      GAME_OVER_TRY_AGAIN_BUTTON_ID,
+    );
+    expect(dialog.open).toBe(false);
+    expect(dialog.classList.contains(styles['game-over--hidden'])).toBe(true);
+
+    act(() => {
+      ui.gameOver.setFinalScore(27);
+      ui.gameOver.setVisible(true);
+    });
+
+    expect(dialog.open).toBe(true);
+    expect(dialog.classList.contains(styles['game-over--hidden'])).toBe(false);
+    expect(document.activeElement).toBe(tryAgainBtn);
+    expect(
+      getRequiredElement(container, GAME_OVER_SCORE_ELEMENT_ID).textContent,
+    ).toBe('27');
+
+    act(() => {
+      ui.gameOver.setVisible(false);
+    });
+    expect(dialog.open).toBe(false);
+
+    act(() => {
+      ui.gameOver.setVisible(true);
+    });
+    expect(dialog.open).toBe(true);
+    unmount();
+    expect(dialog.open).toBe(false);
+  });
+
+  it('dispatches Try Again, Go to Menu, and native cancel intents', () => {
+    const { container, ui, calls } = renderWithUiStore(<GameOverDialog />);
+    act(() => {
+      ui.gameOver.setFinalScore(9);
+      ui.gameOver.setVisible(true);
+    });
+
+    const dialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+    const tryAgainBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      GAME_OVER_TRY_AGAIN_BUTTON_ID,
+    );
+    const menuBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      GAME_OVER_MENU_BUTTON_ID,
+    );
+
+    fireEvent.click(tryAgainBtn);
+    fireEvent.click(menuBtn);
+
+    const cancelEvent = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(cancelEvent);
+
+    expect(cancelEvent.defaultPrevented).toBe(true);
+    expect(calls).toEqual(['try-again', 'back-to-menu', 'back-to-menu']);
+  });
+});

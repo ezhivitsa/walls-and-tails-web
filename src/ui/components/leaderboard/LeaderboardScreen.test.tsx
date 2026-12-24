@@ -1,0 +1,132 @@
+/**
+ * Unit tests for the React `LeaderboardScreen` component
+ * (`src/ui/components/leaderboard/LeaderboardScreen.tsx`).
+ */
+import { describe, expect, it } from 'bun:test';
+import { act, fireEvent, screen } from '@testing-library/react';
+
+import {
+  LEADERBOARD_BACK_BUTTON_ID,
+  LEADERBOARD_DATE_TEST_ID,
+  LEADERBOARD_ELEMENT_ID,
+  LEADERBOARD_LIST_ELEMENT_ID,
+  LEADERBOARD_RANK_TEST_ID,
+  LEADERBOARD_SCORE_TEST_ID,
+} from 'src/domIds';
+import {
+  UI_INVALID_DATE_LEADERBOARD_ENTRY,
+  UI_LEADERBOARD_ENTRIES,
+} from 'src/ui/testing/testData';
+import {
+  getRequiredElement,
+  renderWithUiStore,
+} from 'src/ui/testing/testUtils';
+import {
+  DATE_PLACEHOLDER,
+  LEADERBOARD_ROW_COUNT,
+  SCORE_PLACEHOLDER,
+} from 'src/ui/utils';
+
+import { LeaderboardScreen } from './LeaderboardScreen';
+import styles from './LeaderboardScreen.module.css';
+
+/** Extracts rank, score, date text, and empty state from a rendered row. */
+function readRow(rows: NodeListOf<Element>, index: number) {
+  const row = rows[index];
+  if (!row) {
+    throw new Error(`Expected leaderboard row at index ${index}`);
+  }
+  return {
+    isEmpty: row.classList.contains(styles['leaderboard__row--empty']),
+    rank: row.querySelector(`[data-testid="${LEADERBOARD_RANK_TEST_ID}"]`)
+      ?.textContent,
+    score: row.querySelector(`[data-testid="${LEADERBOARD_SCORE_TEST_ID}"]`)
+      ?.textContent,
+    date: row.querySelector(`[data-testid="${LEADERBOARD_DATE_TEST_ID}"]`)
+      ?.textContent,
+  };
+}
+
+describe('LeaderboardScreen', () => {
+  it('toggles visibility and renders 10 placeholder rows when empty', () => {
+    const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
+
+    const section = getRequiredElement(container, LEADERBOARD_ELEMENT_ID);
+    expect(section.hidden).toBe(true);
+    expect(section.classList.contains(styles['leaderboard--hidden'])).toBe(
+      true,
+    );
+
+    act(() => {
+      ui.leaderboard.setVisible(true);
+    });
+    expect(section.hidden).toBe(false);
+    expect(section.classList.contains(styles['leaderboard--hidden'])).toBe(
+      false,
+    );
+
+    const rows = container.querySelectorAll(
+      `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
+    );
+    expect(rows).toHaveLength(LEADERBOARD_ROW_COUNT);
+    expect(readRow(rows, /* index= */ 0)).toEqual({
+      isEmpty: true,
+      rank: '1.',
+      score: SCORE_PLACEHOLDER,
+      date: DATE_PLACEHOLDER,
+    });
+  });
+
+  it('renders ranked scores, invalid-date fallback, and trailing placeholders', () => {
+    const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
+    act(() => {
+      ui.leaderboard.setVisible(true);
+      ui.leaderboard.setEntries([
+        ...UI_LEADERBOARD_ENTRIES,
+        UI_INVALID_DATE_LEADERBOARD_ENTRY,
+      ]);
+    });
+
+    const rows = container.querySelectorAll(
+      `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
+    );
+    expect(rows).toHaveLength(LEADERBOARD_ROW_COUNT);
+    expect(readRow(rows, /* index= */ 0)).toEqual({
+      isEmpty: false,
+      rank: '1.',
+      score: '42',
+      date: '01/05/2026',
+    });
+    expect(readRow(rows, /* index= */ 3)).toEqual({
+      isEmpty: false,
+      rank: '4.',
+      score: '15',
+      date: DATE_PLACEHOLDER,
+    });
+    expect(readRow(rows, /* index= */ 4).isEmpty).toBe(true);
+    expect(readRow(rows, /* index= */ 9).rank).toBe('10.');
+  });
+
+  it('dispatches Back intent and focuses Back once visible and non-busy', () => {
+    const { container, ui, calls } = renderWithUiStore(<LeaderboardScreen />);
+    act(() => {
+      ui.leaderboard.setVisible(true);
+      ui.setBusy(true);
+      ui.leaderboard.focusBack();
+    });
+
+    const backButton = getRequiredElement<HTMLButtonElement>(
+      container,
+      LEADERBOARD_BACK_BUTTON_ID,
+    );
+    expect(document.activeElement).not.toBe(backButton);
+
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(document.activeElement).toBe(backButton);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Main Menu' }));
+    expect(calls).toEqual(['back-to-menu']);
+  });
+});

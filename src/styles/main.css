@@ -1,14 +1,28 @@
 /*
- * Notebook-paper layout and BEM shell styles for Walls and Tails.
- * Keeps the board full-viewport without page scrollbars or mobile browser
- * pull-to-refresh gestures interfering with swipe controls.
+ * Global notebook-paper design tokens and document-level viewport resets for
+ * Walls and Tails. Component styles live alongside their React components in
+ * colocated CSS Modules under src/ui.
  */
 
 :root {
   --color-paper: #faf9f5;
+  --color-paper-card: rgb(250 249 245 / 95%);
+  --color-paper-veil: rgb(250 249 245 / 54%);
   --color-edge: rgb(216 209 192 / 26%);
+  --color-rule: rgb(125 136 190 / 28%);
   --color-ink: #2f323b;
+  --color-ink-strong: #232730;
+  --color-ink-muted: #8b92a1;
   --color-ui-ink: #6b77b0;
+  --color-ui-ink-deep: #556199;
+  --color-grid-ink: #7d88be;
+  --color-wall-ink: #c93b3b;
+  --color-target-ink: #2d8a56;
+  --color-hover-tint: rgb(107 119 176 / 9%);
+  --color-primary-tint: rgb(45 138 86 / 10%);
+  --sketch-shadow: 2px 3px 0 rgb(104 116 173 / 24%);
+  --sketch-shadow-hover: 3px 4px 0 rgb(85 97 153 / 32%);
+  --sketch-radius: 22px 6px 20px 8px / 8px 20px 6px 22px;
 
   /* Respect iOS/Android display cutouts and gesture insets symmetrically. */
   --safe-x: max(env(safe-area-inset-left), env(safe-area-inset-right));
@@ -22,11 +36,16 @@
 }
 
 html,
-body {
+body,
+.app-root {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
+}
+
+html,
+body {
   overflow: hidden;
   background-color: var(--color-paper);
   color: var(--color-ink);
@@ -34,45 +53,4 @@ body {
 
   /* Prevent mobile pull-to-refresh and rubber-band overscroll during play. */
   overscroll-behavior: none;
-}
-
-.game {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-
-  /* Dynamic viewport height avoids clipping behind collapsible mobile bars. */
-  height: 100dvh;
-  padding: var(--safe-y) var(--safe-x);
-  background: radial-gradient(circle, transparent 35%, var(--color-edge));
-}
-
-.game__title {
-  margin: 0;
-  padding: 0.75rem 1rem 0;
-  color: var(--color-ui-ink);
-  font-size: clamp(1rem, 2.6vmin, 1.5rem);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.game__stage {
-  flex: 1;
-
-  /* Allow the flex item to shrink below canvas height in landscape mode. */
-  min-height: 0;
-  width: 100%;
-  touch-action: none;
-  user-select: none;
-}
-
-.game__canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-
-  /* Disable native touch pan/zoom so pointer swipes map cleanly to moves. */
-  touch-action: none;
 }

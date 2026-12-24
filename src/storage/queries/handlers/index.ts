@@ -4,5 +4,6 @@
  */
 export { GetLeaderboardHandler } from './getLeaderboardHandler';
 export { GetSavedGameHandler } from './getSavedGameHandler';
+export { GetSavedRunHandler } from './getSavedRunHandler';
 export { HasSavedGameHandler } from './hasSavedGameHandler';
 export type { QueryHandlersDeps } from './types';

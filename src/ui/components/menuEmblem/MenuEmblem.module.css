@@ -1,0 +1,16 @@
+/*
+ * Scoped BEM styles for the hand-drawn `MenuEmblem` component
+ * (`src/ui/components/menuEmblem/MenuEmblem.tsx`).
+ */
+
+.menu-emblem {
+  width: 4.5rem;
+  height: 4.5rem;
+}
+
+@media (orientation: landscape) and (height <= 500px) {
+  .menu-emblem {
+    width: 3.75rem;
+    height: 3.75rem;
+  }
+}

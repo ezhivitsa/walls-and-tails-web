@@ -1,0 +1,71 @@
+/**
+ * Unit tests for the React `GameHud` component
+ * (`src/ui/components/hud/GameHud.tsx`).
+ */
+import { describe, expect, it } from 'bun:test';
+import { act, fireEvent, screen } from '@testing-library/react';
+
+import { HUD_ELEMENT_ID, HUD_SCORE_ELEMENT_ID } from 'src/domIds';
+import {
+  getRequiredElement,
+  renderWithUiStore,
+} from 'src/ui/testing/testUtils';
+
+import { GameHud } from './GameHud';
+import styles from './GameHud.module.css';
+
+describe('GameHud', () => {
+  it('toggles visibility, hidden modifier, and inert state', () => {
+    const { container, ui } = renderWithUiStore(<GameHud />);
+
+    const header = getRequiredElement(container, HUD_ELEMENT_ID);
+    expect(header.hidden).toBe(true);
+    expect(header.classList.contains(styles['hud--hidden'])).toBe(true);
+    expect(header.inert).toBe(false);
+
+    act(() => {
+      ui.hud.setVisible(true);
+      ui.setBackgroundIsolation({ stageCovered: false, hudInert: true });
+    });
+
+    expect(header.hidden).toBe(false);
+    expect(header.classList.contains(styles['hud--hidden'])).toBe(false);
+    expect(header.inert).toBe(true);
+
+    act(() => {
+      ui.setBackgroundIsolation({ stageCovered: false, hudInert: false });
+      ui.setBusy(true);
+    });
+    expect(header.inert).toBe(true);
+  });
+
+  it('renders live score inside an atomic polite region', () => {
+    const { container, ui } = renderWithUiStore(<GameHud />);
+    act(() => {
+      ui.hud.setVisible(true);
+      ui.hud.setScore(4);
+    });
+
+    const scoreEl = getRequiredElement(container, HUD_SCORE_ELEMENT_ID);
+    expect(scoreEl.textContent).toBe('4');
+    expect(scoreEl.parentElement?.getAttribute('aria-live')).toBe('polite');
+    expect(scoreEl.parentElement?.getAttribute('aria-atomic')).toBe('true');
+
+    act(() => {
+      ui.hud.setScore(19);
+    });
+    expect(scoreEl.textContent).toBe('19');
+  });
+
+  it('dispatches Restart and Main Menu intent actions on click', () => {
+    const { ui, calls } = renderWithUiStore(<GameHud />);
+    act(() => {
+      ui.hud.setVisible(true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restart game' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open main menu' }));
+
+    expect(calls).toEqual(['reload', 'open-menu']);
+  });
+});

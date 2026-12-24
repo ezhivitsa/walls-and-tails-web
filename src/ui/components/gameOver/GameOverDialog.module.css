@@ -1,0 +1,112 @@
+/*
+ * Scoped BEM styles for the translucent paper `GameOverDialog` modal keeping
+ * the trapped 6x6 board clearly visible underneath
+ * (`src/ui/components/gameOver/GameOverDialog.tsx`).
+ */
+
+.game-over {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: max(1rem, var(--safe-y)) max(1rem, var(--safe-x));
+  background-color: var(--color-paper-veil);
+  color: inherit;
+  backdrop-filter: blur(1.5px);
+}
+
+.game-over::backdrop {
+  background: transparent;
+}
+
+.game-over:not([open]),
+.game-over--hidden {
+  display: none;
+}
+
+.game-over__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.15rem;
+  width: 100%;
+  max-width: 20rem;
+  max-height: 100%;
+  margin: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.75rem 1.5rem;
+  border: 2px solid var(--color-wall-ink);
+  border-radius: var(--sketch-radius);
+  background-color: var(--color-paper-card);
+  box-shadow: 4px 5px 0 rgb(201 59 59 / 24%);
+  text-align: center;
+}
+
+.game-over__title {
+  margin: 0;
+  color: var(--color-wall-ink);
+  font-size: clamp(1.5rem, 4.5vmin, 1.9rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.game-over__score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  margin: 0;
+}
+
+.game-over__score-label {
+  color: var(--color-ui-ink-deep);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.game-over__score-value {
+  color: var(--color-ink-strong);
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-over__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  width: 100%;
+}
+
+.game-over__button {
+  width: 100%;
+  min-height: 2.85rem;
+  padding: 0.65rem 1rem;
+  font-size: 0.98rem;
+  letter-spacing: 0.03em;
+}
+
+@media (orientation: landscape) and (height <= 500px) {
+  .game-over__card {
+    gap: 0.85rem;
+    max-width: 24rem;
+    padding: 1.25rem 1.5rem;
+  }
+
+  .game-over__actions {
+    flex-direction: row;
+  }
+}

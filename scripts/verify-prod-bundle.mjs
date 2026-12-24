@@ -1,38 +1,52 @@
 /**
- * Verifies that production JS bundles under `dist/` exist and do not contain
- * the quarantined E2E `board:render` test hook marker.
+ * Verifies that production JS, CSS, and HTML outputs under `dist/` exist and
+ * do not contain any quarantined E2E test-hook or board-only markers.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DIST_DIR = 'dist';
-const FORBIDDEN_MARKER = 'board:render';
+const FORBIDDEN_MARKERS = [
+  'board:render',
+  'app:test',
+  'e2e=board',
+  'applyExternalState',
+  'game--board-only',
+  'game__title',
+];
+const SCANNED_EXTENSIONS = ['.js', '.mjs', '.css', '.html'];
 
-/** Recursively collects emitted JS/MJS bundle paths inside a directory. */
-function collectBundleFiles(dir) {
+/** Recursively collects emitted JS/CSS/HTML file paths inside a directory. */
+function collectOutputFiles(dir) {
   const files = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const fullPath = join(dir, entry.name);
     if (entry.isDirectory()) {
-      files.push(...collectBundleFiles(fullPath));
-    } else if (entry.name.endsWith('.js') || entry.name.endsWith('.mjs')) {
+      files.push(...collectOutputFiles(fullPath));
+    } else if (SCANNED_EXTENSIONS.some((ext) => entry.name.endsWith(ext))) {
       files.push(fullPath);
     }
   }
   return files;
 }
 
-const bundles = collectBundleFiles(DIST_DIR);
-if (bundles.length === 0) {
+const outputs = collectOutputFiles(DIST_DIR);
+const hasJsBundle = outputs.some(
+  (filePath) => filePath.endsWith('.js') || filePath.endsWith('.mjs'),
+);
+if (!hasJsBundle) {
   console.error('ERROR: no production JS bundles found in dist/');
   process.exit(1);
 }
 
-for (const filePath of bundles) {
-  if (readFileSync(filePath, 'utf8').includes(FORBIDDEN_MARKER)) {
-    console.error(
-      `ERROR: ${FORBIDDEN_MARKER} leaked into production bundle ${filePath}`,
-    );
-    process.exit(1);
+for (const filePath of outputs) {
+  const content = readFileSync(filePath, 'utf8');
+  for (const marker of FORBIDDEN_MARKERS) {
+    if (content.includes(marker)) {
+      console.error(
+        `ERROR: ${marker} leaked into production output ${filePath}`,
+      );
+      process.exit(1);
+    }
   }
 }

@@ -110,6 +110,39 @@ export async function waitForCanvasSize(
   await waitForAnimationFrame(page);
 }
 
+/** Waits until the canvas matches the current stage dimensions and paints. */
+export async function waitForCanvasStageMatch(page: Page): Promise<void> {
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        ({ stageId, canvasId }) => {
+          const stage = document.getElementById(stageId);
+          const canvas = document.getElementById(canvasId);
+          if (!stage || !(canvas instanceof HTMLCanvasElement)) {
+            return false;
+          }
+          const rect = stage.getBoundingClientRect();
+          const w = Math.round(rect.width);
+          const h = Math.round(rect.height);
+          return (
+            w > 0 &&
+            h > 0 &&
+            canvas.width > 0 &&
+            canvas.height > 0 &&
+            canvas.style.width === `${w}px` &&
+            canvas.style.height === `${h}px`
+          );
+        },
+        {
+          stageId: STAGE_ELEMENT_ID,
+          canvasId: GAME_CANVAS_ELEMENT_ID,
+        },
+      ),
+    )
+    .toBe(true);
+  await waitForAnimationFrame(page);
+}
+
 /** Computes the page-space clip rectangle for a single 6x6 board cell. */
 export async function getCellClipRect(
   page: Page,

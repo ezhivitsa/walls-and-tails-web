@@ -20,13 +20,34 @@ export class SaveGameStateHandler implements SaveGameStateContract {
 
   /** Persists a valid PLAYING state, or clears saved state on GAME_OVER. */
   async handle(command: SaveGameStateCommand): Promise<void> {
-    if (
+    const isTerminal =
       command.state.status === GameStatus.GAME_OVER ||
-      isGameOver(command.state)
-    ) {
+      isGameOver(command.state);
+    if (command.expectedRunId !== undefined) {
+      await this.handleGuarded(command, isTerminal);
+      return;
+    }
+    if (isTerminal) {
       await this.gameStateRepo.delete();
       return;
     }
-    await this.gameStateRepo.save(command.state);
+    await this.gameStateRepo.save(command.state, command.runId);
+  }
+
+  /** Applies save or delete only if the stored run matches expectedRunId. */
+  private async handleGuarded(
+    command: SaveGameStateCommand,
+    isTerminal: boolean,
+  ): Promise<void> {
+    const expectedRunId = command.expectedRunId ?? null;
+    if (isTerminal) {
+      await this.gameStateRepo.deleteForRun(expectedRunId);
+      return;
+    }
+    await this.gameStateRepo.saveForRun({
+      state: command.state,
+      expectedRunId,
+      runId: command.runId ?? expectedRunId ?? undefined,
+    });
   }
 }

@@ -6,6 +6,11 @@
  * tree-shake this module away completely.
  */
 import {
+  GAME_CANVAS_ELEMENT_ID,
+  GAME_ROOT_ELEMENT_ID,
+  STAGE_ELEMENT_ID,
+} from '../domIds';
+import {
   type CellCoord,
   type TailStep,
   type Target,
@@ -19,7 +24,7 @@ import type { BoardCanvas, BoardRenderState } from '../renderer';
 export const BOARD_RENDER_EVENT = 'board:render';
 
 /** Checks whether a value is a non-null, non-array object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -62,7 +67,7 @@ function isTarget(value: unknown): value is Target {
 }
 
 /** Checks whether an untrusted event payload is a valid BoardRenderState. */
-function isBoardRenderState(value: unknown): value is BoardRenderState {
+export function isBoardRenderState(value: unknown): value is BoardRenderState {
   return (
     isRecord(value) &&
     Array.isArray(value.activeWalls) &&
@@ -92,4 +97,73 @@ export function attachBoardTestHook(
   return () => {
     target.removeEventListener(BOARD_RENDER_EVENT, handleRenderEvent);
   };
+}
+
+/** DOM elements mounted for quarantined board-only canvas regression tests. */
+export interface BoardOnlyStageNodes {
+  readonly stage: HTMLElement;
+  readonly canvas: HTMLCanvasElement;
+}
+
+/** Builds the legacy bare-canvas heading element for board-only E2E tests. */
+function createBoardOnlyHeading(doc: Document): HTMLElement {
+  const title = doc.createElement('h1');
+  title.textContent = 'Walls and Tails';
+  title.style.margin = '0';
+  title.style.padding = '0.75rem 1rem 0';
+  title.style.color = 'var(--color-ui-ink)';
+  title.style.fontSize = 'clamp(1rem, 2.6vmin, 1.5rem)';
+  title.style.fontWeight = '600';
+  title.style.letterSpacing = '0.08em';
+  title.style.textTransform = 'uppercase';
+  return title;
+}
+
+/** Builds the standalone flex `<main>` wrapper for board-only E2E tests. */
+function createBoardOnlyRoot(doc: Document): HTMLElement {
+  const root = doc.createElement('main');
+  root.id = GAME_ROOT_ELEMENT_ID;
+  root.style.position = 'relative';
+  root.style.display = 'flex';
+  root.style.flexDirection = 'column';
+  root.style.alignItems = 'center';
+  root.style.width = '100%';
+  root.style.height = '100dvh';
+  root.style.padding = 'var(--safe-y) var(--safe-x)';
+  root.style.background =
+    'radial-gradient(circle, transparent 35%, var(--color-edge))';
+  return root;
+}
+
+/**
+ * Mounts the legacy bare-canvas shell inside `appRoot` for board-only visual
+ * regression tests without shipping dead markup or global CSS into production.
+ */
+export function mountBoardOnlyStage(appRoot: HTMLElement): BoardOnlyStageNodes {
+  const doc = appRoot.ownerDocument;
+  const root = createBoardOnlyRoot(doc);
+  const title = createBoardOnlyHeading(doc);
+
+  const stage = doc.createElement('div');
+  stage.id = STAGE_ELEMENT_ID;
+  stage.style.flex = '1';
+  stage.style.minHeight = '0';
+  stage.style.minWidth = '0';
+  stage.style.width = '100%';
+  stage.style.touchAction = 'none';
+  stage.style.userSelect = 'none';
+
+  const canvas = doc.createElement('canvas');
+  canvas.id = GAME_CANVAS_ELEMENT_ID;
+  canvas.style.display = 'block';
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+  canvas.style.touchAction = 'none';
+  canvas.setAttribute('role', 'application');
+  canvas.setAttribute('aria-label', 'Walls and Tails game field');
+
+  stage.append(canvas);
+  root.append(title, stage);
+  appRoot.replaceChildren(root);
+  return { stage, canvas };
 }

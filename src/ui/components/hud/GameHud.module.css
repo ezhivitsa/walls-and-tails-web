@@ -1,0 +1,79 @@
+/*
+ * Scoped BEM styles for the live `GameHud` component (`SCORE: <N>`, circular
+ * Reload & Menu icon buttons) (`src/ui/components/hud/GameHud.tsx`).
+ */
+
+.hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  max-width: 600px;
+  padding: 0.65rem 1.15rem 0.5rem;
+  border-bottom: 1.5px solid var(--color-rule);
+}
+
+.hud--hidden {
+  display: none;
+}
+
+.hud__score {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  user-select: none;
+}
+
+.hud__score-label {
+  color: var(--color-ui-ink-deep);
+  font-size: clamp(0.9rem, 2.3vmin, 1.1rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.hud__score-value {
+  color: var(--color-ink-strong);
+  font-size: clamp(1.15rem, 3vmin, 1.45rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.hud__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+}
+
+@media (orientation: landscape) and (height <= 500px) {
+  .hud {
+    flex-direction: column;
+    justify-content: center;
+    gap: 1rem;
+    width: auto;
+    min-width: 8.75rem;
+    max-width: 10rem;
+    padding: 0.75rem 1rem;
+    border-bottom: none;
+    border-right: 1.5px solid var(--color-rule);
+  }
+
+  .hud__score {
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+  }
+
+  .hud__score-value {
+    font-size: 1.6rem;
+  }
+}

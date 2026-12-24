@@ -6,10 +6,12 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
+  createDatabase,
   type Database,
   DbTransactionMode,
   IndexedDbDatabase,
   LocalStorageDatabase,
+  LocalStorageKey,
   MemoryDatabase,
   ObjectStoreName,
 } from '../db';
@@ -20,11 +22,15 @@ import {
   VALID_ZERO_SCORE_STATE,
 } from '../testing/testData';
 import {
+  createFaultyLocalStorage,
   createTestIndexedDb,
   createTestLocalStorage,
 } from '../testing/testUtils';
 import { GameStateRecordKey } from '../types';
-import { createGameStateRepository } from './gameStateRepository';
+import {
+  createGameStateRepository,
+  RunConflictError,
+} from './gameStateRepository';
 
 interface DatabaseCase {
   readonly label: string;
@@ -117,5 +123,81 @@ for (const { label, createDb } of DATABASE_CASES) {
         db.close();
       }
     });
+
+    it('enforces CAS runId tokens on saveForRun and deleteForRun', async () => {
+      const db = createDb();
+      try {
+        const repo = createGameStateRepository(db);
+        // Legacy save (runId null) upgrades atomically on first CAS write.
+        await repo.save(VALID_ZERO_SCORE_STATE);
+        expect(await repo.findActiveRun()).toEqual({
+          state: VALID_ZERO_SCORE_STATE,
+          runId: null,
+        });
+
+        await repo.saveForRun({
+          state: VALID_MIDGAME_STATE,
+          expectedRunId: null,
+          runId: 'tok-1',
+        });
+        expect(await repo.findActiveRun()).toEqual({
+          state: VALID_MIDGAME_STATE,
+          runId: 'tok-1',
+        });
+
+        await expect(
+          repo.saveForRun({
+            state: VALID_ZERO_SCORE_STATE,
+            expectedRunId: null,
+            runId: 'tok-stale',
+          }),
+        ).rejects.toThrow(RunConflictError);
+        await expect(repo.deleteForRun('tok-stale')).rejects.toThrow(
+          RunConflictError,
+        );
+        expect(await repo.findActiveRun()).toEqual({
+          state: VALID_MIDGAME_STATE,
+          runId: 'tok-1',
+        });
+
+        await repo.deleteForRun('tok-1');
+        expect(await repo.findActiveRun()).toBeNull();
+      } finally {
+        db.close();
+      }
+    });
   });
 }
+
+describe('GameStateRepository RunConflictError on FallbackDatabase', () => {
+  it('rethrows RunConflictError without demoting IndexedDB to localStorage', async () => {
+    const localHandle = createFaultyLocalStorage();
+    const db = createDatabase({
+      indexedDb: createTestIndexedDb(),
+      localStorage: localHandle.storage,
+    });
+    try {
+      const repo = createGameStateRepository(db);
+      await repo.save(VALID_MIDGAME_STATE, 'tok-live');
+
+      await expect(
+        repo.saveForRun({
+          state: VALID_ZERO_SCORE_STATE,
+          expectedRunId: 'tok-wrong',
+          runId: 'tok-next',
+        }),
+      ).rejects.toThrow(RunConflictError);
+      await expect(repo.deleteForRun('tok-wrong')).rejects.toThrow(
+        RunConflictError,
+      );
+
+      expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+      expect(await repo.findActiveRun()).toEqual({
+        state: VALID_MIDGAME_STATE,
+        runId: 'tok-live',
+      });
+    } finally {
+      db.close();
+    }
+  });
+});
