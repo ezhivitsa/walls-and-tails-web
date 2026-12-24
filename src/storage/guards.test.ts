@@ -28,9 +28,9 @@ describe('isSafeIntegerAtLeast', () => {
     expect(isSafeIntegerAtLeast(/* value= */ 0, /* min= */ 0)).toBe(true);
     expect(isSafeIntegerAtLeast(/* value= */ -0, /* min= */ 0)).toBe(true);
     expect(isSafeIntegerAtLeast(/* value= */ 1, /* min= */ 1)).toBe(true);
-    expect(
-      isSafeIntegerAtLeast(Number.MAX_SAFE_INTEGER, /* min= */ 0),
-    ).toBe(true);
+    expect(isSafeIntegerAtLeast(Number.MAX_SAFE_INTEGER, /* min= */ 0)).toBe(
+      true,
+    );
   });
 
   it('rejects values below min, floats, unsafe numbers, and non-numbers', () => {
@@ -38,9 +38,9 @@ describe('isSafeIntegerAtLeast', () => {
     expect(isSafeIntegerAtLeast(/* value= */ 0, /* min= */ 1)).toBe(false);
     expect(isSafeIntegerAtLeast(/* value= */ 1.5, /* min= */ 0)).toBe(false);
     expect(isSafeIntegerAtLeast(Number.NaN, /* min= */ 0)).toBe(false);
-    expect(
-      isSafeIntegerAtLeast(Number.POSITIVE_INFINITY, /* min= */ 0),
-    ).toBe(false);
+    expect(isSafeIntegerAtLeast(Number.POSITIVE_INFINITY, /* min= */ 0)).toBe(
+      false,
+    );
     expect(
       isSafeIntegerAtLeast(Number.MAX_SAFE_INTEGER + 1, /* min= */ 0),
     ).toBe(false);

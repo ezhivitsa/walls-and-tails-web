@@ -26,12 +26,12 @@ and Redux Toolkit (for non-game UI screens).
 
 ### Target Pickups
 
-| Target (`TargetType`)  | Visual Glyph       | Wall Change | `startSteps` Change |
-| ---------------------- | ------------------ | ----------- | ------------------- |
-| `AddWall`              | Red `+`            | `+1`        | `0`                 |
-| `RemoveWall`           | Red `-`            | `-1`        | `0`                 |
-| `AddTailRemoveTwoWall` | Black `+`, Red `--` | `-2`       | `+1`                |
-| `RemoveTailAddWall`    | Black `-`, Red `+` | `+1`        | `-1` (min `1`)      |
+| Target (`TargetType`)  | Visual Glyph        | Wall Change | `startSteps` Change |
+| ---------------------- | ------------------- | ----------- | ------------------- |
+| `AddWall`              | Red `+`             | `+1`        | `0`                 |
+| `RemoveWall`           | Red `-`             | `-1`        | `0`                 |
+| `AddTailRemoveTwoWall` | Black `+`, Red `--` | `-2`        | `+1`                |
+| `RemoveTailAddWall`    | Black `-`, Red `+`  | `+1`        | `-1` (min `1`)      |
 
 ### Canonical Wall Edges
 
@@ -101,7 +101,7 @@ visible from either side.
 | `src/storage/db/memory/`         | In-memory last-resort database engine (Map-backed, staged rollback).    |
 | `src/storage/gameState/`         | `GameStateRepository` and torus wall-graph record validator.            |
 | `src/storage/leaderboard/`       | `LeaderboardRepository` and Top-10 stable ranking rules.                |
-| `src/ui/index.ts`                | Public React UI host (`mountReactGameUi`), view contracts, & pure utils.|
+| `src/ui/index.ts`                | Public React UI host (`mountReactGameUi`), view contracts, and helpers. |
 | `src/ui/types.ts`                | `GameUi`, `GameUiState`, `MountedGameUiHost`, and callback contracts.   |
 | `src/ui/components/`             | One folder per React component with colocated typed `*.module.css`.     |
 | `src/ui/components/button/`      | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
