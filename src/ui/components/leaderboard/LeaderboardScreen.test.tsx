@@ -3,7 +3,7 @@
  * (`src/ui/components/leaderboard/LeaderboardScreen.tsx`).
  */
 import { describe, expect, it } from 'bun:test';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 
 import {
   LEADERBOARD_BACK_BUTTON_ID,
@@ -17,6 +17,10 @@ import {
   UI_INVALID_DATE_LEADERBOARD_ENTRY,
   UI_LEADERBOARD_ENTRIES,
 } from 'src/ui/testing/testData';
+import {
+  getRequiredElement,
+  renderWithUiStore,
+} from 'src/ui/testing/testUtils';
 import {
   DATE_PLACEHOLDER,
   LEADERBOARD_ROW_COUNT,
@@ -45,33 +49,17 @@ function readRow(rows: NodeListOf<Element>, index: number) {
 
 describe('LeaderboardScreen', () => {
   it('toggles visibility and renders 10 placeholder rows when empty', () => {
-    const { container, rerender } = render(
-      <LeaderboardScreen
-        visible={false}
-        entries={[]}
-        busy={false}
-        focusToken={0}
-        onBackToMenu={() => undefined}
-      />,
-    );
+    const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
 
-    const section = container.querySelector(
-      `#${LEADERBOARD_ELEMENT_ID}`,
-    ) as HTMLElement;
+    const section = getRequiredElement(container, LEADERBOARD_ELEMENT_ID);
     expect(section.hidden).toBe(true);
     expect(section.classList.contains(styles['leaderboard--hidden'])).toBe(
       true,
     );
 
-    rerender(
-      <LeaderboardScreen
-        visible
-        entries={[]}
-        busy={false}
-        focusToken={0}
-        onBackToMenu={() => undefined}
-      />,
-    );
+    act(() => {
+      ui.leaderboard.setVisible(true);
+    });
     expect(section.hidden).toBe(false);
     expect(section.classList.contains(styles['leaderboard--hidden'])).toBe(
       false,
@@ -90,15 +78,14 @@ describe('LeaderboardScreen', () => {
   });
 
   it('renders ranked scores, invalid-date fallback, and trailing placeholders', () => {
-    const { container } = render(
-      <LeaderboardScreen
-        visible
-        entries={[...UI_LEADERBOARD_ENTRIES, UI_INVALID_DATE_LEADERBOARD_ENTRY]}
-        busy={false}
-        focusToken={0}
-        onBackToMenu={() => undefined}
-      />,
-    );
+    const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
+    act(() => {
+      ui.leaderboard.setVisible(true);
+      ui.leaderboard.setEntries([
+        ...UI_LEADERBOARD_ENTRIES,
+        UI_INVALID_DATE_LEADERBOARD_ENTRY,
+      ]);
+    });
 
     const rows = container.querySelectorAll(
       `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
@@ -120,39 +107,26 @@ describe('LeaderboardScreen', () => {
     expect(readRow(rows, /* index= */ 9).rank).toBe('10.');
   });
 
-  it('routes Back button clicks and focuses Back once visible and non-busy', () => {
-    let backClicks = 0;
-    const { container, rerender } = render(
-      <LeaderboardScreen
-        visible
-        entries={[]}
-        busy
-        focusToken={1}
-        onBackToMenu={() => {
-          backClicks += 1;
-        }}
-      />,
-    );
+  it('dispatches Back intent and focuses Back once visible and non-busy', () => {
+    const { container, ui, calls } = renderWithUiStore(<LeaderboardScreen />);
+    act(() => {
+      ui.leaderboard.setVisible(true);
+      ui.setBusy(true);
+      ui.leaderboard.focusBack();
+    });
 
-    const backButton = container.querySelector(
-      `#${LEADERBOARD_BACK_BUTTON_ID}`,
-    ) as HTMLButtonElement;
+    const backButton = getRequiredElement<HTMLButtonElement>(
+      container,
+      LEADERBOARD_BACK_BUTTON_ID,
+    );
     expect(document.activeElement).not.toBe(backButton);
 
-    rerender(
-      <LeaderboardScreen
-        visible
-        entries={[]}
-        busy={false}
-        focusToken={1}
-        onBackToMenu={() => {
-          backClicks += 1;
-        }}
-      />,
-    );
+    act(() => {
+      ui.setBusy(false);
+    });
     expect(document.activeElement).toBe(backButton);
 
     fireEvent.click(screen.getByRole('button', { name: 'Main Menu' }));
-    expect(backClicks).toBe(1);
+    expect(calls).toEqual(['back-to-menu']);
   });
 });

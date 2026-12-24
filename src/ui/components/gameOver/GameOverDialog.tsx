@@ -3,6 +3,7 @@
  * visible underneath (`src/ui/components/gameOver/`).
  */
 import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 
 import {
   GAME_OVER_ELEMENT_ID,
@@ -11,20 +12,18 @@ import {
   GAME_OVER_SCORE_ELEMENT_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
 } from 'src/domIds';
+import {
+  selectBusy,
+  selectGameOverScore,
+  selectGameOverVisible,
+  type UiDispatch,
+  uiIntentActions,
+} from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import styles from './GameOverDialog.module.css';
 
 const CANCEL_EVENT = 'cancel';
-
-/** Props controlling the native modal Game Over `<dialog>`. */
-export interface GameOverDialogProps {
-  readonly visible: boolean;
-  readonly finalScore: number;
-  readonly busy: boolean;
-  readonly onTryAgain: () => void;
-  readonly onBackToMenu: () => void;
-}
 
 interface ModalVisibilityOptions {
   readonly dialogRef: RefObject<HTMLDialogElement | null>;
@@ -34,8 +33,6 @@ interface ModalVisibilityOptions {
 
 interface GameOverActionsProps {
   readonly tryAgainRef: RefObject<HTMLButtonElement | null>;
-  readonly onTryAgain: () => void;
-  readonly onBackToMenu: () => void;
 }
 
 /** Syncs native `<dialog>` open/close state before sibling focus effects. */
@@ -70,10 +67,8 @@ function useModalVisibility({
 }
 
 /** Intercepts native `<dialog>` cancel requests and routes to Main Menu. */
-function useModalCancel(
-  dialogRef: RefObject<HTMLDialogElement | null>,
-  onBackToMenu: () => void,
-): void {
+function useModalCancel(dialogRef: RefObject<HTMLDialogElement | null>): void {
+  const dispatch = useDispatch<UiDispatch>();
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) {
@@ -81,21 +76,18 @@ function useModalCancel(
     }
     const handleCancel = (event: Event): void => {
       event.preventDefault();
-      onBackToMenu();
+      dispatch(uiIntentActions.backToMenuRequested());
     };
     dialog.addEventListener(CANCEL_EVENT, handleCancel);
     return () => {
       dialog.removeEventListener(CANCEL_EVENT, handleCancel);
     };
-  }, [dialogRef, onBackToMenu]);
+  }, [dialogRef, dispatch]);
 }
 
 /** Renders Try Again and Go to Menu buttons inside the Game Over card. */
-function GameOverActions({
-  tryAgainRef,
-  onTryAgain,
-  onBackToMenu,
-}: GameOverActionsProps) {
+function GameOverActions({ tryAgainRef }: GameOverActionsProps) {
+  const dispatch = useDispatch<UiDispatch>();
   return (
     <div className={styles['game-over__actions']}>
       <SketchButton
@@ -103,14 +95,18 @@ function GameOverActions({
         ref={tryAgainRef}
         variant={SketchButtonVariant.PRIMARY}
         className={styles['game-over__button']}
-        onClick={onTryAgain}
+        onClick={() => {
+          dispatch(uiIntentActions.tryAgainRequested());
+        }}
       >
         Try Again
       </SketchButton>
       <SketchButton
         id={GAME_OVER_MENU_BUTTON_ID}
         className={styles['game-over__button']}
-        onClick={onBackToMenu}
+        onClick={() => {
+          dispatch(uiIntentActions.backToMenuRequested());
+        }}
       >
         Go to Menu
       </SketchButton>
@@ -134,18 +130,15 @@ function GameOverScore({ finalScore }: { readonly finalScore: number }) {
 }
 
 /** Renders the translucent paper Game Over modal dialog and action buttons. */
-export function GameOverDialog({
-  visible,
-  finalScore,
-  busy,
-  onTryAgain,
-  onBackToMenu,
-}: GameOverDialogProps) {
+export function GameOverDialog() {
+  const visible = useSelector(selectGameOverVisible);
+  const finalScore = useSelector(selectGameOverScore);
+  const busy = useSelector(selectBusy);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const tryAgainRef = useRef<HTMLButtonElement>(null);
 
   useModalVisibility({ dialogRef, tryAgainRef, visible });
-  useModalCancel(dialogRef, onBackToMenu);
+  useModalCancel(dialogRef);
 
   const dialogClass = visible
     ? styles['game-over']
@@ -164,11 +157,7 @@ export function GameOverDialog({
           Game over
         </h2>
         <GameOverScore finalScore={finalScore} />
-        <GameOverActions
-          tryAgainRef={tryAgainRef}
-          onTryAgain={onTryAgain}
-          onBackToMenu={onBackToMenu}
-        />
+        <GameOverActions tryAgainRef={tryAgainRef} />
       </div>
     </dialog>
   );

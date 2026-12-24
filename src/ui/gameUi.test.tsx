@@ -1,6 +1,6 @@
 /**
  * Integration tests for `mountReactGameUi` verifying synchronous canvas host
- * mounting, modal close order, focus recovery, callbacks, and teardown
+ * mounting, modal close order, focus recovery, intent routing, and teardown
  * (`src/ui/gameUi.tsx`).
  */
 import { describe, expect, it } from 'bun:test';
@@ -22,23 +22,11 @@ import {
 } from 'src/domIds';
 
 import { mountReactGameUi } from './gameUi';
-import { getRequiredElement } from './testing/testUtils';
-import type { GameUiCallbacks, MountedGameUiHost } from './types';
-
-/** Creates a callback spy recorder returning calls in invocation order. */
-function createRecordingCallbacks() {
-  const calls: string[] = [];
-  const callbacks: GameUiCallbacks = {
-    onNewGame: () => calls.push('new'),
-    onContinueGame: () => calls.push('continue'),
-    onOpenLeaderboard: () => calls.push('leaderboard'),
-    onReloadGame: () => calls.push('reload'),
-    onOpenMenu: () => calls.push('open-menu'),
-    onTryAgain: () => calls.push('try-again'),
-    onBackToMenu: () => calls.push('back-to-menu'),
-  };
-  return { callbacks, calls };
-}
+import {
+  createRecordingCallbacks,
+  getRequiredElement,
+} from './testing/testUtils';
+import type { MountedGameUiHost } from './types';
 
 describe('mountReactGameUi and GameUiShell', () => {
   it('mounts #stage and #game-canvas synchronously and preserves canvas node across score updates', () => {
@@ -76,7 +64,7 @@ describe('mountReactGameUi and GameUiShell', () => {
     }
   });
 
-  it('syncs background isolation, busy inertness, modal close order, and button callbacks', () => {
+  it('syncs background isolation, busy inertness, modal close order, and Redux intent routing', () => {
     const mountNode = document.createElement('div');
     document.body.append(mountNode);
     let host!: MountedGameUiHost;

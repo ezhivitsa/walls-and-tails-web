@@ -137,6 +137,11 @@ const REDUX_REACT_FORBIDDEN_PATTERN = {
   message: 'src/ui/state must stay pure Redux without React bindings.',
 };
 
+const REDUX_FORBIDDEN_PATTERN = {
+  regex: '^(?:react-redux|@reduxjs/toolkit)(?:/|$)',
+  message: 'Leaf UI components must stay pure presentational without Redux.',
+};
+
 const STORAGE_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
@@ -155,14 +160,9 @@ const UI_SELF_PATTERN = {
   message: 'Use direct relative imports inside src/ui instead of /ui.',
 };
 
-const UI_SELF_COMPONENT_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/)ui(?:/(?!(?:utils|types)$)|$)',
-  message: 'UI components may only import src/ui/utils or src/ui/types.',
-};
-
-const UI_SELF_SHELL_PATTERN = {
+const UI_SELF_SCREEN_PATTERN = {
   regex: '^(?:\\.{1,2}/|src/)ui(?:/(?!(?:state|utils|types)$)|$)',
-  message: 'GameUiShell may only import src/ui/state, utils, or types.',
+  message: 'UI screens may only import src/ui/state, utils, or types.',
 };
 
 const UI_SELF_TEST_PATTERN = {
@@ -1104,6 +1104,7 @@ export default defineConfig([
         {
           patterns: [
             ...UI_PROD_PATTERNS,
+            REDUX_FORBIDDEN_PATTERN,
             {
               regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]sx?)?(?:/|$)',
               message: 'Leaf UI components receive ids via props, not domIds.',
@@ -1132,7 +1133,7 @@ export default defineConfig([
         {
           patterns: [
             ...UI_COMPONENT_BASE_PATTERNS,
-            UI_SELF_COMPONENT_PATTERN,
+            UI_SELF_SCREEN_PATTERN,
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
@@ -1160,7 +1161,7 @@ export default defineConfig([
         {
           patterns: [
             ...UI_COMPONENT_BASE_PATTERNS,
-            UI_SELF_SHELL_PATTERN,
+            UI_SELF_SCREEN_PATTERN,
             {
               regex:
                 '^(?:\\./)*\\.\\./' +

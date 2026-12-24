@@ -3,6 +3,7 @@
  * (`src/ui/components/menu/`).
  */
 import { type RefObject, useEffect, useRef } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 
 import {
   MAIN_MENU_ELEMENT_ID,
@@ -10,21 +11,18 @@ import {
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
+import {
+  selectBusy,
+  selectCanContinue,
+  selectMenuFocusToken,
+  selectMenuVisible,
+  type UiDispatch,
+  uiIntentActions,
+} from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import { MenuEmblem } from '../menuEmblem';
 import styles from './MainMenu.module.css';
-
-/** Props controlling the Main Menu overlay and primary keyboard focus. */
-export interface MainMenuProps {
-  readonly visible: boolean;
-  readonly canContinue: boolean;
-  readonly busy: boolean;
-  readonly focusToken: number;
-  readonly onNewGame: () => void;
-  readonly onContinueGame: () => void;
-  readonly onOpenLeaderboard: () => void;
-}
 
 interface MenuFocusOptions {
   readonly visible: boolean;
@@ -38,16 +36,12 @@ interface MenuFocusOptions {
 interface ContinueButtonProps {
   readonly canContinue: boolean;
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
-  readonly onContinueGame: () => void;
 }
 
 interface MenuActionsProps {
   readonly canContinue: boolean;
   readonly newGameRef: RefObject<HTMLButtonElement | null>;
   readonly continueRef: RefObject<HTMLButtonElement | null>;
-  readonly onNewGame: () => void;
-  readonly onContinueGame: () => void;
-  readonly onOpenLeaderboard: () => void;
 }
 
 /** Focuses Continue when enabled (else New Game) once the menu is non-inert. */
@@ -70,11 +64,8 @@ function useMenuFocus(options: MenuFocusOptions): void {
 }
 
 /** Renders the Continue Game button with disabled styling and guard. */
-function ContinueMenuButton({
-  canContinue,
-  buttonRef,
-  onContinueGame,
-}: ContinueButtonProps) {
+function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
+  const dispatch = useDispatch<UiDispatch>();
   const className = canContinue
     ? styles.menu__button
     : `${styles.menu__button} ${styles['menu__button--disabled']}`;
@@ -87,7 +78,7 @@ function ContinueMenuButton({
       aria-disabled={!canContinue || undefined}
       onClick={() => {
         if (canContinue) {
-          onContinueGame();
+          dispatch(uiIntentActions.continueGameRequested());
         }
       }}
     >
@@ -101,10 +92,8 @@ function MenuActions({
   canContinue,
   newGameRef,
   continueRef,
-  onNewGame,
-  onContinueGame,
-  onOpenLeaderboard,
 }: MenuActionsProps) {
+  const dispatch = useDispatch<UiDispatch>();
   return (
     <nav className={styles.menu__actions} aria-label="Primary actions">
       <SketchButton
@@ -112,19 +101,19 @@ function MenuActions({
         ref={newGameRef}
         variant={SketchButtonVariant.PRIMARY}
         className={styles.menu__button}
-        onClick={onNewGame}
+        onClick={() => {
+          dispatch(uiIntentActions.newGameRequested());
+        }}
       >
         New Game
       </SketchButton>
-      <ContinueMenuButton
-        canContinue={canContinue}
-        buttonRef={continueRef}
-        onContinueGame={onContinueGame}
-      />
+      <ContinueMenuButton canContinue={canContinue} buttonRef={continueRef} />
       <SketchButton
         id={MENU_LEADERBOARD_BUTTON_ID}
         className={styles.menu__button}
-        onClick={onOpenLeaderboard}
+        onClick={() => {
+          dispatch(uiIntentActions.openLeaderboardRequested());
+        }}
       >
         Leaderboard
       </SketchButton>
@@ -144,8 +133,11 @@ function MenuBrand() {
 }
 
 /** Renders the hand-drawn notebook Main Menu overlay. */
-export function MainMenu(props: MainMenuProps) {
-  const { visible, canContinue, busy, focusToken } = props;
+export function MainMenu() {
+  const visible = useSelector(selectMenuVisible);
+  const canContinue = useSelector(selectCanContinue);
+  const busy = useSelector(selectBusy);
+  const focusToken = useSelector(selectMenuFocusToken);
   const newGameRef = useRef<HTMLButtonElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
 
@@ -176,9 +168,6 @@ export function MainMenu(props: MainMenuProps) {
           canContinue={canContinue}
           newGameRef={newGameRef}
           continueRef={continueRef}
-          onNewGame={props.onNewGame}
-          onContinueGame={props.onContinueGame}
-          onOpenLeaderboard={props.onOpenLeaderboard}
         />
       </div>
     </section>

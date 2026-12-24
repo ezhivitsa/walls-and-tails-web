@@ -3,48 +3,33 @@
  * (`src/ui/components/menu/MainMenu.tsx`).
  */
 import { describe, expect, it } from 'bun:test';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 
 import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
+import {
+  getRequiredElement,
+  renderWithUiStore,
+} from 'src/ui/testing/testUtils';
 
 import { MainMenu } from './MainMenu';
 import styles from './MainMenu.module.css';
 
 describe('MainMenu', () => {
   it('shows and hides the menu section and reflects busy inertness', () => {
-    const { container, rerender } = render(
-      <MainMenu
-        visible={false}
-        canContinue={false}
-        busy={false}
-        focusToken={0}
-        onNewGame={() => undefined}
-        onContinueGame={() => undefined}
-        onOpenLeaderboard={() => undefined}
-      />,
-    );
+    const { container, ui } = renderWithUiStore(<MainMenu />);
 
-    const section = container.querySelector(
-      `#${MAIN_MENU_ELEMENT_ID}`,
-    ) as HTMLElement;
+    const section = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
     expect(section.hidden).toBe(true);
     expect(section.classList.contains(styles['menu--hidden'])).toBe(true);
 
-    rerender(
-      <MainMenu
-        visible
-        canContinue={false}
-        busy
-        focusToken={0}
-        onNewGame={() => undefined}
-        onContinueGame={() => undefined}
-        onOpenLeaderboard={() => undefined}
-      />,
-    );
+    act(() => {
+      ui.menu.setVisible(true);
+      ui.setBusy(true);
+    });
 
     expect(section.hidden).toBe(false);
     expect(section.classList.contains(styles['menu--hidden'])).toBe(false);
@@ -52,22 +37,14 @@ describe('MainMenu', () => {
   });
 
   it('suppresses Continue clicks when disabled and enables them when active', () => {
-    const calls: string[] = [];
-    const { rerender } = render(
-      <MainMenu
-        visible
-        canContinue={false}
-        busy={false}
-        focusToken={0}
-        onNewGame={() => calls.push('new')}
-        onContinueGame={() => calls.push('continue')}
-        onOpenLeaderboard={() => calls.push('leaderboard')}
-      />,
-    );
+    const { ui, calls } = renderWithUiStore(<MainMenu />);
+    act(() => {
+      ui.menu.setVisible(true);
+    });
 
-    const continueBtn = screen.getByRole('button', {
+    const continueBtn = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Continue Game',
-    }) as HTMLButtonElement;
+    });
     expect(continueBtn.disabled).toBe(true);
     expect(
       continueBtn.classList.contains(styles['menu__button--disabled']),
@@ -76,17 +53,9 @@ describe('MainMenu', () => {
     fireEvent.click(continueBtn);
     expect(calls).toEqual([]);
 
-    rerender(
-      <MainMenu
-        visible
-        canContinue
-        busy={false}
-        focusToken={0}
-        onNewGame={() => calls.push('new')}
-        onContinueGame={() => calls.push('continue')}
-        onOpenLeaderboard={() => calls.push('leaderboard')}
-      />,
-    );
+    act(() => {
+      ui.menu.setCanContinue(true);
+    });
 
     expect(continueBtn.disabled).toBe(false);
     expect(
@@ -97,19 +66,11 @@ describe('MainMenu', () => {
     expect(calls).toEqual(['continue']);
   });
 
-  it('routes New Game and Leaderboard clicks', () => {
-    const calls: string[] = [];
-    render(
-      <MainMenu
-        visible
-        canContinue={false}
-        busy={false}
-        focusToken={0}
-        onNewGame={() => calls.push('new')}
-        onContinueGame={() => calls.push('continue')}
-        onOpenLeaderboard={() => calls.push('leaderboard')}
-      />,
-    );
+  it('dispatches New Game and Leaderboard intents on click', () => {
+    const { ui, calls } = renderWithUiStore(<MainMenu />);
+    act(() => {
+      ui.menu.setVisible(true);
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'New Game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Leaderboard' }));
@@ -118,46 +79,26 @@ describe('MainMenu', () => {
   });
 
   it('focuses New Game or Continue once visible and no longer busy', () => {
-    const { container, rerender } = render(
-      <MainMenu
-        visible
-        canContinue={false}
-        busy
-        focusToken={1}
-        onNewGame={() => undefined}
-        onContinueGame={() => undefined}
-        onOpenLeaderboard={() => undefined}
-      />,
-    );
+    const { container, ui } = renderWithUiStore(<MainMenu />);
+    act(() => {
+      ui.menu.setVisible(true);
+      ui.setBusy(true);
+      ui.menu.focusPrimary();
+    });
 
-    const newGameBtn = container.querySelector(`#${MENU_NEW_GAME_BUTTON_ID}`);
-    const continueBtn = container.querySelector(`#${MENU_CONTINUE_BUTTON_ID}`);
+    const newGameBtn = getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID);
+    const continueBtn = getRequiredElement(container, MENU_CONTINUE_BUTTON_ID);
     expect(document.activeElement).not.toBe(newGameBtn);
 
-    rerender(
-      <MainMenu
-        visible
-        canContinue={false}
-        busy={false}
-        focusToken={1}
-        onNewGame={() => undefined}
-        onContinueGame={() => undefined}
-        onOpenLeaderboard={() => undefined}
-      />,
-    );
+    act(() => {
+      ui.setBusy(false);
+    });
     expect(document.activeElement).toBe(newGameBtn);
 
-    rerender(
-      <MainMenu
-        visible
-        canContinue
-        busy={false}
-        focusToken={2}
-        onNewGame={() => undefined}
-        onContinueGame={() => undefined}
-        onOpenLeaderboard={() => undefined}
-      />,
-    );
+    act(() => {
+      ui.menu.setCanContinue(true);
+      ui.menu.focusPrimary();
+    });
     expect(document.activeElement).toBe(continueBtn);
   });
 });

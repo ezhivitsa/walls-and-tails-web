@@ -2,34 +2,30 @@
  * React Game HUD component rendering the live `SCORE: <N>` readout and
  * hand-drawn Restart and Main Menu buttons (`src/ui/components/hud/`).
  */
+import { useDispatch, useSelector } from 'react-redux';
+
 import {
   HUD_ELEMENT_ID,
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
 } from 'src/domIds';
+import {
+  selectHudInert,
+  selectHudScore,
+  selectHudVisible,
+  type UiDispatch,
+  uiIntentActions,
+} from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import { MenuIcon } from '../menuIcon';
 import { ReloadIcon } from '../reloadIcon';
 import styles from './GameHud.module.css';
 
-/** Props controlling the live Game HUD bar / compact landscape side-rail. */
-export interface GameHudProps {
-  readonly visible: boolean;
-  readonly score: number;
-  readonly inert: boolean;
-  readonly onReload: () => void;
-  readonly onOpenMenu: () => void;
-}
-
-interface HudActionsProps {
-  readonly onReload: () => void;
-  readonly onOpenMenu: () => void;
-}
-
 /** Renders the circular Restart and Main Menu icon buttons inside the HUD. */
-function HudActions({ onReload, onOpenMenu }: HudActionsProps) {
+function HudActions() {
+  const dispatch = useDispatch<UiDispatch>();
   return (
     <div className={styles.hud__actions}>
       <SketchButton
@@ -38,7 +34,9 @@ function HudActions({ onReload, onOpenMenu }: HudActionsProps) {
         className={styles.hud__button}
         aria-label="Restart game"
         title="Restart game"
-        onClick={onReload}
+        onClick={() => {
+          dispatch(uiIntentActions.reloadGameRequested());
+        }}
       >
         <ReloadIcon />
       </SketchButton>
@@ -48,7 +46,9 @@ function HudActions({ onReload, onOpenMenu }: HudActionsProps) {
         className={styles.hud__button}
         aria-label="Open main menu"
         title="Main menu"
-        onClick={onOpenMenu}
+        onClick={() => {
+          dispatch(uiIntentActions.openMenuRequested());
+        }}
       >
         <MenuIcon />
       </SketchButton>
@@ -57,13 +57,10 @@ function HudActions({ onReload, onOpenMenu }: HudActionsProps) {
 }
 
 /** Renders the live gameplay score readout and Reload / Menu icon actions. */
-export function GameHud({
-  visible,
-  score,
-  inert,
-  onReload,
-  onOpenMenu,
-}: GameHudProps) {
+export function GameHud() {
+  const visible = useSelector(selectHudVisible);
+  const score = useSelector(selectHudScore);
+  const inert = useSelector(selectHudInert);
   const hudClass = visible
     ? styles.hud
     : `${styles.hud} ${styles['hud--hidden']}`;
@@ -81,7 +78,7 @@ export function GameHud({
           {score}
         </span>
       </div>
-      <HudActions onReload={onReload} onOpenMenu={onOpenMenu} />
+      <HudActions />
     </header>
   );
 }

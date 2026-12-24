@@ -3,47 +3,30 @@
  * (`src/ui/components/shell/GameUiShell.tsx`).
  */
 import { describe, expect, it } from 'bun:test';
-import { act, render } from '@testing-library/react';
+import { act, fireEvent } from '@testing-library/react';
 import { createRef } from 'react';
-import { Provider } from 'react-redux';
 
 import {
   GAME_ROOT_ELEMENT_ID,
   HUD_ELEMENT_ID,
   HUD_SCORE_ELEMENT_ID,
+  MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
-import { createGameUiAdapter, createGameUiStore } from 'src/ui/state';
-import { getRequiredElement } from 'src/ui/testing/testUtils';
-import type { GameUiCallbacks } from 'src/ui/types';
+import {
+  getRequiredElement,
+  renderWithUiStore,
+} from 'src/ui/testing/testUtils';
 
 import { GameUiShell } from './GameUiShell';
 import styles from './GameUiShell.module.css';
 
-const NOOP_CALLBACKS: GameUiCallbacks = {
-  onNewGame: () => undefined,
-  onContinueGame: () => undefined,
-  onOpenLeaderboard: () => undefined,
-  onReloadGame: () => undefined,
-  onOpenMenu: () => undefined,
-  onTryAgain: () => undefined,
-  onBackToMenu: () => undefined,
-};
-
 describe('GameUiShell', () => {
-  it('toggles playing layout class, busy state, and stage/HUD isolation', () => {
-    const store = createGameUiStore();
-    const ui = createGameUiAdapter(store);
+  it('toggles playing layout class, busy state, stage isolation, and intents', () => {
     const stageRef = createRef<HTMLDivElement>();
     const canvasRef = createRef<HTMLCanvasElement>();
 
-    const { container } = render(
-      <Provider store={store}>
-        <GameUiShell
-          callbacks={NOOP_CALLBACKS}
-          stageRef={stageRef}
-          canvasRef={canvasRef}
-        />
-      </Provider>,
+    const { container, ui, calls } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
     );
 
     const root = getRequiredElement(container, GAME_ROOT_ELEMENT_ID);
@@ -59,6 +42,7 @@ describe('GameUiShell', () => {
       ui.setBackgroundIsolation({ stageCovered: true, hudInert: true });
       ui.hud.setVisible(true);
       ui.hud.setScore(14);
+      ui.menu.setVisible(true);
     });
 
     expect(root.classList.contains(styles['game--playing'])).toBe(true);
@@ -70,5 +54,11 @@ describe('GameUiShell', () => {
       getRequiredElement(container, HUD_SCORE_ELEMENT_ID).textContent,
     ).toBe('14');
     expect(canvasRef.current).toBe(initialCanvas);
+
+    act(() => {
+      ui.setBusy(false);
+    });
+    fireEvent.click(getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID));
+    expect(calls).toEqual(['new']);
   });
 });

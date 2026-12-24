@@ -11,8 +11,11 @@ import {
   GAME_ROOT_ELEMENT_ID,
   STAGE_ELEMENT_ID,
 } from 'src/domIds';
-import { selectUiState } from 'src/ui/state';
-import type { GameUiCallbacks, GameUiState } from 'src/ui/types';
+import {
+  selectBusy,
+  selectPlayingLayout,
+  selectStageCovered,
+} from 'src/ui/state';
 
 import { GameOverDialog } from '../gameOver';
 import { GameHud } from '../hud';
@@ -20,9 +23,8 @@ import { LeaderboardScreen } from '../leaderboard';
 import { MainMenu } from '../menu';
 import styles from './GameUiShell.module.css';
 
-/** Props connecting `GameUiShell` to callbacks and stable canvas refs. */
+/** Props connecting `GameUiShell` to the stable `#stage` and canvas refs. */
 export interface GameUiShellProps {
-  readonly callbacks: GameUiCallbacks;
   readonly stageRef: RefObject<HTMLDivElement | null>;
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
 }
@@ -33,12 +35,7 @@ interface GameCanvasStageProps {
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
 }
 
-interface GameOverlaysProps {
-  readonly state: GameUiState;
-  readonly callbacks: GameUiCallbacks;
-}
-
-/** Memoized Canvas2D host so score updates never re-render the canvas DOM. */
+/** Memoized Canvas2D host so unrelated UI updates never touch canvas DOM. */
 const GameCanvasStage = memo(function GameCanvasStage({
   stageCovered,
   stageRef,
@@ -63,45 +60,12 @@ const GameCanvasStage = memo(function GameCanvasStage({
   );
 });
 
-/** Renders the Menu, Game Over dialog, and Top-10 Leaderboard overlays. */
-function GameOverlays({ state, callbacks }: GameOverlaysProps) {
-  return (
-    <>
-      <MainMenu
-        visible={state.menuVisible}
-        canContinue={state.canContinue}
-        busy={state.busy}
-        focusToken={state.menuFocusToken}
-        onNewGame={callbacks.onNewGame}
-        onContinueGame={callbacks.onContinueGame}
-        onOpenLeaderboard={callbacks.onOpenLeaderboard}
-      />
-      <GameOverDialog
-        visible={state.gameOverVisible}
-        finalScore={state.gameOverScore}
-        busy={state.busy}
-        onTryAgain={callbacks.onTryAgain}
-        onBackToMenu={callbacks.onBackToMenu}
-      />
-      <LeaderboardScreen
-        visible={state.leaderboardVisible}
-        entries={state.leaderboardEntries}
-        busy={state.busy}
-        focusToken={state.leaderboardFocusToken}
-        onBackToMenu={callbacks.onBackToMenu}
-      />
-    </>
-  );
-}
-
-/** Reads UI state from Redux and renders the responsive Walls and Tails UI. */
-export function GameUiShell({
-  callbacks,
-  stageRef,
-  canvasRef,
-}: GameUiShellProps) {
-  const state = useSelector(selectUiState);
-  const rootClass = state.playingLayout
+/** Reads layout state from Redux and renders all screens around canvas. */
+export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
+  const playingLayout = useSelector(selectPlayingLayout);
+  const busy = useSelector(selectBusy);
+  const stageCovered = useSelector(selectStageCovered);
+  const rootClass = playingLayout
     ? `${styles.game} ${styles['game--playing']}`
     : styles.game;
 
@@ -109,21 +73,17 @@ export function GameUiShell({
     <main
       id={GAME_ROOT_ELEMENT_ID}
       className={rootClass}
-      aria-busy={state.busy || undefined}
+      aria-busy={busy || undefined}
     >
-      <GameHud
-        visible={state.hudVisible}
-        score={state.hudScore}
-        inert={state.busy || state.hudInert}
-        onReload={callbacks.onReloadGame}
-        onOpenMenu={callbacks.onOpenMenu}
-      />
+      <GameHud />
       <GameCanvasStage
-        stageCovered={state.stageCovered}
+        stageCovered={stageCovered}
         stageRef={stageRef}
         canvasRef={canvasRef}
       />
-      <GameOverlays state={state} callbacks={callbacks} />
+      <MainMenu />
+      <GameOverDialog />
+      <LeaderboardScreen />
     </main>
   );
 }

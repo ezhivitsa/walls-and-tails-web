@@ -4,6 +4,7 @@
  * (`src/ui/components/leaderboard/`).
  */
 import { type RefObject, useEffect, useRef } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 
 import {
   LEADERBOARD_BACK_BUTTON_ID,
@@ -14,7 +15,14 @@ import {
   LEADERBOARD_RANK_TEST_ID,
   LEADERBOARD_SCORE_TEST_ID,
 } from 'src/domIds';
-import type { LeaderboardEntry } from 'src/storage';
+import {
+  selectBusy,
+  selectLeaderboardEntries,
+  selectLeaderboardFocusToken,
+  selectLeaderboardVisible,
+  type UiDispatch,
+  uiIntentActions,
+} from 'src/ui/state';
 import {
   type LeaderboardRowViewModel,
   projectLeaderboardRows,
@@ -23,15 +31,6 @@ import {
 import { BackArrowIcon } from '../backArrowIcon';
 import { SketchButton } from '../button';
 import styles from './LeaderboardScreen.module.css';
-
-/** Props controlling the Top-10 Leaderboard overlay and Back focus. */
-export interface LeaderboardScreenProps {
-  readonly visible: boolean;
-  readonly entries: readonly LeaderboardEntry[];
-  readonly busy: boolean;
-  readonly focusToken: number;
-  readonly onBackToMenu: () => void;
-}
 
 interface LeaderboardFocusOptions {
   readonly visible: boolean;
@@ -111,14 +110,14 @@ function LeaderboardList({
 }
 
 /** Renders the hand-drawn notebook Top-10 Leaderboard screen. */
-export function LeaderboardScreen({
-  visible,
-  entries,
-  busy,
-  focusToken,
-  onBackToMenu,
-}: LeaderboardScreenProps) {
+export function LeaderboardScreen() {
+  const visible = useSelector(selectLeaderboardVisible);
+  const entries = useSelector(selectLeaderboardEntries);
+  const busy = useSelector(selectBusy);
+  const focusToken = useSelector(selectLeaderboardFocusToken);
+  const dispatch = useDispatch<UiDispatch>();
   const backButtonRef = useRef<HTMLButtonElement>(null);
+
   useLeaderboardFocus({ visible, busy, focusToken, backButtonRef });
   const rows = projectLeaderboardRows(entries);
   const screenClass = visible
@@ -140,7 +139,9 @@ export function LeaderboardScreen({
           id={LEADERBOARD_BACK_BUTTON_ID}
           ref={backButtonRef}
           className={styles.leaderboard__back}
-          onClick={onBackToMenu}
+          onClick={() => {
+            dispatch(uiIntentActions.backToMenuRequested());
+          }}
         >
           <BackArrowIcon />
           <span>Main Menu</span>

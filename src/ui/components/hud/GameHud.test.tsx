@@ -3,92 +3,69 @@
  * (`src/ui/components/hud/GameHud.tsx`).
  */
 import { describe, expect, it } from 'bun:test';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 
 import { HUD_ELEMENT_ID, HUD_SCORE_ELEMENT_ID } from 'src/domIds';
+import {
+  getRequiredElement,
+  renderWithUiStore,
+} from 'src/ui/testing/testUtils';
 
 import { GameHud } from './GameHud';
 import styles from './GameHud.module.css';
 
 describe('GameHud', () => {
   it('toggles visibility, hidden modifier, and inert state', () => {
-    const { container, rerender } = render(
-      <GameHud
-        visible={false}
-        score={0}
-        inert={false}
-        onReload={() => undefined}
-        onOpenMenu={() => undefined}
-      />,
-    );
+    const { container, ui } = renderWithUiStore(<GameHud />);
 
-    const header = container.querySelector(`#${HUD_ELEMENT_ID}`) as HTMLElement;
+    const header = getRequiredElement(container, HUD_ELEMENT_ID);
     expect(header.hidden).toBe(true);
     expect(header.classList.contains(styles['hud--hidden'])).toBe(true);
     expect(header.inert).toBe(false);
 
-    rerender(
-      <GameHud
-        visible
-        score={0}
-        inert
-        onReload={() => undefined}
-        onOpenMenu={() => undefined}
-      />,
-    );
+    act(() => {
+      ui.hud.setVisible(true);
+      ui.setBackgroundIsolation({ stageCovered: false, hudInert: true });
+    });
 
     expect(header.hidden).toBe(false);
     expect(header.classList.contains(styles['hud--hidden'])).toBe(false);
     expect(header.inert).toBe(true);
+
+    act(() => {
+      ui.setBackgroundIsolation({ stageCovered: false, hudInert: false });
+      ui.setBusy(true);
+    });
+    expect(header.inert).toBe(true);
   });
 
   it('renders live score inside an atomic polite region', () => {
-    const { container, rerender } = render(
-      <GameHud
-        visible
-        score={4}
-        inert={false}
-        onReload={() => undefined}
-        onOpenMenu={() => undefined}
-      />,
-    );
+    const { container, ui } = renderWithUiStore(<GameHud />);
+    act(() => {
+      ui.hud.setVisible(true);
+      ui.hud.setScore(4);
+    });
 
-    const scoreEl = container.querySelector(`#${HUD_SCORE_ELEMENT_ID}`);
-    expect(scoreEl?.textContent).toBe('4');
-    expect(scoreEl?.parentElement?.getAttribute('aria-live')).toBe('polite');
-    expect(scoreEl?.parentElement?.getAttribute('aria-atomic')).toBe('true');
+    const scoreEl = getRequiredElement(container, HUD_SCORE_ELEMENT_ID);
+    expect(scoreEl.textContent).toBe('4');
+    expect(scoreEl.parentElement?.getAttribute('aria-live')).toBe('polite');
+    expect(scoreEl.parentElement?.getAttribute('aria-atomic')).toBe('true');
 
-    rerender(
-      <GameHud
-        visible
-        score={19}
-        inert={false}
-        onReload={() => undefined}
-        onOpenMenu={() => undefined}
-      />,
-    );
-    expect(scoreEl?.textContent).toBe('19');
+    act(() => {
+      ui.hud.setScore(19);
+    });
+    expect(scoreEl.textContent).toBe('19');
   });
 
-  it('routes Restart and Main Menu button clicks', () => {
-    const calls: string[] = [];
-    render(
-      <GameHud
-        visible
-        score={0}
-        inert={false}
-        onReload={() => {
-          calls.push('reload');
-        }}
-        onOpenMenu={() => {
-          calls.push('menu');
-        }}
-      />,
-    );
+  it('dispatches Restart and Main Menu intent actions on click', () => {
+    const { ui, calls } = renderWithUiStore(<GameHud />);
+    act(() => {
+      ui.hud.setVisible(true);
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Restart game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open main menu' }));
 
-    expect(calls).toEqual(['reload', 'menu']);
+    expect(calls).toEqual(['reload', 'open-menu']);
   });
 });

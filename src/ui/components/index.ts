@@ -7,10 +7,10 @@ export {
   type SketchButtonProps,
   SketchButtonVariant,
 } from './button';
-export { GameOverDialog, type GameOverDialogProps } from './gameOver';
-export { GameHud, type GameHudProps } from './hud';
-export { LeaderboardScreen, type LeaderboardScreenProps } from './leaderboard';
-export { MainMenu, type MainMenuProps } from './menu';
+export { GameOverDialog } from './gameOver';
+export { GameHud } from './hud';
+export { LeaderboardScreen } from './leaderboard';
+export { MainMenu } from './menu';
 export { MenuEmblem } from './menuEmblem';
 export { MenuIcon } from './menuIcon';
 export { ReloadIcon } from './reloadIcon';

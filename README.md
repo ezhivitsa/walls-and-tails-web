@@ -111,7 +111,7 @@ visible from either side.
 | `src/ui/components/leaderboard/` | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
 | `src/ui/components/shell/`       | Root `GameUiShell` + CSS Module rendering overlays around the canvas.   |
 | `src/ui/components/*Icon/`       | Dedicated folders for `BackArrowIcon`, `MenuIcon`, `ReloadIcon`, etc.   |
-| `src/ui/state/`                  | Redux Toolkit UI slice, store, selectors, and `GameUi` adapter.         |
+| `src/ui/state/`                  | Redux Toolkit UI slice, intent middleware, selectors, and `GameUi` API. |
 | `src/ui/utils/`                  | Pure UTC `MM/dd/yyyy`, 10-row placeholder, and `Continue` helpers.      |
 | `src/app/index.ts`               | Public `createGameApp` orchestrator connecting all game slices.         |
 | `src/styles/main.css`            | Global paper palette tokens (`:root`) and viewport resets only.         |

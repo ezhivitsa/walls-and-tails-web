@@ -9,29 +9,12 @@ import { Provider } from 'react-redux';
 
 import { GameUiShell } from './components';
 import { createGameUiAdapter, createGameUiStore } from './state';
-import type { GameUiCallbacks, MountedGameUiHost } from './types';
+import type { MountedGameUiHost } from './types';
 
-interface CallbackHolder {
-  current: GameUiCallbacks | null;
-}
-
-/** Creates stable callbacks delegating to the active `GameApp` handler. */
-function createCallbackProxy(callbacksRef: CallbackHolder): GameUiCallbacks {
-  return {
-    onNewGame: () => callbacksRef.current?.onNewGame(),
-    onContinueGame: () => callbacksRef.current?.onContinueGame(),
-    onOpenLeaderboard: () => callbacksRef.current?.onOpenLeaderboard(),
-    onReloadGame: () => callbacksRef.current?.onReloadGame(),
-    onOpenMenu: () => callbacksRef.current?.onOpenMenu(),
-    onTryAgain: () => callbacksRef.current?.onTryAgain(),
-    onBackToMenu: () => callbacksRef.current?.onBackToMenu(),
-  };
-}
-
-/** Builds an idempotent React root teardown callback clearing handlers. */
+/** Builds an idempotent React root teardown callback clearing listeners. */
 function createUnmountHandler(
   reactRoot: Root,
-  callbacksRef: CallbackHolder,
+  clearIntentCallbacks: () => void,
 ): () => void {
   let unmounted = false;
   return () => {
@@ -39,7 +22,7 @@ function createUnmountHandler(
       return;
     }
     unmounted = true;
-    callbacksRef.current = null;
+    clearIntentCallbacks();
     reactRoot.unmount();
   };
 }
@@ -49,21 +32,17 @@ function createUnmountHandler(
  * stable `#stage` / `#game-canvas` nodes alongside a `GameUi` binder.
  */
 export function mountReactGameUi(rootElement: HTMLElement): MountedGameUiHost {
-  const store = createGameUiStore();
-  const callbacksRef: CallbackHolder = { current: null };
+  const { store, bindIntentCallbacks, clearIntentCallbacks } =
+    createGameUiStore();
   const stageRef: { current: HTMLDivElement | null } = { current: null };
   const canvasRef: { current: HTMLCanvasElement | null } = { current: null };
   const reactRoot = createRoot(rootElement);
-  const unmount = createUnmountHandler(reactRoot, callbacksRef);
+  const unmount = createUnmountHandler(reactRoot, clearIntentCallbacks);
 
   flushSync(() => {
     reactRoot.render(
       <Provider store={store}>
-        <GameUiShell
-          callbacks={createCallbackProxy(callbacksRef)}
-          stageRef={stageRef}
-          canvasRef={canvasRef}
-        />
+        <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />
       </Provider>,
     );
   });
@@ -77,7 +56,7 @@ export function mountReactGameUi(rootElement: HTMLElement): MountedGameUiHost {
     stage: stageRef.current,
     canvas: canvasRef.current,
     bindCallbacks: (callbacks) => {
-      callbacksRef.current = callbacks;
+      bindIntentCallbacks(callbacks);
       return createGameUiAdapter(store, unmount);
     },
     unmount,
