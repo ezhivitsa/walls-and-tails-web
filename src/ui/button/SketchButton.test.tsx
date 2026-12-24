@@ -49,7 +49,9 @@ describe('SketchButton', () => {
       </>,
     );
 
-    const primary = screen.getByRole('button', { name: 'New Game' });
+    const primary = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'New Game',
+    });
     const icon = screen.getByRole('button', { name: 'Restart game' });
     expect(primaryRef.current).toBe(primary);
     expect(primary.className).toBe(

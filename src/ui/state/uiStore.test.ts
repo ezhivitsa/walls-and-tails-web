@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { SAMPLE_LEADERBOARD_ENTRIES } from '../testing/testData';
+import { UI_LEADERBOARD_ENTRIES } from '../testing/testData';
 import { createGameUiStore, INITIAL_GAME_UI_STATE } from './uiStore';
 
 describe('createGameUiStore', () => {
@@ -49,7 +49,7 @@ describe('createGameUiStore', () => {
     ui.gameOver.setVisible(true);
     ui.gameOver.setFinalScore(24);
     ui.leaderboard.setVisible(true);
-    ui.leaderboard.setEntries(SAMPLE_LEADERBOARD_ENTRIES);
+    ui.leaderboard.setEntries(UI_LEADERBOARD_ENTRIES);
     ui.leaderboard.focusBack();
 
     const snapshot = store.getSnapshot();
@@ -64,8 +64,8 @@ describe('createGameUiStore', () => {
     expect(snapshot.gameOverVisible).toBe(true);
     expect(snapshot.gameOverScore).toBe(24);
     expect(snapshot.leaderboardVisible).toBe(true);
-    expect(snapshot.leaderboardEntries).toEqual(SAMPLE_LEADERBOARD_ENTRIES);
-    expect(snapshot.leaderboardEntries).not.toBe(SAMPLE_LEADERBOARD_ENTRIES);
+    expect(snapshot.leaderboardEntries).toEqual(UI_LEADERBOARD_ENTRIES);
+    expect(snapshot.leaderboardEntries).not.toBe(UI_LEADERBOARD_ENTRIES);
     expect(snapshot.leaderboardFocusToken).toBe(1);
 
     ui.destroy();

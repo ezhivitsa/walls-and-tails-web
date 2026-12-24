@@ -42,3 +42,9 @@ export const UI_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] = [
   { score: 27, endedAt: '2026-12-22T23:59:59.000Z' },
   { score: 14, endedAt: '2026-06-15T00:00:00.000Z' },
 ];
+
+/** Entry with an unparseable timestamp to verify date placeholder fallback. */
+export const UI_INVALID_DATE_LEADERBOARD_ENTRY: LeaderboardEntry = {
+  score: 15,
+  endedAt: 'not-a-date',
+};

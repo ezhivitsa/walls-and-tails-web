@@ -17,8 +17,8 @@ import {
   SCORE_PLACEHOLDER,
 } from '../formatting';
 import {
-  INVALID_DATE_LEADERBOARD_ENTRY,
-  SAMPLE_LEADERBOARD_ENTRIES,
+  UI_INVALID_DATE_LEADERBOARD_ENTRY,
+  UI_LEADERBOARD_ENTRIES,
 } from '../testing/testData';
 import { LeaderboardScreen } from './LeaderboardScreen';
 
@@ -73,8 +73,8 @@ describe('LeaderboardScreen', () => {
       <LeaderboardScreen
         visible
         entries={[
-          ...SAMPLE_LEADERBOARD_ENTRIES,
-          INVALID_DATE_LEADERBOARD_ENTRY,
+          ...UI_LEADERBOARD_ENTRIES,
+          UI_INVALID_DATE_LEADERBOARD_ENTRY,
         ]}
         busy={false}
         focusToken={0}
@@ -92,7 +92,7 @@ describe('LeaderboardScreen', () => {
       '42',
     );
     expect(rows[0]?.querySelector('.leaderboard__date')?.textContent).toBe(
-      '12/20/2026',
+      '01/05/2026',
     );
 
     expect(rows[3]?.querySelector('.leaderboard__score')?.textContent).toBe(
