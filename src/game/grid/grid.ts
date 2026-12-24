@@ -8,7 +8,7 @@ import { type CellCoord, Direction, FIELD_COLS, FIELD_ROWS } from '../types';
 
 export const BOARD_CELL_COUNT = FIELD_ROWS * FIELD_COLS;
 
-const DIRECTION_DELTAS: Record<Direction, CellCoord> = {
+const DIRECTION_DELTAS: Readonly<Record<Direction, CellCoord>> = {
   [Direction.UP]: { row: -1, col: 0 },
   [Direction.DOWN]: { row: 1, col: 0 },
   [Direction.LEFT]: { row: 0, col: -1 },
@@ -71,4 +71,12 @@ export function stepCell(cell: CellCoord, direction: Direction): CellCoord {
     row: wrapIndex(cell.row + delta.row, FIELD_ROWS),
     col: wrapIndex(cell.col + delta.col, FIELD_COLS),
   };
+}
+
+/** Picks a uniform random index in `[0, length - 1]` using `Math.random()`. */
+export function pickRandomIndex(length: number): number {
+  if (!Number.isInteger(length) || length <= 0) {
+    throw new RangeError(`Expected positive integer length, got ${length}`);
+  }
+  return Math.min(length - 1, Math.floor(Math.random() * length));
 }

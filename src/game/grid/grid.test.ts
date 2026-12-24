@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'bun:test';
+/**
+ * Unit tests for 6x6 torus coordinates, cardinal stepping, and uniform random
+ * index selection (`src/game/grid/grid.ts`).
+ */
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { Direction } from '../types';
 import {
@@ -8,6 +12,7 @@ import {
   cellKey,
   cellsEqual,
   normalizeCoord,
+  pickRandomIndex,
   stepCell,
 } from './grid';
 
@@ -65,4 +70,32 @@ describe('torus coordinates and cardinal stepping', () => {
       RangeError,
     );
   });
+});
+
+describe('pickRandomIndex', () => {
+  afterEach(() => {
+    mock.restore();
+  });
+
+  it('maps Math.random() across [0, length - 1] and clamps upper edge', () => {
+    const randomSpy = spyOn(Math, 'random');
+
+    randomSpy.mockReturnValue(0);
+    expect(pickRandomIndex(/* length= */ 5)).toBe(0);
+
+    randomSpy.mockReturnValue(0.5);
+    expect(pickRandomIndex(/* length= */ 5)).toBe(2);
+
+    randomSpy.mockReturnValue(0.999999);
+    expect(pickRandomIndex(/* length= */ 5)).toBe(4);
+
+    randomSpy.mockReturnValue(1);
+    expect(pickRandomIndex(/* length= */ 5)).toBe(4);
+  });
+
+  for (const invalid of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    it(`rejects invalid length ${invalid} with RangeError`, () => {
+      expect(() => pickRandomIndex(invalid)).toThrow(RangeError);
+    });
+  }
 });

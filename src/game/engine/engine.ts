@@ -9,7 +9,13 @@
  *    increment score, mutate walls/startSteps, and spawn the next target.
  * 4. Normal open cell -> append `head.number - 1` and evaluate Game Over.
  */
-import { ALL_CELLS, cellsEqual, normalizeCoord, stepCell } from '../grid';
+import {
+  ALL_CELLS,
+  cellsEqual,
+  normalizeCoord,
+  pickRandomIndex,
+  stepCell,
+} from '../grid';
 import {
   applyTargetEffect,
   createInitialTarget,
@@ -27,20 +33,16 @@ import {
 } from '../types';
 import { isMoveBlockedByWall, wallKey } from '../walls';
 
-export const INITIAL_SCORE = 0;
-export const INITIAL_ROUND = 1;
+const INITIAL_SCORE = 0;
+const INITIAL_ROUND = 1;
 /** Opening round starts at 2 so the first target is immediately seizable. */
-export const INITIAL_START_STEPS = 2;
+const INITIAL_START_STEPS = 2;
 /** Maximum head number that can capture a target (1 or 2; 0 resets). */
-export const MAX_SEIZABLE_STEP = 2;
+const MAX_SEIZABLE_STEP = 2;
 
 /** Picks one of the 36 board cells uniformly at random using Math.random(). */
 function pickInitialHeadCell(): CellCoord {
-  const index = Math.min(
-    ALL_CELLS.length - 1,
-    Math.floor(Math.random() * ALL_CELLS.length),
-  );
-  const chosen = ALL_CELLS[index];
+  const chosen = ALL_CELLS[pickRandomIndex(ALL_CELLS.length)];
   if (!chosen) {
     throw new RangeError('No board cells available for initial head');
   }

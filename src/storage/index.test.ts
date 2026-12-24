@@ -5,26 +5,18 @@
  */
 import { afterEach, describe, expect, it } from 'bun:test';
 
+import { DomExceptionName } from './db';
 import {
   CommandType,
   createDatabase,
   createGameStateRepository,
   createGameStorage,
   createLeaderboardRepository,
-  createStorageCommandBus,
-  createStorageQueryBus,
-  DbTransactionMode,
-  DEFAULT_STORAGE_DB_NAME,
-  GAME_STATE_RECORD_VERSION,
-  GameStateRecordKey,
-  LeaderboardIndex,
-  LOCAL_STORAGE_ENVELOPE_VERSION,
-  LocalStorageKey,
+  isIsoUtcTimestamp,
   MAX_LEADERBOARD_ENTRIES,
   MemoryDatabase,
-  ObjectStoreName,
   QueryType,
-  STORAGE_DB_VERSION,
+  RunConflictError,
 } from './index';
 import { VALID_MIDGAME_STATE } from './testing/testData';
 import {
@@ -59,30 +51,14 @@ afterEach(() => {
 });
 
 describe('src/storage barrel', () => {
-  it('exports CQRS buses, enums, databases, and repositories', () => {
-    expect(DEFAULT_STORAGE_DB_NAME).toBe('walls_and_tails_db');
-    expect(STORAGE_DB_VERSION).toBe(1);
-    expect(GAME_STATE_RECORD_VERSION).toBe(1);
-    expect(LOCAL_STORAGE_ENVELOPE_VERSION).toBe(1);
+  it('exports public storage factories, commands, queries, and guards', () => {
     expect(MAX_LEADERBOARD_ENTRIES).toBe(10);
-    expect<string>(ObjectStoreName.GAME_STATE).toBe('game_state');
-    expect<string>(ObjectStoreName.LEADERBOARD).toBe('leaderboard');
-    expect<string>(GameStateRecordKey.ACTIVE).toBe('active');
-    expect<string>(LeaderboardIndex.BY_SCORE).toBe('by_score');
-    expect<string>(DbTransactionMode.READ_ONLY).toBe('readonly');
-    expect<string>(DbTransactionMode.READ_WRITE).toBe('readwrite');
-    expect<string>(LocalStorageKey.GAME_STATE).toBe(
-      'walls_and_tails:game_state',
-    );
-    expect<string>(LocalStorageKey.LEADERBOARD).toBe(
-      'walls_and_tails:leaderboard',
-    );
     expect<string>(CommandType.SAVE_GAME_STATE).toBe('storage:save_game_state');
     expect<string>(QueryType.GET_SAVED_GAME).toBe('storage:get_saved_game');
 
     expect(typeof createDatabase).toBe('function');
-    expect(typeof createStorageCommandBus).toBe('function');
-    expect(typeof createStorageQueryBus).toBe('function');
+    expect(typeof isIsoUtcTimestamp).toBe('function');
+    expect(new RunConflictError()).toBeInstanceOf(Error);
     const memoryDb = new MemoryDatabase();
     expect(createGameStateRepository(memoryDb)).toBeDefined();
     expect(createLeaderboardRepository(memoryDb)).toBeDefined();
@@ -137,13 +113,19 @@ describe('src/storage barrel', () => {
     Object.defineProperty(globalThis, 'indexedDB', {
       configurable: true,
       get() {
-        throw new DOMException('Blocked by sandbox', 'SecurityError');
+        throw new DOMException(
+          'Blocked by sandbox',
+          DomExceptionName.SECURITY_ERROR,
+        );
       },
     });
     Object.defineProperty(globalThis, 'localStorage', {
       configurable: true,
       get() {
-        throw new DOMException('Blocked by sandbox', 'SecurityError');
+        throw new DOMException(
+          'Blocked by sandbox',
+          DomExceptionName.SECURITY_ERROR,
+        );
       },
     });
 

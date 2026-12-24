@@ -17,6 +17,7 @@ import {
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
   DbTransactionMode,
+  DomExceptionName,
   type KeyValueStorage,
   type ManagedDatabase,
   ObjectStoreName,
@@ -68,7 +69,8 @@ interface RecordingState {
 function isCallerContractError(error: unknown): boolean {
   return (
     error instanceof DOMException &&
-    (error.name === 'ReadOnlyError' || error.name === 'NotFoundError')
+    (error.name === DomExceptionName.READ_ONLY_ERROR ||
+      error.name === DomExceptionName.NOT_FOUND_ERROR)
   );
 }
 

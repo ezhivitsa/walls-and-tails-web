@@ -12,6 +12,7 @@ import {
   LocalStorageFaultMode,
   StorageFaultMode,
 } from '../testing/testUtils';
+import { GameStateRecordKey } from '../types';
 import { createDatabase } from './fallbackDatabase';
 import { IndexedDbDatabase } from './indexedDb';
 import {
@@ -31,7 +32,9 @@ describe('FallbackDatabase and createDatabase', () => {
         mode: DbTransactionMode.READ_WRITE,
       },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put({ score: 7 }, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 7 }, GameStateRecordKey.ACTIVE);
       },
     );
     db.close();
@@ -41,7 +44,8 @@ describe('FallbackDatabase and createDatabase', () => {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_ONLY,
       },
-      (tx) => tx.store(ObjectStoreName.GAME_STATE).get('active'),
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
     );
     expect(value).toEqual({ score: 7 });
     db.close();
@@ -56,7 +60,9 @@ describe('FallbackDatabase and createDatabase', () => {
         mode: DbTransactionMode.READ_WRITE,
       },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put({ score: 9 }, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 9 }, GameStateRecordKey.ACTIVE);
       },
     );
     writer.close();
@@ -71,7 +77,8 @@ describe('FallbackDatabase and createDatabase', () => {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_ONLY,
       },
-      (tx) => tx.store(ObjectStoreName.GAME_STATE).get('active'),
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
     );
     expect(loaded).toEqual({ score: 9 });
     reader.close();
@@ -88,7 +95,9 @@ describe('FallbackDatabase and createDatabase', () => {
     await db.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put({ score: 3 }, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 3 }, GameStateRecordKey.ACTIVE);
         await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 20 });
       },
     );
@@ -101,7 +110,9 @@ describe('FallbackDatabase and createDatabase', () => {
         mode: DbTransactionMode.READ_WRITE,
       },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put({ score: 5 }, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 5 }, GameStateRecordKey.ACTIVE);
       },
     );
     expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).not.toBeNull();
@@ -115,14 +126,18 @@ describe('FallbackDatabase and createDatabase', () => {
         mode: DbTransactionMode.READ_WRITE,
       },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put({ score: 8 }, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 8 }, GameStateRecordKey.ACTIVE);
       },
     );
 
     const state = await db.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_ONLY },
       async (tx) => ({
-        active: await tx.store(ObjectStoreName.GAME_STATE).get('active'),
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
         rows: await tx.store(ObjectStoreName.LEADERBOARD).getAll(),
       }),
     );
@@ -149,7 +164,7 @@ describe('FallbackDatabase and createDatabase', () => {
         async (tx) => {
           await tx
             .store(ObjectStoreName.GAME_STATE)
-            .put({ score: 1 }, 'active');
+            .put({ score: 1 }, GameStateRecordKey.ACTIVE);
           throw new RangeError('Validation failed');
         },
       ),
@@ -162,7 +177,9 @@ describe('FallbackDatabase and createDatabase', () => {
         mode: DbTransactionMode.READ_WRITE,
       },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put({ score: 4 }, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 4 }, GameStateRecordKey.ACTIVE);
       },
     );
     expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
@@ -173,7 +190,8 @@ describe('FallbackDatabase and createDatabase', () => {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_ONLY,
       },
-      (tx) => tx.store(ObjectStoreName.GAME_STATE).get('active'),
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
     );
     expect(persisted).toEqual({ score: 4 });
     directIdb.close();

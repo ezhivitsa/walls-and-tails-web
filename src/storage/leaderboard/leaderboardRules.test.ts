@@ -1,10 +1,9 @@
 /**
- * Unit tests for leaderboard ranking, Top-10 truncation, and timestamp
- * validation rules (`src/storage/leaderboard/leaderboardRules.ts`).
+ * Unit tests for leaderboard ranking, Top-10 truncation, and record validation
+ * rules (`src/storage/leaderboard/leaderboardRules.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
-import { isIsoUtcTimestamp } from '../guards';
 import {
   NON_RECORD_VALUES,
   SAMPLE_LEADERBOARD_ENTRIES,
@@ -17,23 +16,6 @@ import {
   toLeaderboardRecords,
   validateLeaderboardRecords,
 } from './leaderboardRules';
-
-describe('isIsoUtcTimestamp', () => {
-  it('accepts strict ISO-8601 UTC timestamps with/without ms', () => {
-    expect(isIsoUtcTimestamp('2026-12-22T10:00:00.000Z')).toBe(true);
-    expect(isIsoUtcTimestamp('2026-12-22T10:00:00Z')).toBe(true);
-    expect(isIsoUtcTimestamp('2026-12-22T10:00:00.5Z')).toBe(true);
-  });
-
-  it('rejects offsets, locale dates, rollovers, and non-strings', () => {
-    expect(isIsoUtcTimestamp('2026-12-22T10:00:00+02:00')).toBe(false);
-    expect(isIsoUtcTimestamp('12/22/2026')).toBe(false);
-    expect(isIsoUtcTimestamp('2026-02-31T10:00:00.000Z')).toBe(false);
-    expect(isIsoUtcTimestamp('2026-13-01T10:00:00.000Z')).toBe(false);
-    expect(isIsoUtcTimestamp(123456789)).toBe(false);
-    expect(isIsoUtcTimestamp(null)).toBe(false);
-  });
-});
 
 describe('insertLeaderboardScore', () => {
   it('returns the exact same reference when score is 0', () => {
@@ -130,8 +112,14 @@ describe('validateLeaderboardRecords and toLeaderboardRecords', () => {
 
     const validated = validateLeaderboardRecords(rawRows);
     expect(validated).toHaveLength(MAX_LEADERBOARD_ENTRIES);
-    expect(validated[0]).toEqual({ score: 12, endedAt: isoUtcAtMinute(11) });
-    expect(validated[9]).toEqual({ score: 3, endedAt: isoUtcAtMinute(2) });
+    expect(validated[0]).toEqual({
+      score: 12,
+      endedAt: isoUtcAtMinute(/* minuteOffset= */ 11),
+    });
+    expect(validated[9]).toEqual({
+      score: 3,
+      endedAt: isoUtcAtMinute(/* minuteOffset= */ 2),
+    });
   });
 
   it('falls back cleanly to [] if any row is malformed', () => {

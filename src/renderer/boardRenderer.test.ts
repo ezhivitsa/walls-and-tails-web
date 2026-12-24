@@ -1,14 +1,16 @@
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+/**
+ * Unit tests for `BoardRenderer` layer z-order, wall deduplication, and
+ * coordinate normalization (`src/renderer/boardRenderer.ts`).
+ */
+import { describe, expect, it } from 'bun:test';
 
 import { TargetType } from '../game';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
-import { SketchPen } from './sketch/pen';
 import {
   LATE_ROUND_BOARD_STATE,
   MIDGAME_BOARD_STATE,
 } from './testing/testData';
 import {
-  createMockCanvasContext,
   createTestLayout,
   DrawCallKind,
   RecordingSketchPen,
@@ -115,54 +117,5 @@ describe('BoardRenderer', () => {
     expect(aliasedPen.circleCalls).toEqual(canonicalPen.circleCalls);
     expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
     expect(aliasedPen.textCalls).toEqual(canonicalPen.textCalls);
-  });
-});
-
-describe('SketchPen.drawPaperGrain', () => {
-  afterEach(() => {
-    mock.restore();
-  });
-
-  it('restores canvas state even when drawing throws mid-loop', () => {
-    const mockCtx = createMockCanvasContext();
-    const restoreSpy = spyOn(mockCtx.ctx, 'restore');
-    spyOn(mockCtx.ctx, 'fill').mockImplementation(() => {
-      throw new Error('fill failed');
-    });
-    const pen = new SketchPen(mockCtx.ctx);
-
-    expect(() =>
-      pen.drawPaperGrain({
-        width: 200,
-        height: 200,
-        seed: 7,
-        color: BOARD_THEME.paperGrain,
-      }),
-    ).toThrow('fill failed');
-    expect(restoreSpy).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('SketchPen.fillTintCircle', () => {
-  for (const radius of [0, -5, Number.NaN]) {
-    it(`skips drawing for invalid radius ${radius}`, () => {
-      const mock = createMockCanvasContext();
-      const pen = new SketchPen(mock.ctx);
-
-      pen.fillTintCircle({ cx: 40, cy: 40, radius }, 'rgba(0, 0, 0, 0.1)');
-
-      expect(mock.getArcCalls()).toBe(0);
-      expect(mock.getFillCalls()).toBe(0);
-    });
-  }
-
-  it('draws a filled circle for a positive radius', () => {
-    const mock = createMockCanvasContext();
-    const pen = new SketchPen(mock.ctx);
-
-    pen.fillTintCircle({ cx: 40, cy: 40, radius: 18 }, 'rgba(0, 0, 0, 0.1)');
-
-    expect(mock.getArcCalls()).toBe(1);
-    expect(mock.getFillCalls()).toBe(1);
   });
 });

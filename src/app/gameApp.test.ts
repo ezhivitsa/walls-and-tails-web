@@ -31,10 +31,22 @@ import {
 } from './testing/testUtils';
 
 let dateNowSpy: ReturnType<typeof spyOn> | null = null;
+let mathRandomSpy: ReturnType<typeof spyOn> | null = null;
+const originalCryptoDescriptor = Object.getOwnPropertyDescriptor(
+  globalThis,
+  'crypto',
+);
 
 afterEach(() => {
   dateNowSpy?.mockRestore();
   dateNowSpy = null;
+  mathRandomSpy?.mockRestore();
+  mathRandomSpy = null;
+  if (originalCryptoDescriptor) {
+    Object.defineProperty(globalThis, 'crypto', originalCryptoDescriptor);
+  } else {
+    Reflect.deleteProperty(globalThis, 'crypto');
+  }
 });
 
 /** Mounts a GameApp on a shared Database with mock board/UI/input harnesses. */
@@ -364,18 +376,29 @@ describe('createGameApp', () => {
       score: 18,
     });
 
+    expect(getInput().getResetCount()).toBe(1);
+
+    // Ordinary moves inside PLAYING must not reset the input controller.
+    getInput().triggerMove(Direction.UP);
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getActiveState()?.steps).toHaveLength(4);
+    expect(getInput().getResetCount()).toBe(1);
+
     getInput().triggerBack();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
     expect(app.getActiveState()).toBeNull();
     expect(getUi().state.canContinue).toBe(true);
     expect(getUi().state.menuFocusCount).toBe(1);
+    expect(getInput().getResetCount()).toBe(2);
 
     getUi().callbacks.onOpenLeaderboard();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(InputScreen.LEADERBOARD);
     expect(app.getActiveState()).toBeNull();
     expect(getUi().state.leaderboardFocusCount).toBe(1);
+    expect(getInput().getResetCount()).toBe(3);
     expect(getUi().state.leaderboardEntries).toEqual([
       { score: 18, endedAt: APP_SAMPLE_TIMESTAMP },
     ]);
@@ -383,6 +406,7 @@ describe('createGameApp', () => {
     getInput().triggerBack();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(getInput().getResetCount()).toBe(4);
 
     app.destroy();
     expect(getInput().isAttached()).toBe(false);
@@ -440,4 +464,44 @@ describe('createGameApp', () => {
     expect(app.getScreen()).toBe(InputScreen.PLAYING);
     app.destroy();
   });
+
+  const fallbackCryptoCases: readonly {
+    readonly label: string;
+    readonly value: unknown;
+  }[] = [
+    { label: 'crypto is undefined', value: undefined },
+    { label: 'crypto lacks randomUUID', value: {} },
+  ];
+
+  for (const cryptoCase of fallbackCryptoCases) {
+    it(`generates distinct counter-backed fallback run IDs when ${cryptoCase.label}`, async () => {
+      dateNowSpy = spyOn(Date, 'now').mockReturnValue(
+        Date.parse(APP_SAMPLE_TIMESTAMP),
+      );
+      mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0.5);
+      Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: cryptoCase.value,
+      });
+      const db = new MemoryDatabase();
+      const { app, storage, getUi } = mountTestApp(db);
+      await app.init();
+
+      getUi().callbacks.onNewGame();
+      await flushAsyncWork();
+      const firstRun = await storage.queryBus.execute({
+        type: QueryType.GET_SAVED_RUN,
+      });
+      expect(firstRun?.runId).toMatch(/^run-\d+-\d+-[a-z0-9]+$/);
+
+      getUi().callbacks.onReloadGame();
+      await flushAsyncWork();
+      const secondRun = await storage.queryBus.execute({
+        type: QueryType.GET_SAVED_RUN,
+      });
+      expect(secondRun?.runId).toMatch(/^run-\d+-\d+-[a-z0-9]+$/);
+      expect(secondRun?.runId).not.toBe(firstRun?.runId);
+      app.destroy();
+    });
+  }
 });

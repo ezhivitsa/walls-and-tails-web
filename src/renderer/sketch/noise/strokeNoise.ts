@@ -4,37 +4,45 @@
  *
  * Generic and DOM-free with zero `src/game` dependencies.
  */
+/** Deterministic pseudo-random float generator returning values in [0, 1). */
 export type RandomFn = () => number;
 
+/** Lower and upper bounds (`[min, max)`) used for ink recipe sampling. */
 export type NumericRange = readonly [min: number, max: number];
 
+/** 2D point in logical CSS canvas pixels. */
 export interface Point {
   readonly x: number;
   readonly y: number;
 }
 
+/** Directed line segment between two logical canvas points. */
 export interface Segment {
   readonly from: Point;
   readonly to: Point;
 }
 
+/** Circle described by its logical center coordinates and radius. */
 export interface Circle {
   readonly cx: number;
   readonly cy: number;
   readonly radius: number;
 }
 
+/** Single sampled centerline vertex along a variable-width ink stroke. */
 export interface SketchPoint {
   readonly x: number;
   readonly y: number;
   readonly width: number;
 }
 
+/** Complete variable-width stroke pass paired with its ink opacity. */
 export interface SketchStroke {
   readonly points: readonly SketchPoint[];
   readonly alpha: number;
 }
 
+/** Caller configuration controlling hand-drawn line or circle synthesis. */
 export interface SketchStrokeOptions {
   readonly baseWidth: number;
   readonly wobble: number;
@@ -43,6 +51,7 @@ export interface SketchStrokeOptions {
   readonly segments?: number;
 }
 
+/** Parameterized span and ink settings for a single stroke pass. */
 export interface StrokePassConfig {
   readonly start: number;
   readonly end: number;
@@ -52,6 +61,7 @@ export interface StrokePassConfig {
   readonly alpha: number;
 }
 
+/** Sampled low-frequency sway, pressure, offset, and tilt curves for a pass. */
 export interface PassNoiseProfile {
   readonly swayNodes: readonly number[];
   readonly pressureNodes: readonly number[];
@@ -59,6 +69,7 @@ export interface PassNoiseProfile {
   readonly tilt: number;
 }
 
+/** Resolved build parameters and seeded PRNG shared across stroke passes. */
 export interface StrokeBuildContext {
   readonly baseWidth: number;
   readonly wobble: number;
@@ -145,7 +156,7 @@ export function createSeededRandom(seed: number): RandomFn {
   };
 }
 
-/** Samples a uniformly distributed number within [min, max]. */
+/** Samples a uniformly distributed number within `[min, max)`. */
 export function randomInRange(rand: RandomFn, range: NumericRange): number {
   const [min, max] = range;
   return min + rand() * (max - min);

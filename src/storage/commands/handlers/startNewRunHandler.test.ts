@@ -13,22 +13,20 @@ import {
   VALID_MIDGAME_STATE,
   VALID_ZERO_SCORE_STATE,
 } from 'src/storage/testing/testData';
+import { createClockPinner } from 'src/storage/testing/testUtils';
 
 import { CommandType } from '../types';
 import { StartNewRunHandler } from './startNewRunHandler';
 
-let dateNowSpy: ReturnType<typeof spyOn> | null = null;
+const clock = createClockPinner();
 
 afterEach(() => {
-  dateNowSpy?.mockRestore();
-  dateNowSpy = null;
+  clock.restore();
 });
 
 describe('StartNewRunHandler', () => {
   it('archives existing run and persists nextState atomically', async () => {
-    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
-      Date.parse(SAMPLE_TIMESTAMPS[0]!),
-    );
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const db = new MemoryDatabase();
     const gameStateRepo = createGameStateRepository(db);
     const leaderboardRepo = createLeaderboardRepository(db);

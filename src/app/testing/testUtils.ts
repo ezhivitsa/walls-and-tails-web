@@ -212,6 +212,6 @@ export function createMockInput(
 /** Flushes queued microtasks so async button handlers settle cleanly. */
 export async function flushAsyncWork(): Promise<void> {
   await new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
+    setTimeout(resolve, /* delayMs= */ 0);
   });
 }

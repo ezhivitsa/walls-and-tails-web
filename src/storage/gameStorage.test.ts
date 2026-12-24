@@ -4,7 +4,7 @@
  * fallback (`IndexedDB -> localStorage -> Memory`)
  * (`src/storage/gameStorage.ts`).
  */
-import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
   canMove,
@@ -27,6 +27,7 @@ import {
   VALID_ZERO_SCORE_STATE,
 } from './testing/testData';
 import {
+  createClockPinner,
   createFaultyIndexedDb,
   createFaultyLocalStorage,
   createTestIndexedDb,
@@ -39,21 +40,10 @@ import {
 } from './testing/testUtils';
 import { LocalStorageKey, MAX_LEADERBOARD_ENTRIES } from './types';
 
-let dateNowSpy: ReturnType<typeof spyOn> | null = null;
-
-/** Pins Date.now() to a constant ISO UTC instant so IDB events cannot drift it. */
-function setMockClock(isoTimestamp: string): void {
-  const epochMs = Date.parse(isoTimestamp);
-  if (dateNowSpy === null) {
-    dateNowSpy = spyOn(Date, 'now').mockReturnValue(epochMs);
-  } else {
-    dateNowSpy.mockReturnValue(epochMs);
-  }
-}
+const clock = createClockPinner();
 
 afterEach(() => {
-  dateNowSpy?.mockRestore();
-  dateNowSpy = null;
+  clock.restore();
 });
 
 describe('CQRS save and resume lifecycle', () => {
@@ -194,14 +184,14 @@ describe('CQRS save and resume lifecycle', () => {
 describe('CQRS leaderboard commands and queries', () => {
   it('skips score 0 without write tx or calling Date.now', async () => {
     const handle = createFaultyIndexedDb();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.RECORD_SCORE,
         score: 0,
       });
-      expect(dateNowSpy).toHaveBeenCalledTimes(0);
+      expect(clock.getCallCount()).toBe(0);
       expect(handle.getWriteTransactionCount()).toBe(0);
       expect(
         await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
@@ -220,7 +210,7 @@ describe('CQRS leaderboard commands and queries', () => {
     try {
       const scores = [5, 10, 2, 10, 8, 12, 3, 7, 15, 1, 9, 4];
       for (const [idx, score] of scores.entries()) {
-        setMockClock(timestamps[idx]!);
+        clock.pin(timestamps[idx]!);
         await storage.commandBus.dispatch({
           type: CommandType.RECORD_SCORE,
           score,
@@ -247,7 +237,7 @@ describe('CQRS leaderboard commands and queries', () => {
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       for (let idx = 1; idx <= MAX_LEADERBOARD_ENTRIES; idx += 1) {
-        setMockClock(isoUtcAtMinute(idx));
+        clock.pin(isoUtcAtMinute(idx));
         await storage.commandBus.dispatch({
           type: CommandType.RECORD_SCORE,
           score: idx * 10,
@@ -258,7 +248,7 @@ describe('CQRS leaderboard commands and queries', () => {
       });
       // Enable quota fault on put/add: non-qualifying score must skip writes.
       handle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
-      setMockClock(isoUtcAtMinute(/* minuteOffset= */ 20));
+      clock.pin(isoUtcAtMinute(/* minuteOffset= */ 20));
       await storage.commandBus.dispatch({
         type: CommandType.RECORD_SCORE,
         score: 5,
@@ -269,7 +259,7 @@ describe('CQRS leaderboard commands and queries', () => {
 
       // Verify storage did NOT fall back to memory (next IDB write persists).
       handle.setFaultMode(StorageFaultMode.NONE);
-      setMockClock(isoUtcAtMinute(/* minuteOffset= */ 21));
+      clock.pin(isoUtcAtMinute(/* minuteOffset= */ 21));
       await storage.commandBus.dispatch({
         type: CommandType.RECORD_SCORE,
         score: 999,
@@ -308,7 +298,7 @@ describe('CQRS leaderboard commands and queries', () => {
 describe('CQRS atomic multi-store command transitions', () => {
   it('RecordGameOver clears saved run and logs positive score', async () => {
     const handle = createFaultyIndexedDb();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       await storage.commandBus.dispatch({
@@ -386,7 +376,7 @@ describe('CQRS atomic multi-store command transitions', () => {
 
   it('AbandonSavedGame archives unfinished run once', async () => {
     const handle = createFaultyIndexedDb();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       await storage.commandBus.dispatch({
@@ -434,7 +424,7 @@ describe('CQRS atomic multi-store command transitions', () => {
 
   it('StartNewRun archives active run and avoids Try Again dupes', async () => {
     const handle = createFaultyIndexedDb();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb: handle.indexedDb });
     try {
       await storage.commandBus.dispatch({
@@ -507,7 +497,7 @@ describe('CQRS atomic multi-store command transitions', () => {
 describe('CQRS FIFO serialization and failure resilience', () => {
   it('serializes concurrent commands FIFO and survives rejection', async () => {
     const indexedDb = createTestIndexedDb();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ indexedDb });
     try {
       const stateA = { ...VALID_MIDGAME_STATE, score: 4 };
@@ -553,7 +543,7 @@ describe('CQRS FIFO serialization and failure resilience', () => {
     const indexedDb = createTestIndexedDb();
     await seedRawGameStateRecord(indexedDb, { version: 999, broken: true });
     await seedRawLeaderboardRecords(indexedDb, [{ score: -1, endedAt: 'bad' }]);
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
 
     const storage = createGameStorage({ indexedDb });
     try {
@@ -580,7 +570,7 @@ describe('CQRS FIFO serialization and failure resilience', () => {
   });
 
   it('falls back to memory when IDB fails without localStorage', async () => {
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     for (const faultMode of [
       StorageFaultMode.FAIL_OPEN_SYNC,
       StorageFaultMode.FAIL_OPEN_ASYNC,
@@ -615,7 +605,7 @@ describe('CQRS FIFO serialization and failure resilience', () => {
 
   it('keeps memory state on IDB quota when localStorage is null', async () => {
     const handle = createFaultyIndexedDb();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({
       indexedDb: handle.indexedDb,
       localStorage: null,
@@ -665,7 +655,7 @@ describe('CQRS FIFO serialization and failure resilience', () => {
 describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
   it('persists via localStorage when indexedDb is null', async () => {
     const localStore = createTestLocalStorage();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const first = createGameStorage({
       indexedDb: null,
       localStorage: localStore,
@@ -707,7 +697,7 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
 
   it('falls back to localStorage on IDB open fail without wiping', async () => {
     const localStore = createTestLocalStorage();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
 
     const blocked1 = createFaultyIndexedDb(StorageFaultMode.FAIL_OPEN_SYNC);
     const session1 = createGameStorage({
@@ -741,7 +731,7 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
   it('migrates IDB data to localStorage on mid-session quota', async () => {
     const idbHandle = createFaultyIndexedDb();
     const localStore = createTestLocalStorage();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
 
     const storage = createGameStorage({
       indexedDb: idbHandle.indexedDb,
@@ -791,7 +781,7 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
   it('cascades IDB -> localStorage -> Memory when both fill', async () => {
     const idbHandle = createFaultyIndexedDb();
     const localHandle = createFaultyLocalStorage();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
 
     const storage = createGameStorage({
       indexedDb: idbHandle.indexedDb,
@@ -831,7 +821,7 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
 
   it('demotes localStorage -> Memory on quota and clears key', async () => {
     const localHandle = createFaultyLocalStorage();
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
 
     const seed = createGameStorage({
       indexedDb: null,
@@ -872,7 +862,7 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
     const localHandle = createFaultyLocalStorage(
       LocalStorageFaultMode.THROW_ON_READ,
     );
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({
       indexedDb: null,
       localStorage: localHandle.storage,
@@ -896,7 +886,7 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
   });
 
   it('works with any injected Database implementation directly', async () => {
-    setMockClock(SAMPLE_TIMESTAMPS[0]!);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({ database: new MemoryDatabase() });
     await storage.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,

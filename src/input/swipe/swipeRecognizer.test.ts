@@ -1,3 +1,7 @@
+/**
+ * Unit tests for swipe classification, OS edge-guard bands, and single-pointer
+ * gesture tracking (`src/input/swipe/swipeRecognizer.ts`).
+ */
 import { describe, expect, it } from 'bun:test';
 
 import { Direction } from 'src/game';
@@ -26,30 +30,30 @@ describe('classifySwipe', () => {
   it('rejects taps and travel within or equal to deadzonePx', () => {
     const deadzone = DEFAULT_SWIPE_CONFIG.deadzonePx;
 
-    expect(classifySwipe(SAFE_SWIPE_ORIGIN, SAFE_SWIPE_ORIGIN, deadzone)).toBe(
-      null,
-    );
+    expect(
+      classifySwipe(SAFE_SWIPE_ORIGIN, SAFE_SWIPE_ORIGIN, deadzone),
+    ).toBeNull();
     expect(
       classifySwipe(
         SAFE_SWIPE_ORIGIN,
         { x: SAFE_SWIPE_ORIGIN.x + deadzone - 1, y: SAFE_SWIPE_ORIGIN.y },
         deadzone,
       ),
-    ).toBe(null);
+    ).toBeNull();
     expect(
       classifySwipe(
         SAFE_SWIPE_ORIGIN,
         { x: SAFE_SWIPE_ORIGIN.x + deadzone, y: SAFE_SWIPE_ORIGIN.y },
         deadzone,
       ),
-    ).toBe(null);
+    ).toBeNull();
     expect(
       classifySwipe(
         SAFE_SWIPE_ORIGIN,
         { x: SAFE_SWIPE_ORIGIN.x, y: SAFE_SWIPE_ORIGIN.y - deadzone },
         deadzone,
       ),
-    ).toBe(null);
+    ).toBeNull();
     expect(
       classifySwipe(
         SAFE_SWIPE_ORIGIN,
@@ -72,7 +76,7 @@ describe('classifySwipe', () => {
         x: SAFE_SWIPE_ORIGIN.x + dx,
         y: SAFE_SWIPE_ORIGIN.y + dy,
       };
-      expect(classifySwipe(SAFE_SWIPE_ORIGIN, end)).toBe(null);
+      expect(classifySwipe(SAFE_SWIPE_ORIGIN, end)).toBeNull();
     });
   }
 
@@ -123,7 +127,9 @@ describe('classifySwipe', () => {
     };
 
     expect(classifySwipe(SAFE_SWIPE_ORIGIN, atDefault, Number.NaN)).toBeNull();
-    expect(classifySwipe(SAFE_SWIPE_ORIGIN, atDefault, -5)).toBeNull();
+    expect(
+      classifySwipe(SAFE_SWIPE_ORIGIN, atDefault, /* deadzonePx= */ -5),
+    ).toBeNull();
     expect(classifySwipe(SAFE_SWIPE_ORIGIN, pastDefault, Number.NaN)).toBe(
       Direction.RIGHT,
     );

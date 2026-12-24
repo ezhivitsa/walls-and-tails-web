@@ -14,6 +14,7 @@ import {
   BOARD_CELL_COUNT,
   cellIndex,
   normalizeCoord,
+  pickRandomIndex,
   stepCell,
 } from '../grid';
 import {
@@ -239,11 +240,6 @@ function isCandidateInMask(blocked: Uint8Array, candidate: WallEdge): boolean {
 
   // Test connectivity with candidateIdx temporarily closed via extraBlockedIdx.
   return isConnectedInMask(blocked, candidateIdx);
-}
-
-/** Picks a random array index in [0, length - 1] using Math.random(). */
-function pickRandomIndex(length: number): number {
-  return Math.min(length - 1, Math.floor(Math.random() * length));
 }
 
 /** Returns distinct canonical walls in first-seen insertion order. */

@@ -3,15 +3,9 @@
  * Menu, live Game HUD, modal `<dialog>` Game Over overlay, and Top-10
  * Leaderboard across mobile-portrait, mobile-landscape, and laptop viewports.
  */
-import { expect, type Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-import {
-  APP_TEST_DONE_EVENT,
-  APP_TEST_EVENT,
-  AppTestAction,
-  type AppTestDetail,
-  type AppTestDoneDetail,
-} from 'src/dev';
+import { AppTestAction } from 'src/dev';
 import {
   GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
@@ -32,119 +26,25 @@ import {
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
-import { type GameState, GameStatus, TargetType, WallSide } from 'src/game';
-import type { LeaderboardEntry } from 'src/storage';
 import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
 
 import {
+  E2E_LEADERBOARD_ENTRIES,
+  E2E_MIDGAME_STATE,
+  E2E_ONE_MOVE_FROM_GAME_OVER,
+} from './testing/testData';
+import {
+  dispatchAppTestEvent,
+  openSeededPlayState,
   readCanvasDataUrl,
   waitForAnimationFrame,
   waitForCanvasStageMatch,
 } from './testing/testUtils';
 
 const APP_URL = '/';
+const ARROW_RIGHT_KEY = 'ArrowRight';
+const ESCAPE_KEY = 'Escape';
 const MAX_UI_DIFF_PIXELS = 40;
-
-const E2E_MIDGAME_STATE: GameState = {
-  status: GameStatus.PLAYING,
-  score: 7,
-  round: 9,
-  startSteps: 4,
-  steps: [
-    { cell: { row: 3, col: 1 }, number: 4 },
-    { cell: { row: 2, col: 1 }, number: 3 },
-    { cell: { row: 2, col: 2 }, number: 2 },
-    { cell: { row: 1, col: 2 }, number: 1 },
-  ],
-  target: {
-    cell: { row: 1, col: 4 },
-    type: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-  },
-  activeWalls: [
-    { row: 0, col: 1, side: WallSide.TOP },
-    { row: 1, col: 2, side: WallSide.TOP },
-    { row: 2, col: 5, side: WallSide.RIGHT },
-    { row: 3, col: 3, side: WallSide.TOP },
-    { row: 4, col: 4, side: WallSide.RIGHT },
-  ],
-};
-
-/**
- * Valid PLAYING state one `ArrowRight` move away from trapping the head at
- * `(2, 2)` (score `12`) so E2E exercises the real `PLAYING -> GAME_OVER` edge.
- */
-const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {
-  status: GameStatus.PLAYING,
-  score: 12,
-  round: 14,
-  startSteps: 4,
-  steps: [
-    { cell: { row: 3, col: 2 }, number: 4 },
-    { cell: { row: 3, col: 1 }, number: 3 },
-    { cell: { row: 2, col: 1 }, number: 2 },
-  ],
-  target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
-  activeWalls: [
-    { row: 2, col: 2, side: WallSide.TOP },
-    { row: 2, col: 2, side: WallSide.RIGHT },
-    { row: 0, col: 1, side: WallSide.TOP },
-    { row: 3, col: 5, side: WallSide.RIGHT },
-  ],
-};
-
-const E2E_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] = [
-  { score: 42, endedAt: '2026-12-20T09:15:00.000Z' },
-  { score: 27, endedAt: '2026-12-21T14:30:00.000Z' },
-  { score: 19, endedAt: '2026-12-22T18:45:00.000Z' },
-  { score: 11, endedAt: '2026-12-23T07:05:00.000Z' },
-];
-
-/** Dispatches a typed `app:test` seed event and throws if the seed fails. */
-async function dispatchAppTestEvent(
-  page: Page,
-  detail: AppTestDetail,
-): Promise<void> {
-  const result = await page.evaluate(
-    async ({ eventName, doneEventName, payload }) => {
-      return new Promise<AppTestDoneDetail>((resolve) => {
-        window.addEventListener(
-          doneEventName,
-          (event) => {
-            const custom = event as CustomEvent<AppTestDoneDetail>;
-            resolve(custom.detail ?? { ok: false, error: 'Missing detail' });
-          },
-          { once: true },
-        );
-        window.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
-      });
-    },
-    {
-      eventName: APP_TEST_EVENT,
-      doneEventName: APP_TEST_DONE_EVENT,
-      payload: detail,
-    },
-  );
-  if (!result.ok) {
-    throw new Error(`app:test failed: ${result.error ?? 'unknown error'}`);
-  }
-  await waitForAnimationFrame(page);
-}
-
-/** Seeds a playable run, reloads, clicks Continue Game, and waits for paint. */
-async function openSeededPlayState(
-  page: Page,
-  state: GameState,
-): Promise<void> {
-  await dispatchAppTestEvent(page, {
-    action: AppTestAction.SEED_SAVED_GAME,
-    state,
-  });
-  await page.reload();
-  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
-  await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
-  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
-  await waitForCanvasStageMatch(page);
-}
 
 test('renders Main Menu with Continue disabled when no run exists', async ({
   page,
@@ -185,7 +85,7 @@ test('transitions PLAYING to modal Game Over via move without board jump', async
 
   // Focus a HUD button before losing to verify modal steals focus cleanly.
   await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).focus();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press(ARROW_RIGHT_KEY);
 
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${GAME_OVER_SCORE_ELEMENT_ID}`)).toHaveText('12');
@@ -240,7 +140,7 @@ test('renders Top-10 Leaderboard with MM/dd/yyyy and placeholders', async ({
   });
 
   // Escape navigates cleanly back to Main Menu and focuses primary action.
-  await page.keyboard.press('Escape');
+  await page.keyboard.press(ESCAPE_KEY);
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toBeFocused();
 });
@@ -297,7 +197,7 @@ test('Game Over Try Again and Go to Menu transitions work cleanly', async ({
 }) => {
   await page.goto(APP_URL);
   await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press(ARROW_RIGHT_KEY);
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
 
   // Go to Menu leaves Continue disabled since the run ended.
@@ -307,7 +207,7 @@ test('Game Over Try Again and Go to Menu transitions work cleanly', async ({
 
   // Reach Game Over again and verify Try Again enters active gameplay.
   await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press(ARROW_RIGHT_KEY);
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
   await page.locator(`#${GAME_OVER_TRY_AGAIN_BUTTON_ID}`).click();
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeHidden();

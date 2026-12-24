@@ -19,6 +19,8 @@ import {
 import { GameOverDialog } from './GameOverDialog';
 import styles from './GameOverDialog.module.css';
 
+const CANCEL_EVENT = 'cancel';
+
 describe('GameOverDialog', () => {
   afterEach(() => {
     mock.restore();
@@ -86,7 +88,7 @@ describe('GameOverDialog', () => {
     fireEvent.click(tryAgainBtn);
     fireEvent.click(menuBtn);
 
-    const cancelEvent = new Event('cancel', { cancelable: true });
+    const cancelEvent = new Event(CANCEL_EVENT, { cancelable: true });
     dialog.dispatchEvent(cancelEvent);
 
     expect(cancelEvent.defaultPrevented).toBe(true);

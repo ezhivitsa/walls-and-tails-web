@@ -1,7 +1,7 @@
 /**
  * Full game-flow orchestrator connecting the pure game engine (`src/game`),
  * Canvas2D board renderer (`src/renderer`), unified swipe/keyboard input
- * (`src/input`), CQRS persistence (`src/storage`), and BEM UI (`src/ui`).
+ * (`src/input`), CQRS persistence (`src/storage`), and React UI (`src/ui`).
  */
 import {
   createInitialGameState,
@@ -32,7 +32,9 @@ function createRunId(): string {
     return crypto.randomUUID();
   }
   fallbackRunCounter += 1;
-  const entropy = Math.random().toString(36).slice(2, 10);
+  const entropy = Math.random()
+    .toString(/* radix= */ 36)
+    .slice(/* start= */ 2, /* end= */ 10);
   return `run-${Date.now()}-${fallbackRunCounter}-${entropy}`;
 }
 

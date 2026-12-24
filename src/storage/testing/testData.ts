@@ -1,5 +1,5 @@
 /**
- * Static fixtures for Walls and Tails IndexedDB persistence unit tests
+ * Static fixtures for Walls and Tails persistence unit tests
  * (`src/storage/testing/testData.ts`).
  */
 import {

@@ -7,12 +7,8 @@ import { describe, expect, it } from 'bun:test';
 
 import {
   createDatabase,
-  type Database,
   DbTransactionMode,
-  IndexedDbDatabase,
-  LocalStorageDatabase,
   LocalStorageKey,
-  MemoryDatabase,
   ObjectStoreName,
 } from '../db';
 import {
@@ -22,9 +18,9 @@ import {
   VALID_ZERO_SCORE_STATE,
 } from '../testing/testData';
 import {
+  createDatabaseCases,
   createFaultyLocalStorage,
   createTestIndexedDb,
-  createTestLocalStorage,
 } from '../testing/testUtils';
 import { GameStateRecordKey } from '../types';
 import {
@@ -32,27 +28,7 @@ import {
   RunConflictError,
 } from './gameStateRepository';
 
-interface DatabaseCase {
-  readonly label: string;
-  readonly createDb: () => Database;
-}
-
-const DATABASE_CASES: readonly DatabaseCase[] = [
-  {
-    label: 'IndexedDbDatabase',
-    createDb: () => new IndexedDbDatabase({ indexedDb: createTestIndexedDb() }),
-  },
-  {
-    label: 'LocalStorageDatabase',
-    createDb: () => new LocalStorageDatabase(createTestLocalStorage()),
-  },
-  {
-    label: 'MemoryDatabase',
-    createDb: () => new MemoryDatabase(),
-  },
-];
-
-for (const { label, createDb } of DATABASE_CASES) {
+for (const { label, createDb } of createDatabaseCases()) {
   describe(`GameStateRepository on ${label}`, () => {
     it('saves, finds, checks hasActive, overwrites, and deletes', async () => {
       const db = createDb();

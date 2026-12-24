@@ -1,9 +1,18 @@
+/**
+ * Unit tests for the `createBoardCanvas` renderer facade and `CanvasViewport`
+ * resize lifecycle (`src/renderer/index.ts`, `src/renderer/viewport.ts`).
+ */
 import { afterEach, describe, expect, it } from 'bun:test';
 
 import { type BoardRenderState, createBoardCanvas } from './index';
 import { OPENING_BOARD_STATE } from './testing/testData';
 import { createMockCanvasContext } from './testing/testUtils';
 import { CanvasViewport } from './viewport';
+
+enum GlobalKey {
+  WINDOW = 'window',
+  RESIZE_OBSERVER = 'ResizeObserver',
+}
 
 interface BrowserFakeEnv {
   readonly triggerResize: () => void;
@@ -20,7 +29,7 @@ interface BrowserFakeOptions {
 
 /** Restores a global property descriptor or deletes it if originally absent. */
 function restoreGlobal(
-  key: 'window' | 'ResizeObserver',
+  key: GlobalKey,
   descriptor: PropertyDescriptor | undefined,
 ): void {
   if (descriptor) {
@@ -33,10 +42,13 @@ function restoreGlobal(
 /** Installs lightweight window and ResizeObserver fakes for facade tests. */
 function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
   const { withResizeObserver = true } = options;
-  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const originalWindow = Object.getOwnPropertyDescriptor(
+    globalThis,
+    GlobalKey.WINDOW,
+  );
   const originalResizeObserver = Object.getOwnPropertyDescriptor(
     globalThis,
-    'ResizeObserver',
+    GlobalKey.RESIZE_OBSERVER,
   );
   const resizeListeners = new Set<() => void>();
   let observerCount = 0;
@@ -66,12 +78,12 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     },
   };
 
-  Object.defineProperty(globalThis, 'window', {
+  Object.defineProperty(globalThis, GlobalKey.WINDOW, {
     value: fakeWindow,
     configurable: true,
     writable: true,
   });
-  Object.defineProperty(globalThis, 'ResizeObserver', {
+  Object.defineProperty(globalThis, GlobalKey.RESIZE_OBSERVER, {
     value: withResizeObserver ? FakeResizeObserver : undefined,
     configurable: true,
     writable: true,
@@ -88,8 +100,8 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     getWindowAddCount: () => windowAddCount,
     getWindowListenerCount: () => resizeListeners.size,
     restore: () => {
-      restoreGlobal('window', originalWindow);
-      restoreGlobal('ResizeObserver', originalResizeObserver);
+      restoreGlobal(GlobalKey.WINDOW, originalWindow);
+      restoreGlobal(GlobalKey.RESIZE_OBSERVER, originalResizeObserver);
     },
   };
 }

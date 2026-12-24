@@ -56,10 +56,10 @@ describe('projectLeaderboardRows', () => {
       dateText: '06/15/2026',
       isEmpty: false,
     });
-    expect(rows.slice(3).every((row) => row.isEmpty)).toBe(true);
+    expect(rows.slice(/* start= */ 3).every((row) => row.isEmpty)).toBe(true);
     expect(rows[3]?.rankLabel).toBe('4.');
-    expect(rows[3]?.scoreText).toBe('-------');
-    expect(rows[3]?.dateText).toBe('--/--/----');
+    expect(rows[3]?.scoreText).toBe(SCORE_PLACEHOLDER);
+    expect(rows[3]?.dateText).toBe(DATE_PLACEHOLDER);
   });
 
   it('caps defensively at 10 rows when given more than 10 entries', () => {
@@ -68,7 +68,7 @@ describe('projectLeaderboardRows', () => {
       endedAt: '2026-12-22T10:00:00.000Z',
     }));
     const rows = projectLeaderboardRows(twelve);
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(LEADERBOARD_ROW_COUNT);
     expect(rows[9]?.scoreText).toBe('91');
     expect(rows[9]?.isEmpty).toBe(false);
   });

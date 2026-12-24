@@ -9,6 +9,7 @@ import {
   createTestLocalStorage,
   LocalStorageFaultMode,
 } from 'src/storage/testing/testUtils';
+import { GameStateRecordKey } from 'src/storage/types';
 
 import {
   ALL_OBJECT_STORES,
@@ -26,7 +27,9 @@ describe('LocalStorageDatabase', () => {
     await db.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).put({ score: 5 }, 'active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 5 }, GameStateRecordKey.ACTIVE);
         await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 15 });
       },
     );
@@ -37,7 +40,9 @@ describe('LocalStorageDatabase', () => {
     const read = await db.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_ONLY },
       async (tx) => ({
-        state: await tx.store(ObjectStoreName.GAME_STATE).get('active'),
+        state: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
         rows: await tx.store(ObjectStoreName.LEADERBOARD).getAll(),
       }),
     );
@@ -49,7 +54,9 @@ describe('LocalStorageDatabase', () => {
         mode: DbTransactionMode.READ_WRITE,
       },
       async (tx) => {
-        await tx.store(ObjectStoreName.GAME_STATE).delete('active');
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .delete(GameStateRecordKey.ACTIVE);
       },
     );
     expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
@@ -65,7 +72,7 @@ describe('LocalStorageDatabase', () => {
         async (tx) => {
           await tx
             .store(ObjectStoreName.GAME_STATE)
-            .put({ score: 9 }, 'active');
+            .put({ score: 9 }, GameStateRecordKey.ACTIVE);
           throw new RangeError('Rollback');
         },
       ),
@@ -84,7 +91,9 @@ describe('LocalStorageDatabase', () => {
           mode: DbTransactionMode.READ_ONLY,
         },
         async (tx) => {
-          await tx.store(ObjectStoreName.GAME_STATE).put({ a: 1 }, 'active');
+          await tx
+            .store(ObjectStoreName.GAME_STATE)
+            .put({ a: 1 }, GameStateRecordKey.ACTIVE);
         },
       ),
     ).rejects.toThrow();
@@ -133,7 +142,9 @@ describe('LocalStorageDatabase', () => {
           mode: DbTransactionMode.READ_WRITE,
         },
         async (tx) => {
-          await tx.store(ObjectStoreName.GAME_STATE).put({ a: 1 }, 'active');
+          await tx
+            .store(ObjectStoreName.GAME_STATE)
+            .put({ a: 1 }, GameStateRecordKey.ACTIVE);
         },
       ),
     ).rejects.toThrow();

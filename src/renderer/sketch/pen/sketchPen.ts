@@ -18,12 +18,14 @@ import {
   type SketchStrokeOptions,
 } from '../noise';
 
+/** Logical canvas dimensions and device pixel ratio for one render frame. */
 export interface FrameBounds {
   readonly dpr: number;
   readonly width: number;
   readonly height: number;
 }
 
+/** Configuration controlling deterministic paper grain speckle rendering. */
 export interface PaperGrainOptions {
   readonly width: number;
   readonly height: number;
@@ -31,6 +33,7 @@ export interface PaperGrainOptions {
   readonly color: string;
 }
 
+/** Configuration for drawing centered logical-pixel typography. */
 export interface SketchTextOptions {
   readonly text: string;
   readonly x: number;
@@ -47,11 +50,11 @@ interface RibbonEdges {
 
 const TEXT_FONT_FAMILY = "'Avenir Next', 'Segoe UI', system-ui, sans-serif";
 
-/** Computes the unit normal perpendicular to a stroke at vertex index i. */
+/** Computes the unit normal perpendicular to a stroke at a vertex index. */
 function vertexNormal(
   points: readonly SketchPoint[],
   index: number,
-): { nx: number; ny: number } {
+): { readonly nx: number; readonly ny: number } {
   const prev = points[Math.max(0, index - 1)];
   const next = points[Math.min(points.length - 1, index + 1)];
   if (!prev || !next) {

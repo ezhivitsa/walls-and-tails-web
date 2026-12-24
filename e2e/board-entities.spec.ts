@@ -1,3 +1,8 @@
+/**
+ * Playwright screenshot and determinism tests for hand-drawn board entities
+ * (grid, walls, targets, tail, and resize persistence)
+ * (`e2e/board-entities.spec.ts`).
+ */
 import { expect, test } from '@playwright/test';
 
 import { BOARD_ONLY_QUERY_PARAM } from 'src/dev';

@@ -15,11 +15,6 @@ import {
 } from '../guards';
 import { type LeaderboardEntry, MAX_LEADERBOARD_ENTRIES } from '../types';
 
-/** Structured row persisted in the `leaderboard` IndexedDB object store. */
-export interface LeaderboardRecord extends LeaderboardEntry {
-  readonly id?: number;
-}
-
 /** Validates a single untrusted record into a clean LeaderboardEntry. */
 function parseLeaderboardRecord(value: unknown): LeaderboardEntry | null {
   if (!isRecord(value)) {

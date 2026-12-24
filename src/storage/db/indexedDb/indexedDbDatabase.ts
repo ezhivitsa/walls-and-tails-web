@@ -14,12 +14,16 @@ import {
   type DatabaseTransactionOptions,
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
+  DomExceptionName,
   LeaderboardIndex,
   type ManagedDatabase,
   ObjectStoreName,
   STORAGE_DB_VERSION,
   type StoreSnapshot,
 } from '../types';
+
+const LEADERBOARD_KEY_PATH = 'id';
+const LEADERBOARD_SCORE_KEY_PATH = 'score';
 
 /** Configuration accepted by `IndexedDbDatabase`. */
 export interface IndexedDbDatabaseOptions {
@@ -40,7 +44,8 @@ export function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
     };
     request.onerror = () => {
       reject(
-        request.error ?? new DOMException('IDBRequest failed', 'UnknownError'),
+        request.error ??
+          new DOMException('IDBRequest failed', DomExceptionName.UNKNOWN_ERROR),
       );
     };
   });
@@ -53,11 +58,29 @@ function applySchemaUpgrade(db: IDBDatabase): void {
   }
   if (!db.objectStoreNames.contains(ObjectStoreName.LEADERBOARD)) {
     const store = db.createObjectStore(ObjectStoreName.LEADERBOARD, {
-      keyPath: 'id',
+      keyPath: LEADERBOARD_KEY_PATH,
       autoIncrement: true,
     });
-    store.createIndex(LeaderboardIndex.BY_SCORE, 'score', { unique: false });
+    store.createIndex(LeaderboardIndex.BY_SCORE, LEADERBOARD_SCORE_KEY_PATH, {
+      unique: false,
+    });
   }
+}
+
+/** Extracts request.error or constructs a fallback open DOMException. */
+function openRequestError(request: IDBOpenDBRequest): DOMException {
+  return (
+    request.error ??
+    new DOMException('Failed to open IndexedDB', DomExceptionName.UNKNOWN_ERROR)
+  );
+}
+
+/** Constructs an AbortError when IndexedDB schema upgrade is blocked. */
+function openBlockedError(): DOMException {
+  return new DOMException(
+    'IndexedDB upgrade blocked',
+    DomExceptionName.ABORT_ERROR,
+  );
 }
 
 /** Opens (and upgrades if needed) the Walls and Tails IndexedDB database. */
@@ -87,24 +110,28 @@ function openIdbConnection(
       resolve(db);
     };
     request.onerror = () => {
-      reject(
-        request.error ??
-          new DOMException('Failed to open IndexedDB', 'UnknownError'),
-      );
+      reject(openRequestError(request));
     };
     request.onblocked = () => {
-      reject(new DOMException('IndexedDB upgrade blocked', 'AbortError'));
+      reject(openBlockedError());
     };
   });
 }
 
-/** Extracts tx.error or constructs a fallback DOMException. */
-function transactionError(
-  tx: IDBTransaction,
-  message: string,
-  name: string,
-): DOMException {
-  return tx.error ?? new DOMException(message, name);
+/** Extracts tx.error or constructs a fallback abort DOMException. */
+function abortedTransactionError(tx: IDBTransaction): DOMException {
+  return (
+    tx.error ??
+    new DOMException('Transaction aborted', DomExceptionName.ABORT_ERROR)
+  );
+}
+
+/** Extracts tx.error or constructs a fallback failure DOMException. */
+function failedTransactionError(tx: IDBTransaction): DOMException {
+  return (
+    tx.error ??
+    new DOMException('Transaction failed', DomExceptionName.UNKNOWN_ERROR)
+  );
 }
 
 /** Aborts tx safely when work throws or rejects without masking the error. */
@@ -144,12 +171,8 @@ function attachTransactionLifecycle<T>(
     txCompleted = true;
     maybeResolve();
   };
-  tx.onabort = () => {
-    fail(transactionError(tx, 'Transaction aborted', 'AbortError'));
-  };
-  tx.onerror = () => {
-    fail(transactionError(tx, 'Transaction failed', 'UnknownError'));
-  };
+  tx.onabort = () => fail(abortedTransactionError(tx));
+  tx.onerror = () => fail(failedTransactionError(tx));
 
   return {
     markResult: (value) => {

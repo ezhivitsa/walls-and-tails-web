@@ -13,24 +13,15 @@ export {
   type CommandBus,
   type CommandHandler,
   CommandType,
-  createStorageCommandBus,
   type RecordGameOverCommand,
   type RecordScoreCommand,
   type SaveGameStateCommand,
   type StartNewRunCommand,
   type StorageCommand,
-  StorageCommandBus,
 } from './commands';
-export {
-  createDatabase,
-  FallbackDatabase,
-  IndexedDbDatabase,
-  LocalStorageDatabase,
-  MemoryDatabase,
-} from './db';
+export { createDatabase, MemoryDatabase } from './db';
 export {
   createGameStateRepository,
-  DatabaseGameStateRepository,
   type GameStateRepository,
   RunConflictError,
   type SavedGameRun,
@@ -40,11 +31,9 @@ export { createGameStorage, type GameStorage } from './gameStorage';
 export { isIsoUtcTimestamp } from './guards';
 export {
   createLeaderboardRepository,
-  DatabaseLeaderboardRepository,
   type LeaderboardRepository,
 } from './leaderboard';
 export {
-  createStorageQueryBus,
   type GetLeaderboardQuery,
   type GetSavedGameQuery,
   type GetSavedRunQuery,
@@ -55,7 +44,6 @@ export {
   type QueryResultMap,
   QueryType,
   type StorageQuery,
-  StorageQueryBus,
 } from './queries';
 export {
   type CreateDatabaseOptions,
@@ -63,17 +51,8 @@ export {
   type DatabaseStore,
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
-  DbTransactionMode,
-  DEFAULT_STORAGE_DB_NAME,
-  GAME_STATE_RECORD_VERSION,
-  GameStateRecordKey,
   type GameStorageOptions,
   type KeyValueStorage,
   type LeaderboardEntry,
-  LeaderboardIndex,
-  LOCAL_STORAGE_ENVELOPE_VERSION,
-  LocalStorageKey,
   MAX_LEADERBOARD_ENTRIES,
-  ObjectStoreName,
-  STORAGE_DB_VERSION,
 } from './types';

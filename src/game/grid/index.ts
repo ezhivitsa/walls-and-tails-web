@@ -9,5 +9,6 @@ export {
   cellKey,
   cellsEqual,
   normalizeCoord,
+  pickRandomIndex,
   stepCell,
 } from './grid';
