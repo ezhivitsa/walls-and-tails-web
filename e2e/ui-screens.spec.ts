@@ -216,6 +216,7 @@ test('renders Top-10 Leaderboard with MM/dd/yyyy and placeholders', async ({
 
   const screen = page.locator(`#${LEADERBOARD_ELEMENT_ID}`);
   await expect(screen).toBeVisible();
+  await expect(page.locator(`#${LEADERBOARD_BACK_BUTTON_ID}`)).toBeFocused();
   const rows = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`);
   await expect(rows).toHaveCount(10);
   await expect(rows.nth(0).locator('.leaderboard__score')).toHaveText('42');
@@ -234,9 +235,10 @@ test('renders Top-10 Leaderboard with MM/dd/yyyy and placeholders', async ({
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
 
-  // Escape navigates cleanly back to Main Menu.
+  // Escape navigates cleanly back to Main Menu and focuses primary action.
   await page.keyboard.press('Escape');
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toBeFocused();
 });
 
 test('supports full New Game, reload persistence, Continue, and Reload flow', async ({
@@ -256,6 +258,7 @@ test('supports full New Game, reload persistence, Continue, and Reload flow', as
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeFocused();
 
   await page.reload();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();

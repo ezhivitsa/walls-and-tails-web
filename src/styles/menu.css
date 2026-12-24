@@ -108,6 +108,7 @@
 @media (orientation: landscape) and (height <= 500px) {
   .menu__panel {
     flex-direction: row;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 2rem;
     max-width: 34rem;
@@ -116,6 +117,7 @@
 
   .menu__brand {
     flex: 1;
+    margin-block: auto;
   }
 
   .menu__emblem {
@@ -125,6 +127,7 @@
 
   .menu__actions {
     flex: 1;
+    margin-block: auto;
     gap: 0.65rem;
   }
 

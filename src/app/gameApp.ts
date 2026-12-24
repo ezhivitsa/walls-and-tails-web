@@ -23,7 +23,7 @@ import type { GameApp, GameAppOptions } from './types';
 
 let fallbackRunCounter = 0;
 
-/** Generates a unique active-run token to guard against multi-tab conflicts. */
+/** Generates a unique per-write CAS token to guard against tab conflicts. */
 function createRunId(): string {
   if (
     typeof crypto !== 'undefined' &&
@@ -32,7 +32,8 @@ function createRunId(): string {
     return crypto.randomUUID();
   }
   fallbackRunCounter += 1;
-  return `run-${Date.now()}-${fallbackRunCounter}`;
+  const entropy = Math.random().toString(36).slice(2, 10);
+  return `run-${Date.now()}-${fallbackRunCounter}-${entropy}`;
 }
 
 /** Projects a domain `GameState` into a `BoardRenderState` for Canvas2D. */
@@ -202,6 +203,13 @@ class WallsAndTailsApp implements GameApp {
     this.persistChain = this.persistChain.then(run, run);
   }
 
+  /** Invokes the optional error sink when the app is still live. */
+  private notifyError(error: unknown): void {
+    if (!this.destroyed) {
+      this.onError?.(error);
+    }
+  }
+
   /** Handles persistence write failures, returning stale tabs to Main Menu. */
   private handlePersistError(error: unknown): void {
     if (this.destroyed) {
@@ -211,32 +219,34 @@ class WallsAndTailsApp implements GameApp {
       void Promise.resolve().then(() => this.openMainMenu());
       return;
     }
-    this.onError?.(error);
+    this.notifyError(error);
   }
 
   /** Guards transitions against re-entry, marks UI busy, and catches errors. */
-  private async runTransition(work: () => Promise<void>): Promise<void> {
+  private async runTransition(
+    work: () => Promise<(() => void) | void>,
+  ): Promise<void> {
     if (this.destroyed || this.transitionPending) {
       return;
     }
     this.transitionPending = true;
     this.ui.setBusy(true);
+    let afterBusy: (() => void) | void;
     try {
       if (this.initPromise !== null) {
         await this.initPromise;
       }
       await this.persistChain;
       if (!this.destroyed) {
-        await work();
+        afterBusy = await work();
       }
     } catch (error) {
-      if (!this.destroyed) {
-        this.onError?.(error);
-      }
+      this.notifyError(error);
     } finally {
       this.transitionPending = false;
       if (!this.destroyed) {
         this.ui.setBusy(false);
+        afterBusy?.();
       }
     }
   }
@@ -254,6 +264,7 @@ class WallsAndTailsApp implements GameApp {
   /** Keeps trapped board visible behind the modal Game Over `<dialog>`. */
   private presentGameOver(state: GameState): void {
     this.activeState = state;
+    this.activeRunId = null;
     this.input.reset();
     this.ui.hud.setScore(state.score);
     this.ui.gameOver.setFinalScore(state.score);
@@ -288,7 +299,7 @@ class WallsAndTailsApp implements GameApp {
       }
       if (savedRun === null || !canContinueSavedGame(savedRun.state)) {
         this.ui.menu.setCanContinue(false);
-        return;
+        return () => this.ui.menu.focusPrimary();
       }
       this.presentPlayingState(savedRun.state, savedRun.runId);
     });
@@ -306,7 +317,7 @@ class WallsAndTailsApp implements GameApp {
       this.ui.leaderboard.setEntries(entries);
       this.input.reset();
       this.setScreen(InputScreen.LEADERBOARD);
-      this.ui.leaderboard.focusBack();
+      return () => this.ui.leaderboard.focusBack();
     });
   }
 
@@ -322,7 +333,7 @@ class WallsAndTailsApp implements GameApp {
       this.ui.menu.setCanContinue(canContinueSavedGame(saved));
       this.input.reset();
       this.setScreen(InputScreen.MAIN_MENU);
-      this.ui.menu.focusPrimary();
+      return () => this.ui.menu.focusPrimary();
     });
   }
 
@@ -352,14 +363,16 @@ class WallsAndTailsApp implements GameApp {
       );
       return;
     }
+    const nextRunId = createRunId();
     this.activeState = nextState;
+    this.activeRunId = nextRunId;
     this.ui.hud.setScore(nextState.score);
     this.board.render(toBoardRenderState(nextState));
     this.enqueuePersist(() =>
       this.storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
         state: nextState,
-        runId: expectedRunId ?? undefined,
+        runId: nextRunId,
         expectedRunId,
       }),
     );

@@ -46,7 +46,7 @@ export interface GameStateRecord {
 /** Validated active `GameState` paired with its persisted run identity. */
 export interface SavedGameRun {
   readonly state: GameState;
-  /** Unique run token (`null` for legacy v1 records saved without a runId). */
+  /** Per-write CAS run token (`null` for legacy v1 records without runId). */
   readonly runId: string | null;
 }
 

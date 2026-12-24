@@ -4,7 +4,7 @@
  * Mounted ONLY when `VITE_ENABLE_TEST_HOOK === 'true'` and verified completely
  * tree-shaken from production bundles by `scripts/verify-prod-bundle.mjs`.
  */
-import { type GameState, GameStatus, isGameOver } from '../game';
+import { type GameState, GameStatus, isGameOver, type TailStep } from '../game';
 import {
   createGameStateRepository,
   createLeaderboardRepository,
@@ -65,13 +65,22 @@ function hasValidPlayableScalars(value: Record<string, unknown>): boolean {
   );
 }
 
+/** Reports whether every trail step has a non-negative integer number. */
+function hasValidPlayableSteps(steps: readonly TailStep[]): boolean {
+  return (
+    steps.length > 0 &&
+    steps.every((step) => Number.isInteger(step.number) && step.number >= 0)
+  );
+}
+
 /** Reports whether `value` is a valid non-terminal playable `GameState`. */
 function isPlayableGameState(value: unknown): value is GameState {
   if (
     !isRecord(value) ||
     !isBoardRenderState(value) ||
     value.target === null ||
-    !hasValidPlayableScalars(value)
+    !hasValidPlayableScalars(value) ||
+    !hasValidPlayableSteps(value.steps)
   ) {
     return false;
   }

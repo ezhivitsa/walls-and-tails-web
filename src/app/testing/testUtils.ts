@@ -113,7 +113,9 @@ function createMockPrimaryViews(
         state.canContinue = canContinue;
       },
       focusPrimary: () => {
-        state.menuFocusCount += 1;
+        if (!state.busy) {
+          state.menuFocusCount += 1;
+        }
       },
       destroy: () => undefined,
     },
@@ -142,7 +144,9 @@ function createMockSecondaryViews(
         state.leaderboardEntries = entries;
       },
       focusBack: () => {
-        state.leaderboardFocusCount += 1;
+        if (!state.busy) {
+          state.leaderboardFocusCount += 1;
+        }
       },
       destroy: () => undefined,
     },

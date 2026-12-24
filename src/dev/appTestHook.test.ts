@@ -132,6 +132,36 @@ describe('appTestHook', () => {
         },
       }),
     );
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, {
+        detail: {
+          action: AppTestAction.SEED_SAVED_GAME,
+          state: { ...SAMPLE_STATE, steps: [] },
+        },
+      }),
+    );
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, {
+        detail: {
+          action: AppTestAction.SEED_SAVED_GAME,
+          state: {
+            ...SAMPLE_STATE,
+            steps: [{ cell: { row: 1, col: 1 }, number: -1 }],
+          },
+        },
+      }),
+    );
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, {
+        detail: {
+          action: AppTestAction.SEED_SAVED_GAME,
+          state: {
+            ...SAMPLE_STATE,
+            steps: [{ cell: { row: 1, col: 1 }, number: 1.5 }],
+          },
+        },
+      }),
+    );
 
     const results = await donePromise;
     expect(results[0]).toEqual({ ok: true });

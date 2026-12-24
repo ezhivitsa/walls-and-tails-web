@@ -293,6 +293,62 @@ describe('createGameApp', () => {
     tabB.app.destroy();
   });
 
+  it('prevents two tabs continuing the same run from overwriting or ending it stale', async () => {
+    const sharedDb = new MemoryDatabase();
+    // Legacy save with no runId: first writer rotates to a fresh CAS token.
+    const tabA = await seedAndContinue(sharedDb, APP_ONE_MOVE_FROM_CAPTURE);
+    const tabB = mountTestApp(sharedDb);
+    await tabB.app.init();
+    tabB.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    const tabAState = tabA.app.getActiveState();
+    expect(tabAState?.score).toBe(5);
+
+    tabB.getInput().triggerMove(Direction.LEFT);
+    await flushAsyncWork();
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toEqual(tabAState);
+    expect(tabB.app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(tabB.getUi().state.menuFocusCount).toBe(1);
+    tabA.app.destroy();
+    tabB.app.destroy();
+
+    // Same run with explicit runId: stale Game Over must not delete Tab A.
+    const conflictDb = new MemoryDatabase();
+    const runner = await seedAndContinue(
+      conflictDb,
+      APP_ONE_MOVE_FROM_GAME_OVER,
+      'run-same-go',
+    );
+    const stale = mountTestApp(conflictDb);
+    await stale.app.init();
+    stale.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    runner.getInput().triggerMove(Direction.UP);
+    await flushAsyncWork();
+    const runnerState = runner.app.getActiveState();
+    expect(runnerState).not.toBeNull();
+
+    stale.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    expect(
+      await runner.storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toEqual(runnerState);
+    expect(
+      await runner.storage.queryBus.execute({
+        type: QueryType.GET_LEADERBOARD,
+      }),
+    ).toEqual([]);
+    expect(stale.app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    runner.app.destroy();
+    stale.app.destroy();
+  });
+
   it('clears activeState outside runs, routes Escape/Leaderboard, and guards init after destroy', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
       Date.parse(APP_SAMPLE_TIMESTAMP),
@@ -369,11 +425,12 @@ describe('createGameApp', () => {
     expect(getUi().state.canContinue).toBe(false);
     expect(errors).toHaveLength(1);
 
-    // Continue when storage has no saved run cleanly disables Continue.
+    // Continue when storage has no saved run disables Continue & refocuses.
     getUi().callbacks.onContinueGame();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(false);
+    expect(getUi().state.menuFocusCount).toBe(1);
     expect(getUi().state.busyHistory).toEqual([true, false]);
     expect(getUi().state.busy).toBe(false);
 
