@@ -10,7 +10,10 @@ import { clamp } from './sketch/noise';
 
 /** Upper bound on canvas backing-store pixel ratio to cap GPU/fill cost. */
 export const MAX_DEVICE_PIXEL_RATIO = 3;
-/** Maximum logical CSS pixel size of the square board on large screens. */
+/**
+ * Maximum logical CSS pixel size of the square board on large screens.
+ * Keep in sync with `--board-max-width` in `src/styles/main.css`.
+ */
 export const MAX_FIELD_SIZE_PX = 600;
 
 export interface ViewportLayout {

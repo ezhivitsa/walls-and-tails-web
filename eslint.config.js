@@ -206,7 +206,7 @@ const APP_FORBIDDEN_SLICES_PATTERN = {
 };
 
 const DEV_DEEP_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/)dev/',
+  regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev/',
   message: 'Import from the src/dev barrel instead of deep internals.',
 };
 

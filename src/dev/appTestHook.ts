@@ -46,22 +46,31 @@ export interface AppTestDoneDetail {
   readonly error?: string;
 }
 
+interface RawSeedSavedGameEnvelope {
+  readonly action: AppTestAction.SEED_SAVED_GAME;
+  readonly state?: unknown;
+}
+
+interface RawSeedLeaderboardEnvelope {
+  readonly action: AppTestAction.SEED_LEADERBOARD;
+  readonly entries?: unknown;
+}
+
+type RawAppTestEnvelope = RawSeedSavedGameEnvelope | RawSeedLeaderboardEnvelope;
+
 /**
- * Reports whether `value` matches the structural envelope of an
- * `AppTestDetail` payload; domain validation runs in `src/storage`
- * repositories so invalid states and entries report `{ ok: false, error }`.
+ * Reports whether `value` carries a recognized `AppTestAction` envelope.
+ * Payload and container validation runs inside `src/storage` so any invalid
+ * `state` or `entries` reports `{ ok: false, error }` instead of hanging.
  */
-function isAppTestDetail(value: unknown): value is AppTestDetail {
+function isAppTestEnvelope(value: unknown): value is RawAppTestEnvelope {
   if (!isRecord(value)) {
     return false;
   }
-  if (value.action === AppTestAction.SEED_SAVED_GAME) {
-    return isRecord(value.state);
-  }
-  if (value.action === AppTestAction.SEED_LEADERBOARD) {
-    return Array.isArray(value.entries);
-  }
-  return false;
+  return (
+    value.action === AppTestAction.SEED_SAVED_GAME ||
+    value.action === AppTestAction.SEED_LEADERBOARD
+  );
 }
 
 /** Formats an unknown failure into a concise message for Playwright waits. */
@@ -87,12 +96,16 @@ export function attachAppTestHook(
   const leaderboardRepo = createLeaderboardRepository(db);
   let queue: Promise<void> = Promise.resolve();
 
-  const execute = async (detail: AppTestDetail): Promise<void> => {
+  const execute = async (envelope: RawAppTestEnvelope): Promise<void> => {
     try {
-      if (detail.action === AppTestAction.SEED_SAVED_GAME) {
-        await gameStateRepo.save(detail.state);
+      if (envelope.action === AppTestAction.SEED_SAVED_GAME) {
+        // Single trust boundary: toGameStateRecord validates unknown input.
+        await gameStateRepo.save(envelope.state as GameState);
       } else {
-        await leaderboardRepo.replaceAll(detail.entries);
+        // Single trust boundary: toLeaderboardRecords validates unknown input.
+        await leaderboardRepo.replaceAll(
+          envelope.entries as readonly LeaderboardEntry[],
+        );
       }
       dispatchDone(target, { ok: true });
     } catch (error) {
@@ -101,11 +114,11 @@ export function attachAppTestHook(
   };
 
   const handleEvent = (event: Event): void => {
-    if (!(event instanceof CustomEvent) || !isAppTestDetail(event.detail)) {
+    if (!(event instanceof CustomEvent) || !isAppTestEnvelope(event.detail)) {
       return;
     }
-    const detail = event.detail;
-    queue = queue.then(() => execute(detail));
+    const envelope = event.detail;
+    queue = queue.then(() => execute(envelope));
   };
 
   target.addEventListener(APP_TEST_EVENT, handleEvent);

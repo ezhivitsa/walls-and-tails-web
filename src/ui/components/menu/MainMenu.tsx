@@ -7,7 +7,6 @@ import { useDispatch, useSelector } from 'react-redux';
 
 import {
   MAIN_MENU_ELEMENT_ID,
-  MAIN_MENU_HEADING_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
@@ -123,9 +122,7 @@ function MenuBrand() {
   return (
     <div className={styles.menu__brand}>
       <MenuEmblem />
-      <h1 id={MAIN_MENU_HEADING_ID} className={styles.menu__title}>
-        Walls and Tails
-      </h1>
+      <h1 className={styles.menu__title}>Walls and Tails</h1>
       <p className={styles.menu__subtitle}>6&times;6 Torus Puzzle</p>
     </div>
   );
@@ -157,7 +154,7 @@ export function MainMenu() {
     <section
       id={MAIN_MENU_ELEMENT_ID}
       className={menuClass}
-      aria-labelledby={MAIN_MENU_HEADING_ID}
+      aria-label="Main menu"
       hidden={!visible}
       inert={busy}
     >

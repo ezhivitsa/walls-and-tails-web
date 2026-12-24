@@ -10,7 +10,6 @@ export const HUD_RELOAD_BUTTON_ID = 'hud-reload';
 export const HUD_MENU_BUTTON_ID = 'hud-menu';
 
 export const MAIN_MENU_ELEMENT_ID = 'main-menu';
-export const MAIN_MENU_HEADING_ID = 'main-menu-heading';
 export const MENU_NEW_GAME_BUTTON_ID = 'menu-new-game';
 export const MENU_CONTINUE_BUTTON_ID = 'menu-continue';
 export const MENU_LEADERBOARD_BUTTON_ID = 'menu-leaderboard';

@@ -8,6 +8,7 @@ import { type GameState, GameStatus, TargetType, WallSide } from 'src/game';
 import {
   createGameStateRepository,
   createLeaderboardRepository,
+  type LeaderboardEntry,
   MemoryDatabase,
 } from 'src/storage';
 
@@ -29,6 +30,11 @@ const SAMPLE_STATE: GameState = {
   activeWalls: [{ row: 0, col: 0, side: WallSide.TOP }],
 };
 
+const SAMPLE_LEADERBOARD_ENTRY: LeaderboardEntry = {
+  score: 33,
+  endedAt: '2026-12-24T10:00:00.000Z',
+};
+
 const TRAPPED_PLAYING_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 6,
@@ -47,81 +53,165 @@ const TRAPPED_PLAYING_STATE: GameState = {
   ],
 };
 
-/** Waits for `count` `app:test:done` events and returns their details. */
-function collectDoneEvents(
-  target: EventTarget,
-  count: number,
-): Promise<AppTestDoneDetail[]> {
-  const details: AppTestDoneDetail[] = [];
-  return new Promise((resolve) => {
-    const handler = (event: Event): void => {
-      if (event instanceof CustomEvent) {
-        details.push(event.detail as AppTestDoneDetail);
-      }
-      if (details.length === count) {
-        target.removeEventListener(APP_TEST_DONE_EVENT, handler);
-        resolve(details);
-      }
-    };
-    target.addEventListener(APP_TEST_DONE_EVENT, handler);
-  });
+interface InvalidSeedCase {
+  readonly label: string;
+  readonly detail: unknown;
+  readonly expectedError: RegExp;
+}
+
+const INVALID_SEED_CASES: readonly InvalidSeedCase[] = [
+  {
+    label: 'SEED_SAVED_GAME with missing state',
+    detail: { action: AppTestAction.SEED_SAVED_GAME },
+    expectedError: /GameState object/,
+  },
+  {
+    label: 'SEED_SAVED_GAME with null state',
+    detail: { action: AppTestAction.SEED_SAVED_GAME, state: null },
+    expectedError: /GameState object/,
+  },
+  {
+    label: 'SEED_SAVED_GAME with array state',
+    detail: { action: AppTestAction.SEED_SAVED_GAME, state: [] },
+    expectedError: /GameState object/,
+  },
+  {
+    label: 'SEED_SAVED_GAME with trapped board',
+    detail: {
+      action: AppTestAction.SEED_SAVED_GAME,
+      state: TRAPPED_PLAYING_STATE,
+    },
+    expectedError: /invalid or terminal GameState/,
+  },
+  {
+    label: 'SEED_SAVED_GAME with empty steps',
+    detail: {
+      action: AppTestAction.SEED_SAVED_GAME,
+      state: { ...SAMPLE_STATE, steps: [] },
+    },
+    expectedError: /invalid or terminal GameState/,
+  },
+  {
+    label: 'SEED_SAVED_GAME with negative step number',
+    detail: {
+      action: AppTestAction.SEED_SAVED_GAME,
+      state: {
+        ...SAMPLE_STATE,
+        steps: [{ cell: { row: 1, col: 1 }, number: -1 }],
+      },
+    },
+    expectedError: /invalid or terminal GameState/,
+  },
+  {
+    label: 'SEED_SAVED_GAME with fractional step number',
+    detail: {
+      action: AppTestAction.SEED_SAVED_GAME,
+      state: {
+        ...SAMPLE_STATE,
+        steps: [{ cell: { row: 1, col: 1 }, number: 1.5 }],
+      },
+    },
+    expectedError: /invalid or terminal GameState/,
+  },
+  {
+    label: 'SEED_SAVED_GAME with negative score',
+    detail: {
+      action: AppTestAction.SEED_SAVED_GAME,
+      state: { ...SAMPLE_STATE, score: -5 },
+    },
+    expectedError: /invalid or terminal GameState/,
+  },
+  {
+    label: 'SEED_SAVED_GAME with missing fields',
+    detail: {
+      action: AppTestAction.SEED_SAVED_GAME,
+      state: { status: GameStatus.PLAYING },
+    },
+    expectedError: /invalid or terminal GameState/,
+  },
+  {
+    label: 'SEED_LEADERBOARD with missing entries',
+    detail: { action: AppTestAction.SEED_LEADERBOARD },
+    expectedError: /array of leaderboard entries/,
+  },
+  {
+    label: 'SEED_LEADERBOARD with non-array entries',
+    detail: {
+      action: AppTestAction.SEED_LEADERBOARD,
+      entries: 'not-an-array',
+    },
+    expectedError: /array of leaderboard entries/,
+  },
+  {
+    label: 'SEED_LEADERBOARD with zero score',
+    detail: {
+      action: AppTestAction.SEED_LEADERBOARD,
+      entries: [{ score: 0, endedAt: SAMPLE_LEADERBOARD_ENTRY.endedAt }],
+    },
+    expectedError: /invalid leaderboard entry/,
+  },
+  {
+    label: 'SEED_LEADERBOARD with invalid timestamp',
+    detail: {
+      action: AppTestAction.SEED_LEADERBOARD,
+      entries: [{ score: 10, endedAt: 'not-a-timestamp' }],
+    },
+    expectedError: /invalid leaderboard entry/,
+  },
+  {
+    label: 'SEED_LEADERBOARD with null row',
+    detail: {
+      action: AppTestAction.SEED_LEADERBOARD,
+      entries: [null],
+    },
+    expectedError: /invalid leaderboard entry/,
+  },
+];
+
+interface DoneRecorder {
+  readonly results: AppTestDoneDetail[];
+  waitForCount(count: number): Promise<void>;
+  stop(): void;
+}
+
+/** Records all `app:test:done` events until stopped so extra events show up. */
+function recordDoneEvents(target: EventTarget): DoneRecorder {
+  const results: AppTestDoneDetail[] = [];
+  let pending: { readonly count: number; readonly resolve: () => void } | null =
+    null;
+
+  const handler = (event: Event): void => {
+    if (event instanceof CustomEvent) {
+      results.push(event.detail as AppTestDoneDetail);
+    }
+    if (pending !== null && results.length >= pending.count) {
+      const done = pending.resolve;
+      pending = null;
+      done();
+    }
+  };
+  target.addEventListener(APP_TEST_DONE_EVENT, handler);
+
+  return {
+    results,
+    waitForCount: (count) =>
+      results.length >= count
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            pending = { count, resolve };
+          }),
+    stop: () => {
+      target.removeEventListener(APP_TEST_DONE_EVENT, handler);
+    },
+  };
 }
 
 describe('appTestHook', () => {
-  it('seeds validated saved games and leaderboards, reports invalid domain payloads, and ignores bad envelopes', async () => {
+  it('seeds validated saved games and leaderboards and stops after detach', async () => {
     const target = new EventTarget();
     const db = new MemoryDatabase();
     const detach = attachAppTestHook(target, db);
-
-    const invalidDomainPayloads: readonly unknown[] = [
-      {
-        action: AppTestAction.SEED_LEADERBOARD,
-        entries: [{ score: 0, endedAt: '2026-12-24T10:00:00.000Z' }],
-      },
-      {
-        action: AppTestAction.SEED_LEADERBOARD,
-        entries: [{ score: 10, endedAt: 'not-a-timestamp' }],
-      },
-      {
-        action: AppTestAction.SEED_LEADERBOARD,
-        entries: [null],
-      },
-      {
-        action: AppTestAction.SEED_SAVED_GAME,
-        state: TRAPPED_PLAYING_STATE,
-      },
-      {
-        action: AppTestAction.SEED_SAVED_GAME,
-        state: { ...SAMPLE_STATE, steps: [] },
-      },
-      {
-        action: AppTestAction.SEED_SAVED_GAME,
-        state: {
-          ...SAMPLE_STATE,
-          steps: [{ cell: { row: 1, col: 1 }, number: -1 }],
-        },
-      },
-      {
-        action: AppTestAction.SEED_SAVED_GAME,
-        state: {
-          ...SAMPLE_STATE,
-          steps: [{ cell: { row: 1, col: 1 }, number: 1.5 }],
-        },
-      },
-      {
-        action: AppTestAction.SEED_SAVED_GAME,
-        state: { ...SAMPLE_STATE, score: -5 },
-      },
-      {
-        action: AppTestAction.SEED_SAVED_GAME,
-        state: { status: GameStatus.PLAYING },
-      },
-    ];
-
-    const donePromise = collectDoneEvents(
-      target,
-      /* count= */ 2 + invalidDomainPayloads.length,
-    );
+    const recorder = recordDoneEvents(target);
 
     target.dispatchEvent(
       new CustomEvent(APP_TEST_EVENT, {
@@ -132,56 +222,82 @@ describe('appTestHook', () => {
       new CustomEvent(APP_TEST_EVENT, {
         detail: {
           action: AppTestAction.SEED_LEADERBOARD,
-          entries: [{ score: 33, endedAt: '2026-12-24T10:00:00.000Z' }],
+          entries: [SAMPLE_LEADERBOARD_ENTRY],
         },
       }),
     );
 
-    // Non-envelope noise is silently ignored.
-    const ignoredEnvelopes: readonly unknown[] = [
-      null,
-      { action: 'unknown' },
-      { action: AppTestAction.SEED_SAVED_GAME },
-      { action: AppTestAction.SEED_SAVED_GAME, state: null },
-      { action: AppTestAction.SEED_SAVED_GAME, state: [] },
-      { action: AppTestAction.SEED_LEADERBOARD },
-      { action: AppTestAction.SEED_LEADERBOARD, entries: 'not-an-array' },
-    ];
-    for (const detail of ignoredEnvelopes) {
-      target.dispatchEvent(new CustomEvent(APP_TEST_EVENT, { detail }));
-    }
-
-    // Valid envelopes with invalid domain data report ok: false without writes.
-    for (const detail of invalidDomainPayloads) {
-      target.dispatchEvent(new CustomEvent(APP_TEST_EVENT, { detail }));
-    }
-
-    const results = await donePromise;
-    expect(results[0]).toEqual({ ok: true });
-    expect(results[1]).toEqual({ ok: true });
-    for (const failure of results.slice(2)) {
-      expect(failure.ok).toBe(false);
-      expect(typeof failure.error).toBe('string');
-    }
+    await recorder.waitForCount(/* count= */ 2);
+    expect(recorder.results).toEqual([{ ok: true }, { ok: true }]);
 
     const gameStateRepo = createGameStateRepository(db);
     const leaderboardRepo = createLeaderboardRepository(db);
     expect(await gameStateRepo.findActive()).toEqual(SAMPLE_STATE);
-    expect(await leaderboardRepo.findTop()).toEqual([
-      { score: 33, endedAt: '2026-12-24T10:00:00.000Z' },
-    ]);
+    expect(await leaderboardRepo.findTop()).toEqual([SAMPLE_LEADERBOARD_ENTRY]);
 
     detach();
-    let extraDone = 0;
-    target.addEventListener(APP_TEST_DONE_EVENT, () => {
-      extraDone += 1;
-    });
     target.dispatchEvent(
       new CustomEvent(APP_TEST_EVENT, {
         detail: { action: AppTestAction.SEED_SAVED_GAME, state: SAMPLE_STATE },
       }),
     );
     await Promise.resolve();
-    expect(extraDone).toBe(0);
+    expect(recorder.results).toHaveLength(2);
+    recorder.stop();
   });
+
+  it('ignores non-CustomEvents, non-object details, and unknown actions', async () => {
+    const target = new EventTarget();
+    const db = new MemoryDatabase();
+    const detach = attachAppTestHook(target, db);
+    const recorder = recordDoneEvents(target);
+
+    target.dispatchEvent(new Event(APP_TEST_EVENT));
+    target.dispatchEvent(new CustomEvent(APP_TEST_EVENT, { detail: null }));
+    target.dispatchEvent(new CustomEvent(APP_TEST_EVENT, { detail: 'noise' }));
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, { detail: { action: 'unknown' } }),
+    );
+    // Trailing FIFO sentinel proves none of the ignored events emitted a reply.
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, {
+        detail: { action: AppTestAction.SEED_SAVED_GAME, state: SAMPLE_STATE },
+      }),
+    );
+
+    await recorder.waitForCount(/* count= */ 1);
+    await Promise.resolve();
+    expect(recorder.results).toEqual([{ ok: true }]);
+    detach();
+    recorder.stop();
+  });
+
+  for (const { label, detail, expectedError } of INVALID_SEED_CASES) {
+    it(`reports ok: false without mutating storage for ${label}`, async () => {
+      const target = new EventTarget();
+      const db = new MemoryDatabase();
+      const gameStateRepo = createGameStateRepository(db);
+      const leaderboardRepo = createLeaderboardRepository(db);
+      await gameStateRepo.save(SAMPLE_STATE);
+      await leaderboardRepo.replaceAll([SAMPLE_LEADERBOARD_ENTRY]);
+
+      const detach = attachAppTestHook(target, db);
+      const recorder = recordDoneEvents(target);
+
+      target.dispatchEvent(new CustomEvent(APP_TEST_EVENT, { detail }));
+
+      await recorder.waitForCount(/* count= */ 1);
+      await Promise.resolve();
+      expect(recorder.results).toHaveLength(1);
+      expect(recorder.results[0]?.ok).toBe(false);
+      expect(recorder.results[0]?.error).toMatch(expectedError);
+      expect(await gameStateRepo.findActive()).toEqual(SAMPLE_STATE);
+      expect(await leaderboardRepo.findTop()).toEqual([
+        SAMPLE_LEADERBOARD_ENTRY,
+      ]);
+
+      detach();
+      recorder.stop();
+    });
+  }
 });

@@ -66,25 +66,30 @@ describe('SketchButton', () => {
     expect(icon.classList.contains('caller-icon')).toBe(true);
   });
 
-  it('forwards disabled state and suppresses clicks across variants', () => {
-    let clicks = 0;
-    render(
-      <SketchButton
-        variant={SketchButtonVariant.PRIMARY}
-        disabled
-        onClick={() => {
-          clicks += 1;
-        }}
-      >
-        Continue Game
-      </SketchButton>,
-    );
+  for (const variant of Object.values(SketchButtonVariant)) {
+    it(`forwards disabled state and suppresses clicks for ${variant} variant`, () => {
+      let clicks = 0;
+      const label = `Disabled ${variant} action`;
+      render(
+        <SketchButton
+          variant={variant}
+          disabled
+          aria-label={label}
+          onClick={() => {
+            clicks += 1;
+          }}
+        >
+          {variant === SketchButtonVariant.ICON ? null : label}
+        </SketchButton>,
+      );
 
-    const button = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Continue Game',
+      const button = screen.getByRole<HTMLButtonElement>('button', {
+        name: label,
+      });
+      expect(button.disabled).toBe(true);
+      expect(button.hasAttribute('aria-disabled')).toBe(false);
+      fireEvent.click(button);
+      expect(clicks).toBe(0);
     });
-    expect(button.disabled).toBe(true);
-    fireEvent.click(button);
-    expect(clicks).toBe(0);
-  });
+  }
 });

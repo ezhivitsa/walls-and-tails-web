@@ -20,6 +20,8 @@
   --color-grid-ink: #7d88be;
   --color-wall-ink: #c93b3b;
   --color-target-ink: #2d8a56;
+
+  /* Menu emblem fill; kept at 8% vs 9% canvas BOARD_THEME.headTint. */
   --color-head-tint: rgb(47 50 59 / 8%);
   --color-hover-tint: rgb(107 119 176 / 9%);
   --color-primary-tint: rgb(45 138 86 / 10%);

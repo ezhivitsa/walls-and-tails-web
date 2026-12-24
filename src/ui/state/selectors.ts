@@ -37,6 +37,11 @@ export function selectHudScore(state: UiRootState): number {
   return state.ui.hudScore;
 }
 
+/** Selects whether the Game HUD is covered by a modal overlay. */
+export function selectHudCovered(state: UiRootState): boolean {
+  return state.ui.hudInert;
+}
+
 /** Selects whether the Game HUD is inert (either busy or behind Game Over). */
 export function selectHudInert(state: UiRootState): boolean {
   return state.ui.busy || state.ui.hudInert;

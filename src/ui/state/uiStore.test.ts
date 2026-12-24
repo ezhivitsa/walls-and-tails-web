@@ -11,6 +11,7 @@ import {
   selectCanContinue,
   selectGameOverScore,
   selectGameOverVisible,
+  selectHudCovered,
   selectHudInert,
   selectHudScore,
   selectHudVisible,
@@ -72,6 +73,7 @@ describe('Redux Toolkit UI store', () => {
     expect(selectPlayingLayout(state)).toBe(true);
     expect(selectStageCovered(state)).toBe(true);
     expect(selectBusy(state)).toBe(true);
+    expect(selectHudCovered(state)).toBe(false);
     expect(selectHudInert(state)).toBe(true);
     expect(selectHudVisible(state)).toBe(true);
     expect(selectHudScore(state)).toBe(18);
@@ -86,8 +88,10 @@ describe('Redux Toolkit UI store', () => {
     expect(selectLeaderboardFocusToken(state)).toBe(1);
 
     ui.setBusy(false);
+    expect(selectHudCovered(store.getState())).toBe(false);
     expect(selectHudInert(store.getState())).toBe(false);
     ui.setBackgroundIsolation({ stageCovered: false, hudInert: true });
+    expect(selectHudCovered(store.getState())).toBe(true);
     expect(selectHudInert(store.getState())).toBe(true);
 
     ui.destroy();

@@ -166,5 +166,8 @@ describe('validateLeaderboardRecords and toLeaderboardRecords', () => {
     expect(() =>
       toLeaderboardRecords([{ score: 5, endedAt: 'not-a-timestamp' }]),
     ).toThrow(RangeError);
+    for (const nonArray of [null, undefined, {}, '', 'abc', new Set()]) {
+      expect(() => toLeaderboardRecords(nonArray as never)).toThrow(RangeError);
+    }
   });
 });

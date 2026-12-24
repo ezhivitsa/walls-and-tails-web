@@ -270,39 +270,6 @@ export function validateGameStateRecord(raw: unknown): GameState | null {
   return validateGameStateRun(raw)?.state ?? null;
 }
 
-/** Clones normalized board arrays and counters into a `GameStateRecord`. */
-function buildNormalizedRecord(
-  state: GameState,
-  runId?: string,
-): GameStateRecord {
-  return {
-    version: GAME_STATE_RECORD_VERSION,
-    ...(runId !== undefined ? { runId } : {}),
-    score: normalizeZero(state.score),
-    round: state.round,
-    startSteps: state.startSteps,
-    steps: state.steps.map((step) => ({
-      cell: {
-        row: normalizeZero(step.cell.row),
-        col: normalizeZero(step.cell.col),
-      },
-      number: normalizeZero(step.number),
-    })),
-    target: {
-      cell: {
-        row: normalizeZero(state.target.cell.row),
-        col: normalizeZero(state.target.cell.col),
-      },
-      type: state.target.type,
-    },
-    activeWalls: state.activeWalls.map((wall) => ({
-      row: normalizeZero(wall.row),
-      col: normalizeZero(wall.col),
-      side: wall.side,
-    })),
-  };
-}
-
 /**
  * Converts a valid PLAYING `GameState` into a clean structured `GameStateRecord`
  * ready for IndexedDB storage. Throws `RangeError` if status is not PLAYING or
@@ -313,7 +280,10 @@ export function toGameStateRecord(
   runId?: string,
 ): GameStateRecord {
   const rawState: unknown = state;
-  if (!isRecord(rawState) || rawState.status !== GameStatus.PLAYING) {
+  if (!isRecord(rawState)) {
+    throw new RangeError('Expected a GameState object');
+  }
+  if (rawState.status !== GameStatus.PLAYING) {
     throw new RangeError('Cannot persist a non-PLAYING GameState');
   }
   if (parseRunId(runId) === false) {
@@ -321,7 +291,6 @@ export function toGameStateRecord(
   }
   const validated = validateGameStateRecord({
     version: GAME_STATE_RECORD_VERSION,
-    ...(runId !== undefined ? { runId } : {}),
     score: rawState.score,
     round: rawState.round,
     startSteps: rawState.startSteps,
@@ -332,5 +301,14 @@ export function toGameStateRecord(
   if (validated === null) {
     throw new RangeError('Cannot persist invalid or terminal GameState');
   }
-  return buildNormalizedRecord(validated, runId);
+  return {
+    version: GAME_STATE_RECORD_VERSION,
+    ...(runId !== undefined ? { runId } : {}),
+    score: validated.score,
+    round: validated.round,
+    startSteps: validated.startSteps,
+    steps: validated.steps,
+    target: validated.target,
+    activeWalls: validated.activeWalls,
+  };
 }

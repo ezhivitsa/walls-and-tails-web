@@ -39,7 +39,7 @@ describe('GameHud', () => {
       ui.setBusy(true);
     });
     expect(header.inert).toBe(true);
-    expect(header.getAttribute('aria-hidden')).toBe('true');
+    expect(header.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
       ui.setBusy(false);
@@ -56,6 +56,7 @@ describe('GameHud', () => {
     });
 
     const scoreEl = getRequiredElement(container, HUD_SCORE_ELEMENT_ID);
+    expect(scoreEl.previousElementSibling?.textContent).toBe('Score:');
     expect(scoreEl.textContent).toBe('4');
     expect(scoreEl.parentElement?.getAttribute('aria-live')).toBe('polite');
     expect(scoreEl.parentElement?.getAttribute('aria-atomic')).toBe('true');
