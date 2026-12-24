@@ -10,8 +10,9 @@ import type { GameUi, GameUiCallbacks } from '../ui';
 
 /** Input callback hooks wired into `InputController` by `GameApp`. */
 export interface AppInputCallbacks {
+  readonly getScreen: () => InputScreen;
   readonly onMove: (direction: Direction) => void;
-  readonly onBack: () => void;
+  readonly onBackToMenu: () => void;
 }
 
 /** Dependencies injected into `createGameApp`. */

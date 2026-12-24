@@ -39,8 +39,9 @@ function mountFullApp(stage: HTMLElement, board: BoardCanvas): void {
       createInputController({
         stage,
         windowTarget: window,
+        getScreen: callbacks.getScreen,
         onMove: callbacks.onMove,
-        onBack: callbacks.onBack,
+        onBackToMenu: callbacks.onBackToMenu,
       }),
   });
 

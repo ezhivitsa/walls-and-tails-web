@@ -152,22 +152,21 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
 export function createMockInput(
   callbacks: AppInputCallbacks,
 ): MockInputHarness {
-  let screen = InputScreen.MAIN_MENU;
   let attached = false;
   let resetCount = 0;
 
   return {
-    getScreen: () => screen,
+    getScreen: callbacks.getScreen,
     getResetCount: () => resetCount,
     isAttached: () => attached,
     triggerMove: (direction) => {
-      if (attached && screen === InputScreen.PLAYING) {
+      if (attached && callbacks.getScreen() === InputScreen.PLAYING) {
         callbacks.onMove(direction);
       }
     },
     triggerBack: () => {
-      if (attached && screen !== InputScreen.MAIN_MENU) {
-        callbacks.onBack();
+      if (attached && callbacks.getScreen() !== InputScreen.MAIN_MENU) {
+        callbacks.onBackToMenu();
       }
     },
     controller: {
@@ -180,17 +179,13 @@ export function createMockInput(
       reset: () => {
         resetCount += 1;
       },
-      setScreen: (next) => {
-        screen = next;
-      },
-      getScreen: () => screen,
     },
   };
 }
 
 /** Flushes queued microtasks so async button handlers settle cleanly. */
 export async function flushAsyncWork(): Promise<void> {
-  for (let index = 0; index < 8; index += 1) {
-    await Promise.resolve();
-  }
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
 }

@@ -47,7 +47,10 @@ const E2E_MIDGAME_STATE: GameState = {
     { cell: { row: 2, col: 2 }, number: 2 },
     { cell: { row: 1, col: 2 }, number: 1 },
   ],
-  target: { cell: { row: 1, col: 4 }, type: TargetType.ADD_TAIL_REMOVE_TWO },
+  target: {
+    cell: { row: 1, col: 4 },
+    type: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+  },
   activeWalls: [
     { row: 0, col: 1, side: WallSide.TOP },
     { row: 1, col: 2, side: WallSide.TOP },

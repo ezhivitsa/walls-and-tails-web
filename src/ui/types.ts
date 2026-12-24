@@ -6,7 +6,7 @@ import type { LeaderboardEntry } from 'src/storage';
 /** Minimal DOM element contract allowing pure Bun tests without a browser. */
 export interface UiElementLike {
   textContent: string | null;
-  hidden: boolean;
+  hidden: boolean | string;
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
   classList: {

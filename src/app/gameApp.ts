@@ -61,10 +61,11 @@ class WallsAndTailsApp implements GameApp {
     this.storage = options.storage;
     this.ui = options.createUi(this.createUiCallbacks());
     this.input = options.createInput({
+      getScreen: () => this.screen,
       onMove: (direction) => {
         this.handleMove(direction);
       },
-      onBack: () => {
+      onBackToMenu: () => {
         void this.openMainMenu();
       },
     });
@@ -166,10 +167,9 @@ class WallsAndTailsApp implements GameApp {
     this.setScreen(InputScreen.MAIN_MENU);
   }
 
-  /** Switches active screen, updates input gating, and toggles UI views. */
+  /** Switches active screen and toggles visibility across UI views. */
   private setScreen(nextScreen: InputScreen): void {
     this.screen = nextScreen;
-    this.input.setScreen(nextScreen);
     applyScreenVisibility(this.ui, nextScreen);
   }
 

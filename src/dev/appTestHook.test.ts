@@ -39,8 +39,13 @@ describe('appTestHook', () => {
     const db = new MemoryDatabase();
     const applied: GameState[] = [];
     let doneCount = 0;
-    target.addEventListener(APP_TEST_DONE_EVENT, () => {
-      doneCount += 1;
+    const bothDone = new Promise<void>((resolve) => {
+      target.addEventListener(APP_TEST_DONE_EVENT, () => {
+        doneCount += 1;
+        if (doneCount === 2) {
+          resolve();
+        }
+      });
     });
 
     const detach = attachAppTestHook(
@@ -72,8 +77,7 @@ describe('appTestHook', () => {
       new CustomEvent(APP_TEST_EVENT, { detail: { action: 'unknown' } }),
     );
 
-    await Promise.resolve();
-    await Promise.resolve();
+    await bothDone;
     expect(applied).toEqual([SAMPLE_STATE]);
     expect(doneCount).toBe(2);
     const repo = createLeaderboardRepository(db);
