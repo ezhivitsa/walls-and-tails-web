@@ -1,3 +1,23 @@
-/** Shared DOM element IDs linking index.html, src/main.ts, and E2E tests. */
+/** Shared DOM element IDs linking index.html, src/main.ts, src/ui/, and E2E. */
+export const GAME_ROOT_ELEMENT_ID = 'game-root';
 export const STAGE_ELEMENT_ID = 'stage';
 export const GAME_CANVAS_ELEMENT_ID = 'game-canvas';
+
+export const HUD_ELEMENT_ID = 'game-hud';
+export const HUD_SCORE_ELEMENT_ID = 'hud-score';
+export const HUD_RELOAD_BUTTON_ID = 'hud-reload';
+export const HUD_MENU_BUTTON_ID = 'hud-menu';
+
+export const MAIN_MENU_ELEMENT_ID = 'main-menu';
+export const MENU_NEW_GAME_BUTTON_ID = 'menu-new-game';
+export const MENU_CONTINUE_BUTTON_ID = 'menu-continue';
+export const MENU_LEADERBOARD_BUTTON_ID = 'menu-leaderboard';
+
+export const GAME_OVER_ELEMENT_ID = 'game-over';
+export const GAME_OVER_SCORE_ELEMENT_ID = 'game-over-score';
+export const GAME_OVER_TRY_AGAIN_BUTTON_ID = 'game-over-try-again';
+export const GAME_OVER_MENU_BUTTON_ID = 'game-over-menu';
+
+export const LEADERBOARD_ELEMENT_ID = 'leaderboard-screen';
+export const LEADERBOARD_LIST_ELEMENT_ID = 'leaderboard-list';
+export const LEADERBOARD_BACK_BUTTON_ID = 'leaderboard-back';

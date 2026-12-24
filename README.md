@@ -100,9 +100,19 @@ visible from either side.
 | `src/storage/db/memory/`        | In-memory last-resort database engine (Map-backed, staged rollback).    |
 | `src/storage/gameState/`        | `GameStateRepository` and torus wall-graph record validator.            |
 | `src/storage/leaderboard/`      | `LeaderboardRepository` and Top-10 stable ranking rules.                |
+| `src/ui/index.ts`               | Public browser UI binder (`createBrowserGameUi`) and UI formatters.     |
+| `src/ui/types.ts`               | Narrow DOM element interfaces, `GameUi`, and view callback contracts.   |
+| `src/ui/formatting/`            | Pure UTC `MM/dd/yyyy`, 10-row placeholder, and `Continue` helpers.      |
+| `src/ui/hud/`                   | Live `SCORE` counter, Reload button, and Menu button HUD view.          |
+| `src/ui/menu/`                  | Main Menu screen (`New Game`, `Continue Game`, `Leaderboard`).          |
+| `src/ui/gameOver/`              | Translucent Game Over overlay (`Try Again`, `Go to Menu`).              |
+| `src/ui/leaderboard/`           | Fixed 10-row Top-10 Leaderboard screen and Back button view.            |
+| `src/app/index.ts`              | Public `createGameApp` orchestrator connecting all game slices.         |
+| `src/styles/`                   | Modular BEM stylesheets (`main`, `hud`, `menu`, `game-over`, etc.).     |
 | `src/dev/boardTestHook.ts`      | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
-| `src/domIds.ts`                 | Shared `#stage` and `#game-canvas` DOM element IDs.                     |
-| `src/main.ts`                   | Minimal browser bootstrap mounting `#stage` and `#game-canvas`.         |
+| `src/dev/appTestHook.ts`        | Quarantined E2E `app:test` bridge (tree-shaken in prod).                |
+| `src/domIds.ts`                 | Shared DOM element IDs for root, HUD, canvas, menu, and screens.        |
+| `src/main.ts`                   | Browser bootstrap mounting `createGameApp` (or bare board E2E mode).    |
 | `e2e/`                          | Playwright visual regression and behavior tests across viewports.       |
 
 ## Development Commands

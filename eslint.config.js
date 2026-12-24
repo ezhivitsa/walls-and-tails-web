@@ -134,6 +134,51 @@ const STORAGE_FORBIDDEN_SLICES_PATTERN = {
   message: 'src/storage may only import src/game and its own internals.',
 };
 
+const UI_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)ui/',
+  message: 'Import from the src/ui barrel instead of deep internals.',
+};
+
+const UI_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)ui(?:/|$)',
+  message: 'Use direct relative imports inside src/ui instead of /ui.',
+};
+
+const UI_SELF_TEST_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)ui' + '(?:/(?!(?:testing/(?:testData|testUtils))$)|$)',
+  message: 'Use relative imports inside src/ui or allowed testing helpers.',
+};
+
+const UI_SUBMODULE_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/ui/)(?:formatting|hud|menu|gameOver|leaderboard)/',
+  message: 'Import UI submodules through their folder barrel.',
+};
+
+const UI_FORBIDDEN_SLICES_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:renderer|input|dev|main|app|styles)(?:\\.[cm]?[jt]s)?(?:/|$)',
+  message: 'src/ui cannot import renderer, input, app, dev, or main.',
+};
+
+const APP_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)app/',
+  message: 'Import from the src/app barrel instead of deep internals.',
+};
+
+const APP_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)app(?:/|$)',
+  message: 'Use direct relative imports inside src/app instead of /app.',
+};
+
+const APP_FORBIDDEN_SLICES_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:dev|main|domIds|styles)(?:\\.[cm]?[jt]s)?(?:/|$)',
+  message: 'src/app cannot import src/dev, src/main, src/domIds, or styles.',
+};
+
 const DEV_PATTERN = {
   regex: '^(?:\\.{1,2}/|src/)dev(?:/|$)',
   message: 'Only src/main.ts and E2E helpers may import src/dev.',
@@ -249,6 +294,48 @@ const STORAGE_TEST_PATTERNS = [
   DB_ENGINE_DEEP_PATTERN,
   HANDLERS_DEEP_PATTERN,
   STORAGE_FORBIDDEN_SLICES_PATTERN,
+];
+
+const UI_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  STORAGE_DEEP_PATTERN,
+  UI_SELF_PATTERN,
+  UI_SUBMODULE_DEEP_PATTERN,
+  UI_FORBIDDEN_SLICES_PATTERN,
+  TESTING_PATTERN,
+];
+
+const UI_TEST_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  STORAGE_DEEP_PATTERN,
+  UI_SELF_TEST_PATTERN,
+  UI_SUBMODULE_DEEP_PATTERN,
+  UI_FORBIDDEN_SLICES_PATTERN,
+];
+
+const APP_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  RENDERER_DEEP_PATTERN,
+  INPUT_DEEP_PATTERN,
+  STORAGE_DEEP_PATTERN,
+  UI_DEEP_PATTERN,
+  APP_SELF_PATTERN,
+  APP_FORBIDDEN_SLICES_PATTERN,
+  TESTING_PATTERN,
+];
+
+const APP_TEST_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  RENDERER_DEEP_PATTERN,
+  INPUT_DEEP_PATTERN,
+  STORAGE_DEEP_PATTERN,
+  UI_DEEP_PATTERN,
+  APP_SELF_PATTERN,
+  APP_FORBIDDEN_SLICES_PATTERN,
 ];
 
 const DOM_RESTRICTED_GLOBALS = ['error', 'window', 'document'];
@@ -889,6 +976,109 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/ui/formatting/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...UI_PROD_PATTERNS,
+            {
+              regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/ui/formatting must stay pure without DOM IDs.',
+            },
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:hud|menu|gameOver|leaderboard|gameUi|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/ui/formatting cannot import UI views.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'UI submodules cannot import the parent src/ui barrel.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: [
+      'src/ui/hud/**/*.ts',
+      'src/ui/menu/**/*.ts',
+      'src/ui/gameOver/**/*.ts',
+      'src/ui/leaderboard/**/*.ts',
+    ],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...UI_PROD_PATTERNS,
+            {
+              regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'UI views receive elements via options, not domIds.',
+            },
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:hud|menu|gameOver|leaderboard|gameUi|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'UI views cannot import sibling views or gameUi.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'UI submodules cannot import the parent src/ui barrel.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/ui/**/*.ts'],
+    ignores: [
+      '**/*.test.ts',
+      'src/ui/formatting/**/*.ts',
+      'src/ui/hud/**/*.ts',
+      'src/ui/menu/**/*.ts',
+      'src/ui/gameOver/**/*.ts',
+      'src/ui/leaderboard/**/*.ts',
+      'src/ui/testing/**/*.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: UI_PROD_PATTERNS }],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/ui/**/*.test.ts', 'src/ui/testing/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: UI_TEST_PATTERNS }],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/app/**/*.ts'],
+    ignores: ['**/*.test.ts', 'src/app/testing/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: APP_PROD_PATTERNS }],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/app/**/*.test.ts', 'src/app/testing/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: APP_TEST_PATTERNS }],
+      'no-restricted-globals': DOM_RESTRICTED_GLOBALS,
+    },
+  },
+  {
     files: ['src/main.ts'],
     rules: {
       'no-restricted-imports': [
@@ -900,6 +1090,8 @@ export default defineConfig([
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
             STORAGE_DEEP_PATTERN,
+            UI_DEEP_PATTERN,
+            APP_DEEP_PATTERN,
             TESTING_PATTERN,
           ],
         },
@@ -913,6 +1105,8 @@ export default defineConfig([
       'src/renderer/**/*.ts',
       'src/input/**/*.ts',
       'src/storage/**/*.ts',
+      'src/ui/**/*.ts',
+      'src/app/**/*.ts',
       'src/main.ts',
       '**/*.test.ts',
       'src/**/testing/**/*.ts',
@@ -927,6 +1121,8 @@ export default defineConfig([
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
             STORAGE_DEEP_PATTERN,
+            UI_DEEP_PATTERN,
+            APP_DEEP_PATTERN,
             DEV_PATTERN,
             TESTING_PATTERN,
           ],
@@ -941,6 +1137,8 @@ export default defineConfig([
       'src/renderer/**/*.ts',
       'src/input/**/*.ts',
       'src/storage/**/*.ts',
+      'src/ui/**/*.ts',
+      'src/app/**/*.ts',
     ],
     rules: {
       'no-restricted-imports': [
@@ -952,6 +1150,8 @@ export default defineConfig([
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
             STORAGE_DEEP_PATTERN,
+            UI_DEEP_PATTERN,
+            APP_DEEP_PATTERN,
             DEV_PATTERN,
             EXTERNAL_TESTING_PATTERN,
           ],
@@ -986,6 +1186,16 @@ export default defineConfig([
               regex: '^(?:\\.\\./src/|src/)storage/',
               message:
                 'Import from the src/storage barrel instead of deep internals.',
+            },
+            {
+              regex: '^(?:\\.\\./src/|src/)ui/',
+              message:
+                'Import from the src/ui barrel instead of deep internals.',
+            },
+            {
+              regex: '^(?:\\.\\./src/|src/)app/',
+              message:
+                'Import from the src/app barrel instead of deep internals.',
             },
             {
               regex: '^(?:\\.\\./src/|src/)main(?:\\.[cm]?[jt]s)?$',

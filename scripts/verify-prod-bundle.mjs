@@ -1,12 +1,13 @@
 /**
  * Verifies that production JS bundles under `dist/` exist and do not contain
- * the quarantined E2E `board:render` test hook marker.
+ * any quarantined E2E test-hook markers (`board:render`, `app:test`,
+ * `e2e=board`).
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DIST_DIR = 'dist';
-const FORBIDDEN_MARKER = 'board:render';
+const FORBIDDEN_MARKERS = ['board:render', 'app:test', 'e2e=board'];
 
 /** Recursively collects emitted JS/MJS bundle paths inside a directory. */
 function collectBundleFiles(dir) {
@@ -29,10 +30,13 @@ if (bundles.length === 0) {
 }
 
 for (const filePath of bundles) {
-  if (readFileSync(filePath, 'utf8').includes(FORBIDDEN_MARKER)) {
-    console.error(
-      `ERROR: ${FORBIDDEN_MARKER} leaked into production bundle ${filePath}`,
-    );
-    process.exit(1);
+  const content = readFileSync(filePath, 'utf8');
+  for (const marker of FORBIDDEN_MARKERS) {
+    if (content.includes(marker)) {
+      console.error(
+        `ERROR: ${marker} leaked into production bundle ${filePath}`,
+      );
+      process.exit(1);
+    }
   }
 }

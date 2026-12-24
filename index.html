@@ -3,12 +3,94 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Hand-drawn 6x6 torus puzzle game where every step leaves a blocking tail and walls reshape the board."
+    />
     <meta name="theme-color" content="#faf9f5" />
     <title>Walls and Tails</title>
   </head>
   <body>
-    <main class="game">
-      <h1 class="game__title">Walls and Tails</h1>
+    <main id="game-root" class="game">
+      <p class="game__title">Walls and Tails</p>
+
+      <header id="game-hud" class="hud hud--hidden" hidden>
+        <div class="hud__score" aria-live="polite">
+          <span class="hud__score-label">SCORE:</span>
+          <span id="hud-score" class="hud__score-value">0</span>
+        </div>
+        <div class="hud__actions">
+          <button
+            id="hud-reload"
+            class="hud__button"
+            type="button"
+            aria-label="Restart game"
+            title="Restart game"
+          >
+            <svg
+              class="hud__icon"
+              viewBox="0 0 32 32"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M24.2 12.6A9.3 9.3 0 1 0 25.1 18.2"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+              />
+              <path
+                d="M23.7 13.1A8.8 8.8 0 1 0 24.4 18.5"
+                stroke="currentColor"
+                stroke-width="1.1"
+                stroke-linecap="round"
+                opacity="0.55"
+              />
+              <path
+                d="M20.2 12.7L24.7 13.2L25.4 8.5"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            id="hud-menu"
+            class="hud__button"
+            type="button"
+            aria-label="Open main menu"
+            title="Main menu"
+          >
+            <svg
+              class="hud__icon"
+              viewBox="0 0 32 32"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M6.8 10.2C12.2 9.6 19.6 10.6 25.2 9.9"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+              />
+              <path
+                d="M6.5 16.1C12.4 16.7 19.9 15.6 25.5 16.2"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+              />
+              <path
+                d="M7.1 22.2C12.8 21.7 19.3 22.6 24.9 21.9"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </header>
+
       <div id="stage" class="game__stage">
         <canvas
           id="game-canvas"
@@ -17,6 +99,178 @@
           aria-label="Walls and Tails game field"
         ></canvas>
       </div>
+
+      <section
+        id="main-menu"
+        class="menu menu--hidden"
+        aria-label="Main Menu"
+        hidden
+      >
+        <div class="menu__panel">
+          <div class="menu__brand">
+            <svg
+              class="menu__emblem"
+              viewBox="0 0 72 72"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M35.6 8C36.3 28 35.2 46 36.1 64"
+                stroke="#7d88be"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+              <path
+                d="M8 36.2C26 35.4 46 36.7 64 35.8"
+                stroke="#7d88be"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+              <path
+                d="M35.8 11C36.4 18 35.4 27 36.2 34.8"
+                stroke="#c93b3b"
+                stroke-width="3.6"
+                stroke-linecap="round"
+              />
+              <circle
+                cx="21.5"
+                cy="22"
+                r="9.5"
+                stroke="#232730"
+                stroke-width="2.2"
+                fill="rgb(47 50 59 / 8%)"
+              />
+              <text
+                x="21.5"
+                y="26.2"
+                text-anchor="middle"
+                fill="#232730"
+                font-size="12"
+                font-weight="700"
+              >
+                2
+              </text>
+              <circle
+                cx="50.5"
+                cy="50"
+                r="9.5"
+                stroke="#2d8a56"
+                stroke-width="2.2"
+              />
+              <path
+                d="M50.5 45.8V54.2M46.3 50H54.7"
+                stroke="#c93b3b"
+                stroke-width="2.2"
+                stroke-linecap="round"
+              />
+            </svg>
+            <h1 class="menu__title">Walls and Tails</h1>
+            <p class="menu__subtitle">6&times;6 Torus Puzzle</p>
+          </div>
+          <nav class="menu__actions" aria-label="Primary actions">
+            <button
+              id="menu-new-game"
+              class="menu__button menu__button--primary"
+              type="button"
+            >
+              New Game
+            </button>
+            <button
+              id="menu-continue"
+              class="menu__button menu__button--disabled"
+              type="button"
+              disabled
+              aria-disabled="true"
+            >
+              Continue Game
+            </button>
+            <button
+              id="menu-leaderboard"
+              class="menu__button"
+              type="button"
+            >
+              Leaderboard
+            </button>
+          </nav>
+        </div>
+      </section>
+
+      <section
+        id="game-over"
+        class="game-over game-over--hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="game-over-heading"
+        hidden
+      >
+        <div class="game-over__card">
+          <h2 id="game-over-heading" class="game-over__title">Game over</h2>
+          <p class="game-over__score">
+            <span class="game-over__score-label">Final score</span>
+            <span id="game-over-score" class="game-over__score-value">0</span>
+          </p>
+          <div class="game-over__actions">
+            <button
+              id="game-over-try-again"
+              class="game-over__button game-over__button--primary"
+              type="button"
+            >
+              Try Again
+            </button>
+            <button
+              id="game-over-menu"
+              class="game-over__button"
+              type="button"
+            >
+              Go to Menu
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section
+        id="leaderboard-screen"
+        class="leaderboard leaderboard--hidden"
+        aria-labelledby="leaderboard-heading"
+        hidden
+      >
+        <div class="leaderboard__panel">
+          <header class="leaderboard__header">
+            <h2 id="leaderboard-heading" class="leaderboard__title">
+              Leaderboard
+            </h2>
+            <p class="leaderboard__subtitle">Top 10 Scores</p>
+          </header>
+          <ol id="leaderboard-list" class="leaderboard__list"></ol>
+          <button
+            id="leaderboard-back"
+            class="leaderboard__back"
+            type="button"
+          >
+            <svg
+              class="leaderboard__back-icon"
+              viewBox="0 0 28 28"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M22.2 14.1C16.8 13.7 11.4 14.4 6.2 14"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+              />
+              <path
+                d="M12.1 8.4L5.9 14.1L12.4 19.7"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>Main Menu</span>
+          </button>
+        </div>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
