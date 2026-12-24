@@ -51,11 +51,6 @@
   text-align: center;
 }
 
-.menu__emblem {
-  width: 4.5rem;
-  height: 4.5rem;
-}
-
 .menu__title {
   margin: 0;
   color: var(--color-ink-strong);
@@ -119,11 +114,6 @@
   .menu__brand {
     flex: 1;
     margin-block: auto;
-  }
-
-  .menu__emblem {
-    width: 3.75rem;
-    height: 3.75rem;
   }
 
   .menu__actions {

@@ -103,13 +103,14 @@ visible from either side.
 | `src/storage/leaderboard/`       | `LeaderboardRepository` and Top-10 stable ranking rules.                |
 | `src/ui/index.ts`                | Public React UI host (`mountReactGameUi`), components, and utils.       |
 | `src/ui/types.ts`                | `GameUi`, `GameUiState`, `MountedGameUiHost`, and callback contracts.   |
-| `src/ui/components/`             | React UI components with colocated typed CSS Modules (`*.module.css`).  |
+| `src/ui/components/`             | One folder per React component with colocated typed `*.module.css`.     |
 | `src/ui/components/button/`      | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
 | `src/ui/components/hud/`         | React Game HUD (`SCORE`, Reload, Menu) and colocated CSS Module.        |
 | `src/ui/components/menu/`        | React Main Menu (`New Game`, `Continue`, `Leaderboard`) + CSS Module.   |
 | `src/ui/components/gameOver/`    | React modal `<dialog>` Game Over overlay and colocated CSS Module.      |
 | `src/ui/components/leaderboard/` | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
 | `src/ui/components/shell/`       | Root `GameUiShell` + CSS Module rendering overlays around the canvas.   |
+| `src/ui/components/*Icon/`       | Dedicated folders for `BackArrowIcon`, `MenuIcon`, `ReloadIcon`, etc.   |
 | `src/ui/state/`                  | Redux Toolkit UI slice, store, selectors, and `GameUi` adapter.         |
 | `src/ui/utils/`                  | Pure UTC `MM/dd/yyyy`, 10-row placeholder, and `Continue` helpers.      |
 | `src/app/index.ts`               | Public `createGameApp` orchestrator connecting all game slices.         |

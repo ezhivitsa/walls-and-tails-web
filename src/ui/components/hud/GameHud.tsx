@@ -10,8 +10,9 @@ import {
 } from 'src/domIds';
 
 import { SketchButton, SketchButtonVariant } from '../button';
+import { MenuIcon } from '../menuIcon';
+import { ReloadIcon } from '../reloadIcon';
 import styles from './GameHud.module.css';
-import { MenuIcon, ReloadIcon } from './HudIcons';
 
 /** Props controlling the live Game HUD bar / compact landscape side-rail. */
 export interface GameHudProps {

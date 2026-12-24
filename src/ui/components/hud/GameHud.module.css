@@ -54,12 +54,6 @@
   padding: 0;
 }
 
-.hud__icon {
-  width: 1.5rem;
-  height: 1.5rem;
-  pointer-events: none;
-}
-
 @media (orientation: landscape) and (height <= 500px) {
   .hud {
     flex-direction: column;

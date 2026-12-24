@@ -12,8 +12,8 @@ import {
 } from 'src/domIds';
 
 import { SketchButton, SketchButtonVariant } from '../button';
+import { MenuEmblem } from '../menuEmblem';
 import styles from './MainMenu.module.css';
-import { MenuEmblem } from './MenuEmblem';
 
 /** Props controlling the Main Menu overlay and primary keyboard focus. */
 export interface MainMenuProps {

@@ -1,14 +1,13 @@
 /**
- * Hand-drawn left arrow icon shown inside the Leaderboard Back button
- * (`src/ui/components/leaderboard/`).
+ * Hand-drawn left arrow icon component (`src/ui/components/backArrowIcon/`).
  */
-import styles from './LeaderboardScreen.module.css';
+import styles from './BackArrowIcon.module.css';
 
 /** Renders the hand-drawn notebook back-arrow SVG icon. */
 export function BackArrowIcon() {
   return (
     <svg
-      className={styles['leaderboard__back-icon']}
+      className={styles['back-arrow-icon']}
       viewBox="0 0 28 28"
       fill="none"
       aria-hidden="true"

@@ -176,7 +176,8 @@ const UI_SUBMODULE_DEEP_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/ui/)(?:utils|state)/|' +
     '^(?:\\.{1,2}/|src/ui/components/)' +
-    '(?:button|hud|menu|gameOver|leaderboard|shell)/',
+    '(?:backArrowIcon|button|gameOver|hud|leaderboard|' +
+    'menu|menuEmblem|menuIcon|reloadIcon|shell)/',
   message: 'Import UI submodules through their folder barrel.',
 };
 
@@ -1089,7 +1090,13 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/ui/components/button/**/*.{ts,tsx}'],
+    files: [
+      'src/ui/components/backArrowIcon/**/*.{ts,tsx}',
+      'src/ui/components/button/**/*.{ts,tsx}',
+      'src/ui/components/menuEmblem/**/*.{ts,tsx}',
+      'src/ui/components/menuIcon/**/*.{ts,tsx}',
+      'src/ui/components/reloadIcon/**/*.{ts,tsx}',
+    ],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
@@ -1099,11 +1106,11 @@ export default defineConfig([
             ...UI_PROD_PATTERNS,
             {
               regex: '^(?:\\.{1,2}/|src/)domIds(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'SketchButton receives id via props, not domIds.',
+              message: 'Leaf UI components receive ids via props, not domIds.',
             },
             {
               regex: '^(?:\\./)*\\.\\.(?:/|$)',
-              message: 'SketchButton cannot import sibling components.',
+              message: 'Leaf UI components cannot import sibling components.',
             },
           ],
         },
@@ -1156,8 +1163,10 @@ export default defineConfig([
             UI_SELF_SHELL_PATTERN,
             {
               regex:
-                '^(?:\\./)*\\.\\./(?:button|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'GameUiShell composes screen barrels, not button/index.',
+                '^(?:\\./)*\\.\\./' +
+                '(?:backArrowIcon|button|menuEmblem|menuIcon|reloadIcon|' +
+                'index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'GameUiShell composes screen barrels, not leaf parts.',
             },
             {
               regex: '^(?:\\./)*\\.\\./?$',
@@ -1176,9 +1185,13 @@ export default defineConfig([
       '**/*.test.{ts,tsx}',
       'src/ui/utils/**/*.{ts,tsx}',
       'src/ui/state/**/*.{ts,tsx}',
+      'src/ui/components/backArrowIcon/**/*.{ts,tsx}',
       'src/ui/components/button/**/*.{ts,tsx}',
       'src/ui/components/hud/**/*.{ts,tsx}',
       'src/ui/components/menu/**/*.{ts,tsx}',
+      'src/ui/components/menuEmblem/**/*.{ts,tsx}',
+      'src/ui/components/menuIcon/**/*.{ts,tsx}',
+      'src/ui/components/reloadIcon/**/*.{ts,tsx}',
       'src/ui/components/gameOver/**/*.{ts,tsx}',
       'src/ui/components/leaderboard/**/*.{ts,tsx}',
       'src/ui/components/shell/**/*.{ts,tsx}',

@@ -20,8 +20,8 @@ import {
   projectLeaderboardRows,
 } from 'src/ui/utils';
 
+import { BackArrowIcon } from '../backArrowIcon';
 import { SketchButton } from '../button';
-import { BackArrowIcon } from './BackArrowIcon';
 import styles from './LeaderboardScreen.module.css';
 
 /** Props controlling the Top-10 Leaderboard overlay and Back focus. */
