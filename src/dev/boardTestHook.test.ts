@@ -2,7 +2,12 @@ import { describe, expect, it } from 'bun:test';
 
 import { TargetType, WallSide } from '../game';
 import type { BoardRenderState } from '../renderer';
-import { attachBoardTestHook, BOARD_RENDER_EVENT } from './boardTestHook';
+import {
+  attachBoardTestHook,
+  BOARD_ONLY_STAGE_MARKER,
+  BOARD_RENDER_EVENT,
+  mountBoardOnlyStage,
+} from './boardTestHook';
 
 describe('attachBoardTestHook', () => {
   it('renders valid canonical, aliased, and null-target payloads', () => {
@@ -101,5 +106,17 @@ describe('attachBoardTestHook', () => {
     );
 
     expect(received).toEqual([]);
+  });
+});
+
+describe('mountBoardOnlyStage', () => {
+  it('marks the bare board root with BOARD_ONLY_STAGE_MARKER', () => {
+    const appRoot = document.createElement('div');
+    const { stage, canvas } = mountBoardOnlyStage(appRoot);
+
+    expect(appRoot.firstElementChild?.getAttribute('data-e2e')).toBe(
+      BOARD_ONLY_STAGE_MARKER,
+    );
+    expect(stage.contains(canvas)).toBe(true);
   });
 });

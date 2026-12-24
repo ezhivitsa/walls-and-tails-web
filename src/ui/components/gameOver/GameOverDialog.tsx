@@ -31,9 +31,10 @@ interface ModalVisibilityOptions {
 }
 
 interface GameOverFocusOptions {
+  readonly dialogRef: RefObject<HTMLDialogElement | null>;
+  readonly tryAgainRef: RefObject<HTMLButtonElement | null>;
   readonly visible: boolean;
   readonly busy: boolean;
-  readonly tryAgainRef: RefObject<HTMLButtonElement | null>;
 }
 
 interface GameOverActionsProps {
@@ -69,25 +70,23 @@ function useModalVisibility({
   }, [dialogRef]);
 }
 
-/** Focuses Try Again once the modal dialog is open and no longer inert. */
+/** Focuses Try Again when the open dialog is non-inert and unfocused. */
 function useGameOverFocus({
+  dialogRef,
+  tryAgainRef,
   visible,
   busy,
-  tryAgainRef,
 }: GameOverFocusOptions): void {
-  const hasFocusedRef = useRef(false);
-
   useEffect(() => {
-    if (!visible) {
-      hasFocusedRef.current = false;
+    const dialog = dialogRef.current;
+    if (!visible || busy || !dialog?.open) {
       return;
     }
-    if (busy || hasFocusedRef.current) {
+    if (dialog.contains(dialog.ownerDocument.activeElement)) {
       return;
     }
-    hasFocusedRef.current = true;
     tryAgainRef.current?.focus();
-  }, [visible, busy, tryAgainRef]);
+  }, [dialogRef, tryAgainRef, visible, busy]);
 }
 
 /** Intercepts native `<dialog>` cancel requests and routes to Main Menu. */
@@ -162,7 +161,7 @@ export function GameOverDialog() {
   const tryAgainRef = useRef<HTMLButtonElement>(null);
 
   useModalVisibility({ dialogRef, visible });
-  useGameOverFocus({ visible, busy, tryAgainRef });
+  useGameOverFocus({ dialogRef, tryAgainRef, visible, busy });
   useModalCancel(dialogRef);
 
   const dialogClass = visible

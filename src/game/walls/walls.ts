@@ -49,6 +49,11 @@ function buildAllWalls(cells: readonly CellCoord[]): readonly WallEdge[] {
 
 export const ALL_WALLS: readonly WallEdge[] = buildAllWalls(ALL_CELLS);
 
+/** Throws for an unhandled `WallSide` value reached at runtime. */
+function throwUnexpectedWallSide(side: never): never {
+  throw new RangeError(`Unexpected wall side: ${String(side)}`);
+}
+
 /** Exhaustively maps a canonical `WallSide` to its 0/1 slot offset. */
 function wallSideOffset(side: WallSide): 0 | 1 {
   switch (side) {
@@ -56,10 +61,8 @@ function wallSideOffset(side: WallSide): 0 | 1 {
       return 0;
     case WallSide.RIGHT:
       return 1;
-    default: {
-      const unexpected: never = side;
-      throw new RangeError(`Unexpected wall side: ${String(unexpected)}`);
-    }
+    default:
+      return throwUnexpectedWallSide(side);
   }
 }
 
@@ -72,8 +75,13 @@ function wallIndex(wall: WallEdge): number {
 /** Returns a stable string key for a canonical undirected wall edge. */
 export function wallKey(wall: WallEdge): string {
   const { row, col } = normalizeCoord(wall);
-  wallSideOffset(wall.side);
-  return `${row},${col},${wall.side}`;
+  switch (wall.side) {
+    case WallSide.TOP:
+    case WallSide.RIGHT:
+      return `${row},${col},${wall.side}`;
+    default:
+      return throwUnexpectedWallSide(wall.side);
+  }
 }
 
 /**
@@ -109,9 +117,14 @@ export function getWallEndpoints(
   wall: WallEdge,
 ): readonly [CellCoord, CellCoord] {
   const origin = normalizeCoord(wall);
-  const direction: Direction =
-    wallSideOffset(wall.side) === 0 ? Direction.UP : Direction.RIGHT;
-  return [origin, stepCell(origin, direction)];
+  switch (wall.side) {
+    case WallSide.TOP:
+      return [origin, stepCell(origin, Direction.UP)];
+    case WallSide.RIGHT:
+      return [origin, stepCell(origin, Direction.RIGHT)];
+    default:
+      return throwUnexpectedWallSide(wall.side);
+  }
 }
 
 /** Returns the four canonical wall edges incident to a board cell. */
@@ -125,7 +138,14 @@ export function getIncidentWalls(cell: CellCoord): readonly WallEdge[] {
  */
 export function isWrapWall(wall: WallEdge): boolean {
   const { row, col } = normalizeCoord(wall);
-  return wallSideOffset(wall.side) === 0 ? row === 0 : col === FIELD_COLS - 1;
+  switch (wall.side) {
+    case WallSide.TOP:
+      return row === 0;
+    case WallSide.RIGHT:
+      return col === FIELD_COLS - 1;
+    default:
+      return throwUnexpectedWallSide(wall.side);
+  }
 }
 
 /** Builds a 72-slot byte mask marking active wall edges. */

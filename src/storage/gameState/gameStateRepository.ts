@@ -39,7 +39,10 @@ export interface SaveForRunOptions {
 
 /** Repository contract for managing the active resumable `GameState`. */
 export interface GameStateRepository {
-  /** Validates that `state` and optional `runId` are playable. */
+  /**
+   * Validates that `state` is a playable `PLAYING` state and any provided
+   * `runId` is non-empty (throws `RangeError`).
+   */
   assertPlayable(state: GameState, runId?: string): void;
   /** Returns the validated active run, or `null` if absent or corrupt. */
   findActive(): Promise<GameState | null>;
@@ -85,7 +88,10 @@ export class DatabaseGameStateRepository implements GameStateRepository {
     this.db = db;
   }
 
-  /** Validates that `state` and optional `runId` are playable. */
+  /**
+   * Validates that `state` is a playable `PLAYING` state and any provided
+   * `runId` is non-empty (throws `RangeError`).
+   */
   assertPlayable(state: GameState, runId?: string): void {
     toGameStateRecord(state, runId);
   }

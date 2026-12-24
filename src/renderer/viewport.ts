@@ -42,7 +42,7 @@ export function calculateViewportLayout(
 ): ViewportLayout {
   const safeWidth = Number.isFinite(rawWidth) ? rawWidth : 1;
   const safeHeight = Number.isFinite(rawHeight) ? rawHeight : 1;
-  const safeDpr = Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1;
+  const safeDpr = Number.isFinite(rawDpr) ? rawDpr : 1;
   const width = Math.max(1, Math.round(safeWidth));
   const height = Math.max(1, Math.round(safeHeight));
   const dpr = clamp(safeDpr, /* min= */ 1, MAX_DEVICE_PIXEL_RATIO);
@@ -127,27 +127,33 @@ export class CanvasViewport {
   }
 
   /**
-   * Starts observing container and window resizes, and performs the initial
-   * layout calculation.
+   * Starts observing container and window resizes and performs an initial
+   * layout calculation. Repeat calls while attached skip re-registering
+   * listeners, but still run `update()` and invoke `onResize`.
    */
   attach(): ViewportLayout {
     if (this.attached) {
       return this.update();
     }
 
-    if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(() => {
-        this.update();
+    try {
+      if (typeof ResizeObserver !== 'undefined') {
+        this.resizeObserver = new ResizeObserver(() => {
+          this.update();
+        });
+        this.resizeObserver.observe(this.container);
+      }
+
+      window.addEventListener('resize', this.handleWindowResize, {
+        passive: true,
       });
-      this.resizeObserver.observe(this.container);
+      this.attached = true;
+
+      return this.update();
+    } catch (error) {
+      this.detach();
+      throw error;
     }
-
-    window.addEventListener('resize', this.handleWindowResize, {
-      passive: true,
-    });
-    this.attached = true;
-
-    return this.update();
   }
 
   /** Stops observing container and window resize events. */

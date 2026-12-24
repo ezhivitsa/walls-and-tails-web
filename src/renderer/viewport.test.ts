@@ -67,27 +67,63 @@ describe('calculateViewportLayout', () => {
     expect(clampedLow.dpr).toBe(1);
   });
 
-  it('falls back to safe finite bounds for NaN, Infinity, and negative inputs', () => {
-    const nanLayout = calculateViewportLayout(
-      Number.NaN,
-      Number.POSITIVE_INFINITY,
-      Number.NaN,
-    );
-    const negativeLayout = calculateViewportLayout(
-      /* rawWidth= */ -20,
-      Number.NEGATIVE_INFINITY,
-      /* rawDpr= */ -2,
-    );
+  const degenerateCases = [
+    {
+      label: 'NaN width/dpr and +Infinity height',
+      rawWidth: Number.NaN,
+      rawHeight: Number.POSITIVE_INFINITY,
+      rawDpr: Number.NaN,
+      expectedWidth: 1,
+      expectedHeight: 1,
+      expectedFieldSize: FIELD_COLS,
+    },
+    {
+      label: 'negative width/dpr and -Infinity height',
+      rawWidth: -20,
+      rawHeight: Number.NEGATIVE_INFINITY,
+      rawDpr: -2,
+      expectedWidth: 1,
+      expectedHeight: 1,
+      expectedFieldSize: FIELD_COLS,
+    },
+    {
+      label: 'finite dimensions with +Infinity dpr',
+      rawWidth: 500,
+      rawHeight: 500,
+      rawDpr: Number.POSITIVE_INFINITY,
+      expectedWidth: 500,
+      expectedHeight: 500,
+      expectedFieldSize: null,
+    },
+    {
+      label: 'finite dimensions with -Infinity dpr',
+      rawWidth: 500,
+      rawHeight: 500,
+      rawDpr: Number.NEGATIVE_INFINITY,
+      expectedWidth: 500,
+      expectedHeight: 500,
+      expectedFieldSize: null,
+    },
+  ];
 
-    for (const layout of [nanLayout, negativeLayout]) {
-      expect(layout.width).toBe(1);
-      expect(layout.height).toBe(1);
+  for (const testCase of degenerateCases) {
+    it(`falls back to safe finite bounds for ${testCase.label}`, () => {
+      const layout = calculateViewportLayout(
+        testCase.rawWidth,
+        testCase.rawHeight,
+        testCase.rawDpr,
+      );
+
+      expect(layout.width).toBe(testCase.expectedWidth);
+      expect(layout.height).toBe(testCase.expectedHeight);
       expect(layout.dpr).toBe(1);
-      expect(layout.fieldSize).toBe(FIELD_COLS);
+      if (testCase.expectedFieldSize !== null) {
+        expect(layout.fieldSize).toBe(testCase.expectedFieldSize);
+      }
       expect(Number.isFinite(layout.fieldX)).toBe(true);
       expect(Number.isFinite(layout.fieldY)).toBe(true);
-    }
-  });
+    });
+  }
 });
 
 describe('cellToCanvas', () => {
