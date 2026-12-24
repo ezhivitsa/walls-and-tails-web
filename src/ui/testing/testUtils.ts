@@ -29,9 +29,7 @@ export interface FakeUiListContainer extends UiListContainerLike {
 }
 
 /** Creates a minimal `classList` shim backed by a `Set<string>`. */
-function createFakeClassList(
-  classes: Set<string>,
-): UiElementLike['classList'] {
+function createFakeClassList(classes: Set<string>): UiElementLike['classList'] {
   return {
     add(...tokens) {
       for (const token of tokens) {

@@ -18,10 +18,9 @@ describe('canContinueSavedGame', () => {
   });
 
   it('disables Continue when null, steps empty, or GAME_OVER', () => {
+    const emptySteps = { ...UI_ZERO_SCORE_STATE, steps: [] };
     expect(canContinueSavedGame(null)).toBe(false);
-    expect(
-      canContinueSavedGame({ ...UI_ZERO_SCORE_STATE, steps: [] }),
-    ).toBe(false);
+    expect(canContinueSavedGame(emptySteps)).toBe(false);
     expect(canContinueSavedGame(UI_GAME_OVER_STATE)).toBe(false);
   });
 });
