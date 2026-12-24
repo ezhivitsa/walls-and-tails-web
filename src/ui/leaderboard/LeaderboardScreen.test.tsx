@@ -22,6 +22,20 @@ import {
 } from '../testing/testData';
 import { LeaderboardScreen } from './LeaderboardScreen';
 
+/** Extracts rank, score, date text, and empty state from a rendered row. */
+function readRow(rows: NodeListOf<Element>, index: number) {
+  const row = rows[index];
+  if (!row) {
+    throw new Error(`Expected leaderboard row at index ${index}`);
+  }
+  return {
+    isEmpty: row.classList.contains('leaderboard__row--empty'),
+    rank: row.querySelector('.leaderboard__rank')?.textContent,
+    score: row.querySelector('.leaderboard__score')?.textContent,
+    date: row.querySelector('.leaderboard__date')?.textContent,
+  };
+}
+
 describe('LeaderboardScreen', () => {
   it('toggles visibility and renders 10 placeholder rows when empty', () => {
     const { container, rerender } = render(
@@ -56,16 +70,12 @@ describe('LeaderboardScreen', () => {
       `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
     );
     expect(rows).toHaveLength(LEADERBOARD_ROW_COUNT);
-    expect(rows[0]?.classList.contains('leaderboard__row--empty')).toBe(true);
-    expect(rows[0]?.querySelector('.leaderboard__rank')?.textContent).toBe(
-      '1.',
-    );
-    expect(rows[0]?.querySelector('.leaderboard__score')?.textContent).toBe(
-      SCORE_PLACEHOLDER,
-    );
-    expect(rows[0]?.querySelector('.leaderboard__date')?.textContent).toBe(
-      DATE_PLACEHOLDER,
-    );
+    expect(readRow(rows, /* index= */ 0)).toEqual({
+      isEmpty: true,
+      rank: '1.',
+      score: SCORE_PLACEHOLDER,
+      date: DATE_PLACEHOLDER,
+    });
   });
 
   it('renders ranked scores, invalid-date fallback, and trailing placeholders', () => {
@@ -86,26 +96,20 @@ describe('LeaderboardScreen', () => {
       `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
     );
     expect(rows).toHaveLength(LEADERBOARD_ROW_COUNT);
-
-    expect(rows[0]?.classList.contains('leaderboard__row--empty')).toBe(false);
-    expect(rows[0]?.querySelector('.leaderboard__score')?.textContent).toBe(
-      '42',
-    );
-    expect(rows[0]?.querySelector('.leaderboard__date')?.textContent).toBe(
-      '01/05/2026',
-    );
-
-    expect(rows[3]?.querySelector('.leaderboard__score')?.textContent).toBe(
-      '15',
-    );
-    expect(rows[3]?.querySelector('.leaderboard__date')?.textContent).toBe(
-      DATE_PLACEHOLDER,
-    );
-
-    expect(rows[4]?.classList.contains('leaderboard__row--empty')).toBe(true);
-    expect(rows[9]?.querySelector('.leaderboard__rank')?.textContent).toBe(
-      '10.',
-    );
+    expect(readRow(rows, /* index= */ 0)).toEqual({
+      isEmpty: false,
+      rank: '1.',
+      score: '42',
+      date: '01/05/2026',
+    });
+    expect(readRow(rows, /* index= */ 3)).toEqual({
+      isEmpty: false,
+      rank: '4.',
+      score: '15',
+      date: DATE_PLACEHOLDER,
+    });
+    expect(readRow(rows, /* index= */ 4).isEmpty).toBe(true);
+    expect(readRow(rows, /* index= */ 9).rank).toBe('10.');
   });
 
   it('routes Back button clicks and focuses Back once visible and non-busy', () => {
