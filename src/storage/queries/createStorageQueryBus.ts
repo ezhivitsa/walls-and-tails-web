@@ -5,6 +5,7 @@
 import {
   GetLeaderboardHandler,
   GetSavedGameHandler,
+  GetSavedRunHandler,
   HasSavedGameHandler,
   type QueryHandlersDeps,
 } from './handlers';
@@ -17,6 +18,10 @@ export function createStorageQueryBus(deps: QueryHandlersDeps): QueryBus {
   bus.register(
     QueryType.GET_SAVED_GAME,
     new GetSavedGameHandler(deps.gameStateRepo),
+  );
+  bus.register(
+    QueryType.GET_SAVED_RUN,
+    new GetSavedRunHandler(deps.gameStateRepo),
   );
   bus.register(
     QueryType.HAS_SAVED_GAME,

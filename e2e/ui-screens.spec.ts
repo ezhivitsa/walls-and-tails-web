@@ -1,7 +1,7 @@
 /**
  * Playwright visual regression and interactive E2E tests covering the Main
- * Menu, live Game HUD, Game Over overlay, and Top-10 Leaderboard across
- * mobile-portrait, mobile-landscape, and laptop viewports.
+ * Menu, live Game HUD, modal `<dialog>` Game Over overlay, and Top-10
+ * Leaderboard across mobile-portrait, mobile-landscape, and laptop viewports.
  */
 import { expect, type Page, test } from '@playwright/test';
 
@@ -9,8 +9,11 @@ import {
   APP_TEST_DONE_EVENT,
   APP_TEST_EVENT,
   AppTestAction,
+  type AppTestDetail,
+  type AppTestDoneDetail,
 } from 'src/dev/appTestHook';
 import {
+  GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_OVER_MENU_BUTTON_ID,
   GAME_OVER_SCORE_ELEMENT_ID,
@@ -31,7 +34,11 @@ import { type GameState, GameStatus, TargetType, WallSide } from 'src/game';
 import type { LeaderboardEntry } from 'src/storage';
 import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
 
-import { readCanvasDataUrl, waitForAnimationFrame } from './testing/testUtils';
+import {
+  readCanvasDataUrl,
+  waitForAnimationFrame,
+  waitForCanvasStageMatch,
+} from './testing/testUtils';
 
 const APP_URL = '/';
 const MAX_UI_DIFF_PIXELS = 40;
@@ -60,8 +67,12 @@ const E2E_MIDGAME_STATE: GameState = {
   ],
 };
 
-const E2E_GAME_OVER_STATE: GameState = {
-  status: GameStatus.GAME_OVER,
+/**
+ * Valid PLAYING state one `ArrowRight` move away from trapping the head at
+ * `(2, 2)` (score `12`) so E2E exercises the real `PLAYING -> GAME_OVER` edge.
+ */
+const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {
+  status: GameStatus.PLAYING,
   score: 12,
   round: 14,
   startSteps: 4,
@@ -69,7 +80,6 @@ const E2E_GAME_OVER_STATE: GameState = {
     { cell: { row: 3, col: 2 }, number: 4 },
     { cell: { row: 3, col: 1 }, number: 3 },
     { cell: { row: 2, col: 1 }, number: 2 },
-    { cell: { row: 2, col: 2 }, number: 1 },
   ],
   target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
   activeWalls: [
@@ -87,15 +97,22 @@ const E2E_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] = [
   { score: 11, endedAt: '2026-12-23T07:05:00.000Z' },
 ];
 
-/** Dispatches an `app:test` event and waits for its async completion event. */
+/** Dispatches a typed `app:test` seed event and throws if the seed fails. */
 async function dispatchAppTestEvent(
   page: Page,
-  detail: unknown,
+  detail: AppTestDetail,
 ): Promise<void> {
-  await page.evaluate(
+  const result = await page.evaluate(
     async ({ eventName, doneEventName, payload }) => {
-      await new Promise<void>((resolve) => {
-        window.addEventListener(doneEventName, () => resolve(), { once: true });
+      return new Promise<AppTestDoneDetail>((resolve) => {
+        window.addEventListener(
+          doneEventName,
+          (event) => {
+            const custom = event as CustomEvent<AppTestDoneDetail>;
+            resolve(custom.detail ?? { ok: false, error: 'Missing detail' });
+          },
+          { once: true },
+        );
         window.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
       });
     },
@@ -105,7 +122,26 @@ async function dispatchAppTestEvent(
       payload: detail,
     },
   );
+  if (!result.ok) {
+    throw new Error(`app:test failed: ${result.error ?? 'unknown error'}`);
+  }
   await waitForAnimationFrame(page);
+}
+
+/** Seeds a playable run, reloads, clicks Continue Game, and waits for paint. */
+async function openSeededPlayState(
+  page: Page,
+  state: GameState,
+): Promise<void> {
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_SAVED_GAME,
+    state,
+  });
+  await page.reload();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
+  await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await waitForCanvasStageMatch(page);
 }
 
 test('renders Main Menu with Continue disabled when no run exists', async ({
@@ -127,32 +163,39 @@ test('renders Game HUD with live score and hand-drawn controls', async ({
   await page.goto(APP_URL);
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 
-  await dispatchAppTestEvent(page, {
-    action: AppTestAction.APPLY_STATE,
-    state: E2E_MIDGAME_STATE,
-  });
-  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('7');
-  await waitForAnimationFrame(page);
 
   await expect(page).toHaveScreenshot('game-hud.png', {
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
 });
 
-test('renders translucent Game Over overlay over trapped board', async ({
+test('transitions PLAYING to modal Game Over via move without board jump', async ({
   page,
 }) => {
   await page.goto(APP_URL);
-  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
 
-  await dispatchAppTestEvent(page, {
-    action: AppTestAction.APPLY_STATE,
-    state: E2E_GAME_OVER_STATE,
-  });
+  const canvas = page.locator(`#${GAME_CANVAS_ELEMENT_ID}`);
+  const boxBefore = await canvas.boundingBox();
+  expect(boxBefore).not.toBeNull();
+
+  // Focus a HUD button before losing to verify modal steals focus cleanly.
+  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).focus();
+  await page.keyboard.press('ArrowRight');
+
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${GAME_OVER_SCORE_ELEMENT_ID}`)).toHaveText('12');
+  await expect(page.locator(`#${GAME_OVER_TRY_AGAIN_BUTTON_ID}`)).toBeFocused();
+  const hudInert = await page
+    .locator(`#${HUD_ELEMENT_ID}`)
+    .evaluate((el: HTMLElement) => el.inert);
+  expect(hudInert).toBe(true);
+
   await waitForAnimationFrame(page);
+  const boxAfter = await canvas.boundingBox();
+  expect(boxAfter).toEqual(boxBefore);
 
   await expect(page).toHaveScreenshot('game-over.png', {
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
@@ -175,12 +218,16 @@ test('renders Top-10 Leaderboard with MM/dd/yyyy and placeholders', async ({
   await expect(screen).toBeVisible();
   const rows = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`);
   await expect(rows).toHaveCount(10);
-  await expect(rows.nth(0)).toContainText('1.');
-  await expect(rows.nth(0)).toContainText('42');
-  await expect(rows.nth(0)).toContainText('12/20/2026');
-  await expect(rows.nth(4)).toContainText('5.');
-  await expect(rows.nth(4)).toContainText(SCORE_PLACEHOLDER);
-  await expect(rows.nth(4)).toContainText(DATE_PLACEHOLDER);
+  await expect(rows.nth(0).locator('.leaderboard__score')).toHaveText('42');
+  await expect(rows.nth(0).locator('.leaderboard__date')).toHaveText(
+    '12/20/2026',
+  );
+  await expect(rows.nth(4).locator('.leaderboard__score')).toHaveText(
+    SCORE_PLACEHOLDER,
+  );
+  await expect(rows.nth(4).locator('.leaderboard__date')).toHaveText(
+    DATE_PLACEHOLDER,
+  );
   await waitForAnimationFrame(page);
 
   await expect(page).toHaveScreenshot('leaderboard.png', {
@@ -198,10 +245,11 @@ test('supports full New Game, reload persistence, Continue, and Reload flow', as
   await page.goto(APP_URL);
   await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeDisabled();
 
-  // Start a new game and verify HUD + board render.
+  // Start a new game and wait for post-HUD canvas resize before capturing PNG.
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
+  await waitForCanvasStageMatch(page);
   const initialBoardPng = await readCanvasDataUrl(page);
 
   // Return to menu and reload page: Continue must stay enabled even at score 0.
@@ -215,22 +263,21 @@ test('supports full New Game, reload persistence, Continue, and Reload flow', as
 
   await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
-  await waitForAnimationFrame(page);
+  await waitForCanvasStageMatch(page);
   expect(await readCanvasDataUrl(page)).toBe(initialBoardPng);
 
-  // Inject score-7 active run, click Reload, and confirm score 7 is logged.
-  await dispatchAppTestEvent(page, {
-    action: AppTestAction.APPLY_STATE,
-    state: E2E_MIDGAME_STATE,
-  });
+  // Resume a score-7 run, click Reload, and confirm score 7 is logged.
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('7');
   await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
 
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
   await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
-  const firstRow = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`).first();
-  await expect(firstRow).toContainText('7');
+  const firstScore = page
+    .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li .leaderboard__score`)
+    .first();
+  await expect(firstScore).toHaveText('7');
 
   // Back button returns to Main Menu.
   await page.locator(`#${LEADERBOARD_BACK_BUTTON_ID}`).click();
@@ -241,10 +288,8 @@ test('Game Over Try Again and Go to Menu transitions work cleanly', async ({
   page,
 }) => {
   await page.goto(APP_URL);
-  await dispatchAppTestEvent(page, {
-    action: AppTestAction.APPLY_STATE,
-    state: E2E_GAME_OVER_STATE,
-  });
+  await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
+  await page.keyboard.press('ArrowRight');
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
 
   // Go to Menu leaves Continue disabled since the run ended.
@@ -252,13 +297,29 @@ test('Game Over Try Again and Go to Menu transitions work cleanly', async ({
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeDisabled();
 
-  // Inject Game Over again and verify Try Again enters active gameplay.
-  await dispatchAppTestEvent(page, {
-    action: AppTestAction.APPLY_STATE,
-    state: E2E_GAME_OVER_STATE,
-  });
+  // Reach Game Over again and verify Try Again enters active gameplay.
+  await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
   await page.locator(`#${GAME_OVER_TRY_AGAIN_BUTTON_ID}`).click();
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeHidden();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
+});
+
+test('keeps Leaderboard Back button reachable on 520px medium-height viewports', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 520 });
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  const backButton = page.locator(`#${LEADERBOARD_BACK_BUTTON_ID}`);
+  await expect(backButton).toBeVisible();
+
+  const box = await backButton.boundingBox();
+  expect(box).not.toBeNull();
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(520);
+
+  await backButton.click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 });

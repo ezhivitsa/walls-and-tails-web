@@ -34,12 +34,20 @@ import { GAME_STATE_RECORD_VERSION } from '../types';
 /** Structured record persisted in the `game_state` IndexedDB object store. */
 export interface GameStateRecord {
   readonly version: typeof GAME_STATE_RECORD_VERSION;
+  readonly runId?: string;
   readonly score: number;
   readonly round: number;
   readonly startSteps: number;
   readonly steps: readonly TailStep[];
   readonly target: Target;
   readonly activeWalls: readonly WallEdge[];
+}
+
+/** Validated active `GameState` paired with its persisted run identity. */
+export interface SavedGameRun {
+  readonly state: GameState;
+  /** Unique run token (`null` for legacy v1 records saved without a runId). */
+  readonly runId: string | null;
 }
 
 interface ParsedCounters {
@@ -207,20 +215,28 @@ function parseCounters(raw: Record<string, unknown>): ParsedCounters | null {
   };
 }
 
+/** Parses an optional run token (`null` if absent, `false` if invalid). */
+function parseRunId(value: unknown): string | null | false {
+  if (value === undefined) {
+    return null;
+  }
+  return typeof value === 'string' && value.length > 0 ? value : false;
+}
+
 /**
- * Validates an untrusted persisted record into a clean playable `GameState`,
- * verifying torus wall-graph integrity and deriving status via `isGameOver()`.
- * Returns `null` on corruption, schema mismatch, invalid graph, or GAME_OVER.
+ * Validates an untrusted persisted record into a clean playable `SavedGameRun`
+ * (`{ state, runId }`), verifying torus wall-graph integrity and deriving
+ * status via `isGameOver()`. Returns `null` on corruption or `GAME_OVER`.
  */
-export function validateGameStateRecord(raw: unknown): GameState | null {
+export function validateGameStateRun(raw: unknown): SavedGameRun | null {
   if (!isRecord(raw) || raw.version !== GAME_STATE_RECORD_VERSION) {
     return null;
   }
+  const runId = parseRunId(raw.runId);
   const counters = parseCounters(raw);
-  if (!counters) {
+  if (runId === false || !counters) {
     return null;
   }
-
   const activeWalls = parseActiveWalls(raw.activeWalls);
   if (!activeWalls) {
     return null;
@@ -234,7 +250,7 @@ export function validateGameStateRecord(raw: unknown): GameState | null {
     return null;
   }
 
-  const restored: GameState = {
+  const state: GameState = {
     status: GameStatus.PLAYING,
     score: counters.score,
     round: counters.round,
@@ -243,21 +259,25 @@ export function validateGameStateRecord(raw: unknown): GameState | null {
     target,
     activeWalls,
   };
-  // Status is omitted from persisted records and derived via isGameOver().
-  return isGameOver(restored) ? null : restored;
+  return isGameOver(state) ? null : { state, runId };
 }
 
 /**
- * Converts a valid PLAYING `GameState` into a clean structured `GameStateRecord`
- * ready for IndexedDB storage. Throws `RangeError` if status is not PLAYING or
- * if any counter, coordinate, trail, target, or wall-graph invariant fails.
+ * Validates an untrusted persisted record into a clean playable `GameState`,
+ * returning `null` on corruption, schema mismatch, invalid graph, or GAME_OVER.
  */
-export function toGameStateRecord(state: GameState): GameStateRecord {
-  if (state.status !== GameStatus.PLAYING) {
-    throw new RangeError('Cannot persist a non-PLAYING GameState');
-  }
-  const record: GameStateRecord = {
+export function validateGameStateRecord(raw: unknown): GameState | null {
+  return validateGameStateRun(raw)?.state ?? null;
+}
+
+/** Clones normalized board arrays and counters into a `GameStateRecord`. */
+function buildNormalizedRecord(
+  state: GameState,
+  runId?: string,
+): GameStateRecord {
+  return {
     version: GAME_STATE_RECORD_VERSION,
+    ...(runId !== undefined ? { runId } : {}),
     score: normalizeZero(state.score),
     round: state.round,
     startSteps: state.startSteps,
@@ -281,6 +301,24 @@ export function toGameStateRecord(state: GameState): GameStateRecord {
       side: wall.side,
     })),
   };
+}
+
+/**
+ * Converts a valid PLAYING `GameState` into a clean structured `GameStateRecord`
+ * ready for IndexedDB storage. Throws `RangeError` if status is not PLAYING or
+ * if any counter, coordinate, trail, target, wall-graph, or runId fails.
+ */
+export function toGameStateRecord(
+  state: GameState,
+  runId?: string,
+): GameStateRecord {
+  if (state.status !== GameStatus.PLAYING) {
+    throw new RangeError('Cannot persist a non-PLAYING GameState');
+  }
+  if (runId !== undefined && runId.length === 0) {
+    throw new RangeError('runId must be a non-empty string when provided');
+  }
+  const record = buildNormalizedRecord(state, runId);
   if (validateGameStateRecord(record) === null) {
     throw new RangeError('Cannot persist invalid or terminal GameState');
   }

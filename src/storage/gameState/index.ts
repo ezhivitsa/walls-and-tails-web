@@ -6,9 +6,13 @@ export {
   createGameStateRepository,
   DatabaseGameStateRepository,
   type GameStateRepository,
+  RunConflictError,
+  type SaveForRunOptions,
 } from './gameStateRepository';
 export {
   type GameStateRecord,
+  type SavedGameRun,
   toGameStateRecord,
   validateGameStateRecord,
+  validateGameStateRun,
 } from './gameStateValidator';

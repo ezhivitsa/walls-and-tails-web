@@ -52,31 +52,6 @@
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
-  border: 2px solid var(--color-ui-ink-deep);
-  border-radius: 52% 48% 50% 47% / 48% 53% 47% 52%;
-  background-color: var(--color-paper-card);
-  color: var(--color-ink-strong);
-  box-shadow: var(--sketch-shadow);
-  cursor: pointer;
-  transition:
-    transform 120ms ease,
-    background-color 120ms ease,
-    box-shadow 120ms ease;
-}
-
-.hud__button:hover {
-  background-color: var(--color-hover-tint);
-  box-shadow: var(--sketch-shadow-hover);
-  transform: translateY(-1px);
-}
-
-.hud__button:active {
-  transform: translateY(1px);
-}
-
-.hud__button:focus-visible {
-  outline: 2px solid var(--color-ui-ink-deep);
-  outline-offset: 3px;
 }
 
 .hud__icon {

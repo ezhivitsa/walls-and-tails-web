@@ -5,12 +5,16 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { MemoryDatabase } from 'src/storage/db';
-import { createGameStateRepository } from 'src/storage/gameState';
+import {
+  createGameStateRepository,
+  RunConflictError,
+} from 'src/storage/gameState';
 import { createLeaderboardRepository } from 'src/storage/leaderboard';
 import {
   SAMPLE_TIMESTAMPS,
   VALID_GAME_OVER_STATE,
   VALID_MIDGAME_STATE,
+  VALID_ZERO_SCORE_STATE,
 } from 'src/storage/testing/testData';
 
 import { CommandType } from '../types';
@@ -68,6 +72,32 @@ describe('RecordGameOverHandler', () => {
     ).rejects.toThrow(RangeError);
 
     expect(await gameStateRepo.findActive()).toEqual(VALID_MIDGAME_STATE);
+    expect(await leaderboardRepo.findTop()).toEqual([]);
+  });
+
+  it('rejects stale expectedRunId without deleting new run or double-logging', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    await gameStateRepo.save(VALID_ZERO_SCORE_STATE, 'run-2');
+
+    const handler = new RecordGameOverHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+    await expect(
+      handler.handle({
+        type: CommandType.RECORD_GAME_OVER,
+        state: VALID_GAME_OVER_STATE,
+        expectedRunId: 'run-1',
+      }),
+    ).rejects.toThrow(RunConflictError);
+
+    expect(await gameStateRepo.findActiveRun()).toEqual({
+      state: VALID_ZERO_SCORE_STATE,
+      runId: 'run-2',
+    });
     expect(await leaderboardRepo.findTop()).toEqual([]);
   });
 });

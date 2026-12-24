@@ -37,7 +37,10 @@ export function createGameHud(options: GameHudOptions): GameHudView {
       container.classList.toggle(HUD_HIDDEN_CLASS, !visible);
     },
     setScore(score: number): void {
-      scoreElement.textContent = String(score);
+      const nextText = String(score);
+      if (scoreElement.textContent !== nextText) {
+        scoreElement.textContent = nextText;
+      }
     },
     destroy(): void {
       reloadButton.removeEventListener(CLICK_EVENT, onReload);

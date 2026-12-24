@@ -20,6 +20,7 @@ import {
   MENU_CONTINUE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  STAGE_ELEMENT_ID,
 } from '../domIds';
 import { createGameOverOverlay } from './gameOver';
 import { createGameHud } from './hud';
@@ -35,6 +36,8 @@ import type {
 } from './types';
 
 const GAME_PLAYING_CLASS = 'game--playing';
+const ARIA_HIDDEN_ATTR = 'aria-hidden';
+const ARIA_BUSY_ATTR = 'aria-busy';
 
 /** Looks up a required HTMLElement by ID or throws a clear startup error. */
 function requireElement(doc: Document, id: string): HTMLElement {
@@ -54,10 +57,23 @@ function requireButton(doc: Document, id: string): HTMLButtonElement {
   return el;
 }
 
+/** Looks up a required HTMLDialogElement by ID or throws a startup error. */
+function requireDialog(doc: Document, id: string): HTMLDialogElement {
+  const el = doc.getElementById(id);
+  if (!(el instanceof HTMLDialogElement)) {
+    throw new Error(`Required UI dialog #${id} was not found.`);
+  }
+  return el;
+}
+
 /** Binds the top/side Game HUD elements and button callbacks. */
-function bindHud(doc: Document, callbacks: GameUiCallbacks): GameHudView {
+function bindHud(
+  doc: Document,
+  container: HTMLElement,
+  callbacks: GameUiCallbacks,
+): GameHudView {
   return createGameHud({
-    container: requireElement(doc, HUD_ELEMENT_ID),
+    container,
     scoreElement: requireElement(doc, HUD_SCORE_ELEMENT_ID),
     reloadButton: requireButton(doc, HUD_RELOAD_BUTTON_ID),
     menuButton: requireButton(doc, HUD_MENU_BUTTON_ID),
@@ -67,9 +83,13 @@ function bindHud(doc: Document, callbacks: GameUiCallbacks): GameHudView {
 }
 
 /** Binds the Main Menu elements and action callbacks. */
-function bindMenu(doc: Document, callbacks: GameUiCallbacks): MainMenuView {
+function bindMenu(
+  doc: Document,
+  container: HTMLElement,
+  callbacks: GameUiCallbacks,
+): MainMenuView {
   return createMainMenuView({
-    container: requireElement(doc, MAIN_MENU_ELEMENT_ID),
+    container,
     newGameButton: requireButton(doc, MENU_NEW_GAME_BUTTON_ID),
     continueButton: requireButton(doc, MENU_CONTINUE_BUTTON_ID),
     leaderboardButton: requireButton(doc, MENU_LEADERBOARD_BUTTON_ID),
@@ -79,13 +99,14 @@ function bindMenu(doc: Document, callbacks: GameUiCallbacks): MainMenuView {
   });
 }
 
-/** Binds the translucent Game Over overlay elements and callbacks. */
+/** Binds the translucent Game Over `<dialog>` elements and callbacks. */
 function bindGameOver(
   doc: Document,
+  container: HTMLDialogElement,
   callbacks: GameUiCallbacks,
 ): GameOverOverlayView {
   return createGameOverOverlay({
-    container: requireElement(doc, GAME_OVER_ELEMENT_ID),
+    container,
     scoreElement: requireElement(doc, GAME_OVER_SCORE_ELEMENT_ID),
     tryAgainButton: requireButton(doc, GAME_OVER_TRY_AGAIN_BUTTON_ID),
     menuButton: requireButton(doc, GAME_OVER_MENU_BUTTON_ID),
@@ -97,14 +118,66 @@ function bindGameOver(
 /** Binds the Top-10 Leaderboard screen elements and Back callback. */
 function bindLeaderboard(
   doc: Document,
+  container: HTMLElement,
   callbacks: GameUiCallbacks,
 ): LeaderboardView {
   return createLeaderboardView({
-    container: requireElement(doc, LEADERBOARD_ELEMENT_ID),
+    container,
     listContainer: requireElement(doc, LEADERBOARD_LIST_ELEMENT_ID),
     backButton: requireButton(doc, LEADERBOARD_BACK_BUTTON_ID),
     onBackToMenu: callbacks.onBackToMenu,
   });
+}
+
+/** Toggles `aria-hidden="true"` on an element covered by an active overlay. */
+function setAriaHidden(element: HTMLElement, hidden: boolean): void {
+  if (hidden) {
+    element.setAttribute(ARIA_HIDDEN_ATTR, 'true');
+  } else {
+    element.removeAttribute(ARIA_HIDDEN_ATTR);
+  }
+}
+
+interface UiDomNodes {
+  readonly root: HTMLElement;
+  readonly stage: HTMLElement;
+  readonly hudEl: HTMLElement;
+  readonly menuEl: HTMLElement;
+  readonly gameOverEl: HTMLDialogElement;
+  readonly leaderboardEl: HTMLElement;
+}
+
+/** Resolves the top-level screen and stage container elements from `doc`. */
+function resolveTopLevelNodes(doc: Document): UiDomNodes {
+  return {
+    root: requireElement(doc, GAME_ROOT_ELEMENT_ID),
+    stage: requireElement(doc, STAGE_ELEMENT_ID),
+    hudEl: requireElement(doc, HUD_ELEMENT_ID),
+    menuEl: requireElement(doc, MAIN_MENU_ELEMENT_ID),
+    gameOverEl: requireDialog(doc, GAME_OVER_ELEMENT_ID),
+    leaderboardEl: requireElement(doc, LEADERBOARD_ELEMENT_ID),
+  };
+}
+
+/** Applies busy & background-isolation inertness across screen containers. */
+function syncInteractiveContainers(
+  nodes: UiDomNodes,
+  busy: boolean,
+  hudInert: boolean,
+): void {
+  nodes.hudEl.inert = busy || hudInert;
+  nodes.menuEl.inert = busy;
+  nodes.gameOverEl.inert = busy;
+  nodes.leaderboardEl.inert = busy;
+}
+
+/** Toggles `aria-busy="true"` on the root container during transitions. */
+function setAriaBusy(root: HTMLElement, busy: boolean): void {
+  if (busy) {
+    root.setAttribute(ARIA_BUSY_ATTR, 'true');
+  } else {
+    root.removeAttribute(ARIA_BUSY_ATTR);
+  }
 }
 
 /** Resolves all DOM elements in `doc` and binds the 4 Walls and Tails views. */
@@ -112,21 +185,34 @@ export function createBrowserGameUi(
   doc: Document,
   callbacks: GameUiCallbacks,
 ): GameUi {
-  const root = requireElement(doc, GAME_ROOT_ELEMENT_ID);
-  const hud = bindHud(doc, callbacks);
-  const menu = bindMenu(doc, callbacks);
-  const gameOver = bindGameOver(doc, callbacks);
-  const leaderboard = bindLeaderboard(doc, callbacks);
+  const nodes = resolveTopLevelNodes(doc);
+  const hud = bindHud(doc, nodes.hudEl, callbacks);
+  const menu = bindMenu(doc, nodes.menuEl, callbacks);
+  const gameOver = bindGameOver(doc, nodes.gameOverEl, callbacks);
+  const leaderboard = bindLeaderboard(doc, nodes.leaderboardEl, callbacks);
+  let hudInert = false;
+  let busy = false;
 
   return {
     hud,
     menu,
     gameOver,
     leaderboard,
-    setPlayingLayout(playing: boolean): void {
-      root.classList.toggle(GAME_PLAYING_CLASS, playing);
+    setPlayingLayout: (playing) => {
+      nodes.root.classList.toggle(GAME_PLAYING_CLASS, playing);
     },
-    destroy(): void {
+    setBackgroundIsolation: ({ stageCovered, hudInert: nextHudInert }) => {
+      nodes.stage.inert = stageCovered;
+      setAriaHidden(nodes.stage, stageCovered);
+      hudInert = nextHudInert;
+      syncInteractiveContainers(nodes, busy, hudInert);
+    },
+    setBusy: (nextBusy) => {
+      busy = nextBusy;
+      setAriaBusy(nodes.root, busy);
+      syncInteractiveContainers(nodes, busy, hudInert);
+    },
+    destroy: () => {
       hud.destroy();
       menu.destroy();
       gameOver.destroy();

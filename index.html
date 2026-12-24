@@ -12,17 +12,15 @@
   </head>
   <body>
     <main id="game-root" class="game">
-      <p class="game__title">Walls and Tails</p>
-
       <header id="game-hud" class="hud hud--hidden" hidden>
-        <div class="hud__score" aria-live="polite">
+        <div class="hud__score" aria-live="polite" aria-atomic="true">
           <span class="hud__score-label">SCORE:</span>
           <span id="hud-score" class="hud__score-value">0</span>
         </div>
         <div class="hud__actions">
           <button
             id="hud-reload"
-            class="hud__button"
+            class="sketch-button sketch-button--icon hud__button"
             type="button"
             aria-label="Restart game"
             title="Restart game"
@@ -57,7 +55,7 @@
           </button>
           <button
             id="hud-menu"
-            class="hud__button"
+            class="sketch-button sketch-button--icon hud__button"
             type="button"
             aria-label="Open main menu"
             title="Main menu"
@@ -116,19 +114,19 @@
             >
               <path
                 d="M35.6 8C36.3 28 35.2 46 36.1 64"
-                stroke="#7d88be"
+                stroke="var(--color-grid-ink)"
                 stroke-width="2"
                 stroke-linecap="round"
               />
               <path
                 d="M8 36.2C26 35.4 46 36.7 64 35.8"
-                stroke="#7d88be"
+                stroke="var(--color-grid-ink)"
                 stroke-width="2"
                 stroke-linecap="round"
               />
               <path
                 d="M35.8 11C36.4 18 35.4 27 36.2 34.8"
-                stroke="#c93b3b"
+                stroke="var(--color-wall-ink)"
                 stroke-width="3.6"
                 stroke-linecap="round"
               />
@@ -136,7 +134,7 @@
                 cx="21.5"
                 cy="22"
                 r="9.5"
-                stroke="#232730"
+                stroke="var(--color-ink-strong)"
                 stroke-width="2.2"
                 fill="rgb(47 50 59 / 8%)"
               />
@@ -144,7 +142,7 @@
                 x="21.5"
                 y="26.2"
                 text-anchor="middle"
-                fill="#232730"
+                fill="var(--color-ink-strong)"
                 font-size="12"
                 font-weight="700"
               >
@@ -154,12 +152,12 @@
                 cx="50.5"
                 cy="50"
                 r="9.5"
-                stroke="#2d8a56"
+                stroke="var(--color-target-ink)"
                 stroke-width="2.2"
               />
               <path
                 d="M50.5 45.8V54.2M46.3 50H54.7"
-                stroke="#c93b3b"
+                stroke="var(--color-wall-ink)"
                 stroke-width="2.2"
                 stroke-linecap="round"
               />
@@ -170,34 +168,35 @@
           <nav class="menu__actions" aria-label="Primary actions">
             <button
               id="menu-new-game"
-              class="menu__button menu__button--primary"
+              class="sketch-button sketch-button--primary menu__button"
               type="button"
             >
               New Game
             </button>
             <button
               id="menu-continue"
-              class="menu__button menu__button--disabled"
+              class="sketch-button menu__button menu__button--disabled"
               type="button"
               disabled
               aria-disabled="true"
             >
               Continue Game
             </button>
-            <button id="menu-leaderboard" class="menu__button" type="button">
+            <button
+              id="menu-leaderboard"
+              class="sketch-button menu__button"
+              type="button"
+            >
               Leaderboard
             </button>
           </nav>
         </div>
       </section>
 
-      <section
+      <dialog
         id="game-over"
         class="game-over game-over--hidden"
-        role="dialog"
-        aria-modal="true"
         aria-labelledby="game-over-heading"
-        hidden
       >
         <div class="game-over__card">
           <h2 id="game-over-heading" class="game-over__title">Game over</h2>
@@ -208,17 +207,21 @@
           <div class="game-over__actions">
             <button
               id="game-over-try-again"
-              class="game-over__button game-over__button--primary"
+              class="sketch-button sketch-button--primary game-over__button"
               type="button"
             >
               Try Again
             </button>
-            <button id="game-over-menu" class="game-over__button" type="button">
+            <button
+              id="game-over-menu"
+              class="sketch-button game-over__button"
+              type="button"
+            >
               Go to Menu
             </button>
           </div>
         </div>
-      </section>
+      </dialog>
 
       <section
         id="leaderboard-screen"
@@ -234,7 +237,11 @@
             <p class="leaderboard__subtitle">Top 10 Scores</p>
           </header>
           <ol id="leaderboard-list" class="leaderboard__list"></ol>
-          <button id="leaderboard-back" class="leaderboard__back" type="button">
+          <button
+            id="leaderboard-back"
+            class="sketch-button leaderboard__back"
+            type="button"
+          >
             <svg
               class="leaderboard__back-icon"
               viewBox="0 0 28 28"

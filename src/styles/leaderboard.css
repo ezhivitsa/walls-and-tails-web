@@ -10,6 +10,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: max(0.85rem, var(--safe-y)) max(1rem, var(--safe-x));
   background: radial-gradient(
     circle,
@@ -29,6 +31,7 @@
   width: 100%;
   max-width: 25rem;
   max-height: 100%;
+  margin: auto;
   padding: 1.4rem 1.5rem;
   border: 2px solid var(--color-ui-ink);
   border-radius: var(--sketch-radius);
@@ -37,6 +40,7 @@
 }
 
 .leaderboard__header {
+  flex-shrink: 0;
   text-align: center;
 }
 
@@ -61,6 +65,9 @@
 .leaderboard__list {
   display: grid;
   grid-template-columns: 1fr;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -108,39 +115,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   gap: 0.5rem;
   width: 100%;
   min-height: 2.75rem;
   padding: 0.55rem 1rem;
-  border: 2px solid var(--color-ui-ink-deep);
-  border-radius: var(--sketch-radius);
-  background-color: var(--color-paper);
-  color: var(--color-ink-strong);
-  font-family: inherit;
   font-size: 0.96rem;
-  font-weight: 600;
   letter-spacing: 0.04em;
-  box-shadow: var(--sketch-shadow);
-  cursor: pointer;
-  transition:
-    transform 120ms ease,
-    background-color 120ms ease,
-    box-shadow 120ms ease;
-}
-
-.leaderboard__back:hover {
-  background-color: var(--color-hover-tint);
-  box-shadow: var(--sketch-shadow-hover);
-  transform: translateY(-1px);
-}
-
-.leaderboard__back:active {
-  transform: translateY(1px);
-}
-
-.leaderboard__back:focus-visible {
-  outline: 2px solid var(--color-ui-ink-deep);
-  outline-offset: 3px;
 }
 
 .leaderboard__back-icon {

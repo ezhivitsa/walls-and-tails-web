@@ -22,7 +22,11 @@ export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
       async (tx) => {
         const saved = await this.deps.gameStateRepo.findActiveInTransaction(tx);
-        await this.deps.gameStateRepo.saveInTransaction(tx, command.nextState);
+        await this.deps.gameStateRepo.saveInTransaction(
+          tx,
+          command.nextState,
+          command.runId,
+        );
         await this.deps.leaderboardRepo.recordScoreInTransaction(
           tx,
           saved?.score ?? 0,

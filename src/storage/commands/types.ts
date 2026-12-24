@@ -21,6 +21,10 @@ export enum CommandType {
 export interface SaveGameStateCommand {
   readonly type: CommandType.SAVE_GAME_STATE;
   readonly state: GameState;
+  /** Optional run identity written alongside `state`. */
+  readonly runId?: string;
+  /** When set, rejects with `RunConflictError` if active runId differs. */
+  readonly expectedRunId?: string | null;
 }
 
 /** Deletes any persisted active game run without modifying leaderboard. */
@@ -38,6 +42,8 @@ export interface RecordScoreCommand {
 export interface RecordGameOverCommand {
   readonly type: CommandType.RECORD_GAME_OVER;
   readonly state: GameState;
+  /** When set, rejects with `RunConflictError` if active runId differs. */
+  readonly expectedRunId?: string | null;
 }
 
 /** Atomically clears any unfinished saved run and archives its score (> 0). */
@@ -49,6 +55,8 @@ export interface AbandonSavedGameCommand {
 export interface StartNewRunCommand {
   readonly type: CommandType.START_NEW_RUN;
   readonly nextState: GameState;
+  /** Optional unique identity stored on the new active run. */
+  readonly runId?: string;
 }
 
 /** Discriminated union of all write commands handled by `CommandBus`. */

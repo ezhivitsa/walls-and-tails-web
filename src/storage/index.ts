@@ -32,8 +32,12 @@ export {
   createGameStateRepository,
   DatabaseGameStateRepository,
   type GameStateRepository,
+  RunConflictError,
+  type SavedGameRun,
+  type SaveForRunOptions,
 } from './gameState';
 export { createGameStorage, type GameStorage } from './gameStorage';
+export { isIsoUtcTimestamp } from './guards';
 export {
   createLeaderboardRepository,
   DatabaseLeaderboardRepository,
@@ -43,6 +47,7 @@ export {
   createStorageQueryBus,
   type GetLeaderboardQuery,
   type GetSavedGameQuery,
+  type GetSavedRunQuery,
   type HasSavedGameQuery,
   type QueryBus,
   type QueryHandler,

@@ -25,18 +25,18 @@ const SCORE_CLASS = 'leaderboard__score';
 const DATE_CLASS = 'leaderboard__date';
 
 /** Elements and callbacks required to mount the Top-10 Leaderboard screen. */
-export interface LeaderboardViewOptions {
+export interface LeaderboardViewOptions<T extends UiElementLike = HTMLElement> {
   readonly container: UiElementLike;
-  readonly listContainer: UiListContainerLike;
+  readonly listContainer: UiListContainerLike<T>;
   readonly backButton: UiButtonLike;
   readonly onBackToMenu: () => void;
 }
 
 /** Creates a single semantic `<li>` element for a projected leaderboard row. */
-function buildRowElement(
-  listContainer: UiListContainerLike,
+function buildRowElement<T extends UiElementLike>(
+  listContainer: UiListContainerLike<T>,
   row: LeaderboardRowViewModel,
-): UiElementLike {
+): T {
   const doc = listContainer.ownerDocument;
   const item = doc.createElement('li');
   item.classList.add(ROW_CLASS);
@@ -61,8 +61,8 @@ function buildRowElement(
 }
 
 /** Creates a Top-10 Leaderboard view rendering 10 fixed numbered rows. */
-export function createLeaderboardView(
-  options: LeaderboardViewOptions,
+export function createLeaderboardView<T extends UiElementLike = HTMLElement>(
+  options: LeaderboardViewOptions<T>,
 ): LeaderboardView {
   const { container, listContainer, backButton, onBackToMenu } = options;
 
@@ -83,6 +83,9 @@ export function createLeaderboardView(
     },
     setEntries(entries: readonly LeaderboardEntry[]): void {
       renderRows(entries);
+    },
+    focusBack(): void {
+      backButton.focus();
     },
     destroy(): void {
       backButton.removeEventListener(CLICK_EVENT, onBackToMenu);

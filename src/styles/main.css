@@ -14,6 +14,7 @@
   --color-ink-muted: #8b92a1;
   --color-ui-ink: #6b77b0;
   --color-ui-ink-deep: #556199;
+  --color-grid-ink: #7d88be;
   --color-wall-ink: #c93b3b;
   --color-target-ink: #2d8a56;
   --color-hover-tint: rgb(107 119 176 / 9%);
@@ -59,21 +60,6 @@ body {
   height: 100dvh;
   padding: var(--safe-y) var(--safe-x);
   background: radial-gradient(circle, transparent 35%, var(--color-edge));
-}
-
-.game__title {
-  display: none;
-  margin: 0;
-  padding: 0.75rem 1rem 0;
-  color: var(--color-ui-ink);
-  font-size: clamp(1rem, 2.6vmin, 1.5rem);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.game--board-only .game__title {
-  display: block;
 }
 
 .game__stage {

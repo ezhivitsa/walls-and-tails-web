@@ -4,27 +4,39 @@
  */
 import type {
   UiButtonLike,
+  UiCancelEventLike,
+  UiDialogLike,
   UiElementLike,
   UiListContainerLike,
 } from '../types';
 
-/** Fake element tracking textContent, hidden, attributes, classes, children. */
+/** Fake element tracking textContent, hidden, inert, attributes, classes. */
 export interface FakeUiElement extends UiElementLike {
   readonly tagName: string;
   readonly classes: Set<string>;
   readonly attributes: Map<string, string>;
   readonly children: FakeUiElement[];
-  append(...nodes: unknown[]): void;
+  append(...nodes: FakeUiElement[]): void;
 }
 
-/** Fake button extending FakeUiElement with click dispatch & disabled state. */
+/** Fake button extending FakeUiElement with click, focus, & disabled state. */
 export interface FakeUiButton extends FakeUiElement, UiButtonLike {
   click(): void;
+  getFocusCount(): number;
+  getListenerCount(type: string): number;
+}
+
+/** Fake native `<dialog>` tracking open state, showModal/close, & cancel. */
+export interface FakeUiDialog extends FakeUiElement, UiDialogLike {
+  getShowModalCount(): number;
+  getCloseCount(): number;
+  dispatchCancel(): { defaultPrevented: boolean };
   getListenerCount(type: string): number;
 }
 
 /** Fake list container recording rendered `<li>` items via replaceChildren. */
-export interface FakeUiListContainer extends UiListContainerLike {
+export interface FakeUiListContainer
+  extends UiListContainerLike<FakeUiElement> {
   readonly items: FakeUiElement[];
 }
 
@@ -63,6 +75,7 @@ export function createFakeElement(tagName = 'div'): FakeUiElement {
     tagName,
     textContent: null,
     hidden: false,
+    inert: false,
     classes,
     attributes,
     children,
@@ -74,21 +87,23 @@ export function createFakeElement(tagName = 'div'): FakeUiElement {
     },
     classList: createFakeClassList(classes),
     append(...nodes) {
-      for (const node of nodes) {
-        children.push(node as FakeUiElement);
-      }
+      children.push(...nodes);
     },
   };
 }
 
-/** Creates a FakeUiButton with synchronous click event dispatch. */
+/** Creates a FakeUiButton with synchronous click dispatch and focus counter. */
 export function createFakeButton(): FakeUiButton {
   const base = createFakeElement('button');
   const listeners = new Map<string, Set<() => void>>();
+  let focusCount = 0;
 
   return {
     ...base,
     disabled: false,
+    focus() {
+      focusCount += 1;
+    },
     addEventListener(type, listener) {
       const set = listeners.get(type) ?? new Set<() => void>();
       set.add(listener);
@@ -102,9 +117,63 @@ export function createFakeButton(): FakeUiButton {
         listener();
       }
     },
+    getFocusCount: () => focusCount,
     getListenerCount(type) {
       return listeners.get(type)?.size ?? 0;
     },
+  };
+}
+
+/** Dispatches a cancel event to all registered `cancel` listeners. */
+function fireCancelListeners(
+  listeners: Map<string, Set<(event: UiCancelEventLike) => void>>,
+): { defaultPrevented: boolean } {
+  let defaultPrevented = false;
+  const event: UiCancelEventLike = {
+    preventDefault: () => {
+      defaultPrevented = true;
+    },
+  };
+  for (const listener of listeners.get('cancel') ?? []) {
+    listener(event);
+  }
+  return { defaultPrevented };
+}
+
+/** Creates a FakeUiDialog emulating native `<dialog>.showModal()` & cancel. */
+export function createFakeDialog(): FakeUiDialog {
+  const base = createFakeElement('dialog');
+  const listeners = new Map<string, Set<(event: UiCancelEventLike) => void>>();
+  let open = false;
+  let showModalCount = 0;
+  let closeCount = 0;
+
+  return {
+    ...base,
+    get open() {
+      return open;
+    },
+    showModal() {
+      open = true;
+      showModalCount += 1;
+    },
+    close() {
+      open = false;
+      closeCount += 1;
+    },
+    addEventListener(type, listener) {
+      const set =
+        listeners.get(type) ?? new Set<(event: UiCancelEventLike) => void>();
+      set.add(listener);
+      listeners.set(type, set);
+    },
+    removeEventListener(type, listener) {
+      listeners.get(type)?.delete(listener);
+    },
+    getShowModalCount: () => showModalCount,
+    getCloseCount: () => closeCount,
+    dispatchCancel: () => fireCancelListeners(listeners),
+    getListenerCount: (type) => listeners.get(type)?.size ?? 0,
   };
 }
 
@@ -115,9 +184,7 @@ export function createFakeListContainer(): FakeUiListContainer {
     items,
     replaceChildren(...nodes) {
       items.length = 0;
-      for (const node of nodes) {
-        items.push(node as FakeUiElement);
-      }
+      items.push(...nodes);
     },
     ownerDocument: {
       createElement(tagName) {

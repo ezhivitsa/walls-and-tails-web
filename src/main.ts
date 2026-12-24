@@ -7,6 +7,7 @@
  * for deterministic UI visual tests). Production builds tree-shake both hooks.
  */
 import './styles/main.css';
+import './styles/button.css';
 import './styles/hud.css';
 import './styles/menu.css';
 import './styles/game-over.css';
@@ -14,7 +15,7 @@ import './styles/leaderboard.css';
 
 import { createGameApp } from './app';
 import { attachAppTestHook, isBoardOnlyTestMode } from './dev/appTestHook';
-import { attachBoardTestHook } from './dev/boardTestHook';
+import { attachBoardTestHook, mountBoardOnlyChrome } from './dev/boardTestHook';
 import {
   GAME_CANVAS_ELEMENT_ID,
   GAME_ROOT_ELEMENT_ID,
@@ -25,7 +26,10 @@ import { type BoardCanvas, createBoardCanvas } from './renderer';
 import { createDatabase, createGameStorage } from './storage';
 import { createBrowserGameUi } from './ui';
 
-const BOARD_ONLY_CLASS = 'game--board-only';
+/** Logs unexpected startup or persistence failures without crashing. */
+function reportRuntimeError(error: unknown): void {
+  console.error('Walls and Tails runtime error:', error);
+}
 
 /** Mounts the full CQRS game application and optional E2E test hook. */
 function mountFullApp(stage: HTMLElement, board: BoardCanvas): void {
@@ -39,17 +43,16 @@ function mountFullApp(stage: HTMLElement, board: BoardCanvas): void {
       createInputController({
         stage,
         windowTarget: window,
-        getScreen: callbacks.getScreen,
-        onMove: callbacks.onMove,
-        onBackToMenu: callbacks.onBackToMenu,
+        ...callbacks,
       }),
+    onError: reportRuntimeError,
   });
 
   if (import.meta.env.VITE_ENABLE_TEST_HOOK === 'true') {
-    attachAppTestHook(window, app, database);
+    attachAppTestHook(window, database);
   }
 
-  void app.init();
+  void app.init().catch(reportRuntimeError);
 }
 
 /** Mounts the game application (or quarantined bare canvas in E2E mode). */
@@ -66,17 +69,17 @@ function bootstrap(): void {
     throw new Error('Required root, #stage, or #game-canvas not found.');
   }
 
-  const board = createBoardCanvas(canvas, stage);
-
   if (
     import.meta.env.VITE_ENABLE_TEST_HOOK === 'true' &&
     isBoardOnlyTestMode(window.location.search)
   ) {
-    root.classList.add(BOARD_ONLY_CLASS);
+    mountBoardOnlyChrome(root);
+    const board = createBoardCanvas(canvas, stage);
     attachBoardTestHook(canvas, board);
     return;
   }
 
+  const board = createBoardCanvas(canvas, stage);
   mountFullApp(stage, board);
 }
 

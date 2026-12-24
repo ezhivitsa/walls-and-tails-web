@@ -23,6 +23,7 @@ export {
 } from './leaderboard';
 export { createMainMenuView, type MainMenuViewOptions } from './menu';
 export type {
+  BackgroundIsolationOptions,
   GameHudView,
   GameOverOverlayView,
   GameUi,
@@ -30,6 +31,8 @@ export type {
   LeaderboardView,
   MainMenuView,
   UiButtonLike,
+  UiCancelEventLike,
+  UiDialogLike,
   UiElementLike,
   UiListContainerLike,
 } from './types';

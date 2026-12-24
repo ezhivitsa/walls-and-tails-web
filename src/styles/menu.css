@@ -10,6 +10,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: max(1rem, var(--safe-y)) max(1rem, var(--safe-x));
   background: radial-gradient(
     circle,
@@ -29,6 +31,10 @@
   gap: 1.75rem;
   width: 100%;
   max-width: 22rem;
+  max-height: 100%;
+  margin: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 2rem 1.75rem;
   border: 2px solid var(--color-ui-ink);
   border-radius: var(--sketch-radius);
@@ -78,45 +84,8 @@
   width: 100%;
   min-height: 3rem;
   padding: 0.7rem 1.25rem;
-  border: 2px solid var(--color-ui-ink-deep);
-  border-radius: var(--sketch-radius);
-  background-color: var(--color-paper);
-  color: var(--color-ink-strong);
-  font-family: inherit;
   font-size: 1rem;
-  font-weight: 600;
   letter-spacing: 0.04em;
-  box-shadow: var(--sketch-shadow);
-  cursor: pointer;
-  transition:
-    transform 120ms ease,
-    background-color 120ms ease,
-    box-shadow 120ms ease;
-}
-
-.menu__button:hover {
-  background-color: var(--color-hover-tint);
-  box-shadow: var(--sketch-shadow-hover);
-  transform: translateY(-1px);
-}
-
-.menu__button:active {
-  transform: translateY(1px);
-}
-
-.menu__button:focus-visible {
-  outline: 2px solid var(--color-ui-ink-deep);
-  outline-offset: 3px;
-}
-
-.menu__button--primary {
-  border-color: var(--color-target-ink);
-  background-color: var(--color-primary-tint);
-  color: var(--color-ink-strong);
-}
-
-.menu__button--primary:hover {
-  background-color: rgb(45 138 86 / 18%);
 }
 
 .menu__button--disabled {

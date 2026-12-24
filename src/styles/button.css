@@ -1,0 +1,61 @@
+/*
+ * Shared hand-drawn `.sketch-button` BEM block providing consistent border,
+ * offset shadow, hover/press elevation, keyboard focus outline, and reduced
+ * motion handling across all UI screens.
+ */
+
+.sketch-button {
+  border: 2px solid var(--color-ui-ink-deep);
+  border-radius: var(--sketch-radius);
+  background-color: var(--color-paper);
+  color: var(--color-ink-strong);
+  font-family: inherit;
+  font-weight: 600;
+  box-shadow: var(--sketch-shadow);
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.sketch-button:hover {
+  background-color: var(--color-hover-tint);
+  box-shadow: var(--sketch-shadow-hover);
+  transform: translateY(-1px);
+}
+
+.sketch-button:active {
+  transform: translateY(1px);
+}
+
+.sketch-button:focus-visible {
+  outline: 2px solid var(--color-ui-ink-deep);
+  outline-offset: 3px;
+}
+
+.sketch-button--icon {
+  border-radius: 52% 48% 50% 47% / 48% 53% 47% 52%;
+  background-color: var(--color-paper-card);
+}
+
+.sketch-button--primary {
+  border-color: var(--color-target-ink);
+  background-color: var(--color-primary-tint);
+  color: var(--color-ink-strong);
+}
+
+.sketch-button--primary:hover {
+  background-color: rgb(45 138 86 / 18%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sketch-button {
+    transition: none;
+  }
+
+  .sketch-button:hover,
+  .sketch-button:active {
+    transform: none;
+  }
+}

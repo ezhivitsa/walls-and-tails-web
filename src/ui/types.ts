@@ -7,6 +7,7 @@ import type { LeaderboardEntry } from 'src/storage';
 export interface UiElementLike {
   textContent: string | null;
   hidden: boolean | string;
+  inert: boolean;
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
   classList: {
@@ -16,21 +17,48 @@ export interface UiElementLike {
   };
 }
 
-/** Minimal button contract extending UiElementLike with click events. */
+/** Minimal button contract extending UiElementLike with click & focus. */
 export interface UiButtonLike extends UiElementLike {
   disabled: boolean;
+  focus(): void;
   addEventListener(type: string, listener: () => void): void;
   removeEventListener(type: string, listener: () => void): void;
 }
 
+/** Minimal cancel event contract fired by native `<dialog>` on Escape. */
+export interface UiCancelEventLike {
+  preventDefault(): void;
+}
+
+/** Minimal native `<dialog>` contract supporting modal show/close & cancel. */
+export interface UiDialogLike extends UiElementLike {
+  readonly open: boolean;
+  showModal(): void;
+  close(): void;
+  addEventListener(
+    type: string,
+    listener: (event: UiCancelEventLike) => void,
+  ): void;
+  removeEventListener(
+    type: string,
+    listener: (event: UiCancelEventLike) => void,
+  ): void;
+}
+
 /** Minimal list container contract for rendering fixed leaderboard rows. */
-export interface UiListContainerLike {
-  replaceChildren(...nodes: unknown[]): void;
+export interface UiListContainerLike<T extends UiElementLike = HTMLElement> {
+  replaceChildren(...nodes: T[]): void;
   readonly ownerDocument: {
-    createElement(tagName: string): UiElementLike & {
-      append(...nodes: unknown[]): void;
+    createElement(tagName: string): T & {
+      append(...nodes: T[]): void;
     };
   };
+}
+
+/** Background inert/aria-hidden isolation flags managed by `GameUi`. */
+export interface BackgroundIsolationOptions {
+  readonly stageCovered: boolean;
+  readonly hudInert: boolean;
 }
 
 /** Callbacks triggered by user interactions across all UI screens. */
@@ -55,6 +83,7 @@ export interface GameHudView {
 export interface MainMenuView {
   setVisible(visible: boolean): void;
   setCanContinue(canContinue: boolean): void;
+  focusPrimary(): void;
   destroy(): void;
 }
 
@@ -69,6 +98,7 @@ export interface GameOverOverlayView {
 export interface LeaderboardView {
   setVisible(visible: boolean): void;
   setEntries(entries: readonly LeaderboardEntry[]): void;
+  focusBack(): void;
   destroy(): void;
 }
 
@@ -79,5 +109,7 @@ export interface GameUi {
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
   setPlayingLayout(playing: boolean): void;
+  setBackgroundIsolation(options: BackgroundIsolationOptions): void;
+  setBusy(busy: boolean): void;
   destroy(): void;
 }

@@ -19,7 +19,7 @@ import type { BoardCanvas, BoardRenderState } from '../renderer';
 export const BOARD_RENDER_EVENT = 'board:render';
 
 /** Checks whether a value is a non-null, non-array object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -62,7 +62,7 @@ function isTarget(value: unknown): value is Target {
 }
 
 /** Checks whether an untrusted event payload is a valid BoardRenderState. */
-function isBoardRenderState(value: unknown): value is BoardRenderState {
+export function isBoardRenderState(value: unknown): value is BoardRenderState {
   return (
     isRecord(value) &&
     Array.isArray(value.activeWalls) &&
@@ -92,4 +92,21 @@ export function attachBoardTestHook(
   return () => {
     target.removeEventListener(BOARD_RENDER_EVENT, handleRenderEvent);
   };
+}
+
+/**
+ * Inserts the legacy bare-canvas heading inside `root` for board-only visual
+ * regression tests without shipping dead markup or CSS into production.
+ */
+export function mountBoardOnlyChrome(root: HTMLElement): void {
+  const title = root.ownerDocument.createElement('h1');
+  title.textContent = 'Walls and Tails';
+  title.style.margin = '0';
+  title.style.padding = '0.75rem 1rem 0';
+  title.style.color = 'var(--color-ui-ink)';
+  title.style.fontSize = 'clamp(1rem, 2.6vmin, 1.5rem)';
+  title.style.fontWeight = '600';
+  title.style.letterSpacing = '0.08em';
+  title.style.textTransform = 'uppercase';
+  root.prepend(title);
 }

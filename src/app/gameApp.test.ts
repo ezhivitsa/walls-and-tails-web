@@ -1,25 +1,26 @@
 /**
- * Unit tests for the full Walls and Tails game-flow orchestrator
+ * Unit tests for the full Walls and Tails `GameApp` orchestrator
  * (`src/app/gameApp.ts`).
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
-import {
-  Direction,
-  type GameState,
-  GameStatus,
-  TargetType,
-  WallSide,
-} from 'src/game';
-import { InputScreen } from 'src/input';
+import { Direction, type GameState } from '../game';
+import { InputScreen } from '../input';
 import {
   CommandType,
   createGameStorage,
+  type Database,
+  type GameStorage,
   MemoryDatabase,
   QueryType,
-} from 'src/storage';
-
+} from '../storage';
 import { createGameApp } from './gameApp';
+import {
+  APP_ONE_MOVE_FROM_CAPTURE,
+  APP_ONE_MOVE_FROM_GAME_OVER,
+  APP_SAMPLE_TIMESTAMP,
+  APP_ZERO_SCORE_STATE,
+} from './testing/testData';
 import {
   createMockBoard,
   createMockInput,
@@ -29,37 +30,6 @@ import {
   type MockUiHarness,
 } from './testing/testUtils';
 
-const SAMPLE_TIMESTAMP = '2026-12-24T10:00:00.000Z';
-
-/** Active run 1 move away from trapping itself into GAME_OVER (move RIGHT). */
-const ONE_MOVE_FROM_GAME_OVER: GameState = {
-  status: GameStatus.PLAYING,
-  score: 6,
-  round: 8,
-  startSteps: 4,
-  steps: [
-    { cell: { row: 3, col: 2 }, number: 4 },
-    { cell: { row: 3, col: 1 }, number: 3 },
-    { cell: { row: 2, col: 1 }, number: 2 },
-  ],
-  target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
-  activeWalls: [
-    { row: 2, col: 2, side: WallSide.TOP },
-    { row: 2, col: 2, side: WallSide.RIGHT },
-  ],
-};
-
-/** Valid zero-score opening run verifying Continue enablement at score 0. */
-const ZERO_SCORE_SAVED_STATE: GameState = {
-  status: GameStatus.PLAYING,
-  score: 0,
-  round: 1,
-  startSteps: 2,
-  steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
-  target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
-  activeWalls: [],
-};
-
 let dateNowSpy: ReturnType<typeof spyOn> | null = null;
 
 afterEach(() => {
@@ -67,16 +37,21 @@ afterEach(() => {
   dateNowSpy = null;
 });
 
-/** Mounts a GameApp on a shared MemoryDatabase with mock board/UI/input. */
-function mountTestApp(db: MemoryDatabase) {
+/** Mounts a GameApp on a shared Database with mock board/UI/input harnesses. */
+function mountTestApp(
+  database: Database,
+  storageOverride?: GameStorage,
+  onError?: (error: unknown) => void,
+) {
   const board = createMockBoard();
-  const storage = createGameStorage({ database: db });
-  let uiHarness!: MockUiHarness;
-  let inputHarness!: MockInputHarness;
+  const storage = storageOverride ?? createGameStorage({ database });
+  let uiHarness: MockUiHarness | null = null;
+  let inputHarness: MockInputHarness | null = null;
 
   const app = createGameApp({
     board: board.board,
     storage,
+    onError,
     createUi: (callbacks) => {
       uiHarness = createMockUi(callbacks);
       return uiHarness.ui;
@@ -91,21 +66,57 @@ function mountTestApp(db: MemoryDatabase) {
     app,
     board,
     storage,
-    getUi: () => uiHarness,
-    getInput: () => inputHarness,
+    getUi: (): MockUiHarness => {
+      if (!uiHarness) {
+        throw new Error('UI was not initialized');
+      }
+      return uiHarness;
+    },
+    getInput: (): MockInputHarness => {
+      if (!inputHarness) {
+        throw new Error('Input was not initialized');
+      }
+      return inputHarness;
+    },
   };
 }
 
-describe('createGameApp', () => {
-  it('starts on Main Menu with Continue disabled when no saved run exists', async () => {
-    const { app, getUi, getInput } = mountTestApp(new MemoryDatabase());
-    await app.init();
+/** Seeds a playable run into `db`, initializes `app`, and enters PLAYING. */
+async function seedAndContinue(
+  db: Database,
+  state: GameState,
+  runId?: string,
+) {
+  const seedStorage = createGameStorage({ database: db });
+  await seedStorage.commandBus.dispatch({
+    type: CommandType.SAVE_GAME_STATE,
+    state,
+    runId,
+  });
+  const mounted = mountTestApp(db);
+  await mounted.app.init();
+  mounted.getUi().callbacks.onContinueGame();
+  await flushAsyncWork();
+  return mounted;
+}
 
+describe('createGameApp', () => {
+  it('shows Main Menu immediately on startup without redundant board render', async () => {
+    const db = new MemoryDatabase();
+    const { app, board, getUi, getInput } = mountTestApp(db);
+
+    const initPromise = app.init();
+    // Main Menu is already visible synchronously before storage resolves.
     expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
-    expect(getInput().isAttached()).toBe(true);
     expect(getUi().state.menuVisible).toBe(true);
+    expect(getUi().state.stageCovered).toBe(true);
     expect(getUi().state.canContinue).toBe(false);
+    expect(board.renders).toHaveLength(0);
+
+    await initPromise;
+    expect(getInput().isAttached()).toBe(true);
     expect(getUi().state.hudVisible).toBe(false);
+    expect(app.getActiveState()).toBeNull();
     app.destroy();
   });
 
@@ -114,7 +125,7 @@ describe('createGameApp', () => {
     const seedStorage = createGameStorage({ database: db });
     await seedStorage.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
-      state: ZERO_SCORE_SAVED_STATE,
+      state: APP_ZERO_SCORE_STATE,
     });
 
     const { app, getUi } = mountTestApp(db);
@@ -125,25 +136,25 @@ describe('createGameApp', () => {
     await flushAsyncWork();
 
     expect(app.getScreen()).toBe(InputScreen.PLAYING);
-    expect(app.getActiveState()).toEqual(ZERO_SCORE_SAVED_STATE);
+    expect(app.getActiveState()).toEqual(APP_ZERO_SCORE_STATE);
     expect(getUi().state.hudVisible).toBe(true);
+    expect(getUi().state.stageCovered).toBe(false);
     expect(getUi().state.hudScore).toBe(0);
     app.destroy();
   });
 
-  it('New Game and Reload archive unfinished non-zero score and reset', async () => {
+  it('Reload archives unfinished non-zero score and resets', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
-      Date.parse(SAMPLE_TIMESTAMP),
+      Date.parse(APP_SAMPLE_TIMESTAMP),
     );
     const db = new MemoryDatabase();
-    const { app, storage, getUi } = mountTestApp(db);
-    await app.init();
-
-    await app.applyExternalState(ONE_MOVE_FROM_GAME_OVER);
-    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    const { app, storage, getUi } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_GAME_OVER,
+      'run-reload',
+    );
     expect(getUi().state.hudScore).toBe(6);
 
-    // Clicking Reload archives score 6 and starts a fresh run at score 0.
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
 
@@ -152,22 +163,76 @@ describe('createGameApp', () => {
     expect(getUi().state.hudScore).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 6, endedAt: SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
     app.destroy();
   });
 
-  it('transitions to Game Over on trapping move keeping board visible', async () => {
+  it('New Game from Main Menu archives unfinished non-zero score and resets', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
-      Date.parse(SAMPLE_TIMESTAMP),
+      Date.parse(APP_SAMPLE_TIMESTAMP),
     );
     const db = new MemoryDatabase();
-    const { app, board, storage, getUi, getInput } = mountTestApp(db);
-    await app.init();
+    const seedStorage = createGameStorage({ database: db });
+    await seedStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-abandoned',
+    });
 
-    await app.applyExternalState(ONE_MOVE_FROM_GAME_OVER);
+    const { app, storage, getUi } = mountTestApp(db);
+    await app.init();
+    expect(getUi().state.canContinue).toBe(true);
+
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+
+    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getActiveState()?.score).toBe(0);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
+    ).toBe(true);
+    app.destroy();
+  });
+
+  it('drains queued capture move write before Reload archives the score', async () => {
+    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
+      Date.parse(APP_SAMPLE_TIMESTAMP),
+    );
+    const db = new MemoryDatabase();
+    const { app, storage, getUi, getInput } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_CAPTURE,
+      'run-capture',
+    );
+
+    // Move RIGHT captures target (score 4 -> 5), then Reload fires immediately.
+    getInput().triggerMove(Direction.RIGHT);
+    getUi().callbacks.onReloadGame();
+    await flushAsyncWork();
+
+    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getActiveState()?.score).toBe(0);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([{ score: 5, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    app.destroy();
+  });
+
+  it('transitions to Game Over on trapping move with HUD inert and single log', async () => {
+    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
+      Date.parse(APP_SAMPLE_TIMESTAMP),
+    );
+    const db = new MemoryDatabase();
+    const { app, board, storage, getUi, getInput } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_GAME_OVER,
+      'run-trapped',
+    );
     const rendersBeforeMove = board.renders.length;
 
-    // Moving RIGHT into (2, 2) traps the head -> GAME_OVER.
     getInput().triggerMove(Direction.RIGHT);
     await flushAsyncWork();
 
@@ -175,53 +240,92 @@ describe('createGameApp', () => {
     expect(getUi().state.gameOverVisible).toBe(true);
     expect(getUi().state.gameOverScore).toBe(6);
     expect(getUi().state.playingLayout).toBe(true);
+    expect(getUi().state.stageCovered).toBe(true);
+    expect(getUi().state.hudInert).toBe(true);
     expect(board.renders.length).toBeGreaterThan(rendersBeforeMove);
-
-    // Saved run cleared and score logged once.
     expect(
       await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
     ).toBe(false);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 6, endedAt: SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
 
     // Try Again starts a new run without double-logging score 6.
     getUi().callbacks.onTryAgain();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(getUi().state.hudInert).toBe(false);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toHaveLength(1);
     app.destroy();
   });
 
-  it('routes Menu, Leaderboard, and Escape navigation cleanly', async () => {
+  it('prevents a stale tab from overwriting another tabs new run or double-logging', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
-      Date.parse(SAMPLE_TIMESTAMP),
+      Date.parse(APP_SAMPLE_TIMESTAMP),
+    );
+    const sharedDb = new MemoryDatabase();
+    const tabA = await seedAndContinue(
+      sharedDb,
+      APP_ONE_MOVE_FROM_GAME_OVER,
+      'run-shared-1',
+    );
+    const tabB = mountTestApp(sharedDb);
+    await tabB.app.init();
+
+    // Tab B starts a new game: archives run-shared-1 (score 6) & saves run 2.
+    tabB.getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    const tabBState = tabB.app.getActiveState();
+    expect(tabBState).not.toBeNull();
+
+    // Stale Tab A makes its trapping move: must not delete Tab B or double-log.
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+
+    expect(
+      await tabB.storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toEqual(tabBState);
+    expect(
+      await tabB.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    expect(tabA.app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(tabA.getUi().state.canContinue).toBe(true);
+
+    tabA.app.destroy();
+    tabB.app.destroy();
+  });
+
+  it('clears activeState outside runs, routes Escape/Leaderboard, and guards init after destroy', async () => {
+    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
+      Date.parse(APP_SAMPLE_TIMESTAMP),
     );
     const db = new MemoryDatabase();
-    const { app, storage, getUi, getInput } = mountTestApp(db);
-    await app.init();
-
+    const { app, board, storage, getUi, getInput } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_GAME_OVER,
+      'run-nav',
+    );
     await storage.commandBus.dispatch({
       type: CommandType.RECORD_SCORE,
       score: 18,
     });
-    await app.applyExternalState(ONE_MOVE_FROM_GAME_OVER);
 
-    // Escape during PLAYING opens Main Menu with Continue enabled.
     getInput().triggerBack();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(app.getActiveState()).toBeNull();
     expect(getUi().state.canContinue).toBe(true);
+    expect(getUi().state.menuFocusCount).toBe(1);
 
-    // Open Leaderboard via menu -> loads Top-10 -> Escape returns to Menu.
     getUi().callbacks.onOpenLeaderboard();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(InputScreen.LEADERBOARD);
-    expect(getUi().state.leaderboardVisible).toBe(true);
+    expect(app.getActiveState()).toBeNull();
+    expect(getUi().state.leaderboardFocusCount).toBe(1);
     expect(getUi().state.leaderboardEntries).toEqual([
-      { score: 18, endedAt: SAMPLE_TIMESTAMP },
+      { score: 18, endedAt: APP_SAMPLE_TIMESTAMP },
     ]);
 
     getInput().triggerBack();
@@ -231,5 +335,56 @@ describe('createGameApp', () => {
     app.destroy();
     expect(getInput().isAttached()).toBe(false);
     expect(getUi().state.destroyed).toBe(true);
+    expect(board.isDestroyed()).toBe(true);
+
+    // Calling init() after destroy() must remain a complete no-op.
+    await app.init();
+    expect(getInput().isAttached()).toBe(false);
+  });
+
+  it('disables Continue if saved run disappears and recovers cleanly from storage errors', async () => {
+    const db = new MemoryDatabase();
+    const realStorage = createGameStorage({ database: db });
+    const errors: unknown[] = [];
+    let failNextQuery = true;
+
+    const flakyStorage: GameStorage = {
+      commandBus: realStorage.commandBus,
+      queryBus: {
+        async execute(query) {
+          if (failNextQuery) {
+            failNextQuery = false;
+            throw new Error('Synthetic query failure');
+          }
+          return realStorage.queryBus.execute(query);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+
+    const { app, getUi } = mountTestApp(db, flakyStorage, (error) => {
+      errors.push(error);
+    });
+    await app.init();
+
+    // Failed startup read still leaves Main Menu usable with Continue disabled.
+    expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(getUi().state.menuVisible).toBe(true);
+    expect(getUi().state.canContinue).toBe(false);
+    expect(errors).toHaveLength(1);
+
+    // Continue when storage has no saved run cleanly disables Continue.
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(getUi().state.canContinue).toBe(false);
+    expect(getUi().state.busyHistory).toEqual([true, false]);
+    expect(getUi().state.busy).toBe(false);
+
+    // Subsequent New Game still works cleanly after startup error recovery.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    app.destroy();
   });
 });

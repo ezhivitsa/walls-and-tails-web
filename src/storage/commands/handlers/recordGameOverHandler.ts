@@ -30,6 +30,12 @@ export class RecordGameOverHandler implements RecordGameOverContract {
     await this.deps.db.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
       async (tx) => {
+        if (command.expectedRunId !== undefined) {
+          await this.deps.gameStateRepo.assertActiveRunInTransaction(
+            tx,
+            command.expectedRunId,
+          );
+        }
         await this.deps.gameStateRepo.deleteInTransaction(tx);
         await this.deps.leaderboardRepo.recordScoreInTransaction(
           tx,

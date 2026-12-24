@@ -16,14 +16,20 @@ export interface MockUiHarness {
   readonly callbacks: GameUiCallbacks;
   readonly state: {
     playingLayout: boolean;
+    stageCovered: boolean;
+    hudInert: boolean;
+    busy: boolean;
+    busyHistory: boolean[];
     hudVisible: boolean;
     hudScore: number;
     menuVisible: boolean;
     canContinue: boolean;
+    menuFocusCount: number;
     gameOverVisible: boolean;
     gameOverScore: number;
     leaderboardVisible: boolean;
     leaderboardEntries: readonly LeaderboardEntry[];
+    leaderboardFocusCount: number;
     destroyed: boolean;
   };
 }
@@ -67,14 +73,20 @@ export function createMockBoard(): MockBoardHarness {
 function createInitialMockUiState(): MockUiHarness['state'] {
   return {
     playingLayout: false,
+    stageCovered: false,
+    hudInert: false,
+    busy: false,
+    busyHistory: [],
     hudVisible: false,
     hudScore: 0,
     menuVisible: false,
     canContinue: false,
+    menuFocusCount: 0,
     gameOverVisible: false,
     gameOverScore: 0,
     leaderboardVisible: false,
     leaderboardEntries: [],
+    leaderboardFocusCount: 0,
     destroyed: false,
   };
 }
@@ -99,6 +111,9 @@ function createMockPrimaryViews(
       },
       setCanContinue: (canContinue) => {
         state.canContinue = canContinue;
+      },
+      focusPrimary: () => {
+        state.menuFocusCount += 1;
       },
       destroy: () => undefined,
     },
@@ -126,6 +141,9 @@ function createMockSecondaryViews(
       setEntries: (entries) => {
         state.leaderboardEntries = entries;
       },
+      focusBack: () => {
+        state.leaderboardFocusCount += 1;
+      },
       destroy: () => undefined,
     },
   };
@@ -139,6 +157,14 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
     ...createMockSecondaryViews(state),
     setPlayingLayout: (playing) => {
       state.playingLayout = playing;
+    },
+    setBackgroundIsolation: ({ stageCovered, hudInert }) => {
+      state.stageCovered = stageCovered;
+      state.hudInert = hudInert;
+    },
+    setBusy: (busy) => {
+      state.busy = busy;
+      state.busyHistory.push(busy);
     },
     destroy: () => {
       state.destroyed = true;

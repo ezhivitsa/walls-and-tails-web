@@ -34,6 +34,18 @@ function applyContinueState(
   }
 }
 
+/** Moves keyboard focus to Continue when enabled, else New Game. */
+function focusMenuPrimary(
+  continueButton: UiButtonLike,
+  newGameButton: UiButtonLike,
+): void {
+  if (continueButton.disabled) {
+    newGameButton.focus();
+  } else {
+    continueButton.focus();
+  }
+}
+
 /** Creates a Main Menu view controller managing button events & enablement. */
 export function createMainMenuView(options: MainMenuViewOptions): MainMenuView {
   const {
@@ -63,6 +75,9 @@ export function createMainMenuView(options: MainMenuViewOptions): MainMenuView {
     },
     setCanContinue(canContinue: boolean): void {
       applyContinueState(continueButton, canContinue);
+    },
+    focusPrimary(): void {
+      focusMenuPrimary(continueButton, newGameButton);
     },
     destroy(): void {
       newGameButton.removeEventListener(CLICK_EVENT, onNewGame);
