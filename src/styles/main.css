@@ -1,7 +1,7 @@
 /*
  * Global notebook-paper design tokens and document-level viewport resets for
  * Walls and Tails. Component styles live alongside their React components in
- * colocated CSS Modules (`src/ui/**/*.module.css`).
+ * colocated CSS Modules under src/ui.
  */
 
 :root {

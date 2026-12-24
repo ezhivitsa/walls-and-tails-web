@@ -18,6 +18,11 @@
     box-shadow 120ms ease;
 }
 
+.sketch-button:focus-visible {
+  outline: 2px solid var(--color-ui-ink-deep);
+  outline-offset: 3px;
+}
+
 .sketch-button:hover:not(:disabled) {
   background-color: var(--color-hover-tint);
   box-shadow: var(--sketch-shadow-hover);
@@ -26,11 +31,6 @@
 
 .sketch-button:active:not(:disabled) {
   transform: translateY(1px);
-}
-
-.sketch-button:focus-visible {
-  outline: 2px solid var(--color-ui-ink-deep);
-  outline-offset: 3px;
 }
 
 .sketch-button--icon {
