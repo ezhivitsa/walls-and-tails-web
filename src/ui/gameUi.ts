@@ -121,7 +121,7 @@ function bindLeaderboard(
   container: HTMLElement,
   callbacks: GameUiCallbacks,
 ): LeaderboardView {
-  return createLeaderboardView({
+  return createLeaderboardView<HTMLElement>({
     container,
     listContainer: requireElement(doc, LEADERBOARD_LIST_ELEMENT_ID),
     backButton: requireButton(doc, LEADERBOARD_BACK_BUTTON_ID),
