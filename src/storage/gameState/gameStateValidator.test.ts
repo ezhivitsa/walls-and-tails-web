@@ -269,21 +269,31 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
         extra: true,
       },
       activeWalls: [{ row: -0, col: -0, side: WallSide.TOP, extra: 'x' }],
-    } as never;
+    };
 
-    const record = toGameStateRecord(polluted);
-    expect(record.version).toBe(GAME_STATE_RECORD_VERSION);
+    const record = toGameStateRecord(polluted as never);
+    expect(record).toEqual({
+      version: GAME_STATE_RECORD_VERSION,
+      score: 0,
+      round: VALID_ZERO_SCORE_STATE.round,
+      startSteps: VALID_ZERO_SCORE_STATE.startSteps,
+      steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+      target: { cell: { row: 4, col: 0 }, type: TargetType.ADD_WALL },
+      activeWalls: [{ row: 0, col: 0, side: WallSide.TOP }],
+    });
     expect('runId' in record).toBe(false);
-    expect('extraField' in (record as unknown as Record<string, unknown>)).toBe(
-      false,
-    );
     expect(Object.is(record.score, 0)).toBe(true);
     expect(Object.is(record.steps[0]?.cell.row, 0)).toBe(true);
-    expect(record.steps).not.toBe(VALID_ZERO_SCORE_STATE.steps);
-    expect(record.target).not.toBe(VALID_ZERO_SCORE_STATE.target);
-    expect(record.activeWalls).not.toBe(VALID_ZERO_SCORE_STATE.activeWalls);
+    expect(Object.is(record.steps[0]?.cell.col, 0)).toBe(true);
+    expect(Object.is(record.target.cell.col, 0)).toBe(true);
+    expect(Object.is(record.activeWalls[0]?.row, 0)).toBe(true);
+    expect(Object.is(record.activeWalls[0]?.col, 0)).toBe(true);
+    expect(record.steps).not.toBe(polluted.steps);
+    expect(record.steps[0]).not.toBe(polluted.steps[0]);
+    expect(record.target).not.toBe(polluted.target);
+    expect(record.activeWalls).not.toBe(polluted.activeWalls);
 
-    const withRunId = toGameStateRecord(polluted, 'real-run');
+    const withRunId = toGameStateRecord(polluted as never, 'real-run');
     expect(withRunId.runId).toBe('real-run');
   });
 });

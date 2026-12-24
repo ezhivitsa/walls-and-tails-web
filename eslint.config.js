@@ -211,7 +211,7 @@ const DEV_DEEP_PATTERN = {
 };
 
 const DEV_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/)dev(?:/|$)',
+  regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev(?:/|$)',
   message: 'Only src/main.ts and E2E helpers may import src/dev.',
 };
 
