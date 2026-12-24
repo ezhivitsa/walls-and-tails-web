@@ -108,7 +108,6 @@ interface SecondaryControllers {
 
 /** Builds HUD and Main Menu `GameUi` controllers dispatching Redux actions. */
 function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
-  const noop = (): void => undefined;
   return {
     hud: {
       setVisible: (visible) => {
@@ -117,7 +116,6 @@ function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
       setScore: (score) => {
         dispatch(uiActions.setHudScore(score));
       },
-      destroy: noop,
     },
     menu: {
       setVisible: (visible) => {
@@ -129,7 +127,6 @@ function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
       focusPrimary: () => {
         dispatch(uiActions.requestMenuFocus());
       },
-      destroy: noop,
     },
   };
 }
@@ -138,7 +135,6 @@ function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
 function createSecondaryControllers(
   dispatch: UiDispatch,
 ): SecondaryControllers {
-  const noop = (): void => undefined;
   return {
     gameOver: {
       setVisible: (visible) => {
@@ -147,7 +143,6 @@ function createSecondaryControllers(
       setFinalScore: (score) => {
         dispatch(uiActions.setGameOverScore(score));
       },
-      destroy: noop,
     },
     leaderboard: {
       setVisible: (visible) => {
@@ -159,7 +154,6 @@ function createSecondaryControllers(
       focusBack: () => {
         dispatch(uiActions.requestLeaderboardFocus());
       },
-      destroy: noop,
     },
   };
 }

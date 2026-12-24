@@ -17,8 +17,6 @@ import {
   AppTestAction,
   type AppTestDoneDetail,
   attachAppTestHook,
-  BOARD_ONLY_QUERY_PARAM,
-  isBoardOnlyTestMode,
 } from './appTestHook';
 
 const SAMPLE_STATE: GameState = {
@@ -70,22 +68,60 @@ function collectDoneEvents(
 }
 
 describe('appTestHook', () => {
-  it('detects the exact e2e=board query parameter without substring false positives', () => {
-    expect(isBoardOnlyTestMode(`?${BOARD_ONLY_QUERY_PARAM}`)).toBe(true);
-    expect(isBoardOnlyTestMode(`?foo=1&${BOARD_ONLY_QUERY_PARAM}`)).toBe(true);
-    expect(isBoardOnlyTestMode('')).toBe(false);
-    expect(isBoardOnlyTestMode('?other=1')).toBe(false);
-    expect(isBoardOnlyTestMode('?e2e=board2')).toBe(false);
-    expect(isBoardOnlyTestMode('?note2e=board')).toBe(false);
-    expect(isBoardOnlyTestMode('?next=e2e=board')).toBe(false);
-  });
-
-  it('seeds validated saved games and leaderboards, ignores bad payloads, and reports errors', async () => {
+  it('seeds validated saved games and leaderboards, reports invalid domain payloads, and ignores bad envelopes', async () => {
     const target = new EventTarget();
     const db = new MemoryDatabase();
     const detach = attachAppTestHook(target, db);
 
-    const donePromise = collectDoneEvents(target, /* count= */ 3);
+    const invalidDomainPayloads: readonly unknown[] = [
+      {
+        action: AppTestAction.SEED_LEADERBOARD,
+        entries: [{ score: 0, endedAt: '2026-12-24T10:00:00.000Z' }],
+      },
+      {
+        action: AppTestAction.SEED_LEADERBOARD,
+        entries: [{ score: 10, endedAt: 'not-a-timestamp' }],
+      },
+      {
+        action: AppTestAction.SEED_LEADERBOARD,
+        entries: [null],
+      },
+      {
+        action: AppTestAction.SEED_SAVED_GAME,
+        state: TRAPPED_PLAYING_STATE,
+      },
+      {
+        action: AppTestAction.SEED_SAVED_GAME,
+        state: { ...SAMPLE_STATE, steps: [] },
+      },
+      {
+        action: AppTestAction.SEED_SAVED_GAME,
+        state: {
+          ...SAMPLE_STATE,
+          steps: [{ cell: { row: 1, col: 1 }, number: -1 }],
+        },
+      },
+      {
+        action: AppTestAction.SEED_SAVED_GAME,
+        state: {
+          ...SAMPLE_STATE,
+          steps: [{ cell: { row: 1, col: 1 }, number: 1.5 }],
+        },
+      },
+      {
+        action: AppTestAction.SEED_SAVED_GAME,
+        state: { ...SAMPLE_STATE, score: -5 },
+      },
+      {
+        action: AppTestAction.SEED_SAVED_GAME,
+        state: { status: GameStatus.PLAYING },
+      },
+    ];
+
+    const donePromise = collectDoneEvents(
+      target,
+      /* count= */ 2 + invalidDomainPayloads.length,
+    );
 
     target.dispatchEvent(
       new CustomEvent(APP_TEST_EVENT, {
@@ -100,74 +136,33 @@ describe('appTestHook', () => {
         },
       }),
     );
-    // Invalid repository entry triggers ok: false instead of hanging.
-    target.dispatchEvent(
-      new CustomEvent(APP_TEST_EVENT, {
-        detail: {
-          action: AppTestAction.SEED_LEADERBOARD,
-          entries: [{ score: 0, endedAt: '2026-12-24T10:00:00.000Z' }],
-        },
-      }),
-    );
-    // Malformed / inconsistent payloads are ignored without mutating storage.
-    target.dispatchEvent(new CustomEvent(APP_TEST_EVENT, { detail: null }));
-    target.dispatchEvent(
-      new CustomEvent(APP_TEST_EVENT, { detail: { action: 'unknown' } }),
-    );
-    target.dispatchEvent(
-      new CustomEvent(APP_TEST_EVENT, {
-        detail: { action: AppTestAction.SEED_SAVED_GAME },
-      }),
-    );
-    target.dispatchEvent(
-      new CustomEvent(APP_TEST_EVENT, {
-        detail: { action: AppTestAction.SEED_LEADERBOARD },
-      }),
-    );
-    target.dispatchEvent(
-      new CustomEvent(APP_TEST_EVENT, {
-        detail: {
-          action: AppTestAction.SEED_SAVED_GAME,
-          state: TRAPPED_PLAYING_STATE,
-        },
-      }),
-    );
-    target.dispatchEvent(
-      new CustomEvent(APP_TEST_EVENT, {
-        detail: {
-          action: AppTestAction.SEED_SAVED_GAME,
-          state: { ...SAMPLE_STATE, steps: [] },
-        },
-      }),
-    );
-    target.dispatchEvent(
-      new CustomEvent(APP_TEST_EVENT, {
-        detail: {
-          action: AppTestAction.SEED_SAVED_GAME,
-          state: {
-            ...SAMPLE_STATE,
-            steps: [{ cell: { row: 1, col: 1 }, number: -1 }],
-          },
-        },
-      }),
-    );
-    target.dispatchEvent(
-      new CustomEvent(APP_TEST_EVENT, {
-        detail: {
-          action: AppTestAction.SEED_SAVED_GAME,
-          state: {
-            ...SAMPLE_STATE,
-            steps: [{ cell: { row: 1, col: 1 }, number: 1.5 }],
-          },
-        },
-      }),
-    );
+
+    // Non-envelope noise is silently ignored.
+    const ignoredEnvelopes: readonly unknown[] = [
+      null,
+      { action: 'unknown' },
+      { action: AppTestAction.SEED_SAVED_GAME },
+      { action: AppTestAction.SEED_SAVED_GAME, state: null },
+      { action: AppTestAction.SEED_SAVED_GAME, state: [] },
+      { action: AppTestAction.SEED_LEADERBOARD },
+      { action: AppTestAction.SEED_LEADERBOARD, entries: 'not-an-array' },
+    ];
+    for (const detail of ignoredEnvelopes) {
+      target.dispatchEvent(new CustomEvent(APP_TEST_EVENT, { detail }));
+    }
+
+    // Valid envelopes with invalid domain data report ok: false without writes.
+    for (const detail of invalidDomainPayloads) {
+      target.dispatchEvent(new CustomEvent(APP_TEST_EVENT, { detail }));
+    }
 
     const results = await donePromise;
     expect(results[0]).toEqual({ ok: true });
     expect(results[1]).toEqual({ ok: true });
-    expect(results[2]?.ok).toBe(false);
-    expect(typeof results[2]?.error).toBe('string');
+    for (const failure of results.slice(2)) {
+      expect(failure.ok).toBe(false);
+      expect(typeof failure.error).toBe('string');
+    }
 
     const gameStateRepo = createGameStateRepository(db);
     const leaderboardRepo = createLeaderboardRepository(db);

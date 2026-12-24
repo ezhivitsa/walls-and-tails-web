@@ -103,7 +103,6 @@ function createMockPrimaryViews(
       setScore: (score) => {
         state.hudScore = score;
       },
-      destroy: () => undefined,
     },
     menu: {
       setVisible: (visible) => {
@@ -117,7 +116,6 @@ function createMockPrimaryViews(
           state.menuFocusCount += 1;
         }
       },
-      destroy: () => undefined,
     },
   };
 }
@@ -134,7 +132,6 @@ function createMockSecondaryViews(
       setFinalScore: (score) => {
         state.gameOverScore = score;
       },
-      destroy: () => undefined,
     },
     leaderboard: {
       setVisible: (visible) => {
@@ -148,7 +145,6 @@ function createMockSecondaryViews(
           state.leaderboardFocusCount += 1;
         }
       },
-      destroy: () => undefined,
     },
   };
 }

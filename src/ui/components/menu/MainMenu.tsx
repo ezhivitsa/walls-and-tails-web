@@ -7,6 +7,7 @@ import { useDispatch, useSelector } from 'react-redux';
 
 import {
   MAIN_MENU_ELEMENT_ID,
+  MAIN_MENU_HEADING_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
@@ -63,19 +64,15 @@ function useMenuFocus(options: MenuFocusOptions): void {
   }, [focusToken, visible, busy, canContinue, continueRef, newGameRef]);
 }
 
-/** Renders the Continue Game button with disabled styling and guard. */
+/** Renders the Continue Game button with disabled guard. */
 function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
   const dispatch = useDispatch<UiDispatch>();
-  const className = canContinue
-    ? styles.menu__button
-    : `${styles.menu__button} ${styles['menu__button--disabled']}`;
   return (
     <SketchButton
       id={MENU_CONTINUE_BUTTON_ID}
       ref={buttonRef}
-      className={className}
+      className={styles.menu__button}
       disabled={!canContinue}
-      aria-disabled={!canContinue || undefined}
       onClick={() => {
         if (canContinue) {
           dispatch(uiIntentActions.continueGameRequested());
@@ -126,7 +123,9 @@ function MenuBrand() {
   return (
     <div className={styles.menu__brand}>
       <MenuEmblem />
-      <h1 className={styles.menu__title}>Walls and Tails</h1>
+      <h1 id={MAIN_MENU_HEADING_ID} className={styles.menu__title}>
+        Walls and Tails
+      </h1>
       <p className={styles.menu__subtitle}>6&times;6 Torus Puzzle</p>
     </div>
   );
@@ -158,7 +157,7 @@ export function MainMenu() {
     <section
       id={MAIN_MENU_ELEMENT_ID}
       className={menuClass}
-      aria-label="Main Menu"
+      aria-labelledby={MAIN_MENU_HEADING_ID}
       hidden={!visible}
       inert={busy}
     >

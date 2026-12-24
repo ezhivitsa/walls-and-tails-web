@@ -4,17 +4,14 @@
  * Mounted ONLY when `VITE_ENABLE_TEST_HOOK === 'true'` and verified completely
  * tree-shaken from production bundles by `scripts/verify-prod-bundle.mjs`.
  */
-import { type GameState, GameStatus, isGameOver, type TailStep } from '../game';
+import type { GameState } from '../game';
 import {
   createGameStateRepository,
   createLeaderboardRepository,
   type Database,
   type LeaderboardEntry,
 } from '../storage';
-import { isBoardRenderState, isRecord } from './boardTestHook';
-
-/** Query parameter enabling bare canvas-only mode for board entity tests. */
-export const BOARD_ONLY_QUERY_PARAM = 'e2e=board';
+import { isRecord } from './boardTestHook';
 
 /** Window CustomEvent name used by Playwright UI visual tests. */
 export const APP_TEST_EVENT = 'app:test';
@@ -49,74 +46,20 @@ export interface AppTestDoneDetail {
   readonly error?: string;
 }
 
-/** Reports whether the current page URL requested bare canvas-only E2E mode. */
-export function isBoardOnlyTestMode(search: string): boolean {
-  const [key, value] = BOARD_ONLY_QUERY_PARAM.split('=');
-  return key !== undefined && new URLSearchParams(search).get(key) === value;
-}
-
-/** Validates scalar counters and non-terminal status of a GameState payload. */
-function hasValidPlayableScalars(value: Record<string, unknown>): boolean {
-  return (
-    value.status === GameStatus.PLAYING &&
-    Number.isInteger(value.score) &&
-    Number.isInteger(value.round) &&
-    Number.isInteger(value.startSteps)
-  );
-}
-
-/** Reports whether every trail step has a non-negative integer number. */
-function hasValidPlayableSteps(steps: readonly TailStep[]): boolean {
-  return (
-    steps.length > 0 &&
-    steps.every((step) => Number.isInteger(step.number) && step.number >= 0)
-  );
-}
-
-/** Reports whether `value` is a valid non-terminal playable `GameState`. */
-function isPlayableGameState(value: unknown): value is GameState {
-  if (
-    !isRecord(value) ||
-    !isBoardRenderState(value) ||
-    value.target === null ||
-    !hasValidPlayableScalars(value) ||
-    !hasValidPlayableSteps(value.steps)
-  ) {
-    return false;
-  }
-  const state: GameState = {
-    status: GameStatus.PLAYING,
-    score: Number(value.score),
-    round: Number(value.round),
-    startSteps: Number(value.startSteps),
-    steps: value.steps,
-    target: value.target,
-    activeWalls: value.activeWalls,
-  };
-  return !isGameOver(state);
-}
-
-/** Reports whether `value` has the runtime shape of a LeaderboardEntry. */
-function isLeaderboardEntry(value: unknown): value is LeaderboardEntry {
-  return (
-    isRecord(value) &&
-    typeof value.score === 'number' &&
-    typeof value.endedAt === 'string'
-  );
-}
-
-/** Reports whether `value` is a recognized `AppTestDetail` payload. */
+/**
+ * Reports whether `value` matches the structural envelope of an
+ * `AppTestDetail` payload; domain validation runs in `src/storage`
+ * repositories so invalid states and entries report `{ ok: false, error }`.
+ */
 function isAppTestDetail(value: unknown): value is AppTestDetail {
   if (!isRecord(value)) {
     return false;
   }
   if (value.action === AppTestAction.SEED_SAVED_GAME) {
-    return isPlayableGameState(value.state);
+    return isRecord(value.state);
   }
   if (value.action === AppTestAction.SEED_LEADERBOARD) {
-    return (
-      Array.isArray(value.entries) && value.entries.every(isLeaderboardEntry)
-    );
+    return Array.isArray(value.entries);
   }
   return false;
 }

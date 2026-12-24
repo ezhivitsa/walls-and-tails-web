@@ -237,5 +237,15 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
         status: GameStatus.PLAYING,
       }),
     ).toThrow(RangeError);
+    expect(() => toGameStateRecord(null as never)).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({ status: GameStatus.PLAYING } as never),
+    ).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({ ...VALID_MIDGAME_STATE, target: null } as never),
+    ).toThrow(RangeError);
+    expect(() => toGameStateRecord(VALID_MIDGAME_STATE, '')).toThrow(
+      RangeError,
+    );
   });
 });

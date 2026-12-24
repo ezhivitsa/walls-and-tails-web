@@ -8,6 +8,8 @@
   --color-paper: #faf9f5;
   --color-paper-card: rgb(250 249 245 / 95%);
   --color-paper-veil: rgb(250 249 245 / 54%);
+  --color-overlay-center: rgb(250 249 245 / 92%);
+  --color-overlay-edge: rgb(236 232 220 / 96%);
   --color-edge: rgb(216 209 192 / 26%);
   --color-rule: rgb(125 136 190 / 28%);
   --color-ink: #2f323b;
@@ -18,11 +20,22 @@
   --color-grid-ink: #7d88be;
   --color-wall-ink: #c93b3b;
   --color-target-ink: #2d8a56;
+  --color-head-tint: rgb(47 50 59 / 8%);
   --color-hover-tint: rgb(107 119 176 / 9%);
   --color-primary-tint: rgb(45 138 86 / 10%);
+  --color-primary-tint-hover: rgb(45 138 86 / 18%);
   --sketch-shadow: 2px 3px 0 rgb(104 116 173 / 24%);
   --sketch-shadow-hover: 3px 4px 0 rgb(85 97 153 / 32%);
+  --panel-shadow: 4px 5px 0 rgb(104 116 173 / 22%);
+  --danger-shadow: 4px 5px 0 rgb(201 59 59 / 24%);
   --sketch-radius: 22px 6px 20px 8px / 8px 20px 6px 22px;
+
+  /* Matches MAX_FIELD_SIZE_PX in src/renderer/viewport.ts. */
+  --board-max-width: 600px;
+
+  /* Stacking order for non-modal overlays; modal <dialog> uses top layer. */
+  --z-menu: 10;
+  --z-leaderboard: 15;
 
   /* Respect iOS/Android display cutouts and gesture insets symmetrically. */
   --safe-x: max(env(safe-area-inset-left), env(safe-area-inset-right));

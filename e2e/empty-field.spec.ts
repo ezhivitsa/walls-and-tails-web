@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { BOARD_ONLY_QUERY_PARAM } from 'src/dev/appTestHook';
+import { BOARD_ONLY_QUERY_PARAM } from 'src/dev';
 
 /**
  * Verifies that the empty 6x6 game field renders with non-zero canvas backing

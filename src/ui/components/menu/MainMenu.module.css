@@ -7,7 +7,7 @@
 .menu {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: var(--z-menu);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -16,8 +16,8 @@
   padding: max(1rem, var(--safe-y)) max(1rem, var(--safe-x));
   background: radial-gradient(
     circle,
-    rgb(250 249 245 / 92%) 30%,
-    rgb(236 232 220 / 96%)
+    var(--color-overlay-center) 30%,
+    var(--color-overlay-edge)
   );
 }
 
@@ -40,7 +40,7 @@
   border: 2px solid var(--color-ui-ink);
   border-radius: var(--sketch-radius);
   background-color: var(--color-paper-card);
-  box-shadow: 4px 5px 0 rgb(104 116 173 / 22%);
+  box-shadow: var(--panel-shadow);
 }
 
 .menu__brand {
@@ -82,23 +82,6 @@
   padding: 0.7rem 1.25rem;
   font-size: 1rem;
   letter-spacing: 0.04em;
-}
-
-.menu__button.menu__button--disabled {
-  border-style: dashed;
-  border-color: var(--color-ink-muted);
-  background-color: transparent;
-  color: var(--color-ink-muted);
-  box-shadow: none;
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.menu__button.menu__button--disabled:hover,
-.menu__button.menu__button--disabled:active {
-  background-color: transparent;
-  box-shadow: none;
-  transform: none;
 }
 
 @media (orientation: landscape) and (height <= 500px) {

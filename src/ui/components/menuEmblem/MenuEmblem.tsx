@@ -39,7 +39,7 @@ function EmblemTokens() {
         r="9.5"
         stroke="var(--color-ink-strong)"
         strokeWidth="2.2"
-        fill="rgb(47 50 59 / 8%)"
+        fill="var(--color-head-tint)"
       />
       <text
         x="21.5"

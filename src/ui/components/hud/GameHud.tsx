@@ -45,7 +45,7 @@ function HudActions() {
         variant={SketchButtonVariant.ICON}
         className={styles.hud__button}
         aria-label="Open main menu"
-        title="Main menu"
+        title="Open main menu"
         onClick={() => {
           dispatch(uiIntentActions.openMenuRequested());
         }}
@@ -71,9 +71,10 @@ export function GameHud() {
       className={hudClass}
       hidden={!visible}
       inert={inert}
+      aria-hidden={inert || undefined}
     >
       <div className={styles.hud__score} aria-live="polite" aria-atomic="true">
-        <span className={styles['hud__score-label']}>SCORE:</span>
+        <span className={styles['hud__score-label']}>Score:</span>
         <span id={HUD_SCORE_ELEMENT_ID} className={styles['hud__score-value']}>
           {score}
         </span>

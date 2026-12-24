@@ -20,11 +20,20 @@ import {
 } from '../game';
 import type { BoardCanvas, BoardRenderState } from '../renderer';
 
+/** Query parameter enabling bare canvas-only mode for board entity tests. */
+export const BOARD_ONLY_QUERY_PARAM = 'e2e=board';
+
 /** CustomEvent name on #game-canvas used to inject render states in E2E. */
 export const BOARD_RENDER_EVENT = 'board:render';
 
 /** Unique `data-e2e` marker emitted by `mountBoardOnlyStage`. */
 export const BOARD_ONLY_STAGE_MARKER = 'board-only-stage';
+
+/** Reports whether the current page URL requested bare canvas-only E2E mode. */
+export function isBoardOnlyTestMode(search: string): boolean {
+  const [key, value] = BOARD_ONLY_QUERY_PARAM.split('=');
+  return key !== undefined && new URLSearchParams(search).get(key) === value;
+}
 
 /** Checks whether a value is a non-null, non-array object. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -70,7 +79,7 @@ function isTarget(value: unknown): value is Target {
 }
 
 /** Checks whether an untrusted event payload is a valid BoardRenderState. */
-export function isBoardRenderState(value: unknown): value is BoardRenderState {
+function isBoardRenderState(value: unknown): value is BoardRenderState {
   return (
     isRecord(value) &&
     Array.isArray(value.activeWalls) &&

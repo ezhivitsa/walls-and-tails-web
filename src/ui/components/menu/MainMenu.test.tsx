@@ -7,6 +7,7 @@ import { act, fireEvent, screen } from '@testing-library/react';
 
 import {
   MAIN_MENU_ELEMENT_ID,
+  MAIN_MENU_HEADING_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
@@ -23,6 +24,9 @@ describe('MainMenu', () => {
     const { container, ui } = renderWithUiStore(<MainMenu />);
 
     const section = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
+    const heading = getRequiredElement(container, MAIN_MENU_HEADING_ID);
+    expect(section.getAttribute('aria-labelledby')).toBe(MAIN_MENU_HEADING_ID);
+    expect(heading.textContent).toBe('Walls and Tails');
     expect(section.hidden).toBe(true);
     expect(section.classList.contains(styles['menu--hidden'])).toBe(true);
 
@@ -46,10 +50,7 @@ describe('MainMenu', () => {
       name: 'Continue Game',
     });
     expect(continueBtn.disabled).toBe(true);
-    expect(
-      continueBtn.classList.contains(styles['menu__button--disabled']),
-    ).toBe(true);
-    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.hasAttribute('aria-disabled')).toBe(false);
     fireEvent.click(continueBtn);
     expect(calls).toEqual([]);
 
@@ -58,9 +59,6 @@ describe('MainMenu', () => {
     });
 
     expect(continueBtn.disabled).toBe(false);
-    expect(
-      continueBtn.classList.contains(styles['menu__button--disabled']),
-    ).toBe(false);
     expect(continueBtn.hasAttribute('aria-disabled')).toBe(false);
     fireEvent.click(continueBtn);
     expect(calls).toEqual(['continue']);

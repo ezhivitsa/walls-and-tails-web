@@ -65,4 +65,26 @@ describe('SketchButton', () => {
     expect(icon.classList.contains(styles['sketch-button--icon'])).toBe(true);
     expect(icon.classList.contains('caller-icon')).toBe(true);
   });
+
+  it('forwards disabled state and suppresses clicks across variants', () => {
+    let clicks = 0;
+    render(
+      <SketchButton
+        variant={SketchButtonVariant.PRIMARY}
+        disabled
+        onClick={() => {
+          clicks += 1;
+        }}
+      >
+        Continue Game
+      </SketchButton>,
+    );
+
+    const button = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Continue Game',
+    });
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(clicks).toBe(0);
+  });
 });

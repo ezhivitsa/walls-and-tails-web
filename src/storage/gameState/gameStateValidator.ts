@@ -312,15 +312,25 @@ export function toGameStateRecord(
   state: GameState,
   runId?: string,
 ): GameStateRecord {
-  if (state.status !== GameStatus.PLAYING) {
+  const rawState: unknown = state;
+  if (!isRecord(rawState) || rawState.status !== GameStatus.PLAYING) {
     throw new RangeError('Cannot persist a non-PLAYING GameState');
   }
-  if (runId !== undefined && runId.length === 0) {
+  if (parseRunId(runId) === false) {
     throw new RangeError('runId must be a non-empty string when provided');
   }
-  const record = buildNormalizedRecord(state, runId);
-  if (validateGameStateRecord(record) === null) {
+  const validated = validateGameStateRecord({
+    version: GAME_STATE_RECORD_VERSION,
+    ...(runId !== undefined ? { runId } : {}),
+    score: rawState.score,
+    round: rawState.round,
+    startSteps: rawState.startSteps,
+    steps: rawState.steps,
+    target: rawState.target,
+    activeWalls: rawState.activeWalls,
+  });
+  if (validated === null) {
     throw new RangeError('Cannot persist invalid or terminal GameState');
   }
-  return record;
+  return buildNormalizedRecord(validated, runId);
 }

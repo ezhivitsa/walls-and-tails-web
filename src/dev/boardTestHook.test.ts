@@ -4,8 +4,10 @@ import { TargetType, WallSide } from '../game';
 import type { BoardRenderState } from '../renderer';
 import {
   attachBoardTestHook,
+  BOARD_ONLY_QUERY_PARAM,
   BOARD_ONLY_STAGE_MARKER,
   BOARD_RENDER_EVENT,
+  isBoardOnlyTestMode,
   mountBoardOnlyStage,
 } from './boardTestHook';
 
@@ -106,6 +108,18 @@ describe('attachBoardTestHook', () => {
     );
 
     expect(received).toEqual([]);
+  });
+});
+
+describe('isBoardOnlyTestMode', () => {
+  it('detects the exact e2e=board query parameter without substring false positives', () => {
+    expect(isBoardOnlyTestMode(`?${BOARD_ONLY_QUERY_PARAM}`)).toBe(true);
+    expect(isBoardOnlyTestMode(`?foo=1&${BOARD_ONLY_QUERY_PARAM}`)).toBe(true);
+    expect(isBoardOnlyTestMode('')).toBe(false);
+    expect(isBoardOnlyTestMode('?other=1')).toBe(false);
+    expect(isBoardOnlyTestMode('?e2e=board2')).toBe(false);
+    expect(isBoardOnlyTestMode('?note2e=board')).toBe(false);
+    expect(isBoardOnlyTestMode('?next=e2e=board')).toBe(false);
   });
 });
 

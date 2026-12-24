@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { BOARD_ONLY_QUERY_PARAM } from 'src/dev/appTestHook';
+import { BOARD_ONLY_QUERY_PARAM } from 'src/dev';
 import { TARGET_TYPES, WallSide } from 'src/game';
 import type { BoardRenderState } from 'src/renderer';
 import {
