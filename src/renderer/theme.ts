@@ -7,13 +7,13 @@
 
 /** Hand-drawn notebook-paper palette tokens used across the canvas board. */
 export const BOARD_THEME = {
-  paperGrain: 'rgba(130, 122, 106, 0.06)',
+  paperGrain: 'rgb(130 122 106 / 6%)',
   gridInk: '#7d88be',
   gridInkDeep: '#6874ad',
   wallInk: '#c93b3b',
   tailInk: '#454b57',
   headInk: '#232730',
-  headTint: 'rgba(47, 50, 59, 0.09)',
+  headTint: 'rgb(47 50 59 / 9%)',
   targetInk: '#2d8a56',
 } as const;
 

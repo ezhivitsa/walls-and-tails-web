@@ -11,7 +11,7 @@ import {
   AppTestAction,
   type AppTestDetail,
   type AppTestDoneDetail,
-} from 'src/dev/appTestHook';
+} from 'src/dev';
 import {
   GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,

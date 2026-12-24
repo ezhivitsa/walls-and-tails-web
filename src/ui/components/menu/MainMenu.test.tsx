@@ -23,6 +23,7 @@ describe('MainMenu', () => {
     const { container, ui } = renderWithUiStore(<MainMenu />);
 
     const section = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
+    expect(section.getAttribute('aria-label')).toBe('Main menu');
     expect(section.hidden).toBe(true);
     expect(section.classList.contains(styles['menu--hidden'])).toBe(true);
 
@@ -46,10 +47,7 @@ describe('MainMenu', () => {
       name: 'Continue Game',
     });
     expect(continueBtn.disabled).toBe(true);
-    expect(
-      continueBtn.classList.contains(styles['menu__button--disabled']),
-    ).toBe(true);
-    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.hasAttribute('aria-disabled')).toBe(false);
     fireEvent.click(continueBtn);
     expect(calls).toEqual([]);
 
@@ -58,9 +56,6 @@ describe('MainMenu', () => {
     });
 
     expect(continueBtn.disabled).toBe(false);
-    expect(
-      continueBtn.classList.contains(styles['menu__button--disabled']),
-    ).toBe(false);
     expect(continueBtn.hasAttribute('aria-disabled')).toBe(false);
     fireEvent.click(continueBtn);
     expect(calls).toEqual(['continue']);

@@ -102,6 +102,9 @@ export function insertLeaderboardScore(
 export function toLeaderboardRecords(
   entries: readonly LeaderboardEntry[],
 ): readonly LeaderboardEntry[] {
+  if (!Array.isArray(entries)) {
+    throw new RangeError('Expected an array of leaderboard entries');
+  }
   const sanitized: LeaderboardEntry[] = [];
   for (const entry of entries) {
     const parsed = parseLeaderboardRecord(entry);

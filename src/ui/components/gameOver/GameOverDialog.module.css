@@ -7,7 +7,6 @@
 .game-over {
   position: fixed;
   inset: 0;
-  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -49,7 +48,7 @@
   border: 2px solid var(--color-wall-ink);
   border-radius: var(--sketch-radius);
   background-color: var(--color-paper-card);
-  box-shadow: 4px 5px 0 rgb(201 59 59 / 24%);
+  box-shadow: var(--danger-shadow);
   text-align: center;
 }
 

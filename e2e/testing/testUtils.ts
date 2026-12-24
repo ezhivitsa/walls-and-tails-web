@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-import { BOARD_RENDER_EVENT } from 'src/dev/boardTestHook';
+import { BOARD_RENDER_EVENT } from 'src/dev';
 import { GAME_CANVAS_ELEMENT_ID, STAGE_ELEMENT_ID } from 'src/domIds';
 import type { CellCoord } from 'src/game';
 import {

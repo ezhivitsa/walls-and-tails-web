@@ -11,6 +11,7 @@ import {
   HUD_SCORE_ELEMENT_ID,
 } from 'src/domIds';
 import {
+  selectHudCovered,
   selectHudInert,
   selectHudScore,
   selectHudVisible,
@@ -45,7 +46,7 @@ function HudActions() {
         variant={SketchButtonVariant.ICON}
         className={styles.hud__button}
         aria-label="Open main menu"
-        title="Main menu"
+        title="Open main menu"
         onClick={() => {
           dispatch(uiIntentActions.openMenuRequested());
         }}
@@ -61,6 +62,7 @@ export function GameHud() {
   const visible = useSelector(selectHudVisible);
   const score = useSelector(selectHudScore);
   const inert = useSelector(selectHudInert);
+  const covered = useSelector(selectHudCovered);
   const hudClass = visible
     ? styles.hud
     : `${styles.hud} ${styles['hud--hidden']}`;
@@ -71,9 +73,10 @@ export function GameHud() {
       className={hudClass}
       hidden={!visible}
       inert={inert}
+      aria-hidden={covered || undefined}
     >
       <div className={styles.hud__score} aria-live="polite" aria-atomic="true">
-        <span className={styles['hud__score-label']}>SCORE:</span>
+        <span className={styles['hud__score-label']}>Score:</span>
         <span id={HUD_SCORE_ELEMENT_ID} className={styles['hud__score-value']}>
           {score}
         </span>

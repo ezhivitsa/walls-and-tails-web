@@ -25,7 +25,6 @@ export interface GameUiCallbacks {
 export interface GameHudView {
   setVisible(visible: boolean): void;
   setScore(score: number): void;
-  destroy(): void;
 }
 
 /** Mounted Main Menu view controller. */
@@ -33,14 +32,12 @@ export interface MainMenuView {
   setVisible(visible: boolean): void;
   setCanContinue(canContinue: boolean): void;
   focusPrimary(): void;
-  destroy(): void;
 }
 
 /** Mounted Game Over overlay view controller. */
 export interface GameOverOverlayView {
   setVisible(visible: boolean): void;
   setFinalScore(score: number): void;
-  destroy(): void;
 }
 
 /** Mounted Top-10 Leaderboard view controller. */
@@ -48,7 +45,6 @@ export interface LeaderboardView {
   setVisible(visible: boolean): void;
   setEntries(entries: readonly LeaderboardEntry[]): void;
   focusBack(): void;
-  destroy(): void;
 }
 
 /** Unified UI facade controlled by `GameApp` across all 4 game screens. */

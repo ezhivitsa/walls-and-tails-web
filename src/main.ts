@@ -9,13 +9,19 @@
 import './styles/main.css';
 
 import { createGameApp } from './app';
-import { attachAppTestHook, isBoardOnlyTestMode } from './dev/appTestHook';
-import { attachBoardTestHook, mountBoardOnlyStage } from './dev/boardTestHook';
+import {
+  attachAppTestHook,
+  attachBoardTestHook,
+  isBoardOnlyTestMode,
+  mountBoardOnlyStage,
+} from './dev';
 import { APP_ROOT_ELEMENT_ID } from './domIds';
 import { createInputController } from './input';
 import { createBoardCanvas } from './renderer';
 import { createDatabase, createGameStorage } from './storage';
 import { mountReactGameUi } from './ui';
+
+const TEST_HOOK_ENABLED = import.meta.env.VITE_ENABLE_TEST_HOOK === 'true';
 
 /** Logs unexpected startup or persistence failures without crashing. */
 function reportRuntimeError(error: unknown): void {
@@ -48,11 +54,24 @@ function mountFullApp(appRoot: HTMLElement): void {
     onError: reportRuntimeError,
   });
 
-  if (import.meta.env.VITE_ENABLE_TEST_HOOK === 'true') {
+  if (TEST_HOOK_ENABLED) {
     attachAppTestHook(window, database);
   }
 
   void app.init().catch(reportRuntimeError);
+}
+
+/** Mounts the quarantined bare-canvas stage for board-only E2E tests. */
+function mountBoardOnlyApp(appRoot: HTMLElement): void {
+  const { stage, canvas } = mountBoardOnlyStage(appRoot);
+  let board;
+  try {
+    board = createBoardCanvas(canvas, stage);
+  } catch (error) {
+    appRoot.replaceChildren();
+    throw error;
+  }
+  attachBoardTestHook(canvas, board);
 }
 
 /** Mounts the game application (or quarantined bare canvas in E2E mode). */
@@ -62,13 +81,8 @@ function bootstrap(): void {
     throw new Error(`Required #${APP_ROOT_ELEMENT_ID} mount node not found.`);
   }
 
-  if (
-    import.meta.env.VITE_ENABLE_TEST_HOOK === 'true' &&
-    isBoardOnlyTestMode(window.location.search)
-  ) {
-    const { stage, canvas } = mountBoardOnlyStage(appRoot);
-    const board = createBoardCanvas(canvas, stage);
-    attachBoardTestHook(canvas, board);
+  if (TEST_HOOK_ENABLED && isBoardOnlyTestMode(window.location.search)) {
+    mountBoardOnlyApp(appRoot);
     return;
   }
 

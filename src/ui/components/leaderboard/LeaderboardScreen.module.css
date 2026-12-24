@@ -7,7 +7,7 @@
 .leaderboard {
   position: fixed;
   inset: 0;
-  z-index: 15;
+  z-index: var(--z-leaderboard);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -16,8 +16,8 @@
   padding: max(0.85rem, var(--safe-y)) max(1rem, var(--safe-x));
   background: radial-gradient(
     circle,
-    rgb(250 249 245 / 94%) 30%,
-    rgb(236 232 220 / 97%)
+    var(--color-overlay-center) 30%,
+    var(--color-overlay-edge)
   );
 }
 
@@ -37,7 +37,7 @@
   border: 2px solid var(--color-ui-ink);
   border-radius: var(--sketch-radius);
   background-color: var(--color-paper-card);
-  box-shadow: 4px 5px 0 rgb(104 116 173 / 22%);
+  box-shadow: var(--panel-shadow);
 }
 
 .leaderboard__header {

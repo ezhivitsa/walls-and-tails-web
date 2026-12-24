@@ -23,6 +23,16 @@
   outline-offset: 3px;
 }
 
+.sketch-button:disabled {
+  border-style: dashed;
+  border-color: var(--color-ink-muted);
+  background-color: transparent;
+  color: var(--color-ink-muted);
+  box-shadow: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .sketch-button:hover:not(:disabled) {
   background-color: var(--color-hover-tint);
   box-shadow: var(--sketch-shadow-hover);
@@ -45,7 +55,7 @@
 }
 
 .sketch-button--primary:hover:not(:disabled) {
-  background-color: rgb(45 138 86 / 18%);
+  background-color: var(--color-primary-tint-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {

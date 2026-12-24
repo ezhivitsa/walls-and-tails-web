@@ -237,5 +237,63 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
         status: GameStatus.PLAYING,
       }),
     ).toThrow(RangeError);
+    expect(() => toGameStateRecord(null as never)).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({ status: GameStatus.PLAYING } as never),
+    ).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({ ...VALID_MIDGAME_STATE, target: null } as never),
+    ).toThrow(RangeError);
+    expect(() => toGameStateRecord(VALID_MIDGAME_STATE, '')).toThrow(
+      RangeError,
+    );
+    expect(() => toGameStateRecord(VALID_MIDGAME_STATE, null as never)).toThrow(
+      RangeError,
+    );
+    expect(() => toGameStateRecord(VALID_MIDGAME_STATE, 123 as never)).toThrow(
+      RangeError,
+    );
+  });
+
+  it('normalizes polluted write inputs and ignores spoofed metadata', () => {
+    const polluted = {
+      ...VALID_ZERO_SCORE_STATE,
+      version: 999,
+      runId: 'spoofed',
+      score: -0,
+      extraField: 'ignored',
+      steps: [{ cell: { row: -0, col: -0, extra: 1 }, number: 2 }],
+      target: {
+        cell: { row: 4, col: -0 },
+        type: TargetType.ADD_WALL,
+        extra: true,
+      },
+      activeWalls: [{ row: -0, col: -0, side: WallSide.TOP, extra: 'x' }],
+    };
+
+    const record = toGameStateRecord(polluted as never);
+    expect(record).toEqual({
+      version: GAME_STATE_RECORD_VERSION,
+      score: 0,
+      round: VALID_ZERO_SCORE_STATE.round,
+      startSteps: VALID_ZERO_SCORE_STATE.startSteps,
+      steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+      target: { cell: { row: 4, col: 0 }, type: TargetType.ADD_WALL },
+      activeWalls: [{ row: 0, col: 0, side: WallSide.TOP }],
+    });
+    expect('runId' in record).toBe(false);
+    expect(Object.is(record.score, 0)).toBe(true);
+    expect(Object.is(record.steps[0]?.cell.row, 0)).toBe(true);
+    expect(Object.is(record.steps[0]?.cell.col, 0)).toBe(true);
+    expect(Object.is(record.target.cell.col, 0)).toBe(true);
+    expect(Object.is(record.activeWalls[0]?.row, 0)).toBe(true);
+    expect(Object.is(record.activeWalls[0]?.col, 0)).toBe(true);
+    expect(record.steps).not.toBe(polluted.steps);
+    expect(record.steps[0]).not.toBe(polluted.steps[0]);
+    expect(record.target).not.toBe(polluted.target);
+    expect(record.activeWalls).not.toBe(polluted.activeWalls);
+
+    const withRunId = toGameStateRecord(polluted as never, 'real-run');
+    expect(withRunId.runId).toBe('real-run');
   });
 });

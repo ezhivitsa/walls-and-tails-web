@@ -115,6 +115,7 @@ visible from either side.
 | `src/ui/utils/`                  | Pure UTC `MM/dd/yyyy`, 10-row placeholder, and `Continue` helpers.      |
 | `src/app/index.ts`               | Public `createGameApp` orchestrator connecting all game slices.         |
 | `src/styles/main.css`            | Global paper palette tokens (`:root`) and viewport resets only.         |
+| `src/dev/index.ts`               | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
 | `src/dev/boardTestHook.ts`       | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
 | `src/dev/appTestHook.ts`         | Quarantined E2E `app:test` bridge (tree-shaken in prod).                |
 | `src/domIds.ts`                  | Shared DOM element IDs for root, HUD, canvas, menu, and screens.        |

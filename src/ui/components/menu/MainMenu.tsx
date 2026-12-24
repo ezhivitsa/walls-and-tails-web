@@ -63,19 +63,15 @@ function useMenuFocus(options: MenuFocusOptions): void {
   }, [focusToken, visible, busy, canContinue, continueRef, newGameRef]);
 }
 
-/** Renders the Continue Game button with disabled styling and guard. */
+/** Renders the Continue Game button with disabled guard. */
 function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
   const dispatch = useDispatch<UiDispatch>();
-  const className = canContinue
-    ? styles.menu__button
-    : `${styles.menu__button} ${styles['menu__button--disabled']}`;
   return (
     <SketchButton
       id={MENU_CONTINUE_BUTTON_ID}
       ref={buttonRef}
-      className={className}
+      className={styles.menu__button}
       disabled={!canContinue}
-      aria-disabled={!canContinue || undefined}
       onClick={() => {
         if (canContinue) {
           dispatch(uiIntentActions.continueGameRequested());
@@ -158,7 +154,7 @@ export function MainMenu() {
     <section
       id={MAIN_MENU_ELEMENT_ID}
       className={menuClass}
-      aria-label="Main Menu"
+      aria-label="Main menu"
       hidden={!visible}
       inert={busy}
     >

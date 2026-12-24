@@ -22,6 +22,7 @@ describe('GameHud', () => {
     expect(header.hidden).toBe(true);
     expect(header.classList.contains(styles['hud--hidden'])).toBe(true);
     expect(header.inert).toBe(false);
+    expect(header.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
       ui.hud.setVisible(true);
@@ -31,12 +32,20 @@ describe('GameHud', () => {
     expect(header.hidden).toBe(false);
     expect(header.classList.contains(styles['hud--hidden'])).toBe(false);
     expect(header.inert).toBe(true);
+    expect(header.getAttribute('aria-hidden')).toBe('true');
 
     act(() => {
       ui.setBackgroundIsolation({ stageCovered: false, hudInert: false });
       ui.setBusy(true);
     });
     expect(header.inert).toBe(true);
+    expect(header.getAttribute('aria-hidden')).toBeNull();
+
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(header.inert).toBe(false);
+    expect(header.getAttribute('aria-hidden')).toBeNull();
   });
 
   it('renders live score inside an atomic polite region', () => {
@@ -47,6 +56,7 @@ describe('GameHud', () => {
     });
 
     const scoreEl = getRequiredElement(container, HUD_SCORE_ELEMENT_ID);
+    expect(scoreEl.previousElementSibling?.textContent).toBe('Score:');
     expect(scoreEl.textContent).toBe('4');
     expect(scoreEl.parentElement?.getAttribute('aria-live')).toBe('polite');
     expect(scoreEl.parentElement?.getAttribute('aria-atomic')).toBe('true');
@@ -63,8 +73,13 @@ describe('GameHud', () => {
       ui.hud.setVisible(true);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Restart game' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open main menu' }));
+    const restartBtn = screen.getByRole('button', { name: 'Restart game' });
+    const menuBtn = screen.getByRole('button', { name: 'Open main menu' });
+    expect(restartBtn.getAttribute('title')).toBe('Restart game');
+    expect(menuBtn.getAttribute('title')).toBe('Open main menu');
+
+    fireEvent.click(restartBtn);
+    fireEvent.click(menuBtn);
 
     expect(calls).toEqual(['reload', 'open-menu']);
   });

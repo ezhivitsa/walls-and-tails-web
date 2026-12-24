@@ -205,8 +205,13 @@ const APP_FORBIDDEN_SLICES_PATTERN = {
   message: 'src/app cannot import src/dev, src/main, src/domIds, or styles.',
 };
 
+const DEV_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev/',
+  message: 'Import from the src/dev barrel instead of deep internals.',
+};
+
 const DEV_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/)dev(?:/|$)',
+  regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev(?:/|$)',
   message: 'Only src/main.ts and E2E helpers may import src/dev.',
 };
 
@@ -1239,6 +1244,7 @@ export default defineConfig([
             STORAGE_DEEP_PATTERN,
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
+            DEV_DEEP_PATTERN,
             TESTING_PATTERN,
           ],
         },
@@ -1345,6 +1351,11 @@ export default defineConfig([
               regex: '^(?:\\.\\./src/|src/)app/',
               message:
                 'Import from the src/app barrel instead of deep internals.',
+            },
+            {
+              regex: '^(?:\\.\\./src/|src/)dev/',
+              message:
+                'Import from the src/dev barrel instead of deep internals.',
             },
             {
               regex: '^(?:\\.\\./src/|src/)main(?:\\.[cm]?[jt]s)?$',

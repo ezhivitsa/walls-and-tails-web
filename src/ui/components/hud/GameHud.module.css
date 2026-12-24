@@ -9,7 +9,7 @@
   justify-content: space-between;
   gap: 1rem;
   width: 100%;
-  max-width: 600px;
+  max-width: var(--board-max-width);
   padding: 0.65rem 1.15rem 0.5rem;
   border-bottom: 1.5px solid var(--color-rule);
 }
@@ -30,6 +30,7 @@
   font-size: clamp(0.9rem, 2.3vmin, 1.1rem);
   font-weight: 700;
   letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .hud__score-value {

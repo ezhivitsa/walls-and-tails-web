@@ -65,4 +65,31 @@ describe('SketchButton', () => {
     expect(icon.classList.contains(styles['sketch-button--icon'])).toBe(true);
     expect(icon.classList.contains('caller-icon')).toBe(true);
   });
+
+  for (const variant of Object.values(SketchButtonVariant)) {
+    it(`forwards disabled state and suppresses clicks for ${variant} variant`, () => {
+      let clicks = 0;
+      const label = `Disabled ${variant} action`;
+      render(
+        <SketchButton
+          variant={variant}
+          disabled
+          aria-label={label}
+          onClick={() => {
+            clicks += 1;
+          }}
+        >
+          {variant === SketchButtonVariant.ICON ? null : label}
+        </SketchButton>,
+      );
+
+      const button = screen.getByRole<HTMLButtonElement>('button', {
+        name: label,
+      });
+      expect(button.disabled).toBe(true);
+      expect(button.hasAttribute('aria-disabled')).toBe(false);
+      fireEvent.click(button);
+      expect(clicks).toBe(0);
+    });
+  }
 });
