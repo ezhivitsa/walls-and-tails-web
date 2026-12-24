@@ -1,0 +1,39 @@
+/**
+ * Factory wiring all Walls and Tails command handlers onto `StorageCommandBus`
+ * (`src/storage/commands/`).
+ */
+import { StorageCommandBus } from './commandBus';
+import {
+  AbandonSavedGameHandler,
+  ClearSavedGameHandler,
+  type CommandHandlersDeps,
+  RecordGameOverHandler,
+  RecordScoreHandler,
+  SaveGameStateHandler,
+  StartNewRunHandler,
+} from './handlers';
+import { type CommandBus, CommandType } from './types';
+
+/** Creates a `CommandBus` wired with all Walls and Tails command handlers. */
+export function createStorageCommandBus(deps: CommandHandlersDeps): CommandBus {
+  const bus = new StorageCommandBus();
+  bus.register(
+    CommandType.SAVE_GAME_STATE,
+    new SaveGameStateHandler(deps.gameStateRepo),
+  );
+  bus.register(
+    CommandType.CLEAR_SAVED_GAME,
+    new ClearSavedGameHandler(deps.gameStateRepo),
+  );
+  bus.register(
+    CommandType.RECORD_SCORE,
+    new RecordScoreHandler(deps.leaderboardRepo),
+  );
+  bus.register(CommandType.RECORD_GAME_OVER, new RecordGameOverHandler(deps));
+  bus.register(
+    CommandType.ABANDON_SAVED_GAME,
+    new AbandonSavedGameHandler(deps),
+  );
+  bus.register(CommandType.START_NEW_RUN, new StartNewRunHandler(deps));
+  return bus;
+}

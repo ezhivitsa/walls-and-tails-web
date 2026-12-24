@@ -6,15 +6,15 @@
  * type from the updated wall count and places it on any of the 35 non-head
  * cells.
  */
-import { ALL_CELLS, normalizeCoord } from './grid';
+import { ALL_CELLS, normalizeCoord } from '../grid';
 import {
   type CellCoord,
   type Target,
   TARGET_TYPES,
   TargetType,
   type WallEdge,
-} from './types';
-import { addRandomWall, removeRandomWalls } from './walls';
+} from '../types';
+import { addRandomWall, removeRandomWalls } from '../walls';
 
 /** Minimum allowed displayed startSteps after RemoveTailAddWall reductions. */
 export const MIN_START_STEPS = 1;

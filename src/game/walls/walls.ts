@@ -15,7 +15,7 @@ import {
   cellIndex,
   normalizeCoord,
   stepCell,
-} from './grid';
+} from '../grid';
 import {
   type CellCoord,
   Direction,
@@ -23,7 +23,7 @@ import {
   FIELD_COLS,
   type WallEdge,
   WallSide,
-} from './types';
+} from '../types';
 
 /** Each of the 36 torus cells owns two canonical edges (TOP and RIGHT). */
 export const TOTAL_WALL_COUNT = BOARD_CELL_COUNT * 2;
@@ -250,6 +250,20 @@ export function isMoveBlockedByWall(
 /** Reports whether all 36 torus cells remain connected without crossing walls. */
 export function isBoardConnected(walls: readonly WallEdge[]): boolean {
   return isConnectedInMask(buildBlockedMask(walls));
+}
+
+/**
+ * Reports whether walls form a valid torus board graph: every cell touches at
+ * most MAX_WALLS_PER_CELL (2) active walls and all 36 cells stay connected.
+ */
+export function isValidWallGraph(walls: readonly WallEdge[]): boolean {
+  const blocked = buildBlockedMask(walls);
+  for (const cell of ALL_CELLS) {
+    if (countCellWallsInMask(blocked, cell) > MAX_WALLS_PER_CELL) {
+      return false;
+    }
+  }
+  return isConnectedInMask(blocked);
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
+import { Direction } from '../types';
 import {
   ALL_CELLS,
   BOARD_CELL_COUNT,
@@ -9,7 +10,6 @@ import {
   normalizeCoord,
   stepCell,
 } from './grid';
-import { Direction } from './types';
 
 describe('torus coordinates and cardinal stepping', () => {
   it('defines all 36 unique board cells in row-major order', () => {

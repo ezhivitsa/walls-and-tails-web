@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
-import { ALL_CELLS, stepCell } from './grid';
-import { FOUR_WALLS } from './testing/testData';
+import { ALL_CELLS, stepCell } from '../grid';
+import { FOUR_WALLS } from '../testing/testData';
 import {
   buildSaturatedConnectedWalls,
   buildTwoByTwoBridgeFixture,
@@ -9,8 +9,8 @@ import {
   createTestRng,
   oppositeDirection,
   wallBetweenCells,
-} from './testing/testUtils';
-import { Direction, DIRECTIONS, type WallEdge, WallSide } from './types';
+} from '../testing/testUtils';
+import { Direction, DIRECTIONS, type WallEdge, WallSide } from '../types';
 import {
   addRandomWall,
   ALL_WALLS,
@@ -21,6 +21,7 @@ import {
   hasWall,
   isBoardConnected,
   isMoveBlockedByWall,
+  isValidWallGraph,
   isWrapWall,
   MAX_WALLS_PER_CELL,
   removeRandomWalls,
@@ -144,6 +145,8 @@ describe('wall placement constraints and DFS connectivity', () => {
     expect(candidateKeys.has(wallKey(bottomWall))).toBe(false);
     expect(candidateKeys.has(wallKey(leftWall))).toBe(false);
     expect(isBoardConnected([...walls, bottomWall])).toBe(true);
+    expect(isValidWallGraph(walls)).toBe(true);
+    expect(isValidWallGraph([...walls, bottomWall])).toBe(false);
   });
 
   it('rejects interior bridge walls that disconnect the 36-cell torus', () => {
@@ -153,7 +156,9 @@ describe('wall placement constraints and DFS connectivity', () => {
     expect(countIncidentWalls(walls, endA)).toBeLessThan(MAX_WALLS_PER_CELL);
     expect(countIncidentWalls(walls, endB)).toBeLessThan(MAX_WALLS_PER_CELL);
     expect(isBoardConnected(walls)).toBe(true);
+    expect(isValidWallGraph(walls)).toBe(true);
     expect(isBoardConnected([...walls, bridge])).toBe(false);
+    expect(isValidWallGraph([...walls, bridge])).toBe(false);
     expect(canPlaceWall(walls, bridge)).toBe(false);
 
     const candidateKeys = new Set(getCandidateWalls(walls).map(wallKey));

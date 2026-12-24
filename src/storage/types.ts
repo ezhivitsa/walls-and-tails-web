@@ -1,0 +1,64 @@
+/**
+ * Shared foundational persistence types, enums, and schema constants
+ * (`src/storage/`).
+ *
+ * Re-exports database schema/interface contracts from `./db` alongside domain
+ * persistence types (`GameStateRecordKey`, `LeaderboardEntry`,
+ * `GameStorageOptions`).
+ */
+import type {
+  CreateDatabaseOptions,
+  Database,
+  DatabaseStore,
+  DatabaseTransaction,
+  DatabaseTransactionOptions,
+  KeyValueStorage,
+} from './db';
+
+export type {
+  CreateDatabaseOptions,
+  Database,
+  DatabaseStore,
+  DatabaseTransaction,
+  DatabaseTransactionOptions,
+  KeyValueStorage,
+};
+export {
+  DbTransactionMode,
+  DEFAULT_STORAGE_DB_NAME,
+  LeaderboardIndex,
+  LOCAL_STORAGE_ENVELOPE_VERSION,
+  LocalStorageKey,
+  ObjectStoreName,
+  STORAGE_DB_VERSION,
+} from './db';
+
+/** Current record schema version stored inside active game state records. */
+export const GAME_STATE_RECORD_VERSION = 1;
+
+/** Maximum number of top scores retained in the local leaderboard. */
+export const MAX_LEADERBOARD_ENTRIES = 10;
+
+/** Out-of-line key identifying the single active run in `game_state`. */
+export enum GameStateRecordKey {
+  ACTIVE = 'active',
+}
+
+/** Single finished or abandoned run recorded in the local Top-10 table. */
+export interface LeaderboardEntry {
+  /** Strictly positive safe-integer final score (> 0). */
+  readonly score: number;
+  /** Locale-independent ISO-8601 UTC timestamp (2026-12-22T20:00:00.000Z). */
+  readonly endedAt: string;
+}
+
+/** Configuration accepted by `createGameStorage`. */
+export interface GameStorageOptions extends CreateDatabaseOptions {
+  /**
+   * Optional pre-constructed `Database` instance (e.g. a single concrete
+   * `IndexedDbDatabase`, `LocalStorageDatabase`, `MemoryDatabase`, or custom
+   * test double). Omit to use `createDatabase(...)` with automatic 3-tier
+   * fallback (`IndexedDB -> localStorage -> Memory`).
+   */
+  readonly database?: Database;
+}

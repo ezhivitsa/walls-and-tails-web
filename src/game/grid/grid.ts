@@ -4,7 +4,7 @@
  * Wraps row and column indices modulo 6 so moving past any outer edge
  * continues seamlessly on the opposite side of the board.
  */
-import { type CellCoord, Direction, FIELD_COLS, FIELD_ROWS } from './types';
+import { type CellCoord, Direction, FIELD_COLS, FIELD_ROWS } from '../types';
 
 export const BOARD_CELL_COUNT = FIELD_ROWS * FIELD_COLS;
 

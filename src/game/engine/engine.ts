@@ -9,13 +9,13 @@
  *    increment score, mutate walls/startSteps, and spawn the next target.
  * 4. Normal open cell -> append `head.number - 1` and evaluate Game Over.
  */
-import { ALL_CELLS, cellsEqual, normalizeCoord, stepCell } from './grid';
+import { ALL_CELLS, cellsEqual, normalizeCoord, stepCell } from '../grid';
 import {
   applyTargetEffect,
   createInitialTarget,
   MIN_START_STEPS,
   spawnTarget,
-} from './targets';
+} from '../targets';
 import {
   type CellCoord,
   type Direction,
@@ -24,8 +24,8 @@ import {
   GameStatus,
   type TailStep,
   type WallEdge,
-} from './types';
-import { isMoveBlockedByWall, wallKey } from './walls';
+} from '../types';
+import { isMoveBlockedByWall, wallKey } from '../walls';
 
 export const INITIAL_SCORE = 0;
 export const INITIAL_ROUND = 1;

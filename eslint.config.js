@@ -17,6 +17,22 @@ const GAME_DEEP_PATTERN = {
   message: 'Import from the src/game barrel instead of deep internals.',
 };
 
+const GAME_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)game(?:/|$)',
+  message: 'Use direct relative imports inside src/game instead of /game.',
+};
+
+const GAME_SUBMODULE_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/game/)(?:grid|walls|targets|engine)/',
+  message:
+    'Import game submodules through their grid/walls/targets/engine barrel.',
+};
+
+const GAME_PARENT_BARREL_PATTERN = {
+  regex: '^(?:\\./)*\\.\\.(?:/index(?:\\.[cm]?[jt]s)?)?/?$',
+  message: 'Game submodules cannot import the parent src/game barrel.',
+};
+
 const RENDERER_DEEP_PATTERN = {
   regex: '^(?:\\.{1,2}/|src/)renderer/',
   message: 'Import from src/renderer barrel instead of deep internals.',
@@ -53,6 +69,69 @@ const INPUT_FORBIDDEN_SLICES_PATTERN = {
     '(?:renderer|dev|main|domIds|storage|ui|app|styles)' +
     '(?:\\.[cm]?[jt]s)?(?:/|$)',
   message: 'src/input may only import src/game and its own internals.',
+};
+
+const STORAGE_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)storage/',
+  message: 'Import from the src/storage barrel instead of deep internals.',
+};
+
+const STORAGE_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)storage(?:/|$)',
+  message:
+    'Use direct relative imports inside src/storage instead of /storage.',
+};
+
+const STORAGE_SELF_TEST_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)storage' +
+    '(?:/(?!(?:db|gameState|leaderboard|testing/(?:testData|testUtils))$)|$)',
+  message: 'Use relative imports in src/storage or allowed root barrels.',
+};
+
+const COMMAND_HANDLERS_STORAGE_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)storage' +
+    '(?:/(?!(?:db|gameState|leaderboard|guards)$)|$)',
+  message:
+    'Command handlers may only import db, repository, or guards barrels.',
+};
+
+const QUERY_HANDLERS_STORAGE_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)storage(?:/(?!(?:gameState|leaderboard|types)$)|$)',
+  message:
+    'Query handlers are read-only and may only import repositories or types.',
+};
+
+const STORAGE_SUBMODULE_DEEP_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/storage/)' +
+    '(?:db|gameState|leaderboard|commands|queries)/',
+  message: 'Import storage submodules through their folder barrel.',
+};
+
+const DB_ENGINE_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/)(?:indexedDb|localStorage|memory)/',
+  message: 'Import DB engines via their indexedDb/localStorage/memory barrel.',
+};
+
+const HANDLERS_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/)handlers/',
+  message: 'Import CQRS handlers through their handlers barrel.',
+};
+
+const FAKE_IDB_PATTERN = {
+  regex: '^fake-indexeddb(?:/|$)',
+  message: 'fake-indexeddb is test-only and cannot be imported in prod code.',
+};
+
+const STORAGE_FORBIDDEN_SLICES_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:renderer|input|dev|main|domIds|ui|app|styles)' +
+    '(?:\\.[cm]?[jt]s)?(?:/|$)',
+  message: 'src/storage may only import src/game and its own internals.',
 };
 
 const DEV_PATTERN = {
@@ -93,6 +172,25 @@ const GAME_TEST_PATTERN = {
   message: 'src/game tests must stay pure with zero renderer or DOM imports.',
 };
 
+const GAME_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_SELF_PATTERN,
+  GAME_SUBMODULE_DEEP_PATTERN,
+  GAME_PROD_PATTERN,
+  TESTING_PATTERN,
+];
+
+const GAME_TEST_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_SELF_PATTERN,
+  GAME_SUBMODULE_DEEP_PATTERN,
+  GAME_TEST_PATTERN,
+  {
+    regex: '^src/(?!game/)(?:[^/]+/)*testing(?:/|$)',
+    message: 'Tests cannot import external testing folders.',
+  },
+];
+
 const RENDERER_PROD_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
   GAME_DEEP_PATTERN,
@@ -120,7 +218,56 @@ const INPUT_TEST_PATTERNS = [
   INPUT_FORBIDDEN_SLICES_PATTERN,
 ];
 
+const STORAGE_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  STORAGE_SELF_PATTERN,
+  STORAGE_SUBMODULE_DEEP_PATTERN,
+  DB_ENGINE_DEEP_PATTERN,
+  HANDLERS_DEEP_PATTERN,
+  STORAGE_FORBIDDEN_SLICES_PATTERN,
+  FAKE_IDB_PATTERN,
+  TESTING_PATTERN,
+];
+
+const STORAGE_HANDLER_BASE_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  STORAGE_SUBMODULE_DEEP_PATTERN,
+  DB_ENGINE_DEEP_PATTERN,
+  HANDLERS_DEEP_PATTERN,
+  STORAGE_FORBIDDEN_SLICES_PATTERN,
+  FAKE_IDB_PATTERN,
+  TESTING_PATTERN,
+];
+
+const STORAGE_TEST_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  GAME_DEEP_PATTERN,
+  STORAGE_SELF_TEST_PATTERN,
+  STORAGE_SUBMODULE_DEEP_PATTERN,
+  DB_ENGINE_DEEP_PATTERN,
+  HANDLERS_DEEP_PATTERN,
+  STORAGE_FORBIDDEN_SLICES_PATTERN,
+];
+
 const DOM_RESTRICTED_GLOBALS = ['error', 'window', 'document'];
+
+const STORAGE_PURE_RESTRICTED_GLOBALS = [
+  'error',
+  'window',
+  'document',
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+];
+
+const STORAGE_COORDINATOR_RESTRICTED_GLOBALS = [
+  'error',
+  'window',
+  'document',
+  'sessionStorage',
+];
 
 const GAME_RESTRICTED_GLOBALS = [
   'error',
@@ -169,34 +316,100 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/game/**/*.ts'],
-    ignores: ['**/*.test.ts', 'src/game/testing/**/*.ts'],
+    files: ['src/game/grid/**/*.ts'],
+    ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          patterns: [DEEP_RELATIVE_PATTERN, GAME_PROD_PATTERN, TESTING_PATTERN],
+          patterns: [
+            ...GAME_PROD_PATTERNS,
+            GAME_PARENT_BARREL_PATTERN,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./(?:walls|targets|engine)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/game/grid cannot import walls, targets, or engine.',
+            },
+          ],
         },
       ],
       'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
     },
   },
   {
-    files: ['src/game/**/*.test.ts', 'src/game/testing/**/*.ts'],
+    files: ['src/game/walls/**/*.ts'],
+    ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
-            DEEP_RELATIVE_PATTERN,
-            GAME_TEST_PATTERN,
+            ...GAME_PROD_PATTERNS,
+            GAME_PARENT_BARREL_PATTERN,
             {
-              regex: '^(?:\\.\\./|src/(?!game/)(?:[^/]+/)*)testing(?:/|$)',
-              message: 'Tests cannot import external testing folders.',
+              regex:
+                '^(?:\\./)*\\.\\./(?:targets|engine)(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/game/walls cannot import targets or engine.',
             },
           ],
         },
       ],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/game/targets/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...GAME_PROD_PATTERNS,
+            GAME_PARENT_BARREL_PATTERN,
+            {
+              regex: '^(?:\\./)*\\.\\./engine(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/game/targets cannot import engine.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/game/engine/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [...GAME_PROD_PATTERNS, GAME_PARENT_BARREL_PATTERN],
+        },
+      ],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/game/**/*.ts'],
+    ignores: [
+      '**/*.test.ts',
+      'src/game/grid/**/*.ts',
+      'src/game/walls/**/*.ts',
+      'src/game/targets/**/*.ts',
+      'src/game/engine/**/*.ts',
+      'src/game/testing/**/*.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: GAME_PROD_PATTERNS }],
+      'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/game/**/*.test.ts', 'src/game/testing/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: GAME_TEST_PATTERNS }],
       'no-restricted-globals': GAME_RESTRICTED_GLOBALS,
     },
   },
@@ -389,6 +602,293 @@ export default defineConfig([
     },
   },
   {
+    files: [
+      'src/storage/db/indexedDb/**/*.ts',
+      'src/storage/db/localStorage/**/*.ts',
+      'src/storage/db/memory/**/*.ts',
+    ],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:indexedDb|localStorage|memory|fallbackDatabase|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message:
+                'Database engines cannot import sibling engines or fallback.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Database engines cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/db/**/*.ts'],
+    ignores: [
+      '**/*.test.ts',
+      'src/storage/db/fallbackDatabase.ts',
+      'src/storage/db/indexedDb/**/*.ts',
+      'src/storage/db/localStorage/**/*.ts',
+      'src/storage/db/memory/**/*.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:gameState|leaderboard|commands|queries|gameStorage|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/storage/db cannot import upper storage layers.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/db/fallbackDatabase.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:gameState|leaderboard|commands|queries|gameStorage|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/storage/db cannot import upper storage layers.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_COORDINATOR_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/gameState/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:leaderboard|commands|queries|gameStorage|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/storage/gameState cannot import upper layers.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/leaderboard/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:gameState|commands|queries|gameStorage|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'src/storage/leaderboard cannot import upper layers.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/commands/handlers/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_HANDLER_BASE_PATTERNS,
+            COMMAND_HANDLERS_STORAGE_PATTERN,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:commandBus|createStorageCommandBus|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'Command handlers cannot import the command bus.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Command handlers cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/commands/**/*.ts'],
+    ignores: ['**/*.test.ts', 'src/storage/commands/handlers/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:queries|gameStorage|index)(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'CQRS commands cannot import queries or gameStorage.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/queries/handlers/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_HANDLER_BASE_PATTERNS,
+            QUERY_HANDLERS_STORAGE_PATTERN,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:queryBus|createStorageQueryBus|index)' +
+                '(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message: 'Query handlers cannot import the query bus.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Query handlers cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/queries/**/*.ts'],
+    ignores: ['**/*.test.ts', 'src/storage/queries/handlers/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...STORAGE_PROD_PATTERNS,
+            {
+              regex:
+                '^(?:\\./)*\\.\\./' +
+                '(?:commands|db|gameStorage|index)(?:\\.[cm]?[jt]s)?(?:/|$)',
+              message:
+                'CQRS queries are read-only and cannot import commands or db.',
+            },
+            {
+              regex: '^(?:\\./)*\\.\\./?$',
+              message: 'Storage submodules cannot import parent barrels.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/**/*.ts'],
+    ignores: [
+      '**/*.test.ts',
+      'src/storage/db/**/*.ts',
+      'src/storage/gameState/**/*.ts',
+      'src/storage/leaderboard/**/*.ts',
+      'src/storage/commands/**/*.ts',
+      'src/storage/queries/**/*.ts',
+      'src/storage/testing/**/*.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: STORAGE_PROD_PATTERNS }],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: [
+      'src/storage/db/**/*.test.ts',
+      'src/storage/gameState/**/*.test.ts',
+      'src/storage/leaderboard/**/*.test.ts',
+      'src/storage/commands/**/*.test.ts',
+      'src/storage/queries/**/*.test.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: STORAGE_TEST_PATTERNS }],
+      'no-restricted-globals': STORAGE_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/storage/**/*.test.ts', 'src/storage/testing/**/*.ts'],
+    ignores: [
+      'src/storage/db/**/*.test.ts',
+      'src/storage/gameState/**/*.test.ts',
+      'src/storage/leaderboard/**/*.test.ts',
+      'src/storage/commands/**/*.test.ts',
+      'src/storage/queries/**/*.test.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: STORAGE_TEST_PATTERNS }],
+    },
+  },
+  {
     files: ['src/main.ts'],
     rules: {
       'no-restricted-imports': [
@@ -399,6 +899,7 @@ export default defineConfig([
             GAME_DEEP_PATTERN,
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
+            STORAGE_DEEP_PATTERN,
             TESTING_PATTERN,
           ],
         },
@@ -411,6 +912,7 @@ export default defineConfig([
       'src/game/**/*.ts',
       'src/renderer/**/*.ts',
       'src/input/**/*.ts',
+      'src/storage/**/*.ts',
       'src/main.ts',
       '**/*.test.ts',
       'src/**/testing/**/*.ts',
@@ -424,6 +926,7 @@ export default defineConfig([
             GAME_DEEP_PATTERN,
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
+            STORAGE_DEEP_PATTERN,
             DEV_PATTERN,
             TESTING_PATTERN,
           ],
@@ -433,7 +936,12 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.test.ts', 'src/**/testing/**/*.ts'],
-    ignores: ['src/game/**/*.ts', 'src/renderer/**/*.ts', 'src/input/**/*.ts'],
+    ignores: [
+      'src/game/**/*.ts',
+      'src/renderer/**/*.ts',
+      'src/input/**/*.ts',
+      'src/storage/**/*.ts',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -443,6 +951,7 @@ export default defineConfig([
             GAME_DEEP_PATTERN,
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
+            STORAGE_DEEP_PATTERN,
             DEV_PATTERN,
             EXTERNAL_TESTING_PATTERN,
           ],
@@ -472,6 +981,11 @@ export default defineConfig([
               regex: '^(?:\\.\\./src/|src/)input/',
               message:
                 'Import from the src/input barrel instead of deep internals.',
+            },
+            {
+              regex: '^(?:\\.\\./src/|src/)storage/',
+              message:
+                'Import from the src/storage barrel instead of deep internals.',
             },
             {
               regex: '^(?:\\.\\./src/|src/)main(?:\\.[cm]?[jt]s)?$',

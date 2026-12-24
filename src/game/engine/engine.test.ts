@@ -1,19 +1,12 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
-import {
-  canMove,
-  createInitialGameState,
-  getHeadStep,
-  isGameOver,
-  move,
-} from './engine';
-import { ALL_CELLS, BOARD_CELL_COUNT, cellsEqual } from './grid';
-import { FOUR_WALLS } from './testing/testData';
+import { ALL_CELLS, BOARD_CELL_COUNT, cellsEqual } from '../grid';
+import { FOUR_WALLS } from '../testing/testData';
 import {
   buildSaturatedConnectedWalls,
   createSequenceRng,
   createTestGameState,
-} from './testing/testUtils';
+} from '../testing/testUtils';
 import {
   Direction,
   type GameState,
@@ -21,8 +14,15 @@ import {
   TargetType,
   type WallEdge,
   WallSide,
-} from './types';
-import { isBoardConnected, wallForStep } from './walls';
+} from '../types';
+import { isBoardConnected, wallForStep } from '../walls';
+import {
+  canMove,
+  createInitialGameState,
+  getHeadStep,
+  isGameOver,
+  move,
+} from './engine';
 
 afterEach(() => {
   mock.restore();
