@@ -34,20 +34,38 @@ export function getRequiredElement<T extends Element = HTMLElement>(
   return element as T;
 }
 
+/** Wraps an optional override so every invocation also records `label`. */
+function bindCallback(
+  calls: string[],
+  label: string,
+  override?: () => void,
+): () => void {
+  return () => {
+    calls.push(label);
+    override?.();
+  };
+}
+
 /** Creates a callback spy recorder returning calls in invocation order. */
-export function createRecordingCallbacks(): {
+export function createRecordingCallbacks(
+  overrides?: Partial<GameUiCallbacks>,
+): {
   readonly callbacks: GameUiCallbacks;
   readonly calls: string[];
 } {
   const calls: string[] = [];
   const callbacks: GameUiCallbacks = {
-    onNewGame: () => calls.push('new'),
-    onContinueGame: () => calls.push('continue'),
-    onOpenLeaderboard: () => calls.push('leaderboard'),
-    onReloadGame: () => calls.push('reload'),
-    onOpenMenu: () => calls.push('open-menu'),
-    onTryAgain: () => calls.push('try-again'),
-    onBackToMenu: () => calls.push('back-to-menu'),
+    onNewGame: bindCallback(calls, 'new', overrides?.onNewGame),
+    onContinueGame: bindCallback(calls, 'continue', overrides?.onContinueGame),
+    onOpenLeaderboard: bindCallback(
+      calls,
+      'leaderboard',
+      overrides?.onOpenLeaderboard,
+    ),
+    onReloadGame: bindCallback(calls, 'reload', overrides?.onReloadGame),
+    onOpenMenu: bindCallback(calls, 'open-menu', overrides?.onOpenMenu),
+    onTryAgain: bindCallback(calls, 'try-again', overrides?.onTryAgain),
+    onBackToMenu: bindCallback(calls, 'back-to-menu', overrides?.onBackToMenu),
   };
   return { callbacks, calls };
 }
@@ -55,11 +73,11 @@ export function createRecordingCallbacks(): {
 /** Renders `element` inside a Redux UI `Provider` with recording spies. */
 export function renderWithUiStore(
   element: ReactElement,
-  callbacks?: GameUiCallbacks,
+  overrides?: Partial<GameUiCallbacks>,
 ): RenderedUiHarness {
-  const recorded = createRecordingCallbacks();
+  const recorded = createRecordingCallbacks(overrides);
   const { store, bindIntentCallbacks, clearIntentCallbacks } =
-    createGameUiStore(callbacks ?? recorded.callbacks);
+    createGameUiStore(recorded.callbacks);
   const ui = createGameUiAdapter(store);
   const rendered = render(<Provider store={store}>{element}</Provider>);
   return {

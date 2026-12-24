@@ -74,6 +74,22 @@ function mapKeyCodeToAction(code: string): KeyboardAction | null {
   return { type: KeyboardActionType.MOVE, direction };
 }
 
+/** Exhaustively checks whether directional movement is enabled on screen. */
+function isMoveScreen(screen: InputScreen): boolean {
+  switch (screen) {
+    case InputScreen.PLAYING:
+      return true;
+    case InputScreen.MAIN_MENU:
+    case InputScreen.GAME_OVER:
+    case InputScreen.LEADERBOARD:
+      return false;
+    default: {
+      const unexpected: never = screen;
+      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
+    }
+  }
+}
+
 /** Exhaustively checks whether Escape navigation is enabled on screen. */
 function isBackToMenuScreen(screen: InputScreen): boolean {
   switch (screen) {
@@ -97,7 +113,7 @@ function isActionActiveOnScreen(
 ): boolean {
   switch (action.type) {
     case KeyboardActionType.MOVE:
-      return screen === InputScreen.PLAYING;
+      return isMoveScreen(screen);
     case KeyboardActionType.BACK_TO_MENU:
       return isBackToMenuScreen(screen);
     default: {

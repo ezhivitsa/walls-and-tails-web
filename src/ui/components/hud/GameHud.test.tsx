@@ -68,4 +68,21 @@ describe('GameHud', () => {
 
     expect(calls).toEqual(['reload', 'open-menu']);
   });
+
+  it('records calls while also running custom renderWithUiStore overrides', () => {
+    let customReloads = 0;
+    const { ui, calls } = renderWithUiStore(<GameHud />, {
+      onReloadGame: () => {
+        customReloads += 1;
+      },
+    });
+    act(() => {
+      ui.hud.setVisible(true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restart game' }));
+
+    expect(customReloads).toBe(1);
+    expect(calls).toEqual(['reload']);
+  });
 });

@@ -72,6 +72,19 @@ describe('canonical undirected wall edges', () => {
     expect(() => hasWall([], fractionalWall)).toThrow(RangeError);
   });
 
+  it('rejects unknown runtime WallSide values with RangeError', () => {
+    const invalidWall = {
+      row: 0,
+      col: 0,
+      side: 'bottom' as WallSide,
+    };
+
+    expect(() => hasWall([], invalidWall)).toThrow(RangeError);
+    expect(() => wallKey(invalidWall)).toThrow(RangeError);
+    expect(() => getWallEndpoints(invalidWall)).toThrow(RangeError);
+    expect(() => isWrapWall(invalidWall)).toThrow(RangeError);
+  });
+
   it('normalizes aliased WallEdge coordinates across wall queries', () => {
     const canonical: WallEdge = { row: 0, col: 5, side: WallSide.TOP };
     const alias: WallEdge = { row: 6, col: -1, side: WallSide.TOP };

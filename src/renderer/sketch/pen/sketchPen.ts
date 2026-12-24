@@ -135,16 +135,19 @@ export class SketchPen {
     const grainCount = Math.min(260, Math.round((width * height) / 4200));
 
     this.ctx.save();
-    this.ctx.fillStyle = color;
-    for (let i = 0; i < grainCount; i += 1) {
-      const gx = rand() * width;
-      const gy = rand() * height;
-      const radius = 0.5 + rand() * 0.85;
-      this.ctx.beginPath();
-      this.ctx.arc(gx, gy, radius, /* startAngle= */ 0, Math.PI * 2);
-      this.ctx.fill();
+    try {
+      this.ctx.fillStyle = color;
+      for (let i = 0; i < grainCount; i += 1) {
+        const gx = rand() * width;
+        const gy = rand() * height;
+        const radius = 0.5 + rand() * 0.85;
+        this.ctx.beginPath();
+        this.ctx.arc(gx, gy, radius, /* startAngle= */ 0, Math.PI * 2);
+        this.ctx.fill();
+      }
+    } finally {
+      this.ctx.restore();
     }
-    this.ctx.restore();
   }
 
   /**

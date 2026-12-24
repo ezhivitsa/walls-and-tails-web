@@ -15,9 +15,9 @@ export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
     this.deps = deps;
   }
 
-  /** Validates nextState up front, then commits archive + replace atomically. */
+  /** Validates nextState and runId up front, then commits atomically. */
   async handle(command: StartNewRunCommand): Promise<void> {
-    this.deps.gameStateRepo.assertPlayable(command.nextState);
+    this.deps.gameStateRepo.assertPlayable(command.nextState, command.runId);
     await this.deps.db.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
       async (tx) => {

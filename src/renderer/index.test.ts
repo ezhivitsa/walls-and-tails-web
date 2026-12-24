@@ -3,13 +3,19 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { type BoardRenderState, createBoardCanvas } from './index';
 import { OPENING_BOARD_STATE } from './testing/testData';
 import { createMockCanvasContext } from './testing/testUtils';
+import { CanvasViewport } from './viewport';
 
 interface BrowserFakeEnv {
   readonly triggerResize: () => void;
   readonly getObserverCount: () => number;
   readonly getDisconnectCount: () => number;
+  readonly getWindowAddCount: () => number;
   readonly getWindowListenerCount: () => number;
   readonly restore: () => void;
+}
+
+interface BrowserFakeOptions {
+  readonly withResizeObserver?: boolean;
 }
 
 /** Restores a global property descriptor or deletes it if originally absent. */
@@ -25,7 +31,8 @@ function restoreGlobal(
 }
 
 /** Installs lightweight window and ResizeObserver fakes for facade tests. */
-function installBrowserFakes(): BrowserFakeEnv {
+function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
+  const { withResizeObserver = true } = options;
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const originalResizeObserver = Object.getOwnPropertyDescriptor(
     globalThis,
@@ -34,6 +41,7 @@ function installBrowserFakes(): BrowserFakeEnv {
   const resizeListeners = new Set<() => void>();
   let observerCount = 0;
   let disconnectCount = 0;
+  let windowAddCount = 0;
 
   class FakeResizeObserver {
     observe(): void {
@@ -50,6 +58,7 @@ function installBrowserFakes(): BrowserFakeEnv {
     innerHeight: 600,
     devicePixelRatio: 2,
     addEventListener: (_type: string, listener: () => void) => {
+      windowAddCount += 1;
       resizeListeners.add(listener);
     },
     removeEventListener: (_type: string, listener: () => void) => {
@@ -63,7 +72,7 @@ function installBrowserFakes(): BrowserFakeEnv {
     writable: true,
   });
   Object.defineProperty(globalThis, 'ResizeObserver', {
-    value: FakeResizeObserver,
+    value: withResizeObserver ? FakeResizeObserver : undefined,
     configurable: true,
     writable: true,
   });
@@ -76,6 +85,7 @@ function installBrowserFakes(): BrowserFakeEnv {
     },
     getObserverCount: () => observerCount,
     getDisconnectCount: () => disconnectCount,
+    getWindowAddCount: () => windowAddCount,
     getWindowListenerCount: () => resizeListeners.size,
     restore: () => {
       restoreGlobal('window', originalWindow);
@@ -172,5 +182,69 @@ describe('createBoardCanvas', () => {
     activeFakes.triggerResize();
     board.render(OPENING_BOARD_STATE);
     expect(mockCtx.getClearRectCalls()).toBe(clearsAfterDestroy);
+  });
+});
+
+describe('CanvasViewport', () => {
+  it('skips re-registering listeners on repeat attach while re-running update', () => {
+    activeFakes = installBrowserFakes();
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    let resizeCount = 0;
+    const viewport = new CanvasViewport(canvas, stage, () => {
+      resizeCount += 1;
+    });
+
+    viewport.attach();
+    viewport.attach();
+    expect(activeFakes.getObserverCount()).toBe(1);
+    expect(activeFakes.getWindowAddCount()).toBe(1);
+    expect(activeFakes.getWindowListenerCount()).toBe(1);
+    expect(resizeCount).toBe(2);
+
+    viewport.detach();
+    expect(activeFakes.getDisconnectCount()).toBe(1);
+    expect(activeFakes.getWindowListenerCount()).toBe(0);
+
+    viewport.attach();
+    expect(activeFakes.getObserverCount()).toBe(2);
+    expect(activeFakes.getWindowAddCount()).toBe(2);
+    expect(activeFakes.getWindowListenerCount()).toBe(1);
+    viewport.detach();
+  });
+
+  it('guards repeat window resize registrations when ResizeObserver is absent', () => {
+    activeFakes = installBrowserFakes({ withResizeObserver: false });
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    const viewport = new CanvasViewport(canvas, stage, () => undefined);
+
+    viewport.attach();
+    viewport.attach();
+    expect(activeFakes.getObserverCount()).toBe(0);
+    expect(activeFakes.getWindowAddCount()).toBe(1);
+    expect(activeFakes.getWindowListenerCount()).toBe(1);
+
+    viewport.detach();
+    expect(activeFakes.getWindowListenerCount()).toBe(0);
+  });
+
+  it('rolls back observer and window listener if initial attach update throws', () => {
+    activeFakes = installBrowserFakes();
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    let calls = 0;
+    const viewport = new CanvasViewport(canvas, stage, () => {
+      calls += 1;
+      throw new Error('initial render failed');
+    });
+
+    expect(() => viewport.attach()).toThrow('initial render failed');
+    expect(activeFakes.getObserverCount()).toBe(1);
+    expect(activeFakes.getDisconnectCount()).toBe(1);
+    expect(activeFakes.getWindowListenerCount()).toBe(0);
+
+    activeFakes.triggerResize();
+    expect(calls).toBe(1);
   });
 });

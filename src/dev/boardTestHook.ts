@@ -23,6 +23,9 @@ import type { BoardCanvas, BoardRenderState } from '../renderer';
 /** CustomEvent name on #game-canvas used to inject render states in E2E. */
 export const BOARD_RENDER_EVENT = 'board:render';
 
+/** Unique `data-e2e` marker emitted by `mountBoardOnlyStage`. */
+export const BOARD_ONLY_STAGE_MARKER = 'board-only-stage';
+
 /** Checks whether a value is a non-null, non-array object. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -123,6 +126,7 @@ function createBoardOnlyHeading(doc: Document): HTMLElement {
 function createBoardOnlyRoot(doc: Document): HTMLElement {
   const root = doc.createElement('main');
   root.id = GAME_ROOT_ELEMENT_ID;
+  root.setAttribute('data-e2e', BOARD_ONLY_STAGE_MARKER);
   root.style.position = 'relative';
   root.style.display = 'flex';
   root.style.flexDirection = 'column';

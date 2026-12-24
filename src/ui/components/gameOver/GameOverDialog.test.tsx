@@ -2,7 +2,7 @@
  * Unit tests for the React modal `GameOverDialog` component
  * (`src/ui/components/gameOver/GameOverDialog.tsx`).
  */
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { act, fireEvent } from '@testing-library/react';
 
 import {
@@ -20,6 +20,10 @@ import { GameOverDialog } from './GameOverDialog';
 import styles from './GameOverDialog.module.css';
 
 describe('GameOverDialog', () => {
+  afterEach(() => {
+    mock.restore();
+  });
+
   it('opens natively with showModal, focuses Try Again, and closes cleanly', () => {
     const { container, ui, unmount } = renderWithUiStore(<GameOverDialog />);
 
@@ -87,5 +91,84 @@ describe('GameOverDialog', () => {
 
     expect(cancelEvent.defaultPrevented).toBe(true);
     expect(calls).toEqual(['try-again', 'back-to-menu', 'back-to-menu']);
+  });
+
+  it('defers Try Again focus while busy and focuses once inert lifts', () => {
+    const { container, ui } = renderWithUiStore(<GameOverDialog />);
+    const dialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+    const tryAgainBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      GAME_OVER_TRY_AGAIN_BUTTON_ID,
+    );
+    const focusSpy = spyOn(tryAgainBtn, 'focus');
+
+    act(() => {
+      ui.setBusy(true);
+      ui.gameOver.setFinalScore(15);
+      ui.gameOver.setVisible(true);
+    });
+    expect(dialog.open).toBe(true);
+    expect(dialog.inert).toBe(true);
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(tryAgainBtn);
+
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(dialog.inert).toBe(false);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(tryAgainBtn);
+  });
+
+  it('preserves in-dialog focus, recovers lost focus after busy, and refocuses on reopen', () => {
+    const { container, ui } = renderWithUiStore(<GameOverDialog />);
+    const tryAgainBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      GAME_OVER_TRY_AGAIN_BUTTON_ID,
+    );
+    const menuBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      GAME_OVER_MENU_BUTTON_ID,
+    );
+
+    act(() => {
+      ui.gameOver.setVisible(true);
+    });
+    expect(document.activeElement).toBe(tryAgainBtn);
+
+    // Keeps user focus inside the dialog if inert did not blur it.
+    act(() => {
+      menuBtn.focus();
+      ui.setBusy(true);
+    });
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(document.activeElement).toBe(menuBtn);
+
+    // Recovers focus to Try Again if inert blurred the active button.
+    act(() => {
+      ui.setBusy(true);
+      menuBtn.blur();
+    });
+    expect(document.activeElement).not.toBe(menuBtn);
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(document.activeElement).toBe(tryAgainBtn);
+
+    // Re-focuses Try Again on a fresh open cycle.
+    act(() => {
+      ui.gameOver.setVisible(false);
+      tryAgainBtn.blur();
+    });
+    expect(document.activeElement).not.toBe(tryAgainBtn);
+    act(() => {
+      ui.gameOver.setVisible(true);
+    });
+    expect(document.activeElement).toBe(tryAgainBtn);
   });
 });
