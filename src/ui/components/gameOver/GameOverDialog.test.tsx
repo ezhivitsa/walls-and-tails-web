@@ -15,9 +15,9 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
+import { UiScreen } from 'src/ui/types';
 
 import { GameOverDialog } from './GameOverDialog';
-import styles from './GameOverDialog.module.css';
 
 const CANCEL_EVENT = 'cancel';
 
@@ -38,27 +38,25 @@ describe('GameOverDialog', () => {
       GAME_OVER_TRY_AGAIN_BUTTON_ID,
     );
     expect(dialog.open).toBe(false);
-    expect(dialog.classList.contains(styles['game-over--hidden'])).toBe(true);
 
     act(() => {
       ui.gameOver.setFinalScore(27);
-      ui.gameOver.setVisible(true);
+      ui.setScreen(UiScreen.GAME_OVER);
     });
 
     expect(dialog.open).toBe(true);
-    expect(dialog.classList.contains(styles['game-over--hidden'])).toBe(false);
     expect(document.activeElement).toBe(tryAgainBtn);
     expect(
       getRequiredElement(container, GAME_OVER_SCORE_ELEMENT_ID).textContent,
     ).toBe('27');
 
     act(() => {
-      ui.gameOver.setVisible(false);
+      ui.setScreen(UiScreen.MAIN_MENU);
     });
     expect(dialog.open).toBe(false);
 
     act(() => {
-      ui.gameOver.setVisible(true);
+      ui.setScreen(UiScreen.GAME_OVER);
     });
     expect(dialog.open).toBe(true);
     unmount();
@@ -69,7 +67,7 @@ describe('GameOverDialog', () => {
     const { container, ui, calls } = renderWithUiStore(<GameOverDialog />);
     act(() => {
       ui.gameOver.setFinalScore(9);
-      ui.gameOver.setVisible(true);
+      ui.setScreen(UiScreen.GAME_OVER);
     });
 
     const dialog = getRequiredElement<HTMLDialogElement>(
@@ -110,7 +108,7 @@ describe('GameOverDialog', () => {
     act(() => {
       ui.setBusy(true);
       ui.gameOver.setFinalScore(15);
-      ui.gameOver.setVisible(true);
+      ui.setScreen(UiScreen.GAME_OVER);
     });
     expect(dialog.open).toBe(true);
     expect(dialog.inert).toBe(true);
@@ -137,7 +135,7 @@ describe('GameOverDialog', () => {
     );
 
     act(() => {
-      ui.gameOver.setVisible(true);
+      ui.setScreen(UiScreen.GAME_OVER);
     });
     expect(document.activeElement).toBe(tryAgainBtn);
 
@@ -164,12 +162,12 @@ describe('GameOverDialog', () => {
 
     // Re-focuses Try Again on a fresh open cycle.
     act(() => {
-      ui.gameOver.setVisible(false);
+      ui.setScreen(UiScreen.MAIN_MENU);
       tryAgainBtn.blur();
     });
     expect(document.activeElement).not.toBe(tryAgainBtn);
     act(() => {
-      ui.gameOver.setVisible(true);
+      ui.setScreen(UiScreen.GAME_OVER);
     });
     expect(document.activeElement).toBe(tryAgainBtn);
   });

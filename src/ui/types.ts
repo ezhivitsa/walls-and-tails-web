@@ -4,10 +4,14 @@
  */
 import type { LeaderboardEntry } from 'src/storage';
 
-/** Background inert/aria-hidden isolation flags managed by `GameUi`. */
-export interface BackgroundIsolationOptions {
-  readonly stageCovered: boolean;
-  readonly hudInert: boolean;
+/** Active UI screen mirrored 1:1 with `InputScreen` in `src/input/`. */
+export enum UiScreen {
+  MAIN_MENU = 'main_menu',
+  PLAYING = 'playing',
+  HINT = 'hint',
+  GAME_OVER = 'game_over',
+  LEADERBOARD = 'leaderboard',
+  TUTORIAL = 'tutorial',
 }
 
 /** Callbacks triggered by user interactions across all UI screens. */
@@ -23,56 +27,45 @@ export interface GameUiCallbacks {
 
 /** Mounted Game HUD view controller. */
 export interface GameHudView {
-  setVisible(visible: boolean): void;
   setScore(score: number): void;
 }
 
 /** Mounted Main Menu view controller. */
 export interface MainMenuView {
-  setVisible(visible: boolean): void;
   setCanContinue(canContinue: boolean): void;
   focusPrimary(): void;
 }
 
 /** Mounted Game Over overlay view controller. */
 export interface GameOverOverlayView {
-  setVisible(visible: boolean): void;
   setFinalScore(score: number): void;
 }
 
 /** Mounted Top-10 Leaderboard view controller. */
 export interface LeaderboardView {
-  setVisible(visible: boolean): void;
   setEntries(entries: readonly LeaderboardEntry[]): void;
   focusBack(): void;
 }
 
-/** Unified UI facade controlled by `GameApp` across all 4 game screens. */
+/** Unified UI facade controlled by `GameApp` across all 6 game screens. */
 export interface GameUi {
   readonly hud: GameHudView;
   readonly menu: MainMenuView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
-  setPlayingLayout(playing: boolean): void;
-  setBackgroundIsolation(options: BackgroundIsolationOptions): void;
+  setScreen(screen: UiScreen): void;
   setBusy(busy: boolean): void;
   destroy(): void;
 }
 
 /** Immutable snapshot of all non-canvas UI state rendered by React. */
 export interface GameUiState {
-  readonly playingLayout: boolean;
-  readonly stageCovered: boolean;
-  readonly hudInert: boolean;
+  readonly screen: UiScreen;
   readonly busy: boolean;
-  readonly hudVisible: boolean;
   readonly hudScore: number;
-  readonly menuVisible: boolean;
   readonly canContinue: boolean;
   readonly menuFocusToken: number;
-  readonly gameOverVisible: boolean;
   readonly gameOverScore: number;
-  readonly leaderboardVisible: boolean;
   readonly leaderboardEntries: readonly LeaderboardEntry[];
   readonly leaderboardFocusToken: number;
 }

@@ -2,11 +2,12 @@ import { describe, expect, it } from 'bun:test';
 
 import {
   ESCAPE_ENABLED_SCREENS,
+  MOVE_ENABLED_SCREENS,
   MOVEMENT_KEY_CASES,
-  NON_PLAYING_SCREENS,
+  NON_MOVE_SCREENS,
 } from '../testing/testData';
 import { createKeyboardEvent } from '../testing/testUtils';
-import { InputScreen } from '../types';
+import { InputScreen, isMoveScreen } from '../types';
 import { KeyboardActionType, resolveKeyboardEvent } from './keyboardMapper';
 
 const UNMAPPED_KEY_CODES = [
@@ -19,19 +20,39 @@ const UNMAPPED_KEY_CODES = [
   'valueOf',
 ] as const;
 
-describe('resolveKeyboardEvent', () => {
-  for (const { code, expected } of MOVEMENT_KEY_CASES) {
-    it(`maps ${code} to ${expected} while PLAYING`, () => {
-      const decision = resolveKeyboardEvent(
-        createKeyboardEvent({ code }),
-        InputScreen.PLAYING,
-      );
-
-      expect(decision).toEqual({
-        preventDefault: true,
-        action: { type: KeyboardActionType.MOVE, direction: expected },
-      });
+describe('isMoveScreen', () => {
+  for (const screen of MOVE_ENABLED_SCREENS) {
+    it(`returns true for ${screen}`, () => {
+      expect(isMoveScreen(screen)).toBe(true);
     });
+  }
+
+  for (const screen of NON_MOVE_SCREENS) {
+    it(`returns false for ${screen}`, () => {
+      expect(isMoveScreen(screen)).toBe(false);
+    });
+  }
+
+  it('throws RangeError for an unknown InputScreen', () => {
+    expect(() => isMoveScreen('unknown' as InputScreen)).toThrow(RangeError);
+  });
+});
+
+describe('resolveKeyboardEvent', () => {
+  for (const screen of MOVE_ENABLED_SCREENS) {
+    for (const { code, expected } of MOVEMENT_KEY_CASES) {
+      it(`maps ${code} to ${expected} on ${screen}`, () => {
+        const decision = resolveKeyboardEvent(
+          createKeyboardEvent({ code }),
+          screen,
+        );
+
+        expect(decision).toEqual({
+          preventDefault: true,
+          action: { type: KeyboardActionType.MOVE, direction: expected },
+        });
+      });
+    }
   }
 
   it('suppresses auto-repeat while still preventing default scroll', () => {
@@ -41,11 +62,17 @@ describe('resolveKeyboardEvent', () => {
     );
     expect(moveRepeat).toEqual({ preventDefault: true, action: null });
 
-    const escapeRepeat = resolveKeyboardEvent(
-      createKeyboardEvent({ code: 'Escape', repeat: true }),
+    for (const screen of [
       InputScreen.PLAYING,
-    );
-    expect(escapeRepeat).toEqual({ preventDefault: true, action: null });
+      InputScreen.HINT,
+      InputScreen.TUTORIAL,
+    ]) {
+      const escapeRepeat = resolveKeyboardEvent(
+        createKeyboardEvent({ code: 'Escape', repeat: true }),
+        screen,
+      );
+      expect(escapeRepeat).toEqual({ preventDefault: true, action: null });
+    }
   });
 
   for (const modifier of ['ctrlKey', 'metaKey', 'altKey'] as const) {
@@ -96,6 +123,30 @@ describe('resolveKeyboardEvent', () => {
     });
   }
 
+  it('routes Escape to DISMISS_OVERLAY on HINT', () => {
+    expect(
+      resolveKeyboardEvent(
+        createKeyboardEvent({ code: 'Escape' }),
+        InputScreen.HINT,
+      ),
+    ).toEqual({
+      preventDefault: true,
+      action: { type: KeyboardActionType.DISMISS_OVERLAY },
+    });
+  });
+
+  it('routes Escape to EXIT_TUTORIAL on TUTORIAL', () => {
+    expect(
+      resolveKeyboardEvent(
+        createKeyboardEvent({ code: 'Escape' }),
+        InputScreen.TUTORIAL,
+      ),
+    ).toEqual({
+      preventDefault: true,
+      action: { type: KeyboardActionType.EXIT_TUTORIAL },
+    });
+  });
+
   it('ignores Escape when already on MAIN_MENU', () => {
     expect(
       resolveKeyboardEvent(
@@ -105,7 +156,7 @@ describe('resolveKeyboardEvent', () => {
     ).toEqual({ preventDefault: false, action: null });
   });
 
-  for (const screen of NON_PLAYING_SCREENS) {
+  for (const screen of NON_MOVE_SCREENS) {
     for (const { code } of MOVEMENT_KEY_CASES) {
       it(`suppresses ${code} on ${screen}`, () => {
         expect(

@@ -12,9 +12,16 @@ export const TEST_VIEWPORT_HEIGHT = 800;
 /** Center point well inside the safe swipe band of TEST_VIEWPORT_HEIGHT. */
 export const SAFE_SWIPE_ORIGIN: PointerPoint = { x: 200, y: 400 };
 
-/** Canonical non-PLAYING screens where movement inputs must be suppressed. */
-export const NON_PLAYING_SCREENS: readonly InputScreen[] = [
+/** Screens where directional movement (swipes and Arrow/WASD) is enabled. */
+export const MOVE_ENABLED_SCREENS: readonly InputScreen[] = [
+  InputScreen.PLAYING,
+  InputScreen.TUTORIAL,
+];
+
+/** Screens where directional movement (swipes and Arrow/WASD) is suppressed. */
+export const NON_MOVE_SCREENS: readonly InputScreen[] = [
   InputScreen.MAIN_MENU,
+  InputScreen.HINT,
   InputScreen.GAME_OVER,
   InputScreen.LEADERBOARD,
 ];

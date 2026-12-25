@@ -1,28 +1,21 @@
 /**
- * Redux Toolkit slice owning all non-canvas UI state (screen visibility,
- * layout, busy/inert isolation, HUD score, leaderboard rows, and focus tokens)
- * (`src/ui/state/`).
+ * Redux Toolkit slice owning all non-canvas UI state (active `UiScreen`,
+ * busy flag, HUD score, leaderboard rows, and focus tokens) (`src/ui/state/`).
  */
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
 import type { LeaderboardEntry } from 'src/storage';
 
-import type { BackgroundIsolationOptions, GameUiState } from '../types';
+import { type GameUiState, UiScreen } from '../types';
 
-/** Initial hidden state before `GameApp.init()` presents the Main Menu. */
+/** Initial Main Menu state rendered synchronously on mount before `init()`. */
 export const INITIAL_GAME_UI_STATE: GameUiState = {
-  playingLayout: false,
-  stageCovered: false,
-  hudInert: false,
+  screen: UiScreen.MAIN_MENU,
   busy: false,
-  hudVisible: false,
   hudScore: 0,
-  menuVisible: false,
   canContinue: false,
   menuFocusToken: 0,
-  gameOverVisible: false,
   gameOverScore: 0,
-  leaderboardVisible: false,
   leaderboardEntries: [],
   leaderboardFocusToken: 0,
 };
@@ -31,27 +24,14 @@ const uiSlice = createSlice({
   name: 'ui',
   initialState: INITIAL_GAME_UI_STATE,
   reducers: {
-    setPlayingLayout(state, action: PayloadAction<boolean>) {
-      state.playingLayout = action.payload;
-    },
-    setBackgroundIsolation(
-      state,
-      action: PayloadAction<BackgroundIsolationOptions>,
-    ) {
-      state.stageCovered = action.payload.stageCovered;
-      state.hudInert = action.payload.hudInert;
+    setScreen(state, action: PayloadAction<UiScreen>) {
+      state.screen = action.payload;
     },
     setBusy(state, action: PayloadAction<boolean>) {
       state.busy = action.payload;
     },
-    setHudVisible(state, action: PayloadAction<boolean>) {
-      state.hudVisible = action.payload;
-    },
     setHudScore(state, action: PayloadAction<number>) {
       state.hudScore = action.payload;
-    },
-    setMenuVisible(state, action: PayloadAction<boolean>) {
-      state.menuVisible = action.payload;
     },
     setCanContinue(state, action: PayloadAction<boolean>) {
       state.canContinue = action.payload;
@@ -59,14 +39,8 @@ const uiSlice = createSlice({
     requestMenuFocus(state) {
       state.menuFocusToken += 1;
     },
-    setGameOverVisible(state, action: PayloadAction<boolean>) {
-      state.gameOverVisible = action.payload;
-    },
     setGameOverScore(state, action: PayloadAction<number>) {
       state.gameOverScore = action.payload;
-    },
-    setLeaderboardVisible(state, action: PayloadAction<boolean>) {
-      state.leaderboardVisible = action.payload;
     },
     setLeaderboardEntries(
       state,

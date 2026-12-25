@@ -13,5 +13,6 @@ export {
   InputScreen,
   type InputStageTarget,
   type InputWindowTarget,
+  isMoveScreen,
   type SwipeConfig,
 } from './types';

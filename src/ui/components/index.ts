@@ -7,6 +7,7 @@ export {
   type SketchButtonProps,
   SketchButtonVariant,
 } from './button';
+export { SketchDialog, type SketchDialogProps } from './dialog';
 export { GameOverDialog } from './gameOver';
 export { GameHud } from './hud';
 export { LeaderboardScreen } from './leaderboard';

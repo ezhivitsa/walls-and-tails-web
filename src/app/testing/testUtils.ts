@@ -3,10 +3,10 @@
  * in pure Bun without DOM or canvas dependencies (`src/app/testing/`).
  */
 import type { Direction } from 'src/game';
-import { type InputController, InputScreen } from 'src/input';
+import { type InputController, InputScreen, isMoveScreen } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
 import type { LeaderboardEntry } from 'src/storage';
-import type { GameUi, GameUiCallbacks } from 'src/ui';
+import { type GameUi, type GameUiCallbacks, UiScreen } from 'src/ui';
 
 import type { AppInputCallbacks } from '../types';
 
@@ -15,19 +15,13 @@ export interface MockUiHarness {
   readonly ui: GameUi;
   readonly callbacks: GameUiCallbacks;
   readonly state: {
-    playingLayout: boolean;
-    stageCovered: boolean;
-    hudInert: boolean;
+    screen: UiScreen;
     busy: boolean;
     busyHistory: boolean[];
-    hudVisible: boolean;
     hudScore: number;
-    menuVisible: boolean;
     canContinue: boolean;
     menuFocusCount: number;
-    gameOverVisible: boolean;
     gameOverScore: number;
-    leaderboardVisible: boolean;
     leaderboardEntries: readonly LeaderboardEntry[];
     leaderboardFocusCount: number;
     destroyed: boolean;
@@ -72,19 +66,13 @@ export function createMockBoard(): MockBoardHarness {
 /** Builds initial default state for a mock GameUi harness. */
 function createInitialMockUiState(): MockUiHarness['state'] {
   return {
-    playingLayout: false,
-    stageCovered: false,
-    hudInert: false,
+    screen: UiScreen.MAIN_MENU,
     busy: false,
     busyHistory: [],
-    hudVisible: false,
     hudScore: 0,
-    menuVisible: false,
     canContinue: false,
     menuFocusCount: 0,
-    gameOverVisible: false,
     gameOverScore: 0,
-    leaderboardVisible: false,
     leaderboardEntries: [],
     leaderboardFocusCount: 0,
     destroyed: false,
@@ -97,17 +85,11 @@ function createMockPrimaryViews(
 ): Pick<GameUi, 'hud' | 'menu'> {
   return {
     hud: {
-      setVisible: (visible) => {
-        state.hudVisible = visible;
-      },
       setScore: (score) => {
         state.hudScore = score;
       },
     },
     menu: {
-      setVisible: (visible) => {
-        state.menuVisible = visible;
-      },
       setCanContinue: (canContinue) => {
         state.canContinue = canContinue;
       },
@@ -126,17 +108,11 @@ function createMockSecondaryViews(
 ): Pick<GameUi, 'gameOver' | 'leaderboard'> {
   return {
     gameOver: {
-      setVisible: (visible) => {
-        state.gameOverVisible = visible;
-      },
       setFinalScore: (score) => {
         state.gameOverScore = score;
       },
     },
     leaderboard: {
-      setVisible: (visible) => {
-        state.leaderboardVisible = visible;
-      },
       setEntries: (entries) => {
         state.leaderboardEntries = entries;
       },
@@ -155,12 +131,8 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
   const ui: GameUi = {
     ...createMockPrimaryViews(state),
     ...createMockSecondaryViews(state),
-    setPlayingLayout: (playing) => {
-      state.playingLayout = playing;
-    },
-    setBackgroundIsolation: ({ stageCovered, hudInert }) => {
-      state.stageCovered = stageCovered;
-      state.hudInert = hudInert;
+    setScreen: (screen) => {
+      state.screen = screen;
     },
     setBusy: (busy) => {
       state.busy = busy;
@@ -172,6 +144,18 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
   };
 
   return { ui, callbacks, state };
+}
+
+/** Routes a synthetic Escape/Back press to the matching screen callback. */
+function dispatchMockBack(callbacks: AppInputCallbacks): void {
+  const screen = callbacks.getScreen();
+  if (screen === InputScreen.HINT) {
+    callbacks.onDismissOverlay?.();
+  } else if (screen === InputScreen.TUTORIAL) {
+    callbacks.onExitTutorial?.();
+  } else if (screen !== InputScreen.MAIN_MENU) {
+    callbacks.onBackToMenu();
+  }
 }
 
 /** Creates a mock InputController honoring screen gating for move & back. */
@@ -186,13 +170,13 @@ export function createMockInput(
     getResetCount: () => resetCount,
     isAttached: () => attached,
     triggerMove: (direction) => {
-      if (attached && callbacks.getScreen() === InputScreen.PLAYING) {
+      if (attached && isMoveScreen(callbacks.getScreen())) {
         callbacks.onMove(direction);
       }
     },
     triggerBack: () => {
-      if (attached && callbacks.getScreen() !== InputScreen.MAIN_MENU) {
-        callbacks.onBackToMenu();
+      if (attached) {
+        dispatchMockBack(callbacks);
       }
     },
     controller: {

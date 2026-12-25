@@ -10,12 +10,13 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
+import { UiScreen } from 'src/ui/types';
 
 import { GameHud } from './GameHud';
 import styles from './GameHud.module.css';
 
 describe('GameHud', () => {
-  it('toggles visibility, hidden modifier, and inert state', () => {
+  it('toggles visibility, hidden modifier, and inert state across screens', () => {
     const { container, ui } = renderWithUiStore(<GameHud />);
 
     const header = getRequiredElement(container, HUD_ELEMENT_ID);
@@ -25,19 +26,25 @@ describe('GameHud', () => {
     expect(header.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
-      ui.hud.setVisible(true);
-      ui.setBackgroundIsolation({ stageCovered: false, hudInert: true });
+      ui.setScreen(UiScreen.HINT);
     });
-
     expect(header.hidden).toBe(false);
     expect(header.classList.contains(styles['hud--hidden'])).toBe(false);
     expect(header.inert).toBe(true);
     expect(header.getAttribute('aria-hidden')).toBe('true');
 
     act(() => {
-      ui.setBackgroundIsolation({ stageCovered: false, hudInert: false });
+      ui.setScreen(UiScreen.GAME_OVER);
+    });
+    expect(header.hidden).toBe(false);
+    expect(header.inert).toBe(true);
+    expect(header.getAttribute('aria-hidden')).toBe('true');
+
+    act(() => {
+      ui.setScreen(UiScreen.PLAYING);
       ui.setBusy(true);
     });
+    expect(header.hidden).toBe(false);
     expect(header.inert).toBe(true);
     expect(header.getAttribute('aria-hidden')).toBeNull();
 
@@ -46,12 +53,18 @@ describe('GameHud', () => {
     });
     expect(header.inert).toBe(false);
     expect(header.getAttribute('aria-hidden')).toBeNull();
+
+    act(() => {
+      ui.setScreen(UiScreen.TUTORIAL);
+    });
+    expect(header.hidden).toBe(true);
+    expect(header.classList.contains(styles['hud--hidden'])).toBe(true);
   });
 
   it('renders live score inside an atomic polite region', () => {
     const { container, ui } = renderWithUiStore(<GameHud />);
     act(() => {
-      ui.hud.setVisible(true);
+      ui.setScreen(UiScreen.PLAYING);
       ui.hud.setScore(4);
     });
 
@@ -70,7 +83,7 @@ describe('GameHud', () => {
   it('dispatches Restart and Main Menu intent actions on click', () => {
     const { ui, calls } = renderWithUiStore(<GameHud />);
     act(() => {
-      ui.hud.setVisible(true);
+      ui.setScreen(UiScreen.PLAYING);
     });
 
     const restartBtn = screen.getByRole('button', { name: 'Restart game' });
@@ -92,7 +105,7 @@ describe('GameHud', () => {
       },
     });
     act(() => {
-      ui.hud.setVisible(true);
+      ui.setScreen(UiScreen.PLAYING);
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Restart game' }));

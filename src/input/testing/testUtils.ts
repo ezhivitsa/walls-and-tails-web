@@ -7,6 +7,7 @@ import type { Direction } from 'src/game';
 import { createInputController } from '../index';
 import {
   type InputController,
+  type InputControllerOptions,
   InputEventType,
   InputScreen,
   type InputStageTarget,
@@ -238,6 +239,8 @@ export interface InputTestHarness {
   readonly controller: InputController;
   readonly moves: Direction[];
   getBackToMenuCount(): number;
+  getDismissOverlayCount(): number;
+  getExitTutorialCount(): number;
   setScreen(screen: InputScreen): void;
   swipe(start: PointerEventLike, end: PointerEventLike): void;
   pressKey(event: MockKeyboardEvent): void;
@@ -249,6 +252,7 @@ export interface InputHarnessOptions {
   readonly viewportHeight?: number;
   readonly swipeConfig?: Partial<SwipeConfig>;
   readonly autoAttach?: boolean;
+  readonly omitOverlayCallbacks?: boolean;
 }
 
 /** Creates swipe and keyboard dispatch helpers bound to fake DOM targets. */
@@ -267,6 +271,51 @@ function createHarnessDispatchers(
   };
 }
 
+interface HarnessCallbackCounts {
+  backToMenu: number;
+  dismissOverlay: number;
+  exitTutorial: number;
+}
+
+/** Builds Escape callbacks wired to `counts` (omitting overlays when asked). */
+function buildEscapeCallbacks(
+  counts: HarnessCallbackCounts,
+  omitOverlayCallbacks?: boolean,
+): Pick<
+  InputControllerOptions,
+  'onBackToMenu' | 'onDismissOverlay' | 'onExitTutorial'
+> {
+  const onBackToMenu = (): void => {
+    counts.backToMenu += 1;
+  };
+  if (omitOverlayCallbacks) {
+    return { onBackToMenu };
+  }
+  return {
+    onBackToMenu,
+    onDismissOverlay: () => {
+      counts.dismissOverlay += 1;
+    },
+    onExitTutorial: () => {
+      counts.exitTutorial += 1;
+    },
+  };
+}
+
+/** Builds counter getters reading recorded Escape callback invocations. */
+function createHarnessCountReaders(
+  counts: HarnessCallbackCounts,
+): Pick<
+  InputTestHarness,
+  'getBackToMenuCount' | 'getDismissOverlayCount' | 'getExitTutorialCount'
+> {
+  return {
+    getBackToMenuCount: () => counts.backToMenu,
+    getDismissOverlayCount: () => counts.dismissOverlay,
+    getExitTutorialCount: () => counts.exitTutorial,
+  };
+}
+
 /** Creates an isolated InputController test harness with fake DOM targets. */
 export function createInputTestHarness(
   options: InputHarnessOptions = {},
@@ -276,9 +325,8 @@ export function createInputTestHarness(
     options.viewportHeight ?? TEST_VIEWPORT_HEIGHT,
   );
   const moves: Direction[] = [];
-  let backToMenuCount = 0;
+  const counts = { backToMenu: 0, dismissOverlay: 0, exitTutorial: 0 };
   let screen = options.initialScreen ?? InputScreen.PLAYING;
-
   const controller = createInputController({
     stage,
     windowTarget,
@@ -286,9 +334,7 @@ export function createInputTestHarness(
     onMove: (direction) => {
       moves.push(direction);
     },
-    onBackToMenu: () => {
-      backToMenuCount += 1;
-    },
+    ...buildEscapeCallbacks(counts, options.omitOverlayCallbacks),
     swipeConfig: options.swipeConfig,
   });
 
@@ -301,10 +347,10 @@ export function createInputTestHarness(
     windowTarget,
     controller,
     moves,
-    getBackToMenuCount: () => backToMenuCount,
     setScreen: (next) => {
       screen = next;
     },
+    ...createHarnessCountReaders(counts),
     ...createHarnessDispatchers(stage, windowTarget),
   };
 }

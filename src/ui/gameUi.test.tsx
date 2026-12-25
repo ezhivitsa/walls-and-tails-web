@@ -26,7 +26,7 @@ import {
   createRecordingCallbacks,
   getRequiredElement,
 } from './testing/testUtils';
-import type { MountedGameUiHost } from './types';
+import { type MountedGameUiHost, UiScreen } from './types';
 
 describe('mountReactGameUi and GameUiShell', () => {
   it('mounts #stage and #game-canvas synchronously and preserves canvas node across score updates', () => {
@@ -45,8 +45,7 @@ describe('mountReactGameUi and GameUiShell', () => {
       expect(initialCanvas.tagName).toBe('CANVAS');
 
       act(() => {
-        ui.setPlayingLayout(true);
-        ui.hud.setVisible(true);
+        ui.setScreen(UiScreen.PLAYING);
         ui.hud.setScore(14);
       });
 
@@ -77,10 +76,8 @@ describe('mountReactGameUi and GameUiShell', () => {
     try {
       act(() => {
         ui.setBusy(true);
-        ui.setBackgroundIsolation({ stageCovered: true, hudInert: true });
-        ui.hud.setVisible(true);
         ui.gameOver.setFinalScore(12);
-        ui.gameOver.setVisible(true);
+        ui.setScreen(UiScreen.GAME_OVER);
       });
 
       const root = getRequiredElement(mountNode, GAME_ROOT_ELEMENT_ID);
@@ -98,9 +95,8 @@ describe('mountReactGameUi and GameUiShell', () => {
 
       // Closing Game Over and opening Main Menu closes <dialog> before focus.
       act(() => {
-        ui.gameOver.setVisible(false);
         ui.menu.setCanContinue(true);
-        ui.menu.setVisible(true);
+        ui.setScreen(UiScreen.MAIN_MENU);
         ui.setBusy(false);
         ui.menu.focusPrimary();
       });

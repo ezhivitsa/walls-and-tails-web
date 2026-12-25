@@ -11,8 +11,28 @@ import type { Direction } from '../game';
 export enum InputScreen {
   MAIN_MENU = 'main_menu',
   PLAYING = 'playing',
+  HINT = 'hint',
   GAME_OVER = 'game_over',
   LEADERBOARD = 'leaderboard',
+  TUTORIAL = 'tutorial',
+}
+
+/** Exhaustively checks whether directional movement is enabled on `screen`. */
+export function isMoveScreen(screen: InputScreen): boolean {
+  switch (screen) {
+    case InputScreen.PLAYING:
+    case InputScreen.TUTORIAL:
+      return true;
+    case InputScreen.MAIN_MENU:
+    case InputScreen.HINT:
+    case InputScreen.GAME_OVER:
+    case InputScreen.LEADERBOARD:
+      return false;
+    default: {
+      const unexpected: never = screen;
+      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
+    }
+  }
 }
 
 /** DOM event names registered by the unified input controller. */
@@ -116,17 +136,22 @@ export interface InputControllerOptions {
   /**
    * Stage element where primary pointerdown swipes begin (touch, pen, and left
    * mouse `button === 0`; typically `#stage`). Interactive controls mounted
-   * inside during PLAYING must stop pointerdown propagation or live outside.
+   * inside during PLAYING or TUTORIAL must stop pointerdown propagation or
+   * live outside.
    */
   readonly stage: InputStageTarget;
   /** Global event target for pointerup/cancel, blur, and keydown. */
   readonly windowTarget?: InputWindowTarget;
   /** Returns the active screen for movement and Escape gating. */
   readonly getScreen: () => InputScreen;
-  /** Called with a cardinal Direction on valid moves while PLAYING. */
+  /** Called with a cardinal Direction on valid moves in PLAYING or TUTORIAL. */
   readonly onMove: (direction: Direction) => void;
-  /** Called when Escape returns to Main Menu from non-menu screens. */
+  /** Called when Escape returns to Main Menu from non-overlay screens. */
   readonly onBackToMenu: () => void;
+  /** Called when Escape dismisses a modal overlay (e.g. HINT -> PLAYING). */
+  readonly onDismissOverlay?: () => void;
+  /** Called when Escape exits or skips the interactive TUTORIAL screen. */
+  readonly onExitTutorial?: () => void;
   /** Optional overrides for CSS-pixel deadzone and edge-guard thresholds. */
   readonly swipeConfig?: Partial<SwipeConfig>;
 }

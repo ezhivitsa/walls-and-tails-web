@@ -1178,6 +1178,7 @@ export default defineConfig([
     files: [
       'src/ui/components/backArrowIcon/**/*.{ts,tsx}',
       'src/ui/components/button/**/*.{ts,tsx}',
+      'src/ui/components/dialog/**/*.{ts,tsx}',
       'src/ui/components/menuEmblem/**/*.{ts,tsx}',
       'src/ui/components/menuIcon/**/*.{ts,tsx}',
       'src/ui/components/reloadIcon/**/*.{ts,tsx}',
@@ -1250,8 +1251,8 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:backArrowIcon|button|menuEmblem|menuIcon|reloadIcon|' +
-                'index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+                '(?:backArrowIcon|button|dialog|menuEmblem|menuIcon|' +
+                'reloadIcon|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
               message: 'GameUiShell composes screen barrels, not leaf parts.',
             },
             {
@@ -1273,6 +1274,7 @@ export default defineConfig([
       'src/ui/state/**/*.{ts,tsx}',
       'src/ui/components/backArrowIcon/**/*.{ts,tsx}',
       'src/ui/components/button/**/*.{ts,tsx}',
+      'src/ui/components/dialog/**/*.{ts,tsx}',
       'src/ui/components/hud/**/*.{ts,tsx}',
       'src/ui/components/menu/**/*.{ts,tsx}',
       'src/ui/components/menuEmblem/**/*.{ts,tsx}',
