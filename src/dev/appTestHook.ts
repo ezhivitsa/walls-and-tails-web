@@ -48,9 +48,7 @@ export interface SetTutorialDismissedDetail {
 
 /** Discriminated union of all accepted `app:test` CustomEvent payloads. */
 export type AppTestDetail =
-  | SeedSavedGameDetail
-  | SeedLeaderboardDetail
-  | SetTutorialDismissedDetail;
+  SeedSavedGameDetail | SeedLeaderboardDetail | SetTutorialDismissedDetail;
 
 /** Result detail emitted on `APP_TEST_DONE_EVENT` after handling a payload. */
 export interface AppTestDoneDetail {
