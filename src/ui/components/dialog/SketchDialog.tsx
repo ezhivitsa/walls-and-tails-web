@@ -49,17 +49,21 @@ interface SketchDialogBaseProps {
   readonly children: ReactNode;
 }
 
+interface SketchDialogLabelledByProps {
+  /** Accessible heading element ID referenced by `aria-labelledby`. */
+  readonly ariaLabelledBy: string;
+  readonly ariaLabel?: never;
+}
+
+interface SketchDialogAriaLabelProps {
+  /** Accessible label used when no visible heading ID is provided. */
+  readonly ariaLabel: string;
+  readonly ariaLabelledBy?: never;
+}
+
 type SketchDialogLabelProps =
-  | {
-      /** Accessible heading element ID referenced by `aria-labelledby`. */
-      readonly ariaLabelledBy: string;
-      readonly ariaLabel?: never;
-    }
-  | {
-      /** Accessible label used when no visible heading ID is provided. */
-      readonly ariaLabel: string;
-      readonly ariaLabelledBy?: never;
-    };
+  | SketchDialogLabelledByProps
+  | SketchDialogAriaLabelProps;
 
 /** Props accepted by the shared `SketchDialog` modal wrapper. */
 export type SketchDialogProps = SketchDialogBaseProps & SketchDialogLabelProps;
@@ -155,21 +159,20 @@ function capturePreviousFocus(dialog: HTMLDialogElement): HTMLElement | null {
   return null;
 }
 
-/** Focuses the configured return target after the dialog has closed. */
-function restoreFocusAfterClose(options: {
+interface RestoreFocusOptions {
   readonly dialog: HTMLDialogElement;
   readonly inert: boolean;
   readonly previousFocus: HTMLElement | null;
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
   readonly restoreFocusOnClose: boolean;
-}): HTMLElement | null {
-  const {
-    dialog,
-    inert,
-    previousFocus,
-    returnFocusRef,
-    restoreFocusOnClose,
-  } = options;
+}
+
+/** Focuses the configured return target after the dialog has closed. */
+function restoreFocusAfterClose(
+  options: RestoreFocusOptions,
+): HTMLElement | null {
+  const { dialog, inert, previousFocus } = options;
+  const { returnFocusRef, restoreFocusOnClose } = options;
   const fallback = restoreFocusOnClose ? previousFocus : null;
   const target = returnFocusRef?.current ?? fallback;
   if (target === null) {
@@ -179,7 +182,10 @@ function restoreFocusAfterClose(options: {
     target.focus();
     return null;
   }
-  return inert && isDeferredInertFocusTarget(target, dialog) ? target : null;
+  if (inert && isDeferredInertFocusTarget(target, dialog)) {
+    return target;
+  }
+  return null;
 }
 
 /** Keeps latest controlled dialog props synced for native event listeners. */
@@ -295,7 +301,8 @@ interface ApplyDialogVisibilityOptions {
 
 /** Applies one open/close visibility step and updates return-focus refs. */
 function applyDialogVisibility(options: ApplyDialogVisibilityOptions): void {
-  const { dialog, open, inert, returnFocusRef, restoreFocusOnClose } = options;
+  const { dialog, open, inert } = options;
+  const { returnFocusRef, restoreFocusOnClose } = options;
   const { wasOpenRef, previousFocusRef, pendingReturnFocusRef } = options;
   if (open) {
     pendingReturnFocusRef.current = null;
