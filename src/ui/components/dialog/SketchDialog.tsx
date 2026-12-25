@@ -49,21 +49,19 @@ interface SketchDialogBaseProps {
   readonly children: ReactNode;
 }
 
-interface SketchDialogLabelledByProps {
+interface LabelledByProps {
   /** Accessible heading element ID referenced by `aria-labelledby`. */
   readonly ariaLabelledBy: string;
   readonly ariaLabel?: never;
 }
 
-interface SketchDialogAriaLabelProps {
+interface AriaLabelProps {
   /** Accessible label used when no visible heading ID is provided. */
   readonly ariaLabel: string;
   readonly ariaLabelledBy?: never;
 }
 
-type SketchDialogLabelProps =
-  | SketchDialogLabelledByProps
-  | SketchDialogAriaLabelProps;
+type SketchDialogLabelProps = LabelledByProps | AriaLabelProps;
 
 /** Props accepted by the shared `SketchDialog` modal wrapper. */
 export type SketchDialogProps = SketchDialogBaseProps & SketchDialogLabelProps;
