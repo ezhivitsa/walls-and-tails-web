@@ -25,6 +25,9 @@ export class AbandonSavedGameHandler implements AbandonSavedGameContract {
       async (tx) => {
         const saved = await this.deps.gameStateRepo.findActiveInTransaction(tx);
         await this.deps.gameStateRepo.deleteInTransaction(tx);
+        if (saved !== null) {
+          await this.deps.gameStateRepo.dismissTutorialInTransaction(tx);
+        }
         await this.deps.leaderboardRepo.recordScoreInTransaction(
           tx,
           saved?.score ?? 0,

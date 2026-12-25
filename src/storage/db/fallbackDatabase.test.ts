@@ -15,6 +15,7 @@ import {
 import { GameStateRecordKey } from '../types';
 import { createDatabase } from './fallbackDatabase';
 import { IndexedDbDatabase } from './indexedDb';
+import { LocalStorageDatabase } from './localStorage';
 import {
   ALL_OBJECT_STORES,
   DbTransactionMode,
@@ -195,6 +196,169 @@ describe('FallbackDatabase and createDatabase', () => {
     );
     expect(persisted).toEqual({ score: 4 });
     directIdb.close();
+    db.close();
+  });
+
+  it('clears active run while preserving tutorial key on IDB -> localStorage demotion', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localHandle = createFaultyLocalStorage();
+    const db = createDatabase({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localHandle.storage,
+    });
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put({ score: 3 }, GameStateRecordKey.ACTIVE);
+        await store.put(
+          { version: 1, dismissed: true },
+          GameStateRecordKey.TUTORIAL,
+        );
+      },
+    );
+
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 9 }, GameStateRecordKey.ACTIVE);
+      },
+    );
+
+    const activeTierData = await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      async (tx) => ({
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
+        tutorial: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.TUTORIAL),
+      }),
+    );
+    expect(activeTierData).toEqual({
+      active: { score: 9 },
+      tutorial: { version: 1, dismissed: true },
+    });
+
+    // Verify stale ACTIVE was cleared in IDB while TUTORIAL survived.
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    const directIdb = new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb });
+    const idbData = await directIdb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      async (tx) => ({
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
+        tutorial: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.TUTORIAL),
+      }),
+    );
+    expect(idbData.active).toBeUndefined();
+    expect(idbData.tutorial).toEqual({ version: 1, dismissed: true });
+
+    directIdb.close();
+    db.close();
+  });
+
+  it('clears active run while preserving tutorial key on localStorage -> Memory demotion', async () => {
+    const localHandle = createFaultyLocalStorage();
+    const db = createDatabase({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put(
+          { score: 3, payload: 'initial-active-run-bytes' },
+          GameStateRecordKey.ACTIVE,
+        );
+        await store.put(
+          { version: 1, dismissed: true },
+          GameStateRecordKey.TUTORIAL,
+        );
+      },
+    );
+
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_AT_CAPACITY);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { score: 7, payload: 'expanded-active-run-payload-over-quota' },
+            GameStateRecordKey.ACTIVE,
+          );
+      },
+    );
+
+    const memoryData = await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      async (tx) => ({
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
+        tutorial: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.TUTORIAL),
+      }),
+    );
+    expect(memoryData.active).toEqual({
+      score: 7,
+      payload: 'expanded-active-run-payload-over-quota',
+    });
+    expect(memoryData.tutorial).toEqual({ version: 1, dismissed: true });
+
+    // Verify stale ACTIVE was stripped in localStorage while TUTORIAL survived.
+    const directLocal = new LocalStorageDatabase(localHandle.storage);
+    const persisted = await directLocal.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      async (tx) => ({
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
+        tutorial: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.TUTORIAL),
+      }),
+    );
+    expect(persisted.active).toBeUndefined();
+    expect(persisted.tutorial).toEqual({ version: 1, dismissed: true });
+
+    directLocal.close();
     db.close();
   });
 });

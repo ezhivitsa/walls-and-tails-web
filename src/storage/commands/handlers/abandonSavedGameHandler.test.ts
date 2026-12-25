@@ -37,13 +37,32 @@ describe('AbandonSavedGameHandler', () => {
     });
     await handler.handle();
     expect(await gameStateRepo.findActive()).toBeNull();
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
     expect(await leaderboardRepo.findTop()).toEqual([
       { score: VALID_MIDGAME_STATE.score, endedAt: SAMPLE_TIMESTAMPS[0]! },
     ]);
 
-    // Score-0 run is cleared without adding to leaderboard.
+    // Score-0 run is cleared and stamps tutorial without adding to leaderboard.
+    await gameStateRepo.setTutorialDismissed(/* dismissed= */ false);
     await gameStateRepo.save(VALID_ZERO_SCORE_STATE);
     await handler.handle();
+    expect(await gameStateRepo.findActive()).toBeNull();
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
     expect(await leaderboardRepo.findTop()).toHaveLength(1);
+  });
+
+  it('does not stamp tutorial dismissal when abandoning an empty profile', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    const handler = new AbandonSavedGameHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+
+    await handler.handle();
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
+    expect(await leaderboardRepo.findTop()).toEqual([]);
   });
 });

@@ -16,6 +16,7 @@ import {
 
 import { CommandType } from './commands';
 import { MemoryDatabase } from './db';
+import { createGameStateRepository } from './gameState';
 import { createGameStorage } from './gameStorage';
 import { QueryType } from './queries';
 import {
@@ -28,6 +29,7 @@ import {
 } from './testing/testData';
 import {
   createClockPinner,
+  createDatabaseCases,
   createFaultyIndexedDb,
   createFaultyLocalStorage,
   createTestIndexedDb,
@@ -36,6 +38,7 @@ import {
   LocalStorageFaultMode,
   seedRawGameStateRecord,
   seedRawLeaderboardRecords,
+  seedRawTutorialRecord,
   StorageFaultMode,
 } from './testing/testUtils';
 import { LocalStorageKey, MAX_LEADERBOARD_ENTRIES } from './types';
@@ -819,7 +822,7 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
     storage.close();
   });
 
-  it('demotes localStorage -> Memory on quota and clears key', async () => {
+  it('demotes localStorage -> Memory on quota, clearing active run while keeping tutorial', async () => {
     const localHandle = createFaultyLocalStorage();
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
 
@@ -837,7 +840,7 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
     });
     seed.close();
 
-    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_AT_CAPACITY);
     const session2 = createGameStorage({
       indexedDb: null,
       localStorage: localHandle.storage,
@@ -847,7 +850,22 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
       state: { ...VALID_MIDGAME_STATE, score: 6 },
     });
 
-    expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+    // Reloading from localStorage sees stale active run cleared but tutorial kept.
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const reloaded = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    expect(
+      await reloaded.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toBeNull();
+    expect(
+      await reloaded.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(true);
+    reloaded.close();
+
     await session2.commandBus.dispatch({
       type: CommandType.ABANDON_SAVED_GAME,
     });
@@ -855,6 +873,40 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
       type: QueryType.GET_LEADERBOARD,
     });
     expect(board.map((item) => item.score)).toEqual([25, 6]);
+    session2.close();
+  });
+
+  it('completes localStorage -> Memory demotion when all writes throw quota', async () => {
+    const localHandle = createFaultyLocalStorage();
+    const seed = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await seed.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+    });
+    seed.close();
+
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    const session2 = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await session2.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: { ...VALID_MIDGAME_STATE, score: 9 },
+    });
+
+    expect(
+      (await session2.queryBus.execute({ type: QueryType.GET_SAVED_GAME }))
+        ?.score,
+    ).toBe(9);
+    expect(
+      await session2.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(true);
     session2.close();
   });
 
@@ -903,6 +955,108 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
       type: QueryType.GET_LEADERBOARD,
     });
     expect(board[0]?.score).toBe(VALID_MIDGAME_STATE.score);
+    storage.close();
+  });
+});
+
+describe('CQRS tutorial dismissal and returning-player bypass', () => {
+  for (const { label, createDb } of createDatabaseCases()) {
+    it(`supports idempotent dismissal and eligibility on ${label}`, async () => {
+      const storage = createGameStorage({ database: createDb() });
+      try {
+        expect(
+          await storage.queryBus.execute({
+            type: QueryType.GET_TUTORIAL_DISMISSED,
+          }),
+        ).toBe(false);
+        expect(
+          await storage.queryBus.execute({
+            type: QueryType.SHOULD_SHOW_TUTORIAL,
+          }),
+        ).toBe(true);
+
+        await storage.commandBus.dispatch({
+          type: CommandType.DISMISS_TUTORIAL,
+        });
+        await storage.commandBus.dispatch({
+          type: CommandType.DISMISS_TUTORIAL,
+        });
+
+        expect(
+          await storage.queryBus.execute({
+            type: QueryType.GET_TUTORIAL_DISMISSED,
+          }),
+        ).toBe(true);
+        expect(
+          await storage.queryBus.execute({
+            type: QueryType.SHOULD_SHOW_TUTORIAL,
+          }),
+        ).toBe(false);
+      } finally {
+        storage.close();
+      }
+    });
+  }
+
+  it('protects pre-feature score-0 returning players after finishing a saved run', async () => {
+    const db = new MemoryDatabase();
+    // Simulate a pre-feature profile with a score-0 saved run and no tutorial key.
+    await createGameStateRepository(db).save(VALID_ZERO_SCORE_STATE);
+
+    const storage = createGameStorage({ database: db });
+    expect(
+      await storage.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(false);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
+    ).toBe(false);
+
+    await storage.commandBus.dispatch({
+      type: CommandType.RECORD_GAME_OVER,
+      state: { ...VALID_GAME_OVER_STATE, score: 0 },
+    });
+
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toBeNull();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+    expect(
+      await storage.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(true);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
+    ).toBe(false);
+    storage.close();
+  });
+
+  it('bypasses tutorial when leaderboard has entries and falls back on corrupt tutorial records', async () => {
+    const indexedDb = createTestIndexedDb();
+    await seedRawTutorialRecord(indexedDb, { version: 2, dismissed: true });
+
+    const storage = createGameStorage({ indexedDb, localStorage: null });
+    expect(
+      await storage.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(false);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
+    ).toBe(true);
+
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
+    await storage.commandBus.dispatch({
+      type: CommandType.RECORD_SCORE,
+      score: 12,
+    });
+    expect(
+      await storage.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
+    ).toBe(false);
     storage.close();
   });
 });

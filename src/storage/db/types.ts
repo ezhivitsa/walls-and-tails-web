@@ -22,6 +22,18 @@ export enum ObjectStoreName {
   LEADERBOARD = 'leaderboard',
 }
 
+/** Out-of-line keys identifying schema-v1 records inside `game_state`. */
+export enum GameStateRecordKey {
+  ACTIVE = 'active',
+  TUTORIAL = 'tutorial',
+}
+
+/** Store-and-key target deleted best-effort when demoting a failing tier. */
+export interface DemoteCleanupTarget {
+  readonly store: ObjectStoreName;
+  readonly key: string;
+}
+
 /** IndexedDB index names on the `leaderboard` object store. */
 export enum LeaderboardIndex {
   BY_SCORE = 'by_score',

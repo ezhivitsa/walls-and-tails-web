@@ -7,6 +7,7 @@ import {
   AbandonSavedGameHandler,
   ClearSavedGameHandler,
   type CommandHandlersDeps,
+  DismissTutorialHandler,
   RecordGameOverHandler,
   RecordScoreHandler,
   SaveGameStateHandler,
@@ -17,10 +18,7 @@ import { type CommandBus, CommandType } from './types';
 /** Creates a `CommandBus` wired with all Walls and Tails command handlers. */
 export function createStorageCommandBus(deps: CommandHandlersDeps): CommandBus {
   const bus = new StorageCommandBus();
-  bus.register(
-    CommandType.SAVE_GAME_STATE,
-    new SaveGameStateHandler(deps.gameStateRepo),
-  );
+  bus.register(CommandType.SAVE_GAME_STATE, new SaveGameStateHandler(deps));
   bus.register(
     CommandType.CLEAR_SAVED_GAME,
     new ClearSavedGameHandler(deps.gameStateRepo),
@@ -35,5 +33,9 @@ export function createStorageCommandBus(deps: CommandHandlersDeps): CommandBus {
     new AbandonSavedGameHandler(deps),
   );
   bus.register(CommandType.START_NEW_RUN, new StartNewRunHandler(deps));
+  bus.register(
+    CommandType.DISMISS_TUTORIAL,
+    new DismissTutorialHandler(deps.gameStateRepo),
+  );
   return bus;
 }

@@ -166,6 +166,31 @@ const INVALID_SEED_CASES: readonly InvalidSeedCase[] = [
     },
     expectedError: /invalid leaderboard entry/,
   },
+  {
+    label: 'SET_TUTORIAL_DISMISSED with missing dismissed flag',
+    detail: { action: AppTestAction.SET_TUTORIAL_DISMISSED },
+    expectedError: /boolean dismissed flag/,
+  },
+  {
+    label: 'SET_TUTORIAL_DISMISSED with null dismissed flag',
+    detail: { action: AppTestAction.SET_TUTORIAL_DISMISSED, dismissed: null },
+    expectedError: /boolean dismissed flag/,
+  },
+  {
+    label: 'SET_TUTORIAL_DISMISSED with string dismissed flag',
+    detail: { action: AppTestAction.SET_TUTORIAL_DISMISSED, dismissed: 'true' },
+    expectedError: /boolean dismissed flag/,
+  },
+  {
+    label: 'SET_TUTORIAL_DISMISSED with numeric dismissed flag',
+    detail: { action: AppTestAction.SET_TUTORIAL_DISMISSED, dismissed: 1 },
+    expectedError: /boolean dismissed flag/,
+  },
+  {
+    label: 'SET_TUTORIAL_DISMISSED with object dismissed flag',
+    detail: { action: AppTestAction.SET_TUTORIAL_DISMISSED, dismissed: {} },
+    expectedError: /boolean dismissed flag/,
+  },
 ];
 
 interface DoneRecorder {
@@ -246,6 +271,45 @@ describe('appTestHook', () => {
     recorder.stop();
   });
 
+  it('sets and clears tutorial dismissal without disturbing saved games', async () => {
+    const target = new EventTarget();
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    await gameStateRepo.save(SAMPLE_STATE);
+
+    const detach = attachAppTestHook(target, db);
+    const recorder = recordDoneEvents(target);
+
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, {
+        detail: {
+          action: AppTestAction.SET_TUTORIAL_DISMISSED,
+          dismissed: true,
+        },
+      }),
+    );
+    await recorder.waitForCount(/* count= */ 1);
+    expect(recorder.results).toEqual([{ ok: true }]);
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
+    expect(await gameStateRepo.findActive()).toEqual(SAMPLE_STATE);
+
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, {
+        detail: {
+          action: AppTestAction.SET_TUTORIAL_DISMISSED,
+          dismissed: false,
+        },
+      }),
+    );
+    await recorder.waitForCount(/* count= */ 2);
+    expect(recorder.results).toEqual([{ ok: true }, { ok: true }]);
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
+    expect(await gameStateRepo.findActive()).toEqual(SAMPLE_STATE);
+
+    detach();
+    recorder.stop();
+  });
+
   it('ignores non-CustomEvents, non-object details, and unknown actions', async () => {
     const target = new EventTarget();
     const db = new MemoryDatabase();
@@ -279,6 +343,7 @@ describe('appTestHook', () => {
       const gameStateRepo = createGameStateRepository(db);
       const leaderboardRepo = createLeaderboardRepository(db);
       await gameStateRepo.save(SAMPLE_STATE);
+      await gameStateRepo.setTutorialDismissed(/* dismissed= */ true);
       await leaderboardRepo.replaceAll([SAMPLE_LEADERBOARD_ENTRY]);
 
       const detach = attachAppTestHook(target, db);
@@ -292,6 +357,7 @@ describe('appTestHook', () => {
       expect(recorder.results[0]?.ok).toBe(false);
       expect(recorder.results[0]?.error).toMatch(expectedError);
       expect(await gameStateRepo.findActive()).toEqual(SAMPLE_STATE);
+      expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
       expect(await leaderboardRepo.findTop()).toEqual([
         SAMPLE_LEADERBOARD_ENTRY,
       ]);

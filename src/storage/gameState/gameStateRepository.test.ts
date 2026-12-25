@@ -142,6 +142,86 @@ for (const { label, createDb } of createDatabaseCases()) {
         db.close();
       }
     });
+
+    it('round-trips tutorial dismissal independently from active saved runs', async () => {
+      const db = createDb();
+      try {
+        const repo = createGameStateRepository(db);
+        expect(await repo.isTutorialDismissed()).toBe(false);
+        expect(await repo.getTutorialSnapshot()).toEqual({
+          tutorialDismissed: false,
+          hasActiveRun: false,
+        });
+
+        // Direct repository save does not auto-stamp tutorial dismissal.
+        await repo.save(VALID_ZERO_SCORE_STATE);
+        expect(await repo.getTutorialSnapshot()).toEqual({
+          tutorialDismissed: false,
+          hasActiveRun: true,
+        });
+
+        await repo.setTutorialDismissed(/* dismissed= */ true);
+        await repo.setTutorialDismissed(/* dismissed= */ true);
+        expect(await repo.isTutorialDismissed()).toBe(true);
+        expect(await repo.getTutorialSnapshot()).toEqual({
+          tutorialDismissed: true,
+          hasActiveRun: true,
+        });
+
+        // Deleting ACTIVE must preserve TUTORIAL.
+        await repo.delete();
+        expect(await repo.isTutorialDismissed()).toBe(true);
+        expect(await repo.getTutorialSnapshot()).toEqual({
+          tutorialDismissed: true,
+          hasActiveRun: false,
+        });
+
+        // Clearing TUTORIAL must preserve ACTIVE.
+        await repo.save(VALID_MIDGAME_STATE);
+        await repo.setTutorialDismissed(/* dismissed= */ false);
+        expect(await repo.isTutorialDismissed()).toBe(false);
+        expect(await repo.findActive()).toEqual(VALID_MIDGAME_STATE);
+      } finally {
+        db.close();
+      }
+    });
+
+    it('falls back to false for corrupt tutorial records and rejects non-booleans', async () => {
+      const db = createDb();
+      try {
+        const repo = createGameStateRepository(db);
+        await db.transaction(
+          {
+            stores: [ObjectStoreName.GAME_STATE],
+            mode: DbTransactionMode.READ_WRITE,
+          },
+          async (tx) => {
+            await tx
+              .store(ObjectStoreName.GAME_STATE)
+              .put(
+                { version: 99, dismissed: true },
+                GameStateRecordKey.TUTORIAL,
+              );
+          },
+        );
+        expect(await repo.isTutorialDismissed()).toBe(false);
+        expect(await repo.getTutorialSnapshot()).toEqual({
+          tutorialDismissed: false,
+          hasActiveRun: false,
+        });
+
+        await repo.setTutorialDismissed(/* dismissed= */ true);
+        await expect(
+          repo.setTutorialDismissed('true' as unknown as boolean),
+        ).rejects.toThrow(RangeError);
+        await expect(
+          repo.setTutorialDismissed(null as unknown as boolean),
+        ).rejects.toThrow(RangeError);
+        expect(await repo.isTutorialDismissed()).toBe(true);
+      } finally {
+        db.close();
+      }
+    });
   });
 }
 

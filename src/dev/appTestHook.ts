@@ -9,7 +9,9 @@ import {
   createGameStateRepository,
   createLeaderboardRepository,
   type Database,
+  type GameStateRepository,
   type LeaderboardEntry,
+  type LeaderboardRepository,
 } from '../storage';
 import { isRecord } from './boardTestHook';
 
@@ -23,6 +25,7 @@ export const APP_TEST_DONE_EVENT = 'app:test:done';
 export enum AppTestAction {
   SEED_SAVED_GAME = 'seed_saved_game',
   SEED_LEADERBOARD = 'seed_leaderboard',
+  SET_TUTORIAL_DISMISSED = 'set_tutorial_dismissed',
 }
 
 /** Payload seeding a validated playable run into storage for E2E tests. */
@@ -37,8 +40,17 @@ export interface SeedLeaderboardDetail {
   readonly entries: readonly LeaderboardEntry[];
 }
 
+/** Payload seeding or clearing tutorial dismissal state for E2E tests. */
+export interface SetTutorialDismissedDetail {
+  readonly action: AppTestAction.SET_TUTORIAL_DISMISSED;
+  readonly dismissed: boolean;
+}
+
 /** Discriminated union of all accepted `app:test` CustomEvent payloads. */
-export type AppTestDetail = SeedSavedGameDetail | SeedLeaderboardDetail;
+export type AppTestDetail =
+  | SeedSavedGameDetail
+  | SeedLeaderboardDetail
+  | SetTutorialDismissedDetail;
 
 /** Result detail emitted on `APP_TEST_DONE_EVENT` after handling a payload. */
 export interface AppTestDoneDetail {
@@ -56,12 +68,21 @@ interface RawSeedLeaderboardEnvelope {
   readonly entries?: unknown;
 }
 
-type RawAppTestEnvelope = RawSeedSavedGameEnvelope | RawSeedLeaderboardEnvelope;
+interface RawSetTutorialDismissedEnvelope {
+  readonly action: AppTestAction.SET_TUTORIAL_DISMISSED;
+  readonly dismissed?: unknown;
+}
+
+type RawAppTestEnvelope =
+  | RawSeedSavedGameEnvelope
+  | RawSeedLeaderboardEnvelope
+  | RawSetTutorialDismissedEnvelope;
 
 /**
  * Reports whether `value` carries a recognized `AppTestAction` envelope.
  * Payload and container validation runs inside `src/storage` so any invalid
- * `state` or `entries` reports `{ ok: false, error }` instead of hanging.
+ * `state`, `entries`, or `dismissed` reports `{ ok: false, error }` instead
+ * of hanging.
  */
 function isAppTestEnvelope(value: unknown): value is RawAppTestEnvelope {
   if (!isRecord(value)) {
@@ -69,7 +90,8 @@ function isAppTestEnvelope(value: unknown): value is RawAppTestEnvelope {
   }
   return (
     value.action === AppTestAction.SEED_SAVED_GAME ||
-    value.action === AppTestAction.SEED_LEADERBOARD
+    value.action === AppTestAction.SEED_LEADERBOARD ||
+    value.action === AppTestAction.SET_TUTORIAL_DISMISSED
   );
 }
 
@@ -83,30 +105,59 @@ function dispatchDone(target: EventTarget, detail: AppTestDoneDetail): void {
   target.dispatchEvent(new CustomEvent(APP_TEST_DONE_EVENT, { detail }));
 }
 
+interface AppTestRepos {
+  readonly gameStateRepo: GameStateRepository;
+  readonly leaderboardRepo: LeaderboardRepository;
+}
+
+/** Routes a validated test envelope through storage repository boundaries. */
+async function applyTestEnvelope(
+  envelope: RawAppTestEnvelope,
+  repos: AppTestRepos,
+): Promise<void> {
+  switch (envelope.action) {
+    case AppTestAction.SEED_SAVED_GAME:
+      // Single trust boundary: toGameStateRecord validates unknown input.
+      await repos.gameStateRepo.save(envelope.state as GameState);
+      return;
+    case AppTestAction.SEED_LEADERBOARD:
+      // Single trust boundary: toLeaderboardRecords validates unknown input.
+      await repos.leaderboardRepo.replaceAll(
+        envelope.entries as readonly LeaderboardEntry[],
+      );
+      return;
+    case AppTestAction.SET_TUTORIAL_DISMISSED:
+      // Single trust boundary: assertTutorialDismissedFlag validates boolean.
+      await repos.gameStateRepo.setTutorialDismissed(
+        envelope.dismissed as boolean,
+      );
+      return;
+    default: {
+      const unexpected: never = envelope;
+      throw new RangeError(`Unexpected test action: ${String(unexpected)}`);
+    }
+  }
+}
+
 /**
  * Attaches the quarantined `app:test` listener on `target` so Playwright UI
- * tests can seed deterministic playable runs and leaderboard fixtures directly
- * through `src/storage` repositories (reporting ok/error via `app:test:done`).
+ * tests can seed deterministic playable runs, leaderboards, and tutorial
+ * dismissal state directly through `src/storage` repositories (reporting
+ * ok/error via `app:test:done`).
  */
 export function attachAppTestHook(
   target: EventTarget,
   db: Database,
 ): () => void {
-  const gameStateRepo = createGameStateRepository(db);
-  const leaderboardRepo = createLeaderboardRepository(db);
+  const repos: AppTestRepos = {
+    gameStateRepo: createGameStateRepository(db),
+    leaderboardRepo: createLeaderboardRepository(db),
+  };
   let queue: Promise<void> = Promise.resolve();
 
   const execute = async (envelope: RawAppTestEnvelope): Promise<void> => {
     try {
-      if (envelope.action === AppTestAction.SEED_SAVED_GAME) {
-        // Single trust boundary: toGameStateRecord validates unknown input.
-        await gameStateRepo.save(envelope.state as GameState);
-      } else {
-        // Single trust boundary: toLeaderboardRecords validates unknown input.
-        await leaderboardRepo.replaceAll(
-          envelope.entries as readonly LeaderboardEntry[],
-        );
-      }
+      await applyTestEnvelope(envelope, repos);
       dispatchDone(target, { ok: true });
     } catch (error) {
       dispatchDone(target, { ok: false, error: toErrorMessage(error) });

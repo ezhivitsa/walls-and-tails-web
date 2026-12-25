@@ -15,6 +15,7 @@ export enum CommandType {
   RECORD_GAME_OVER = 'storage:record_game_over',
   ABANDON_SAVED_GAME = 'storage:abandon_saved_game',
   START_NEW_RUN = 'storage:start_new_run',
+  DISMISS_TUTORIAL = 'storage:dismiss_tutorial',
 }
 
 /** Auto-saves a PLAYING state, or clears the saved run on GAME_OVER. */
@@ -59,6 +60,11 @@ export interface StartNewRunCommand {
   readonly runId?: string;
 }
 
+/** Marks the interactive tutorial as permanently dismissed (idempotent). */
+export interface DismissTutorialCommand {
+  readonly type: CommandType.DISMISS_TUTORIAL;
+}
+
 /** Discriminated union of all write commands handled by `CommandBus`. */
 export type StorageCommand =
   | SaveGameStateCommand
@@ -66,7 +72,8 @@ export type StorageCommand =
   | RecordScoreCommand
   | RecordGameOverCommand
   | AbandonSavedGameCommand
-  | StartNewRunCommand;
+  | StartNewRunCommand
+  | DismissTutorialCommand;
 
 /** Single-responsibility handler executing one concrete write command type. */
 export interface CommandHandler<C extends StorageCommand> {

@@ -44,6 +44,7 @@ export enum LocalStorageFaultMode {
   NONE = 'none',
   THROW_ON_READ = 'throw_on_read',
   QUOTA_ON_WRITE = 'quota_on_write',
+  QUOTA_AT_CAPACITY = 'quota_at_capacity',
 }
 
 /** Handle exposing an in-memory KeyValueStorage with dynamic fault toggles. */
@@ -284,6 +285,30 @@ export async function seedRawGameStateRecord(
   }
 }
 
+/** Directly seeds an untrusted raw tutorial record bypassing validation. */
+export async function seedRawTutorialRecord(
+  indexedDb: IDBFactory,
+  rawRecord: unknown,
+  dbName: string = DEFAULT_STORAGE_DB_NAME,
+): Promise<void> {
+  const db = new IndexedDbDatabase({ indexedDb, dbName });
+  try {
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(rawRecord, GameStateRecordKey.TUTORIAL);
+      },
+    );
+  } finally {
+    db.close();
+  }
+}
+
 /** Directly seeds untrusted raw leaderboard rows bypassing validation. */
 export async function seedRawLeaderboardRecords(
   indexedDb: IDBFactory,
@@ -328,6 +353,29 @@ export function createTestLocalStorage(): KeyValueStorage {
   return createFaultyLocalStorage().storage;
 }
 
+/** Enforces simulated localStorage quota faults before writing a value. */
+function assertLocalStorageWritable(
+  mode: LocalStorageFaultMode,
+  existing: string | undefined,
+  value: string,
+): void {
+  if (mode === LocalStorageFaultMode.QUOTA_ON_WRITE) {
+    throw new DOMException(
+      'localStorage quota full',
+      DomExceptionName.QUOTA_EXCEEDED_ERROR,
+    );
+  }
+  if (
+    mode === LocalStorageFaultMode.QUOTA_AT_CAPACITY &&
+    (existing === undefined || value.length >= existing.length)
+  ) {
+    throw new DOMException(
+      'localStorage quota at capacity',
+      DomExceptionName.QUOTA_EXCEEDED_ERROR,
+    );
+  }
+}
+
 /** Creates an in-memory KeyValueStorage with dynamic read/quota faults. */
 export function createFaultyLocalStorage(
   initialMode: LocalStorageFaultMode = LocalStorageFaultMode.NONE,
@@ -346,12 +394,7 @@ export function createFaultyLocalStorage(
       return map.get(key) ?? null;
     },
     setItem(key, value) {
-      if (mode === LocalStorageFaultMode.QUOTA_ON_WRITE) {
-        throw new DOMException(
-          'localStorage quota full',
-          DomExceptionName.QUOTA_EXCEEDED_ERROR,
-        );
-      }
+      assertLocalStorageWritable(mode, map.get(key), value);
       map.set(key, value);
     },
     removeItem(key) {

@@ -26,6 +26,7 @@ export type {
 export {
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
+  GameStateRecordKey,
   LeaderboardIndex,
   LOCAL_STORAGE_ENVELOPE_VERSION,
   LocalStorageKey,
@@ -36,13 +37,11 @@ export {
 /** Current record schema version stored inside active game state records. */
 export const GAME_STATE_RECORD_VERSION = 1;
 
+/** Current record schema version stored inside tutorial dismissal records. */
+export const TUTORIAL_RECORD_VERSION = 1;
+
 /** Maximum number of top scores retained in the local leaderboard. */
 export const MAX_LEADERBOARD_ENTRIES = 10;
-
-/** Out-of-line key identifying the single active run in `game_state`. */
-export enum GameStateRecordKey {
-  ACTIVE = 'active',
-}
 
 /** Single finished or abandoned run recorded in the local Top-10 table. */
 export interface LeaderboardEntry {

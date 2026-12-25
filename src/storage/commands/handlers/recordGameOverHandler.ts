@@ -37,6 +37,7 @@ export class RecordGameOverHandler implements RecordGameOverContract {
           );
         }
         await this.deps.gameStateRepo.deleteInTransaction(tx);
+        await this.deps.gameStateRepo.dismissTutorialInTransaction(tx);
         await this.deps.leaderboardRepo.recordScoreInTransaction(
           tx,
           state.score,

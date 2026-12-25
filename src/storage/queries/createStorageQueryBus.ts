@@ -6,8 +6,10 @@ import {
   GetLeaderboardHandler,
   GetSavedGameHandler,
   GetSavedRunHandler,
+  GetTutorialDismissedHandler,
   HasSavedGameHandler,
   type QueryHandlersDeps,
+  ShouldShowTutorialHandler,
 } from './handlers';
 import { StorageQueryBus } from './queryBus';
 import { type QueryBus, QueryType } from './types';
@@ -30,6 +32,14 @@ export function createStorageQueryBus(deps: QueryHandlersDeps): QueryBus {
   bus.register(
     QueryType.GET_LEADERBOARD,
     new GetLeaderboardHandler(deps.leaderboardRepo),
+  );
+  bus.register(
+    QueryType.GET_TUTORIAL_DISMISSED,
+    new GetTutorialDismissedHandler(deps.gameStateRepo),
+  );
+  bus.register(
+    QueryType.SHOULD_SHOW_TUTORIAL,
+    new ShouldShowTutorialHandler(deps),
   );
   return bus;
 }

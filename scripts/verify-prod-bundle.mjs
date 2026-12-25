@@ -15,6 +15,7 @@ const FORBIDDEN_MARKERS = [
   'e2e=board',
   'seed_saved_game',
   'seed_leaderboard',
+  'set_tutorial_dismissed',
   'board-only-stage',
 ];
 const SCANNED_EXTENSIONS = ['.js', '.mjs', '.css', '.html'];

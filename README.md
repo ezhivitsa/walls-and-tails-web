@@ -108,7 +108,7 @@ visible from either side.
 | `src/storage/db/indexedDb/`      | IndexedDB engine (v1 stores, `by_score` index, atomic transactions).    |
 | `src/storage/db/localStorage/`   | `localStorage` engine (versioned JSON envelopes, staged rollback).      |
 | `src/storage/db/memory/`         | In-memory last-resort database engine (Map-backed, staged rollback).    |
-| `src/storage/gameState/`         | `GameStateRepository` and torus wall-graph record validator.            |
+| `src/storage/gameState/`         | `GameStateRepository`, tutorial dismissal flag, & wall-graph validator. |
 | `src/storage/leaderboard/`       | `LeaderboardRepository` and Top-10 stable ranking rules.                |
 | `src/ui/index.ts`                | Public React UI host (`mountReactGameUi`), view contracts, and helpers. |
 | `src/ui/types.ts`                | `GameUi`, `GameUiState`, `MountedGameUiHost`, and callback contracts.   |

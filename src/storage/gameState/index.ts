@@ -6,6 +6,7 @@ export {
   createGameStateRepository,
   DatabaseGameStateRepository,
   type GameStateRepository,
+  type GameStateTutorialSnapshot,
   RunConflictError,
   type SaveForRunOptions,
 } from './gameStateRepository';
@@ -16,3 +17,9 @@ export {
   validateGameStateRecord,
   validateGameStateRun,
 } from './gameStateValidator';
+export {
+  assertTutorialDismissedFlag,
+  createTutorialDismissalRecord,
+  type TutorialDismissalRecord,
+  validateTutorialDismissed,
+} from './tutorialValidator';

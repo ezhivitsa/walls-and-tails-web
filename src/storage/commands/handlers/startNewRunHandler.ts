@@ -27,6 +27,7 @@ export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
           command.nextState,
           command.runId,
         );
+        await this.deps.gameStateRepo.dismissTutorialInTransaction(tx);
         await this.deps.leaderboardRepo.recordScoreInTransaction(
           tx,
           saved?.score ?? 0,

@@ -43,9 +43,30 @@ describe('StartNewRunHandler', () => {
     });
 
     expect(await gameStateRepo.findActive()).toEqual(VALID_ZERO_SCORE_STATE);
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
     expect(await leaderboardRepo.findTop()).toEqual([
       { score: VALID_MIDGAME_STATE.score, endedAt: SAMPLE_TIMESTAMPS[0]! },
     ]);
+  });
+
+  it('stamps tutorial dismissed on a clean score-0 new run', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+
+    await handler.handle({
+      type: CommandType.START_NEW_RUN,
+      nextState: VALID_ZERO_SCORE_STATE,
+    });
+
+    expect(await gameStateRepo.findActive()).toEqual(VALID_ZERO_SCORE_STATE);
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
+    expect(await leaderboardRepo.findTop()).toEqual([]);
   });
 
   it('validates nextState up front without mutating storage', async () => {
@@ -67,6 +88,7 @@ describe('StartNewRunHandler', () => {
     ).rejects.toThrow(RangeError);
 
     expect(await gameStateRepo.findActive()).toEqual(VALID_MIDGAME_STATE);
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
     expect(await leaderboardRepo.findTop()).toEqual([]);
   });
 
@@ -93,6 +115,7 @@ describe('StartNewRunHandler', () => {
     expect(txSpy).not.toHaveBeenCalled();
     txSpy.mockRestore();
     expect(await gameStateRepo.findActive()).toEqual(VALID_MIDGAME_STATE);
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
     expect(await leaderboardRepo.findTop()).toEqual([]);
   });
 });

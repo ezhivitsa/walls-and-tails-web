@@ -17,11 +17,17 @@ import {
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
   DbTransactionMode,
+  type DemoteCleanupTarget,
   DomExceptionName,
+  GameStateRecordKey,
   type KeyValueStorage,
   type ManagedDatabase,
   ObjectStoreName,
 } from './types';
+
+const DEFAULT_DEMOTE_CLEANUP: readonly DemoteCleanupTarget[] = [
+  { store: ObjectStoreName.GAME_STATE, key: GameStateRecordKey.ACTIVE },
+];
 
 enum MutationKind {
   PUT = 'put',
@@ -178,7 +184,7 @@ function resolveBrowserLocalStorage(): KeyValueStorage | null {
 export class FallbackDatabase implements Database {
   private readonly tiers: readonly ManagedDatabase[];
   private readonly memoryDb: MemoryDatabase;
-  private readonly clearOnDemote: ReadonlySet<ObjectStoreName>;
+  private readonly clearOnDemote: readonly DemoteCleanupTarget[];
   private activeIndex = 0;
   private mirrorWarmed = false;
   private queue: Promise<void> = Promise.resolve();
@@ -189,11 +195,11 @@ export class FallbackDatabase implements Database {
    */
   constructor(
     primaryTiers: readonly ManagedDatabase[],
-    clearOnDemote: readonly ObjectStoreName[] = [ObjectStoreName.GAME_STATE],
+    clearOnDemote: readonly DemoteCleanupTarget[] = DEFAULT_DEMOTE_CLEANUP,
   ) {
     this.memoryDb = new MemoryDatabase();
     this.tiers = [...primaryTiers, this.memoryDb];
-    this.clearOnDemote = new Set(clearOnDemote);
+    this.clearOnDemote = [...clearOnDemote];
   }
 
   /** Executes `work(tx)` FIFO against the highest available database tier. */
@@ -289,20 +295,24 @@ export class FallbackDatabase implements Database {
     }
   }
 
-  /** Best-effort clears ephemeral stores on a failing tier during write fail. */
-  private async clearEphemeralStores(
+  /** Best-effort deletes ephemeral keys on a failing tier during write fail. */
+  private async clearEphemeralKeys(
     tier: ManagedDatabase,
     options: DatabaseTransactionOptions,
   ): Promise<void> {
     if (options.mode !== DbTransactionMode.READ_WRITE) {
       return;
     }
-    for (const storeName of options.stores) {
-      if (!this.clearOnDemote.has(storeName)) {
+    const touchedStores = new Set(options.stores);
+    for (const target of this.clearOnDemote) {
+      if (!touchedStores.has(target.store)) {
         continue;
       }
       try {
-        await tier.clearStore(storeName);
+        await tier.transaction(
+          { stores: [target.store], mode: DbTransactionMode.READ_WRITE },
+          (tx) => tx.store(target.store).delete(target.key),
+        );
       } catch {
         // Best-effort cleanup so stale active runs do not resurrect on reload.
       }
@@ -316,7 +326,7 @@ export class FallbackDatabase implements Database {
   ): Promise<void> {
     const hadActiveSession = this.mirrorWarmed;
     if (hadActiveSession) {
-      await this.clearEphemeralStores(failedTier, options);
+      await this.clearEphemeralKeys(failedTier, options);
     }
     failedTier.close();
     this.activeIndex += 1;
@@ -336,7 +346,7 @@ export class FallbackDatabase implements Database {
         await nextTier.restoreAll(snapshot);
         return;
       } catch {
-        await this.clearEphemeralStores(nextTier, options);
+        await this.clearEphemeralKeys(nextTier, options);
         nextTier.close();
         this.activeIndex += 1;
       }
