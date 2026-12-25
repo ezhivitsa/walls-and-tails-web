@@ -54,8 +54,9 @@ function hasEscapeHandler(
     case InputScreen.PLAYING:
     case InputScreen.GAME_OVER:
     case InputScreen.LEADERBOARD:
-    case InputScreen.MAIN_MENU:
       return true;
+    case InputScreen.MAIN_MENU:
+      return false;
     case InputScreen.HINT:
       return options.onDismissOverlay !== undefined;
     case InputScreen.TUTORIAL:

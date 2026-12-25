@@ -127,9 +127,8 @@ function isRestorableFocusTarget(
   node: HTMLElement,
   dialog: HTMLDialogElement,
 ): boolean {
-  return (
-    isEligibleFocusTarget(node, dialog) && node.closest('[inert]') === null
-  );
+  const inInertTree = node.closest('[inert]') !== null;
+  return isEligibleFocusTarget(node, dialog) && !inInertTree;
 }
 
 /** Reports whether `node` is temporarily blocked only by an `[inert]` tree. */
@@ -137,9 +136,8 @@ function isDeferredInertFocusTarget(
   node: HTMLElement,
   dialog: HTMLDialogElement,
 ): boolean {
-  return (
-    isEligibleFocusTarget(node, dialog) && node.closest('[inert]') !== null
-  );
+  const inInertTree = node.closest('[inert]') !== null;
+  return isEligibleFocusTarget(node, dialog) && inInertTree;
 }
 
 /** Captures the active element outside `dialog` and document root/body. */
@@ -391,7 +389,8 @@ function useDialogFocus({
     }
     const isInitialOpen = needsInitialFocusRef.current;
     needsInitialFocusRef.current = false;
-    if (!isInitialOpen && dialog.contains(dialog.ownerDocument.activeElement)) {
+    const active = dialog.ownerDocument.activeElement;
+    if (!isInitialOpen && dialog.contains(active)) {
       return;
     }
     initialFocusRef?.current?.focus();
