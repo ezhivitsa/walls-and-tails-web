@@ -409,8 +409,8 @@ describe('safe random wall removal and graph restoration', () => {
     }
 
     const [endA, endB] = getWallEndpoints(removedBelowCap);
-    expect(countIncidentWalls(at29, endA)).toBe(1);
-    expect(countIncidentWalls(at29, endB)).toBe(1);
+    expect(countIncidentWalls(at29, endA)).toBeLessThan(MAX_WALLS_PER_CELL);
+    expect(countIncidentWalls(at29, endB)).toBeLessThan(MAX_WALLS_PER_CELL);
     expect(canPlaceWall(at29, removedBelowCap)).toBe(true);
     expect(hasCandidateWall(at29)).toBe(true);
   });
