@@ -237,9 +237,7 @@ function describeStartStepsMutation(
     return `keeps your starting number at ${startSteps}`;
   }
   if (nextStart > startSteps) {
-    return (
-      `raises your next starting number from ${startSteps} ` + `to ${nextStart}`
-    );
+    return `raises your next starting number from ${startSteps} to ${nextStart}`;
   }
   if (nextStart < startSteps) {
     return (
@@ -267,8 +265,8 @@ function projectResetPhase(
   const nextStart = getResetStartSteps(startSteps);
   const lead = hasTarget
     ? 'Any unblocked move (even through your own tail or the green target) ' +
-      'clears your tail and starts a fresh round with a new target without ' +
-      'capturing it.'
+      'clears your tail without capturing the current target and starts a ' +
+      'fresh round with a new target.'
     : 'Any unblocked move (even through your own tail) clears your tail and ' +
       'starts a fresh round.';
   return {

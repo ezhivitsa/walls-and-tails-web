@@ -171,6 +171,7 @@ describe('TargetGlyphIcon', () => {
       describeTargetType(targetType),
     );
 
+    expect(TARGET_TYPES).toHaveLength(allEnumValues.length);
     expect(new Set(TARGET_TYPES)).toEqual(new Set(allEnumValues));
     expect(new Set(renderedMarkups).size).toBe(allEnumValues.length);
     expect(legend.map((entry) => entry.targetType)).toEqual([...TARGET_TYPES]);

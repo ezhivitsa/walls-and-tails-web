@@ -149,7 +149,9 @@ describe('projectBoardHint', () => {
     });
     expect(hint.stepPhase.kind).toBe(StepPhaseKind.RESET);
     expect(hint.stepPhase.description).toContain('Any unblocked move');
-    expect(hint.stepPhase.description).toContain('without capturing it');
+    expect(hint.stepPhase.description).toContain(
+      'without capturing the current target',
+    );
     expect(hint.stepPhase.description).toContain('rises to 5');
     expect(hint.stepPhase.description).toContain('longer tail');
     expect(hint.stepPhase.description).toContain('0 points');
@@ -200,6 +202,7 @@ describe('projectBoardHint', () => {
       targetType: TargetType.ADD_WALL,
       activeWallCount: 5,
     });
+    expect(hint.activeTarget?.title).toBe('Add a red wall');
     expect(hint.activeTarget?.effectSummary).toBe('+1 wall');
     expect(hint.activeTarget?.description).toContain(
       'adds 1 red wall when space is open',
@@ -397,12 +400,30 @@ describe('projectBoardHint', () => {
     expect(incompleteEntries).toEqual([]);
   });
 
-  for (const targetType of TARGET_TYPES) {
-    it(`describes ${targetType} with non-empty legend label and summary`, () => {
-      const entry = describeTargetType(targetType);
-      expect(entry.targetType).toBe(targetType);
-      expect(entry.label.trim().length).toBeGreaterThan(0);
-      expect(entry.effectSummary.trim().length).toBeGreaterThan(0);
+  for (const expected of [
+    {
+      targetType: TargetType.ADD_WALL,
+      label: 'Add a red wall',
+      effectSummary: '+1 wall',
+    },
+    {
+      targetType: TargetType.REMOVE_WALL,
+      label: 'Remove a red wall',
+      effectSummary: '-1 wall',
+    },
+    {
+      targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+      label: 'Longer tail, remove 2 walls',
+      effectSummary: '+1 start, -2 walls',
+    },
+    {
+      targetType: TargetType.REMOVE_TAIL_ADD_WALL,
+      label: 'Shorter tail, add a wall',
+      effectSummary: '-1 start, +1 wall',
+    },
+  ]) {
+    it(`describes nominal legend entry for ${expected.targetType}`, () => {
+      expect(describeTargetType(expected.targetType)).toEqual(expected);
     });
   }
 
