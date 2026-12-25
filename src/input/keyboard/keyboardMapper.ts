@@ -2,17 +2,20 @@
  * Pure desktop keyboard mapper for Walls and Tails (`src/input/keyboard/`).
  *
  * Maps Arrow keys and WASD (`event.code`) to cardinal movement directions and
- * `Escape` to back-to-menu navigation while enforcing screen-state gating,
- * held-key repeat suppression, IME/handled guards, and modifier filtering.
+ * `Escape` to screen-specific navigation (back to menu, dismiss overlay, or
+ * exit tutorial) while enforcing screen-state gating, held-key repeat
+ * suppression, IME/handled guards, and modifier filtering.
  */
 import { Direction } from 'src/game';
 
-import { InputScreen, type KeyboardEventLike } from '../types';
+import { InputScreen, isMoveScreen, type KeyboardEventLike } from '../types';
 
 /** Semantic intent recognized from a keyboard event. */
 export enum KeyboardActionType {
   MOVE = 'move',
   BACK_TO_MENU = 'back_to_menu',
+  DISMISS_OVERLAY = 'dismiss_overlay',
+  EXIT_TUTORIAL = 'exit_tutorial',
 }
 
 /** Discriminated keyboard action dispatched by the input controller. */
@@ -21,7 +24,9 @@ export type KeyboardAction =
       readonly type: KeyboardActionType.MOVE;
       readonly direction: Direction;
     }
-  | { readonly type: KeyboardActionType.BACK_TO_MENU };
+  | { readonly type: KeyboardActionType.BACK_TO_MENU }
+  | { readonly type: KeyboardActionType.DISMISS_OVERLAY }
+  | { readonly type: KeyboardActionType.EXIT_TUTORIAL };
 
 /** Resolution result telling the DOM adapter how to handle a keydown event. */
 export interface KeyboardDecision {
@@ -31,7 +36,8 @@ export interface KeyboardDecision {
   readonly action: KeyboardAction | null;
 }
 
-const ESCAPE_KEY_CODE = 'Escape';
+/** Physical key code for Escape navigation handling. */
+export const ESCAPE_KEY_CODE = 'Escape';
 
 const MOVEMENT_KEY_MAP: ReadonlyMap<string, Direction> = new Map([
   ['ArrowUp', Direction.UP],
@@ -60,10 +66,33 @@ function isIgnoredKeyboardEvent(event: KeyboardEventLike): boolean {
   );
 }
 
-/** Maps a physical key code (`event.code`) to a raw game keyboard action. */
-function mapKeyCodeToAction(code: string): KeyboardAction | null {
+/** Exhaustively maps `Escape` to its screen-specific action or `null`. */
+function resolveEscapeAction(screen: InputScreen): KeyboardAction | null {
+  switch (screen) {
+    case InputScreen.PLAYING:
+    case InputScreen.GAME_OVER:
+    case InputScreen.LEADERBOARD:
+      return { type: KeyboardActionType.BACK_TO_MENU };
+    case InputScreen.HINT:
+      return { type: KeyboardActionType.DISMISS_OVERLAY };
+    case InputScreen.TUTORIAL:
+      return { type: KeyboardActionType.EXIT_TUTORIAL };
+    case InputScreen.MAIN_MENU:
+      return null;
+    default: {
+      const unexpected: never = screen;
+      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
+    }
+  }
+}
+
+/** Maps a physical key code (`event.code`) to an active action on `screen`. */
+function resolveKeyAction(
+  code: string,
+  screen: InputScreen,
+): KeyboardAction | null {
   if (code === ESCAPE_KEY_CODE) {
-    return { type: KeyboardActionType.BACK_TO_MENU };
+    return resolveEscapeAction(screen);
   }
 
   const direction = MOVEMENT_KEY_MAP.get(code);
@@ -71,56 +100,9 @@ function mapKeyCodeToAction(code: string): KeyboardAction | null {
     return null;
   }
 
-  return { type: KeyboardActionType.MOVE, direction };
-}
-
-/** Exhaustively checks whether directional movement is enabled on screen. */
-function isMoveScreen(screen: InputScreen): boolean {
-  switch (screen) {
-    case InputScreen.PLAYING:
-      return true;
-    case InputScreen.MAIN_MENU:
-    case InputScreen.GAME_OVER:
-    case InputScreen.LEADERBOARD:
-      return false;
-    default: {
-      const unexpected: never = screen;
-      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
-    }
-  }
-}
-
-/** Exhaustively checks whether Escape navigation is enabled on screen. */
-function isBackToMenuScreen(screen: InputScreen): boolean {
-  switch (screen) {
-    case InputScreen.PLAYING:
-    case InputScreen.GAME_OVER:
-    case InputScreen.LEADERBOARD:
-      return true;
-    case InputScreen.MAIN_MENU:
-      return false;
-    default: {
-      const unexpected: never = screen;
-      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
-    }
-  }
-}
-
-/** Exhaustively checks whether a keyboard action is enabled on screen. */
-function isActionActiveOnScreen(
-  action: KeyboardAction,
-  screen: InputScreen,
-): boolean {
-  switch (action.type) {
-    case KeyboardActionType.MOVE:
-      return isMoveScreen(screen);
-    case KeyboardActionType.BACK_TO_MENU:
-      return isBackToMenuScreen(screen);
-    default: {
-      const unexpected: never = action;
-      throw new RangeError(`Unexpected keyboard action: ${String(unexpected)}`);
-    }
-  }
+  return isMoveScreen(screen)
+    ? { type: KeyboardActionType.MOVE, direction }
+    : null;
 }
 
 /**
@@ -136,8 +118,8 @@ export function resolveKeyboardEvent(
     return IGNORED_KEYBOARD_DECISION;
   }
 
-  const action = mapKeyCodeToAction(event.code);
-  if (!action || !isActionActiveOnScreen(action, screen)) {
+  const action = resolveKeyAction(event.code, screen);
+  if (!action) {
     return IGNORED_KEYBOARD_DECISION;
   }
 

@@ -6,15 +6,15 @@
  * internals private to `src/ui/`.
  */
 export { mountReactGameUi } from './gameUi';
-export type {
-  BackgroundIsolationOptions,
-  GameHudView,
-  GameOverOverlayView,
-  GameUi,
-  GameUiCallbacks,
-  LeaderboardView,
-  MainMenuView,
-  MountedGameUiHost,
+export {
+  type GameHudView,
+  type GameOverOverlayView,
+  type GameUi,
+  type GameUiCallbacks,
+  type LeaderboardView,
+  type MainMenuView,
+  type MountedGameUiHost,
+  UiScreen,
 } from './types';
 export {
   canContinueSavedGame,

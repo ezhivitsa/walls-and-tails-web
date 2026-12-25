@@ -110,17 +110,11 @@ interface SecondaryControllers {
 function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
   return {
     hud: {
-      setVisible: (visible) => {
-        dispatch(uiActions.setHudVisible(visible));
-      },
       setScore: (score) => {
         dispatch(uiActions.setHudScore(score));
       },
     },
     menu: {
-      setVisible: (visible) => {
-        dispatch(uiActions.setMenuVisible(visible));
-      },
       setCanContinue: (canContinue) => {
         dispatch(uiActions.setCanContinue(canContinue));
       },
@@ -137,17 +131,11 @@ function createSecondaryControllers(
 ): SecondaryControllers {
   return {
     gameOver: {
-      setVisible: (visible) => {
-        dispatch(uiActions.setGameOverVisible(visible));
-      },
       setFinalScore: (score) => {
         dispatch(uiActions.setGameOverScore(score));
       },
     },
     leaderboard: {
-      setVisible: (visible) => {
-        dispatch(uiActions.setLeaderboardVisible(visible));
-      },
       setEntries: (entries) => {
         dispatch(uiActions.setLeaderboardEntries(entries));
       },
@@ -167,11 +155,8 @@ export function createGameUiAdapter(
   return {
     ...createPrimaryControllers(dispatch),
     ...createSecondaryControllers(dispatch),
-    setPlayingLayout: (playing) => {
-      dispatch(uiActions.setPlayingLayout(playing));
-    },
-    setBackgroundIsolation: (options) => {
-      dispatch(uiActions.setBackgroundIsolation(options));
+    setScreen: (screen) => {
+      dispatch(uiActions.setScreen(screen));
     },
     setBusy: (busy) => {
       dispatch(uiActions.setBusy(busy));

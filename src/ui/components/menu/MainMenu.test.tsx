@@ -14,21 +14,28 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
+import { UiScreen } from 'src/ui/types';
 
 import { MainMenu } from './MainMenu';
 import styles from './MainMenu.module.css';
 
 describe('MainMenu', () => {
-  it('shows and hides the menu section and reflects busy inertness', () => {
+  it('shows on MAIN_MENU, hides on other screens, and reflects busy inertness', () => {
     const { container, ui } = renderWithUiStore(<MainMenu />);
 
     const section = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
     expect(section.getAttribute('aria-label')).toBe('Main menu');
+    expect(section.hidden).toBe(false);
+    expect(section.classList.contains(styles['menu--hidden'])).toBe(false);
+
+    act(() => {
+      ui.setScreen(UiScreen.PLAYING);
+    });
     expect(section.hidden).toBe(true);
     expect(section.classList.contains(styles['menu--hidden'])).toBe(true);
 
     act(() => {
-      ui.menu.setVisible(true);
+      ui.setScreen(UiScreen.MAIN_MENU);
       ui.setBusy(true);
     });
 
@@ -39,9 +46,6 @@ describe('MainMenu', () => {
 
   it('suppresses Continue clicks when disabled and enables them when active', () => {
     const { ui, calls } = renderWithUiStore(<MainMenu />);
-    act(() => {
-      ui.menu.setVisible(true);
-    });
 
     const continueBtn = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Continue Game',
@@ -62,10 +66,7 @@ describe('MainMenu', () => {
   });
 
   it('dispatches New Game and Leaderboard intents on click', () => {
-    const { ui, calls } = renderWithUiStore(<MainMenu />);
-    act(() => {
-      ui.menu.setVisible(true);
-    });
+    const { calls } = renderWithUiStore(<MainMenu />);
 
     fireEvent.click(screen.getByRole('button', { name: 'New Game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Leaderboard' }));
@@ -76,7 +77,7 @@ describe('MainMenu', () => {
   it('focuses New Game or Continue once visible and no longer busy', () => {
     const { container, ui } = renderWithUiStore(<MainMenu />);
     act(() => {
-      ui.menu.setVisible(true);
+      ui.setScreen(UiScreen.MAIN_MENU);
       ui.setBusy(true);
       ui.menu.focusPrimary();
     });

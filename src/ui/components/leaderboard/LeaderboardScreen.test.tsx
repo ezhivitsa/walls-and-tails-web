@@ -21,6 +21,7 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
+import { UiScreen } from 'src/ui/types';
 import {
   DATE_PLACEHOLDER,
   LEADERBOARD_ROW_COUNT,
@@ -58,7 +59,7 @@ describe('LeaderboardScreen', () => {
     );
 
     act(() => {
-      ui.leaderboard.setVisible(true);
+      ui.setScreen(UiScreen.LEADERBOARD);
     });
     expect(section.hidden).toBe(false);
     expect(section.classList.contains(styles['leaderboard--hidden'])).toBe(
@@ -80,7 +81,7 @@ describe('LeaderboardScreen', () => {
   it('renders ranked scores, invalid-date fallback, and trailing placeholders', () => {
     const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
     act(() => {
-      ui.leaderboard.setVisible(true);
+      ui.setScreen(UiScreen.LEADERBOARD);
       ui.leaderboard.setEntries([
         ...UI_LEADERBOARD_ENTRIES,
         UI_INVALID_DATE_LEADERBOARD_ENTRY,
@@ -110,7 +111,7 @@ describe('LeaderboardScreen', () => {
   it('dispatches Back intent and focuses Back once visible and non-busy', () => {
     const { container, ui, calls } = renderWithUiStore(<LeaderboardScreen />);
     act(() => {
-      ui.leaderboard.setVisible(true);
+      ui.setScreen(UiScreen.LEADERBOARD);
       ui.setBusy(true);
       ui.leaderboard.focusBack();
     });

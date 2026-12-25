@@ -7,6 +7,7 @@ export {
   selectCanContinue,
   selectGameOverScore,
   selectGameOverVisible,
+  selectHintVisible,
   selectHudCovered,
   selectHudInert,
   selectHudScore,
@@ -17,7 +18,9 @@ export {
   selectMenuFocusToken,
   selectMenuVisible,
   selectPlayingLayout,
+  selectScreen,
   selectStageCovered,
+  selectTutorialVisible,
   selectUiState,
 } from './selectors';
 export { uiIntentActions } from './uiIntents';

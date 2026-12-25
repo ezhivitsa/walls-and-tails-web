@@ -6,7 +6,12 @@
  * on `window`) with strict screen-state gating and explicit `attach()` /
  * `detach()` / `reset()` lifecycle management.
  */
-import { KeyboardActionType, resolveKeyboardEvent } from './keyboard';
+import {
+  ESCAPE_KEY_CODE,
+  type KeyboardAction,
+  KeyboardActionType,
+  resolveKeyboardEvent,
+} from './keyboard';
 import { SwipeGestureTracker } from './swipe';
 import {
   type InputController,
@@ -14,6 +19,7 @@ import {
   InputEventType,
   InputScreen,
   type InputWindowTarget,
+  isMoveScreen,
   type KeyboardEventLike,
   type PointerEventLike,
 } from './types';
@@ -37,6 +43,29 @@ function isEditableTarget(target: unknown): boolean {
     typeof target.tagName === 'string' &&
     EDITABLE_TAG_NAMES.has(target.tagName.toUpperCase())
   );
+}
+
+/** Exhaustively checks whether an Escape callback is wired for `screen`. */
+function hasEscapeHandler(
+  screen: InputScreen,
+  options: InputControllerOptions,
+): boolean {
+  switch (screen) {
+    case InputScreen.PLAYING:
+    case InputScreen.GAME_OVER:
+    case InputScreen.LEADERBOARD:
+      return true;
+    case InputScreen.MAIN_MENU:
+      return false;
+    case InputScreen.HINT:
+      return options.onDismissOverlay !== undefined;
+    case InputScreen.TUTORIAL:
+      return options.onExitTutorial !== undefined;
+    default: {
+      const unexpected: never = screen;
+      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
+    }
+  }
 }
 
 /** DOM-backed controller wiring stage pointer swipes and window key events. */
@@ -111,20 +140,20 @@ class DomInputController implements InputController {
     this.swipeTracker.reset();
   }
 
-  /** Starts tracking a swipe on #stage only while screen is PLAYING. */
+  /** Starts tracking a swipe on #stage only on move-enabled screens. */
   private readonly onPointerDown = (event: PointerEventLike): void => {
-    if (this.options.getScreen() !== InputScreen.PLAYING) {
+    if (!isMoveScreen(this.options.getScreen())) {
       return;
     }
     this.swipeTracker.handlePointerDown(event, this.windowTarget.innerHeight);
   };
 
-  /** Finalizes the tracked swipe and emits a move if still PLAYING. */
+  /** Finalizes the tracked swipe and emits a move if still on a move screen. */
   private readonly onPointerUp = (event: PointerEventLike): void => {
-    // Always complete/clear the tracked pointer even if screen left PLAYING
-    // mid-gesture so no stale pointerId remains locked.
+    // Always complete/clear the tracked pointer even if screen left a move
+    // screen mid-gesture so no stale pointerId remains locked.
     const direction = this.swipeTracker.handlePointerUp(event);
-    if (!direction || this.options.getScreen() !== InputScreen.PLAYING) {
+    if (!direction || !isMoveScreen(this.options.getScreen())) {
       return;
     }
     this.options.onMove(direction);
@@ -146,7 +175,14 @@ class DomInputController implements InputController {
       return;
     }
 
-    const decision = resolveKeyboardEvent(event, this.options.getScreen());
+    const screen = this.options.getScreen();
+    const decision = resolveKeyboardEvent(event, screen);
+    if (
+      event.code === ESCAPE_KEY_CODE &&
+      !hasEscapeHandler(screen, this.options)
+    ) {
+      return;
+    }
     if (decision.preventDefault) {
       event.preventDefault();
     }
@@ -154,7 +190,11 @@ class DomInputController implements InputController {
       return;
     }
 
-    const { action } = decision;
+    this.dispatchKeyboardAction(decision.action);
+  };
+
+  /** Dispatches a resolved keyboard action to the matching app callback. */
+  private dispatchKeyboardAction(action: KeyboardAction): void {
     switch (action.type) {
       case KeyboardActionType.MOVE:
         this.options.onMove(action.direction);
@@ -165,6 +205,14 @@ class DomInputController implements InputController {
         this.swipeTracker.reset();
         this.options.onBackToMenu();
         return;
+      case KeyboardActionType.DISMISS_OVERLAY:
+        this.swipeTracker.reset();
+        this.options.onDismissOverlay?.();
+        return;
+      case KeyboardActionType.EXIT_TUTORIAL:
+        this.swipeTracker.reset();
+        this.options.onExitTutorial?.();
+        return;
       default: {
         const unexpected: never = action;
         throw new RangeError(
@@ -172,7 +220,7 @@ class DomInputController implements InputController {
         );
       }
     }
-  };
+  }
 }
 
 /**

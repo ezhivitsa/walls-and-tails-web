@@ -7,6 +7,7 @@ import {
   InputScreen,
   type InputStageTarget,
   type InputWindowTarget,
+  isMoveScreen,
 } from './index';
 import {
   createKeyboardEvent,
@@ -69,6 +70,10 @@ describe('src/input public facade', () => {
   it('keeps DOM HTMLElement and Window assignable to target contracts', () => {
     expect(DOM_TARGET_COMPATIBILITY).toBeNull();
     expect(DEFAULT_SWIPE_CONFIG.deadzonePx).toBeGreaterThan(0);
+  });
+
+  it('re-exports isMoveScreen from the public facade', () => {
+    expect(isMoveScreen(InputScreen.TUTORIAL)).toBe(true);
   });
 
   it('defaults windowTarget to global window and cleans up on detach()', () => {

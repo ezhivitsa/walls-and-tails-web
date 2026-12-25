@@ -18,7 +18,12 @@ import {
   QueryType,
   RunConflictError,
 } from '../storage';
-import { canContinueSavedGame, type GameUi, type GameUiCallbacks } from '../ui';
+import {
+  canContinueSavedGame,
+  type GameUi,
+  type GameUiCallbacks,
+  UiScreen,
+} from '../ui';
 import type { GameApp, GameAppOptions } from './types';
 
 let fallbackRunCounter = 0;
@@ -47,19 +52,26 @@ function toBoardRenderState(state: GameState): BoardRenderState {
   };
 }
 
-/** Applies screen visibility and background inertness across all 4 views. */
-function applyScreenVisibility(ui: GameUi, screen: InputScreen): void {
-  const showBoardChrome =
-    screen === InputScreen.PLAYING || screen === InputScreen.GAME_OVER;
-  ui.setPlayingLayout(showBoardChrome);
-  ui.hud.setVisible(showBoardChrome);
-  ui.menu.setVisible(screen === InputScreen.MAIN_MENU);
-  ui.gameOver.setVisible(screen === InputScreen.GAME_OVER);
-  ui.leaderboard.setVisible(screen === InputScreen.LEADERBOARD);
-  ui.setBackgroundIsolation({
-    stageCovered: screen !== InputScreen.PLAYING,
-    hudInert: screen === InputScreen.GAME_OVER,
-  });
+/** Maps an `InputScreen` value to its 1:1 mirrored `UiScreen` value. */
+function toUiScreen(screen: InputScreen): UiScreen {
+  switch (screen) {
+    case InputScreen.MAIN_MENU:
+      return UiScreen.MAIN_MENU;
+    case InputScreen.PLAYING:
+      return UiScreen.PLAYING;
+    case InputScreen.HINT:
+      return UiScreen.HINT;
+    case InputScreen.GAME_OVER:
+      return UiScreen.GAME_OVER;
+    case InputScreen.LEADERBOARD:
+      return UiScreen.LEADERBOARD;
+    case InputScreen.TUTORIAL:
+      return UiScreen.TUTORIAL;
+    default: {
+      const unexpected: never = screen;
+      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
+    }
+  }
 }
 
 /** Coordinates all screen transitions, moves, and CQRS persistence calls. */
@@ -187,7 +199,7 @@ class WallsAndTailsApp implements GameApp {
       this.activeRunId = null;
     }
     this.screen = nextScreen;
-    applyScreenVisibility(this.ui, nextScreen);
+    this.ui.setScreen(toUiScreen(nextScreen));
   }
 
   /** Serializes async move writes FIFO and recovers cleanly on tab conflict. */

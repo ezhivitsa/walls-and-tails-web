@@ -114,6 +114,7 @@ visible from either side.
 | `src/ui/types.ts`                | `GameUi`, `GameUiState`, `MountedGameUiHost`, and callback contracts.   |
 | `src/ui/components/`             | One folder per React component with colocated typed `*.module.css`.     |
 | `src/ui/components/button/`      | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
+| `src/ui/components/dialog/`      | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
 | `src/ui/components/hud/`         | React Game HUD (`Score`, Reload, Menu) and colocated CSS Module.        |
 | `src/ui/components/menu/`        | React Main Menu (`New Game`, `Continue`, `Leaderboard`) + CSS Module.   |
 | `src/ui/components/menuEmblem/`  | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |

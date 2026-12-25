@@ -15,7 +15,11 @@ import type { GameUi, GameUiCallbacks } from '../ui';
 /** Input callback hooks wired into `InputController` by `GameApp`. */
 export type AppInputCallbacks = Pick<
   InputControllerOptions,
-  'getScreen' | 'onMove' | 'onBackToMenu'
+  | 'getScreen'
+  | 'onMove'
+  | 'onBackToMenu'
+  | 'onDismissOverlay'
+  | 'onExitTutorial'
 >;
 
 /** Dependencies injected into `createGameApp`. */

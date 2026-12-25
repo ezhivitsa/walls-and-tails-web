@@ -14,6 +14,7 @@ import {
   MemoryDatabase,
   QueryType,
 } from '../storage';
+import { UiScreen } from '../ui';
 import { createGameApp } from './gameApp';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
@@ -116,14 +117,13 @@ describe('createGameApp', () => {
     const initPromise = app.init();
     // Main Menu is already visible synchronously before storage resolves.
     expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
-    expect(getUi().state.menuVisible).toBe(true);
-    expect(getUi().state.stageCovered).toBe(true);
+    expect(getUi().state.screen).toBe(UiScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(false);
     expect(board.renders).toHaveLength(0);
 
     await initPromise;
     expect(getInput().isAttached()).toBe(true);
-    expect(getUi().state.hudVisible).toBe(false);
+    expect(getUi().state.screen).toBe(UiScreen.MAIN_MENU);
     expect(app.getActiveState()).toBeNull();
     app.destroy();
   });
@@ -145,8 +145,7 @@ describe('createGameApp', () => {
 
     expect(app.getScreen()).toBe(InputScreen.PLAYING);
     expect(app.getActiveState()).toEqual(APP_ZERO_SCORE_STATE);
-    expect(getUi().state.hudVisible).toBe(true);
-    expect(getUi().state.stageCovered).toBe(false);
+    expect(getUi().state.screen).toBe(UiScreen.PLAYING);
     expect(getUi().state.hudScore).toBe(0);
     app.destroy();
   });
@@ -245,11 +244,8 @@ describe('createGameApp', () => {
     await flushAsyncWork();
 
     expect(app.getScreen()).toBe(InputScreen.GAME_OVER);
-    expect(getUi().state.gameOverVisible).toBe(true);
+    expect(getUi().state.screen).toBe(UiScreen.GAME_OVER);
     expect(getUi().state.gameOverScore).toBe(6);
-    expect(getUi().state.playingLayout).toBe(true);
-    expect(getUi().state.stageCovered).toBe(true);
-    expect(getUi().state.hudInert).toBe(true);
     expect(board.renders.length).toBeGreaterThan(rendersBeforeMove);
     expect(
       await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
@@ -262,7 +258,7 @@ describe('createGameApp', () => {
     getUi().callbacks.onTryAgain();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(InputScreen.PLAYING);
-    expect(getUi().state.hudInert).toBe(false);
+    expect(getUi().state.screen).toBe(UiScreen.PLAYING);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toHaveLength(1);
@@ -445,7 +441,7 @@ describe('createGameApp', () => {
 
     // Failed startup read still leaves Main Menu usable with Continue disabled.
     expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
-    expect(getUi().state.menuVisible).toBe(true);
+    expect(getUi().state.screen).toBe(UiScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(false);
     expect(errors).toHaveLength(1);
 

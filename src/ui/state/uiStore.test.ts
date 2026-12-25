@@ -1,16 +1,18 @@
 /**
  * Unit tests for the Redux Toolkit UI slice, intent listener middleware,
- * fine-grained selectors, and `GameUi` dispatch adapter (`src/ui/state/`).
+ * derived 6-screen selectors, and `GameUi` dispatch adapter (`src/ui/state/`).
  */
 import { describe, expect, it } from 'bun:test';
 
 import { createRecordingCallbacks } from '../testing/recordingCallbacks';
 import { UI_LEADERBOARD_ENTRIES } from '../testing/testData';
+import { UiScreen } from '../types';
 import {
   selectBusy,
   selectCanContinue,
   selectGameOverScore,
   selectGameOverVisible,
+  selectHintVisible,
   selectHudCovered,
   selectHudInert,
   selectHudScore,
@@ -21,12 +23,109 @@ import {
   selectMenuFocusToken,
   selectMenuVisible,
   selectPlayingLayout,
+  selectScreen,
   selectStageCovered,
+  selectTutorialVisible,
   selectUiState,
 } from './selectors';
 import { uiIntentActions } from './uiIntents';
 import { INITIAL_GAME_UI_STATE } from './uiSlice';
 import { createGameUiAdapter, createGameUiStore } from './uiStore';
+
+interface ScreenSelectorExpectation {
+  readonly screen: UiScreen;
+  readonly playingLayout: boolean;
+  readonly hudVisible: boolean;
+  readonly hudCovered: boolean;
+  readonly hudInertWhenIdle: boolean;
+  readonly stageCovered: boolean;
+  readonly menuVisible: boolean;
+  readonly gameOverVisible: boolean;
+  readonly leaderboardVisible: boolean;
+  readonly hintVisible: boolean;
+  readonly tutorialVisible: boolean;
+}
+
+const SCREEN_SELECTOR_CASES: readonly ScreenSelectorExpectation[] = [
+  {
+    screen: UiScreen.MAIN_MENU,
+    playingLayout: false,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: true,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    hintVisible: false,
+    tutorialVisible: false,
+  },
+  {
+    screen: UiScreen.PLAYING,
+    playingLayout: true,
+    hudVisible: true,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: false,
+    menuVisible: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    hintVisible: false,
+    tutorialVisible: false,
+  },
+  {
+    screen: UiScreen.HINT,
+    playingLayout: true,
+    hudVisible: true,
+    hudCovered: true,
+    hudInertWhenIdle: true,
+    stageCovered: true,
+    menuVisible: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    hintVisible: true,
+    tutorialVisible: false,
+  },
+  {
+    screen: UiScreen.GAME_OVER,
+    playingLayout: true,
+    hudVisible: true,
+    hudCovered: true,
+    hudInertWhenIdle: true,
+    stageCovered: true,
+    menuVisible: false,
+    gameOverVisible: true,
+    leaderboardVisible: false,
+    hintVisible: false,
+    tutorialVisible: false,
+  },
+  {
+    screen: UiScreen.LEADERBOARD,
+    playingLayout: false,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: false,
+    gameOverVisible: false,
+    leaderboardVisible: true,
+    hintVisible: false,
+    tutorialVisible: false,
+  },
+  {
+    screen: UiScreen.TUTORIAL,
+    playingLayout: true,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: false,
+    menuVisible: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    hintVisible: false,
+    tutorialVisible: true,
+  },
+];
 
 describe('Redux Toolkit UI store', () => {
   it('starts with INITIAL_GAME_UI_STATE and preserves reference on no-op writes', () => {
@@ -36,6 +135,7 @@ describe('Redux Toolkit UI store', () => {
     const initial = selectUiState(store.getState());
     expect(initial).toEqual(INITIAL_GAME_UI_STATE);
 
+    ui.setScreen(UiScreen.MAIN_MENU);
     ui.hud.setScore(0);
     expect(selectUiState(store.getState())).toBe(initial);
 
@@ -48,51 +148,74 @@ describe('Redux Toolkit UI store', () => {
     expect(selectUiState(store.getState())).toBe(updated);
   });
 
-  it('tracks screen visibility, layout, isolation, busy, entries, and focus tokens', () => {
+  for (const expected of SCREEN_SELECTOR_CASES) {
+    it(`derives layout and visibility selectors cleanly for ${expected.screen}`, () => {
+      const { store } = createGameUiStore();
+      const ui = createGameUiAdapter(store);
+
+      ui.setScreen(expected.screen);
+      const idleState = store.getState();
+
+      expect(selectScreen(idleState)).toBe(expected.screen);
+      expect(selectPlayingLayout(idleState)).toBe(expected.playingLayout);
+      expect(selectHudVisible(idleState)).toBe(expected.hudVisible);
+      expect(selectHudCovered(idleState)).toBe(expected.hudCovered);
+      expect(selectHudInert(idleState)).toBe(expected.hudInertWhenIdle);
+      expect(selectStageCovered(idleState)).toBe(expected.stageCovered);
+      expect(selectMenuVisible(idleState)).toBe(expected.menuVisible);
+      expect(selectGameOverVisible(idleState)).toBe(expected.gameOverVisible);
+      expect(selectLeaderboardVisible(idleState)).toBe(
+        expected.leaderboardVisible,
+      );
+      expect(selectHintVisible(idleState)).toBe(expected.hintVisible);
+      expect(selectTutorialVisible(idleState)).toBe(expected.tutorialVisible);
+
+      // Busy transitions always hold the HUD inert without mutating coverage.
+      ui.setBusy(true);
+      const busyState = store.getState();
+      expect(selectBusy(busyState)).toBe(true);
+      expect(selectHudInert(busyState)).toBe(true);
+      expect(selectHudCovered(busyState)).toBe(expected.hudCovered);
+    });
+  }
+
+  it('throws RangeError from derived layout selectors for an unknown UiScreen', () => {
+    const { store } = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
+    ui.setScreen('unknown' as UiScreen);
+    expect(() => selectPlayingLayout(store.getState())).toThrow(RangeError);
+    expect(() => selectStageCovered(store.getState())).toThrow(RangeError);
+    expect(() => selectHudVisible(store.getState())).toThrow(RangeError);
+    expect(() => selectHudCovered(store.getState())).toThrow(RangeError);
+    expect(() => selectHudInert(store.getState())).toThrow(RangeError);
+  });
+
+  it('tracks scores, continue eligibility, leaderboard clones, focus tokens, and destroy', () => {
     const { store } = createGameUiStore();
     let destroyed = false;
     const ui = createGameUiAdapter(store, () => {
       destroyed = true;
     });
 
-    ui.setPlayingLayout(true);
-    ui.setBackgroundIsolation({ stageCovered: true, hudInert: false });
+    ui.setScreen(UiScreen.PLAYING);
     ui.setBusy(true);
-    ui.hud.setVisible(true);
     ui.hud.setScore(18);
-    ui.menu.setVisible(true);
     ui.menu.setCanContinue(true);
     ui.menu.focusPrimary();
-    ui.gameOver.setVisible(true);
     ui.gameOver.setFinalScore(24);
-    ui.leaderboard.setVisible(true);
     ui.leaderboard.setEntries(UI_LEADERBOARD_ENTRIES);
     ui.leaderboard.focusBack();
 
     const state = store.getState();
-    expect(selectPlayingLayout(state)).toBe(true);
-    expect(selectStageCovered(state)).toBe(true);
     expect(selectBusy(state)).toBe(true);
-    expect(selectHudCovered(state)).toBe(false);
-    expect(selectHudInert(state)).toBe(true);
-    expect(selectHudVisible(state)).toBe(true);
     expect(selectHudScore(state)).toBe(18);
-    expect(selectMenuVisible(state)).toBe(true);
     expect(selectCanContinue(state)).toBe(true);
     expect(selectMenuFocusToken(state)).toBe(1);
-    expect(selectGameOverVisible(state)).toBe(true);
     expect(selectGameOverScore(state)).toBe(24);
-    expect(selectLeaderboardVisible(state)).toBe(true);
     expect(selectLeaderboardEntries(state)).toEqual(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardEntries(state)).not.toBe(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardFocusToken(state)).toBe(1);
-
-    ui.setBusy(false);
-    expect(selectHudCovered(store.getState())).toBe(false);
-    expect(selectHudInert(store.getState())).toBe(false);
-    ui.setBackgroundIsolation({ stageCovered: false, hudInert: true });
-    expect(selectHudCovered(store.getState())).toBe(true);
-    expect(selectHudInert(store.getState())).toBe(true);
 
     ui.destroy();
     expect(destroyed).toBe(true);
