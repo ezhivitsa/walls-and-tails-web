@@ -90,6 +90,29 @@ function buildIconClassName(className: string | undefined): string {
     : styles['target-glyph-icon'];
 }
 
+/** Renders the double-pass hand-drawn green outer target ring. */
+function TargetRing() {
+  return (
+    <>
+      <path
+        d={TARGET_RING_PRIMARY}
+        stroke="var(--color-target-ink)"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={TARGET_RING_RETRACE}
+        stroke="var(--color-target-ink)"
+        strokeWidth="1.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity="0.45"
+      />
+    </>
+  );
+}
+
 /** Renders a hand-drawn inline SVG badge for any Walls and Tails target type. */
 export function TargetGlyphIcon({
   targetType,
@@ -109,21 +132,7 @@ export function TargetGlyphIcon({
       role={isDecorative ? undefined : 'img'}
       aria-label={isDecorative ? undefined : trimmedLabel}
     >
-      <path
-        d={TARGET_RING_PRIMARY}
-        stroke="var(--color-target-ink)"
-        strokeWidth="2.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d={TARGET_RING_RETRACE}
-        stroke="var(--color-target-ink)"
-        strokeWidth="1.1"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        opacity="0.45"
-      />
+      <TargetRing />
       {strokes.map((stroke) => (
         <path
           key={stroke.d}
