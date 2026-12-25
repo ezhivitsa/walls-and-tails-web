@@ -260,6 +260,21 @@ export function getTargetEffect(targetType: TargetType): TargetEffect {
 }
 
 /**
+ * Computes the next round's `startSteps` after capturing `targetType`,
+ * clamping negative reductions at `MIN_START_STEPS` (3) without mutating
+ * lower restored legacy values.
+ */
+export function getNextStartSteps(
+  currentStartSteps: number,
+  targetType: TargetType,
+): number {
+  return applyStartStepsDelta(
+    currentStartSteps,
+    getTargetEffect(targetType).startStepsDelta,
+  );
+}
+
+/**
  * Applies a captured target's wall mutations and clamped startSteps change,
  * returning the updated wall list and next round's displayed startSteps.
  * Callers should apply this effect before calling spawnTarget with the

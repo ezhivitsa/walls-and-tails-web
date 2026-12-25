@@ -1,12 +1,13 @@
 /**
  * Public entry point for the React UI layer (`src/ui/`).
  *
- * Exposes `mountReactGameUi`, UI view contracts, the Continue predicate, and
- * leaderboard placeholders while keeping React components and Redux store
- * internals private to `src/ui/`.
+ * Exposes `mountReactGameUi`, UI view contracts, `BoardHintContext`, the
+ * Continue predicate, and leaderboard placeholders while keeping React
+ * components and Redux store internals private to `src/ui/`.
  */
 export { mountReactGameUi } from './gameUi';
 export {
+  type BoardHintContext,
   type GameHudView,
   type GameOverOverlayView,
   type GameUi,

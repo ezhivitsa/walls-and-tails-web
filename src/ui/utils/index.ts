@@ -2,6 +2,17 @@
  * Narrow barrel for pure, DOM-free UI formatting and view-model projectors
  * (`src/ui/utils/`).
  */
+export {
+  type ActiveTargetHint,
+  type BoardHintViewModel,
+  buildTargetLegend,
+  describeTargetType,
+  projectBoardHint,
+  type StepPhaseHint,
+  StepPhaseKind,
+  type TargetLegendEntry,
+  type WrapReminderHint,
+} from './boardHint';
 export { DATE_PLACEHOLDER, formatIsoDateMmDdYyyy } from './formatDate';
 export {
   LEADERBOARD_ROW_COUNT,

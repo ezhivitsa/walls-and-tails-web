@@ -1182,6 +1182,7 @@ export default defineConfig([
       'src/ui/components/menuEmblem/**/*.{ts,tsx}',
       'src/ui/components/menuIcon/**/*.{ts,tsx}',
       'src/ui/components/reloadIcon/**/*.{ts,tsx}',
+      'src/ui/components/targetGlyphIcon/**/*.{ts,tsx}',
     ],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
@@ -1252,7 +1253,7 @@ export default defineConfig([
               regex:
                 '^(?:\\./)*\\.\\./' +
                 '(?:backArrowIcon|button|dialog|menuEmblem|menuIcon|' +
-                'reloadIcon|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+                'reloadIcon|targetGlyphIcon|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
               message: 'GameUiShell composes screen barrels, not leaf parts.',
             },
             {
@@ -1280,6 +1281,7 @@ export default defineConfig([
       'src/ui/components/menuEmblem/**/*.{ts,tsx}',
       'src/ui/components/menuIcon/**/*.{ts,tsx}',
       'src/ui/components/reloadIcon/**/*.{ts,tsx}',
+      'src/ui/components/targetGlyphIcon/**/*.{ts,tsx}',
       'src/ui/components/gameOver/**/*.{ts,tsx}',
       'src/ui/components/leaderboard/**/*.{ts,tsx}',
       'src/ui/components/shell/**/*.{ts,tsx}',

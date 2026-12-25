@@ -25,8 +25,10 @@ import {
 import { isBoardBiconnected, wallForStep } from '../walls';
 import {
   canMove,
+  CAPTURE_SCORE_DELTA,
   createInitialGameState,
   getHeadStep,
+  getResetStartSteps,
   isGameOver,
   move,
 } from './engine';
@@ -85,6 +87,16 @@ describe('initial game state setup', () => {
       cell: { row: 5, col: 3 },
       type: TargetType.ADD_WALL,
     });
+  });
+
+  it('exposes capture score delta and pure 0-step reset startSteps helper', () => {
+    expect(CAPTURE_SCORE_DELTA).toBe(1);
+    expect(getResetStartSteps(/* startSteps= */ 1)).toBe(2);
+    expect(getResetStartSteps(/* startSteps= */ 3)).toBe(4);
+    expect(() => getResetStartSteps(/* startSteps= */ 0)).toThrow(RangeError);
+    expect(() => getResetStartSteps(/* startSteps= */ -1)).toThrow(RangeError);
+    expect(() => getResetStartSteps(/* startSteps= */ 1.5)).toThrow(RangeError);
+    expect(() => getResetStartSteps(Number.NaN)).toThrow(RangeError);
   });
 });
 

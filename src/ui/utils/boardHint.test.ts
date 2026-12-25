@@ -1,0 +1,464 @@
+/**
+ * Unit tests for coordinate-free `BoardHintContext` rule projections
+ * (`src/ui/utils/boardHint.ts`).
+ */
+import { describe, expect, it } from 'bun:test';
+
+import {
+  INITIAL_START_STEPS,
+  MAX_ACTIVE_WALLS,
+  MAX_SEIZABLE_STEP,
+  MIN_START_STEPS,
+  TARGET_TYPES,
+  TargetType,
+} from 'src/game';
+
+import type { BoardHintContext } from '../types';
+import {
+  buildTargetLegend,
+  describeTargetType,
+  projectBoardHint,
+  StepPhaseKind,
+} from './boardHint';
+
+const BASE_CONTEXT: BoardHintContext = {
+  headNumber: INITIAL_START_STEPS,
+  startSteps: INITIAL_START_STEPS,
+  targetType: TargetType.ADD_WALL,
+  activeWallCount: 4,
+  hasWrapWalls: false,
+};
+
+const FORBIDDEN_JARGON = [
+  /\btorus\b/i,
+  /\bAddTail/i,
+  /\bRemoveTail/i,
+  /\bAddWall\b/,
+  /\bRemoveWall\b/,
+  /\bstartSteps\b/,
+  /\bcapture lock\b/i,
+];
+
+const JARGON_BOUNDARY_VARIANTS: readonly Partial<BoardHintContext>[] = [
+  { startSteps: 1, activeWallCount: 0, hasWrapWalls: false },
+  { startSteps: 2, activeWallCount: 1, hasWrapWalls: false },
+  { startSteps: MIN_START_STEPS, activeWallCount: 6, hasWrapWalls: true },
+  {
+    startSteps: 4,
+    activeWallCount: MAX_ACTIVE_WALLS,
+    hasWrapWalls: true,
+  },
+  {
+    startSteps: 5,
+    activeWallCount: MAX_ACTIVE_WALLS + 6,
+    hasWrapWalls: true,
+  },
+];
+
+const INVALID_CONTEXT_CASES: readonly {
+  readonly label: string;
+  readonly patch: Partial<BoardHintContext>;
+}[] = [
+  { label: 'negative headNumber', patch: { headNumber: -1 } },
+  { label: 'fractional headNumber', patch: { headNumber: 1.5 } },
+  { label: 'NaN headNumber', patch: { headNumber: Number.NaN } },
+  {
+    label: 'Infinity headNumber',
+    patch: { headNumber: Number.POSITIVE_INFINITY },
+  },
+  { label: 'zero startSteps', patch: { startSteps: 0 } },
+  { label: 'fractional startSteps', patch: { startSteps: 2.5 } },
+  { label: 'NaN startSteps', patch: { startSteps: Number.NaN } },
+  {
+    label: '-Infinity startSteps',
+    patch: { startSteps: Number.NEGATIVE_INFINITY },
+  },
+  { label: 'negative activeWallCount', patch: { activeWallCount: -2 } },
+  { label: 'fractional activeWallCount', patch: { activeWallCount: 1.5 } },
+  {
+    label: 'Infinity activeWallCount',
+    patch: { activeWallCount: Number.POSITIVE_INFINITY },
+  },
+  {
+    label: 'unknown targetType',
+    patch: { targetType: 'unknown' as TargetType },
+  },
+];
+
+/** Joins all user-facing prose from a BoardHintViewModel for jargon audits. */
+function collectAllHintText(context: BoardHintContext): readonly string[] {
+  const hint = projectBoardHint(context);
+  const parts: string[] = [
+    hint.stepPhase.title,
+    hint.stepPhase.description,
+    hint.wrapReminder.title,
+    hint.wrapReminder.description,
+  ];
+  if (hint.activeTarget !== null) {
+    parts.push(
+      hint.activeTarget.title,
+      hint.activeTarget.effectSummary,
+      hint.activeTarget.description,
+    );
+  }
+  for (const entry of hint.legend) {
+    parts.push(entry.label, entry.effectSummary);
+  }
+  return parts;
+}
+
+describe('projectBoardHint', () => {
+  it('explains blocked target at the opening countdown threshold (head 3)', () => {
+    const hint = projectBoardHint(BASE_CONTEXT);
+    expect(hint.stepPhase.kind).toBe(StepPhaseKind.COUNTDOWN);
+    expect(hint.stepPhase.title).toContain(String(INITIAL_START_STEPS));
+    expect(hint.stepPhase.description).toContain(`${MAX_SEIZABLE_STEP} or 1`);
+    expect(hint.stepPhase.description).toContain('red walls');
+    expect(hint.stepPhase.description).toContain('tail');
+  });
+
+  it('explains blocked target above the opening countdown threshold (head 4)', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      headNumber: 4,
+      startSteps: 4,
+    });
+    expect(hint.stepPhase.kind).toBe(StepPhaseKind.COUNTDOWN);
+    expect(hint.stepPhase.title).toContain('4');
+    expect(hint.stepPhase.description).toContain(`${MAX_SEIZABLE_STEP} or 1`);
+  });
+
+  for (const capturableHead of [1, MAX_SEIZABLE_STEP]) {
+    it(`explains open target capture when headNumber is ${capturableHead}`, () => {
+      const hint = projectBoardHint({
+        ...BASE_CONTEXT,
+        headNumber: capturableHead,
+      });
+      expect(hint.stepPhase.kind).toBe(StepPhaseKind.CAPTURE);
+      expect(hint.stepPhase.title).toBe(`${capturableHead} — Target open`);
+      expect(hint.stepPhase.description).toContain('+1 point');
+      expect(hint.stepPhase.description).toContain('clears your tail');
+    });
+  }
+
+  it('explains any unblocked reset move with +1 start and 0 points at head 0', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      headNumber: 0,
+      startSteps: 4,
+    });
+    expect(hint.stepPhase.kind).toBe(StepPhaseKind.RESET);
+    expect(hint.stepPhase.description).toContain('Any unblocked move');
+    expect(hint.stepPhase.description).toContain(
+      'without capturing the current target',
+    );
+    expect(hint.stepPhase.description).toContain('rises to 5');
+    expect(hint.stepPhase.description).toContain('longer tail');
+    expect(hint.stepPhase.description).toContain('0 points');
+    expect(hint.stepPhase.description).toContain('red walls still block');
+  });
+
+  it('omits activeTarget and uses neutral capture copy when targetType is null at head 1', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      headNumber: 1,
+      targetType: null,
+    });
+    expect(hint.activeTarget).toBeNull();
+    expect(hint.stepPhase.kind).toBe(StepPhaseKind.CAPTURE);
+    expect(hint.stepPhase.title).toBe('1 — Capture range');
+    expect(hint.stepPhase.description).toContain(
+      'When a green target is on the board',
+    );
+    expect(hint.legend).toHaveLength(TARGET_TYPES.length);
+  });
+
+  it('uses neutral reset copy when targetType is null at head 0', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      headNumber: 0,
+      targetType: null,
+    });
+    expect(hint.activeTarget).toBeNull();
+    expect(hint.stepPhase.kind).toBe(StepPhaseKind.RESET);
+    expect(hint.stepPhase.description).toContain('Any unblocked move');
+    expect(hint.stepPhase.description).not.toContain('the green target');
+  });
+
+  it('uses generic countdown copy when targetType is null at head 3', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      headNumber: INITIAL_START_STEPS,
+      targetType: null,
+    });
+    expect(hint.activeTarget).toBeNull();
+    expect(hint.stepPhase.kind).toBe(StepPhaseKind.COUNTDOWN);
+    expect(hint.stepPhase.description).toContain('Green targets stay blocked');
+  });
+
+  it('reports conditional +1 wall and unchanged start for ADD_WALL below cap', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      targetType: TargetType.ADD_WALL,
+      activeWallCount: 5,
+    });
+    expect(hint.activeTarget?.title).toBe('Add a red wall');
+    expect(hint.activeTarget?.effectSummary).toBe('+1 wall');
+    expect(hint.activeTarget?.description).toContain(
+      'adds 1 red wall when space is open',
+    );
+    expect(hint.activeTarget?.description).toContain(
+      `5 of ${MAX_ACTIVE_WALLS} max`,
+    );
+    expect(hint.activeTarget?.description).toContain(
+      `keeps your starting number at ${INITIAL_START_STEPS}`,
+    );
+  });
+
+  it('reports wall cap and no new wall for ADD_WALL at MAX_ACTIVE_WALLS', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      targetType: TargetType.ADD_WALL,
+      activeWallCount: MAX_ACTIVE_WALLS,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('no new wall');
+    expect(hint.activeTarget?.description).toContain(
+      `${MAX_ACTIVE_WALLS}-wall limit`,
+    );
+  });
+
+  it('preserves exact wall count above MAX_ACTIVE_WALLS for legacy saves', () => {
+    const legacyWalls = MAX_ACTIVE_WALLS + 6;
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      targetType: TargetType.ADD_WALL,
+      activeWallCount: legacyWalls,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('no new wall');
+    expect(hint.activeTarget?.description).toContain(
+      `keeps all ${legacyWalls} red walls`,
+    );
+    expect(hint.activeTarget?.description).toContain(
+      `above the ${MAX_ACTIVE_WALLS}-wall limit`,
+    );
+  });
+
+  it('notes no active walls and unchanged start for REMOVE_WALL on an empty board', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      targetType: TargetType.REMOVE_WALL,
+      activeWallCount: 0,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('0 walls removed');
+    expect(hint.activeTarget?.description).toContain('none active yet');
+    expect(hint.activeTarget?.description).toContain(
+      `keeps your starting number at ${INITIAL_START_STEPS}`,
+    );
+  });
+
+  it('reports exact 1-wall removal for REMOVE_WALL when walls are active', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      targetType: TargetType.REMOVE_WALL,
+      activeWallCount: 6,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('-1 wall');
+    expect(hint.activeTarget?.description).toContain('removes 1 red wall');
+    expect(hint.activeTarget?.description).toContain('6 active now');
+  });
+
+  it('notes no active walls and +1 start for ADD_TAIL_REMOVE_TWO_WALL when empty', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      startSteps: 4,
+      targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+      activeWallCount: 0,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('+1 start, 0 walls removed');
+    expect(hint.activeTarget?.description).toContain('none active yet');
+    expect(hint.activeTarget?.description).toContain('from 4 to 5');
+  });
+
+  it('reports exact 1-wall clamp for ADD_TAIL_REMOVE_TWO_WALL with 1 active wall', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      startSteps: 4,
+      targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+      activeWallCount: 1,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('+1 start, -1 wall');
+    expect(hint.activeTarget?.description).toContain('removes 1 red wall');
+    expect(hint.activeTarget?.description).toContain(
+      'only 1 active; normally 2',
+    );
+    expect(hint.activeTarget?.description).toContain('from 4 to 5');
+  });
+
+  it('reports exact 2-wall removal and +1 start for ADD_TAIL_REMOVE_TWO_WALL', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      startSteps: 4,
+      targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+      activeWallCount: 8,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('+1 start, -2 walls');
+    expect(hint.activeTarget?.description).toContain('removes 2 red walls');
+    expect(hint.activeTarget?.description).toContain('8 active now');
+    expect(hint.activeTarget?.description).toContain('from 4 to 5');
+  });
+
+  it('lowers starting number for REMOVE_TAIL_ADD_WALL above the minimum floor', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      startSteps: 4,
+      targetType: TargetType.REMOVE_TAIL_ADD_WALL,
+      activeWallCount: 10,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('-1 start, +1 wall');
+    expect(hint.activeTarget?.description).toContain(
+      `from 4 to ${MIN_START_STEPS}`,
+    );
+    expect(hint.activeTarget?.description).toContain(
+      `minimum ${MIN_START_STEPS}`,
+    );
+  });
+
+  it('keeps starting number unchanged for REMOVE_TAIL_ADD_WALL at the floor', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      startSteps: MIN_START_STEPS,
+      targetType: TargetType.REMOVE_TAIL_ADD_WALL,
+      activeWallCount: 10,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('same start, +1 wall');
+    expect(hint.activeTarget?.description).toContain(
+      `keeps your starting number at ${MIN_START_STEPS} (minimum ${MIN_START_STEPS})`,
+    );
+  });
+
+  for (const legacyStart of [1, 2]) {
+    it(`preserves legacy starting number ${legacyStart} without contradicting minimum`, () => {
+      const hint = projectBoardHint({
+        ...BASE_CONTEXT,
+        startSteps: legacyStart,
+        targetType: TargetType.REMOVE_TAIL_ADD_WALL,
+        activeWallCount: 10,
+      });
+      expect(hint.activeTarget?.effectSummary).toBe('same start, +1 wall');
+      expect(hint.activeTarget?.description).toContain(
+        `keeps your starting number at ${legacyStart} (reductions stop at ${MIN_START_STEPS})`,
+      );
+      expect(hint.activeTarget?.description).not.toContain(
+        `(minimum ${MIN_START_STEPS})`,
+      );
+    });
+  }
+
+  it('combines step reduction with wall-cap no-op for REMOVE_TAIL_ADD_WALL at cap', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      startSteps: 5,
+      targetType: TargetType.REMOVE_TAIL_ADD_WALL,
+      activeWallCount: MAX_ACTIVE_WALLS,
+    });
+    expect(hint.activeTarget?.effectSummary).toBe('-1 start, no new wall');
+    expect(hint.activeTarget?.description).toContain(
+      `${MAX_ACTIVE_WALLS}-wall limit`,
+    );
+    expect(hint.activeTarget?.description).toContain('from 5 to 4');
+  });
+
+  it('describes open-edge wrapping without outer-wall callout when wrap walls are absent', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      hasWrapWalls: false,
+    });
+    expect(hint.wrapReminder.highlightsWrapWalls).toBe(false);
+    expect(hint.wrapReminder.description).toContain('opposite side');
+    expect(hint.wrapReminder.description).toContain('border square');
+    expect(hint.wrapReminder.description).not.toContain('both opposite');
+  });
+
+  it('explains edge-local wrap blocking when outer wrap walls are present', () => {
+    const hint = projectBoardHint({
+      ...BASE_CONTEXT,
+      hasWrapWalls: true,
+    });
+    expect(hint.wrapReminder.highlightsWrapWalls).toBe(true);
+    expect(hint.wrapReminder.description).toContain('both opposite borders');
+    expect(hint.wrapReminder.description).toContain('that one square');
+  });
+
+  it('builds a complete 4-glyph legend ordered by TARGET_TYPES', () => {
+    const legend = buildTargetLegend();
+    expect(legend.map((entry) => entry.targetType)).toEqual([...TARGET_TYPES]);
+    const incompleteEntries = legend.filter(
+      (entry) =>
+        entry.label.trim().length === 0 ||
+        entry.effectSummary.trim().length === 0,
+    );
+    expect(incompleteEntries).toEqual([]);
+  });
+
+  for (const expected of [
+    {
+      targetType: TargetType.ADD_WALL,
+      label: 'Add a red wall',
+      effectSummary: '+1 wall',
+    },
+    {
+      targetType: TargetType.REMOVE_WALL,
+      label: 'Remove a red wall',
+      effectSummary: '-1 wall',
+    },
+    {
+      targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+      label: 'Longer tail, remove 2 walls',
+      effectSummary: '+1 start, -2 walls',
+    },
+    {
+      targetType: TargetType.REMOVE_TAIL_ADD_WALL,
+      label: 'Shorter tail, add a wall',
+      effectSummary: '-1 start, +1 wall',
+    },
+  ]) {
+    it(`describes nominal legend entry for ${expected.targetType}`, () => {
+      expect(describeTargetType(expected.targetType)).toEqual(expected);
+    });
+  }
+
+  for (const targetType of [...TARGET_TYPES, null]) {
+    it(`avoids internal jargon for ${targetType ?? 'null target'} across phases and boundaries`, () => {
+      const text = [0, 1, 2, 3]
+        .flatMap((headNumber) =>
+          JARGON_BOUNDARY_VARIANTS.flatMap((variant) =>
+            collectAllHintText({
+              ...BASE_CONTEXT,
+              ...variant,
+              headNumber,
+              targetType,
+            }),
+          ),
+        )
+        .join(' ');
+      const matched = FORBIDDEN_JARGON.filter((pattern) => pattern.test(text));
+      expect(matched).toEqual([]);
+    });
+  }
+
+  for (const invalidCase of INVALID_CONTEXT_CASES) {
+    it(`rejects ${invalidCase.label} with RangeError`, () => {
+      const invalidContext: BoardHintContext = {
+        ...BASE_CONTEXT,
+        ...invalidCase.patch,
+      };
+      expect(() => projectBoardHint(invalidContext)).toThrow(RangeError);
+    });
+  }
+
+  it('rejects unknown targetType passed directly to describeTargetType', () => {
+    expect(() => describeTargetType('unknown' as TargetType)).toThrow(
+      RangeError,
+    );
+  });
+});

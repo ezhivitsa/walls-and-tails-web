@@ -73,67 +73,68 @@ visible from either side.
 
 ## Codebase Map
 
-| Path                             | Responsibility                                                          |
-| -------------------------------- | ----------------------------------------------------------------------- |
-| `src/game/index.ts`              | Narrow public API imported by renderer, input, storage, UI, app, & E2E. |
-| `src/game/types.ts`              | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).        |
-| `src/game/grid/`                 | 6x6 torus coordinates, stepping, and Manhattan distance.                |
-| `src/game/walls/`                | 72-edge wall graph, degree-2 & 30-wall caps, Tarjan 2VC, add/remove.    |
-| `src/game/targets/`              | Target effects, `[2, 18, 24, 30]` curve, pressure valve, and spawning.  |
-| `src/game/engine/`               | Turn resolution (`move`, `canMove`, `isGameOver`, initial state).       |
-| `src/renderer/index.ts`          | Public `createBoardCanvas(canvas, stage)` facade and layout API.        |
-| `src/renderer/theme.ts`          | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
-| `src/renderer/viewport.ts`       | Responsive square 6x6 layout math and HiDPI `ResizeObserver`.           |
-| `src/renderer/boardRenderer.ts`  | Thin z-order orchestrator (`paper -> grid -> walls -> target -> tail`). |
-| `src/renderer/entities/grid/`    | Paper grain backdrop and 5+5 blue interior lines of the 6x6 grid.       |
-| `src/renderer/entities/wall/`    | Red walls, torus wrap mirroring, deduplication, and wall seeds.         |
-| `src/renderer/entities/target/`  | Green target ring, all 4 interior glyphs, and target seeds.             |
-| `src/renderer/entities/tail/`    | Numbered tail circles, emphasized active head, and tail seeds.          |
-| `src/renderer/sketch/noise/`     | Mulberry32 PRNG, smooth cosine noise, taper, and ink profile.           |
-| `src/renderer/sketch/line/`      | Multi-pass crooked line stroke generator.                               |
-| `src/renderer/sketch/circle/`    | Multi-pass wobbly circle stroke generator.                              |
-| `src/renderer/sketch/pen/`       | Canvas2D variable-width ribbon filler, tint fill, and text.             |
-| `src/input/index.ts`             | Public `createInputController` facade and `InputScreen` enum.           |
-| `src/input/types.ts`             | Input screen/event enums and narrow pointer/keyboard interfaces.        |
-| `src/input/inputController.ts`   | DOM listener lifecycle (`attach`/`detach`) and screen-state gating.     |
-| `src/input/swipe/`               | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
-| `src/input/keyboard/`            | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
-| `src/storage/index.ts`           | Public CQRS `createGameStorage`, databases, repositories, and types.    |
-| `src/storage/types.ts`           | Shared persistence types, enums, and `LeaderboardEntry`.                |
-| `src/storage/guards.ts`          | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
-| `src/storage/gameStorage.ts`     | Composition root wiring `Database`, repositories, and CQRS buses.       |
-| `src/storage/commands/`          | CQRS write side: `CommandType`, `CommandBus`, and `handlers/` files.    |
-| `src/storage/queries/`           | CQRS read side: `QueryType`, `QueryBus`, and read-only `handlers/`.     |
-| `src/storage/db/`                | Unified `Database` interface and transparent `FallbackDatabase`.        |
-| `src/storage/db/indexedDb/`      | IndexedDB engine (v1 stores, `by_score` index, atomic transactions).    |
-| `src/storage/db/localStorage/`   | `localStorage` engine (versioned JSON envelopes, staged rollback).      |
-| `src/storage/db/memory/`         | In-memory last-resort database engine (Map-backed, staged rollback).    |
-| `src/storage/gameState/`         | `GameStateRepository`, tutorial dismissal flag, & wall-graph validator. |
-| `src/storage/leaderboard/`       | `LeaderboardRepository` and Top-10 stable ranking rules.                |
-| `src/ui/index.ts`                | Public React UI host (`mountReactGameUi`), view contracts, and helpers. |
-| `src/ui/types.ts`                | `GameUi`, `GameUiState`, `MountedGameUiHost`, and callback contracts.   |
-| `src/ui/components/`             | One folder per React component with colocated typed `*.module.css`.     |
-| `src/ui/components/button/`      | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
-| `src/ui/components/dialog/`      | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
-| `src/ui/components/hud/`         | React Game HUD (`Score`, Reload, Menu) and colocated CSS Module.        |
-| `src/ui/components/menu/`        | React Main Menu (`New Game`, `Continue`, `Leaderboard`) + CSS Module.   |
-| `src/ui/components/menuEmblem/`  | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
-| `src/ui/components/gameOver/`    | React modal `<dialog>` Game Over overlay and colocated CSS Module.      |
-| `src/ui/components/leaderboard/` | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
-| `src/ui/components/shell/`       | Root `GameUiShell` + CSS Module rendering overlays around the canvas.   |
-| `src/ui/components/*Icon/`       | Dedicated folders for `BackArrowIcon`, `MenuIcon`, and `ReloadIcon`.    |
-| `src/ui/state/`                  | Redux Toolkit UI slice, intent middleware, selectors, and `GameUi` API. |
-| `src/ui/utils/`                  | Pure UTC `MM/dd/yyyy`, 10-row placeholder, and `Continue` helpers.      |
-| `src/app/index.ts`               | Public `createGameApp` orchestrator connecting all game slices.         |
-| `src/styles/main.css`            | Global paper palette tokens (`:root`) and viewport resets only.         |
-| `src/dev/index.ts`               | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
-| `src/dev/boardTestHook.ts`       | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
-| `src/dev/appTestHook.ts`         | Quarantined E2E `app:test` bridge (tree-shaken in prod).                |
-| `src/domIds.ts`                  | Shared DOM element IDs and `data-testid` constants across UI and E2E.   |
-| `src/main.ts`                    | Browser bootstrap mounting `createGameApp` (or bare board E2E mode).    |
-| `tests/`                         | Bun test preloads registering Happy DOM and Testing Library cleanup.    |
-| `scripts/verify-prod-bundle.mjs` | Verifies E2E markers are stripped from prod and present in E2E builds.  |
-| `e2e/`                           | Playwright visual regression and behavior tests across viewports.       |
+| Path                                 | Responsibility                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| `src/game/index.ts`                  | Narrow public API imported by renderer, input, storage, UI, app, & E2E. |
+| `src/game/types.ts`                  | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).        |
+| `src/game/grid/`                     | 6x6 torus coordinates, stepping, and Manhattan distance.                |
+| `src/game/walls/`                    | 72-edge wall graph, degree-2 & 30-wall caps, Tarjan 2VC, add/remove.    |
+| `src/game/targets/`                  | Target effects, `[2, 18, 24, 30]` curve, pressure valve, and spawning.  |
+| `src/game/engine/`                   | Turn resolution (`move`, `canMove`, `isGameOver`, initial state).       |
+| `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade and layout API.        |
+| `src/renderer/theme.ts`              | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
+| `src/renderer/viewport.ts`           | Responsive square 6x6 layout math and HiDPI `ResizeObserver`.           |
+| `src/renderer/boardRenderer.ts`      | Thin z-order orchestrator (`paper -> grid -> walls -> target -> tail`). |
+| `src/renderer/entities/grid/`        | Paper grain backdrop and 5+5 blue interior lines of the 6x6 grid.       |
+| `src/renderer/entities/wall/`        | Red walls, torus wrap mirroring, deduplication, and wall seeds.         |
+| `src/renderer/entities/target/`      | Green target ring, all 4 interior glyphs, and target seeds.             |
+| `src/renderer/entities/tail/`        | Numbered tail circles, emphasized active head, and tail seeds.          |
+| `src/renderer/sketch/noise/`         | Mulberry32 PRNG, smooth cosine noise, taper, and ink profile.           |
+| `src/renderer/sketch/line/`          | Multi-pass crooked line stroke generator.                               |
+| `src/renderer/sketch/circle/`        | Multi-pass wobbly circle stroke generator.                              |
+| `src/renderer/sketch/pen/`           | Canvas2D variable-width ribbon filler, tint fill, and text.             |
+| `src/input/index.ts`                 | Public `createInputController` facade and `InputScreen` enum.           |
+| `src/input/types.ts`                 | Input screen/event enums and narrow pointer/keyboard interfaces.        |
+| `src/input/inputController.ts`       | DOM listener lifecycle (`attach`/`detach`) and screen-state gating.     |
+| `src/input/swipe/`                   | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
+| `src/input/keyboard/`                | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
+| `src/storage/index.ts`               | Public CQRS `createGameStorage`, databases, repositories, and types.    |
+| `src/storage/types.ts`               | Shared persistence types, enums, and `LeaderboardEntry`.                |
+| `src/storage/guards.ts`              | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
+| `src/storage/gameStorage.ts`         | Composition root wiring `Database`, repositories, and CQRS buses.       |
+| `src/storage/commands/`              | CQRS write side: `CommandType`, `CommandBus`, and `handlers/` files.    |
+| `src/storage/queries/`               | CQRS read side: `QueryType`, `QueryBus`, and read-only `handlers/`.     |
+| `src/storage/db/`                    | Unified `Database` interface and transparent `FallbackDatabase`.        |
+| `src/storage/db/indexedDb/`          | IndexedDB engine (v1 stores, `by_score` index, atomic transactions).    |
+| `src/storage/db/localStorage/`       | `localStorage` engine (versioned JSON envelopes, staged rollback).      |
+| `src/storage/db/memory/`             | In-memory last-resort database engine (Map-backed, staged rollback).    |
+| `src/storage/gameState/`             | `GameStateRepository`, tutorial dismissal flag, & wall-graph validator. |
+| `src/storage/leaderboard/`           | `LeaderboardRepository` and Top-10 stable ranking rules.                |
+| `src/ui/index.ts`                    | Public React UI host (`mountReactGameUi`), view contracts, and helpers. |
+| `src/ui/types.ts`                    | `GameUi`, `GameUiState`, `MountedGameUiHost`, and callback contracts.   |
+| `src/ui/components/`                 | One folder per React component with colocated typed `*.module.css`.     |
+| `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
+| `src/ui/components/dialog/`          | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
+| `src/ui/components/hud/`             | React Game HUD (`Score`, Reload, Menu) and colocated CSS Module.        |
+| `src/ui/components/menu/`            | React Main Menu (`New Game`, `Continue`, `Leaderboard`) + CSS Module.   |
+| `src/ui/components/menuEmblem/`      | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
+| `src/ui/components/gameOver/`        | React modal `<dialog>` Game Over overlay and colocated CSS Module.      |
+| `src/ui/components/leaderboard/`     | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
+| `src/ui/components/shell/`           | Root `GameUiShell` + CSS Module rendering overlays around the canvas.   |
+| `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
+| `src/ui/components/*Icon/`           | Dedicated folders for `BackArrowIcon`, `MenuIcon`, and `ReloadIcon`.    |
+| `src/ui/state/`                      | Redux Toolkit UI slice, intent middleware, selectors, and `GameUi` API. |
+| `src/ui/utils/`                      | Pure date, leaderboard, `Continue`, and `BoardHintContext` projections. |
+| `src/app/index.ts`                   | Public `createGameApp` orchestrator connecting all game slices.         |
+| `src/styles/main.css`                | Global paper palette tokens (`:root`) and viewport resets only.         |
+| `src/dev/index.ts`                   | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
+| `src/dev/boardTestHook.ts`           | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
+| `src/dev/appTestHook.ts`             | Quarantined E2E `app:test` bridge (tree-shaken in prod).                |
+| `src/domIds.ts`                      | Shared DOM element IDs and `data-testid` constants across UI and E2E.   |
+| `src/main.ts`                        | Browser bootstrap mounting `createGameApp` (or bare board E2E mode).    |
+| `tests/`                             | Bun test preloads registering Happy DOM and Testing Library cleanup.    |
+| `scripts/verify-prod-bundle.mjs`     | Verifies E2E markers are stripped from prod and present in E2E builds.  |
+| `e2e/`                               | Playwright visual regression and behavior tests across viewports.       |
 
 ## Development Commands
 
