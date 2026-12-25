@@ -118,7 +118,13 @@ describe('MemoryDatabase', () => {
       },
       [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: [{ score: 10 }] },
     });
-    await db.clearStore(ObjectStoreName.GAME_STATE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) => tx.store(ObjectStoreName.GAME_STATE).clear(),
+    );
     const snapshot = await db.snapshotAll();
     expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({});
     expect(snapshot[ObjectStoreName.LEADERBOARD].rows).toEqual([{ score: 10 }]);

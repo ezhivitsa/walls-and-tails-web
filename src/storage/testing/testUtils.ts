@@ -261,13 +261,21 @@ export function createFaultyIndexedDb(
   };
 }
 
-/** Directly seeds an untrusted raw game_state record bypassing validation. */
-export async function seedRawGameStateRecord(
-  indexedDb: IDBFactory,
-  rawRecord: unknown,
-  dbName: string = DEFAULT_STORAGE_DB_NAME,
+interface SeedRawGameStateKeyOptions {
+  readonly indexedDb: IDBFactory;
+  readonly key: GameStateRecordKey;
+  readonly rawRecord: unknown;
+  readonly dbName: string;
+}
+
+/** Seeds an untrusted raw record at `key` inside `game_state`. */
+async function seedRawGameStateKey(
+  options: SeedRawGameStateKeyOptions,
 ): Promise<void> {
-  const db = new IndexedDbDatabase({ indexedDb, dbName });
+  const db = new IndexedDbDatabase({
+    indexedDb: options.indexedDb,
+    dbName: options.dbName,
+  });
   try {
     await db.transaction(
       {
@@ -277,7 +285,7 @@ export async function seedRawGameStateRecord(
       async (tx) => {
         await tx
           .store(ObjectStoreName.GAME_STATE)
-          .put(rawRecord, GameStateRecordKey.ACTIVE);
+          .put(options.rawRecord, options.key);
       },
     );
   } finally {
@@ -285,28 +293,32 @@ export async function seedRawGameStateRecord(
   }
 }
 
-/** Directly seeds an untrusted raw tutorial record bypassing validation. */
-export async function seedRawTutorialRecord(
+/** Directly seeds an untrusted raw game_state record bypassing validation. */
+export function seedRawGameStateRecord(
   indexedDb: IDBFactory,
   rawRecord: unknown,
   dbName: string = DEFAULT_STORAGE_DB_NAME,
 ): Promise<void> {
-  const db = new IndexedDbDatabase({ indexedDb, dbName });
-  try {
-    await db.transaction(
-      {
-        stores: [ObjectStoreName.GAME_STATE],
-        mode: DbTransactionMode.READ_WRITE,
-      },
-      async (tx) => {
-        await tx
-          .store(ObjectStoreName.GAME_STATE)
-          .put(rawRecord, GameStateRecordKey.TUTORIAL);
-      },
-    );
-  } finally {
-    db.close();
-  }
+  return seedRawGameStateKey({
+    indexedDb,
+    key: GameStateRecordKey.ACTIVE,
+    rawRecord,
+    dbName,
+  });
+}
+
+/** Directly seeds an untrusted raw tutorial record bypassing validation. */
+export function seedRawTutorialRecord(
+  indexedDb: IDBFactory,
+  rawRecord: unknown,
+  dbName: string = DEFAULT_STORAGE_DB_NAME,
+): Promise<void> {
+  return seedRawGameStateKey({
+    indexedDb,
+    key: GameStateRecordKey.TUTORIAL,
+    rawRecord,
+    dbName,
+  });
 }
 
 /** Directly seeds untrusted raw leaderboard rows bypassing validation. */
@@ -353,25 +365,46 @@ export function createTestLocalStorage(): KeyValueStorage {
   return createFaultyLocalStorage().storage;
 }
 
+/** Computes total serialized character length stored in a localStorage map. */
+function totalStoredLength(map: ReadonlyMap<string, string>): number {
+  let total = 0;
+  for (const stored of map.values()) {
+    total += stored.length;
+  }
+  return total;
+}
+
+interface LocalStorageQuotaCheck {
+  readonly mode: LocalStorageFaultMode;
+  readonly capacityBytes: number;
+  readonly nextTotalBytes: number;
+}
+
 /** Enforces simulated localStorage quota faults before writing a value. */
-function assertLocalStorageWritable(
-  mode: LocalStorageFaultMode,
-  existing: string | undefined,
-  value: string,
-): void {
-  if (mode === LocalStorageFaultMode.QUOTA_ON_WRITE) {
+function assertLocalStorageWritable(check: LocalStorageQuotaCheck): void {
+  if (check.mode === LocalStorageFaultMode.QUOTA_ON_WRITE) {
     throw new DOMException(
       'localStorage quota full',
       DomExceptionName.QUOTA_EXCEEDED_ERROR,
     );
   }
   if (
-    mode === LocalStorageFaultMode.QUOTA_AT_CAPACITY &&
-    (existing === undefined || value.length >= existing.length)
+    check.mode === LocalStorageFaultMode.QUOTA_AT_CAPACITY &&
+    check.nextTotalBytes > check.capacityBytes
   ) {
     throw new DOMException(
       'localStorage quota at capacity',
       DomExceptionName.QUOTA_EXCEEDED_ERROR,
+    );
+  }
+}
+
+/** Enforces simulated localStorage read faults before reading a key. */
+function assertLocalStorageReadable(mode: LocalStorageFaultMode): void {
+  if (mode === LocalStorageFaultMode.THROW_ON_READ) {
+    throw new DOMException(
+      'localStorage read blocked',
+      DomExceptionName.SECURITY_ERROR,
     );
   }
 }
@@ -382,19 +415,18 @@ export function createFaultyLocalStorage(
 ): TestLocalStorageHandle {
   const map = new Map<string, string>();
   let mode = initialMode;
+  let capacityBytes = 0;
 
   const storage: KeyValueStorage = {
     getItem(key) {
-      if (mode === LocalStorageFaultMode.THROW_ON_READ) {
-        throw new DOMException(
-          'localStorage read blocked',
-          DomExceptionName.SECURITY_ERROR,
-        );
-      }
+      assertLocalStorageReadable(mode);
       return map.get(key) ?? null;
     },
     setItem(key, value) {
-      assertLocalStorageWritable(mode, map.get(key), value);
+      const existingLength = map.get(key)?.length ?? 0;
+      const nextTotalBytes =
+        totalStoredLength(map) - existingLength + value.length;
+      assertLocalStorageWritable({ mode, capacityBytes, nextTotalBytes });
       map.set(key, value);
     },
     removeItem(key) {
@@ -406,6 +438,9 @@ export function createFaultyLocalStorage(
     storage,
     setFaultMode: (nextMode) => {
       mode = nextMode;
+      if (nextMode === LocalStorageFaultMode.QUOTA_AT_CAPACITY) {
+        capacityBytes = totalStoredLength(map);
+      }
     },
     getRaw: (key) => map.get(key) ?? null,
     setRaw: (key, value) => {

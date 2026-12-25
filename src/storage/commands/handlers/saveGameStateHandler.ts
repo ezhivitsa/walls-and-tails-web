@@ -11,12 +11,9 @@ import type { CommandHandlersDeps } from './types';
 type SaveGameStateContract = CommandHandler<SaveGameStateCommand>;
 type SaveGameStateDeps = Pick<CommandHandlersDeps, 'db' | 'gameStateRepo'>;
 
-/** Resolves the persisted runId token for a non-terminal save command. */
+/** Resolves the runId to persist, reusing the guarded run's id if omitted. */
 function resolveNextRunId(command: SaveGameStateCommand): string | undefined {
-  if (command.expectedRunId !== undefined) {
-    return command.runId ?? command.expectedRunId ?? undefined;
-  }
-  return command.runId;
+  return command.runId ?? command.expectedRunId ?? undefined;
 }
 
 /** Handles `SaveGameStateCommand`: saves PLAYING or clears GAME_OVER. */

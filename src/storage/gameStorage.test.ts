@@ -4,7 +4,7 @@
  * fallback (`IndexedDB -> localStorage -> Memory`)
  * (`src/storage/gameStorage.ts`).
  */
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import {
   canMove,
@@ -15,7 +15,7 @@ import {
 } from 'src/game';
 
 import { CommandType } from './commands';
-import { MemoryDatabase } from './db';
+import { createDatabase, MemoryDatabase } from './db';
 import { createGameStateRepository } from './gameState';
 import { createGameStorage } from './gameStorage';
 import { QueryType } from './queries';
@@ -847,7 +847,7 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
     });
     await session2.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
-      state: { ...VALID_MIDGAME_STATE, score: 6 },
+      state: { ...VALID_MIDGAME_STATE, score: 100 },
     });
 
     // Reloading from localStorage sees stale active run cleared but tutorial kept.
@@ -872,11 +872,11 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
     const board = await session2.queryBus.execute({
       type: QueryType.GET_LEADERBOARD,
     });
-    expect(board.map((item) => item.score)).toEqual([25, 6]);
+    expect(board.map((item) => item.score)).toEqual([100, 25]);
     session2.close();
   });
 
-  it('completes localStorage -> Memory demotion when all writes throw quota', async () => {
+  it('evicts stale active run while preserving tutorial under unconditional write quota', async () => {
     const localHandle = createFaultyLocalStorage();
     const seed = createGameStorage({
       indexedDb: null,
@@ -908,6 +908,22 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
       }),
     ).toBe(true);
     session2.close();
+
+    // Reloading from localStorage confirms stale ACTIVE was removed and TUTORIAL survived.
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const reloaded = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    expect(
+      await reloaded.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toBeNull();
+    expect(
+      await reloaded.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(true);
+    reloaded.close();
   });
 
   it('falls back to Memory when localStorage throws on read', async () => {
@@ -1058,5 +1074,143 @@ describe('CQRS tutorial dismissal and returning-player bypass', () => {
       await storage.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
     ).toBe(false);
     storage.close();
+  });
+
+  it('avoids quota demotion on score-0 GAME_OVER and repeat DISMISS_TUTORIAL once dismissed', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const idbStorage = createGameStorage({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: null,
+    });
+    await idbStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_ZERO_SCORE_STATE,
+    });
+
+    // Under put/add quota, delete-only score-0 GAME_OVER must stay on IndexedDB.
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    await idbStorage.commandBus.dispatch({
+      type: CommandType.RECORD_GAME_OVER,
+      state: { ...VALID_GAME_OVER_STATE, score: 0 },
+    });
+
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    await idbStorage.commandBus.dispatch({
+      type: CommandType.START_NEW_RUN,
+      nextState: VALID_MIDGAME_STATE,
+    });
+    idbStorage.close();
+
+    const reopenedIdb = createGameStorage({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: null,
+    });
+    expect(
+      await reopenedIdb.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toEqual(VALID_MIDGAME_STATE);
+    reopenedIdb.close();
+
+    // Repeat DISMISS_TUTORIAL with a paused run makes zero localStorage writes.
+    const localHandle = createFaultyLocalStorage();
+    const localStorageGame = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await localStorageGame.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+    });
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_AT_CAPACITY);
+    const setSpy = spyOn(localHandle.storage, 'setItem');
+    const removeSpy = spyOn(localHandle.storage, 'removeItem');
+    try {
+      await localStorageGame.commandBus.dispatch({
+        type: CommandType.DISMISS_TUTORIAL,
+      });
+      expect(setSpy).not.toHaveBeenCalled();
+      expect(removeSpy).not.toHaveBeenCalled();
+    } finally {
+      setSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
+    expect(
+      await localStorageGame.queryBus.execute({
+        type: QueryType.GET_SAVED_GAME,
+      }),
+    ).toEqual(VALID_MIDGAME_STATE);
+    localStorageGame.close();
+  });
+
+  it('preserves a legacy players returning status when first guarded save hits capacity quota', async () => {
+    const localHandle = createFaultyLocalStorage();
+    const seedDb = createDatabase({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await createGameStateRepository(seedDb).save(VALID_ZERO_SCORE_STATE);
+    seedDb.close();
+
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_AT_CAPACITY);
+    const storage = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+      expectedRunId: null,
+      runId: 'run-first-upgrade',
+    });
+    storage.close();
+
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const reloaded = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    expect(
+      await reloaded.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toBeNull();
+    expect(
+      await reloaded.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(true);
+    expect(
+      await reloaded.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
+    ).toBe(false);
+    reloaded.close();
+  });
+
+  it('keeps an untouched pre-feature saved run intact when first DISMISS_TUTORIAL hits quota', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const seedDb = createDatabase({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: null,
+    });
+    await createGameStateRepository(seedDb).save(
+      VALID_ZERO_SCORE_STATE,
+      'legacy-run-1',
+    );
+    seedDb.close();
+
+    const storage = createGameStorage({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: null,
+    });
+    await storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN });
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    await storage.commandBus.dispatch({ type: CommandType.DISMISS_TUTORIAL });
+    storage.close();
+
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    const reloaded = createGameStorage({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: null,
+    });
+    expect(
+      await reloaded.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual({ state: VALID_ZERO_SCORE_STATE, runId: 'legacy-run-1' });
+    reloaded.close();
   });
 });

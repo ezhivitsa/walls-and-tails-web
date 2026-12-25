@@ -9,7 +9,10 @@ import type { CommandHandlersDeps } from './types';
 
 type AbandonSavedGameContract = CommandHandler<AbandonSavedGameCommand>;
 
-/** Handles `AbandonSavedGameCommand`: clears unfinished run & logs score. */
+/**
+ * Handles `AbandonSavedGameCommand`: clears unfinished run, stamps tutorial
+ * dismissed when a valid run existed, and logs its score (> 0).
+ */
 export class AbandonSavedGameHandler implements AbandonSavedGameContract {
   private readonly deps: CommandHandlersDeps;
 
@@ -18,7 +21,10 @@ export class AbandonSavedGameHandler implements AbandonSavedGameContract {
     this.deps = deps;
   }
 
-  /** Atomically clears any active run and logs its score (> 0) if present. */
+  /**
+   * Atomically clears any active run, stamps tutorial dismissed when a valid
+   * run existed, and logs its score (> 0) if present.
+   */
   async handle(): Promise<void> {
     await this.deps.db.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },

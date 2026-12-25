@@ -330,18 +330,6 @@ export class IndexedDbDatabase implements ManagedDatabase {
     );
   }
 
-  /** Clears a single object store in one read-write transaction. */
-  async clearStore(storeName: ObjectStoreName): Promise<void> {
-    const db = await this.openConnection();
-    await runIdbTransaction(
-      db,
-      { stores: [storeName], mode: DbTransactionMode.READ_WRITE },
-      async (tx) => {
-        await requestToPromise(tx.objectStore(storeName).clear());
-      },
-    );
-  }
-
   /** Closes any open IndexedDB connection handle cleanly. */
   close(): void {
     if (this.db !== null) {

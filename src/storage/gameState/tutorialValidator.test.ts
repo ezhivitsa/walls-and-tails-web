@@ -12,6 +12,35 @@ import {
   validateTutorialDismissed,
 } from './tutorialValidator';
 
+const MALFORMED_TUTORIAL_RECORDS: readonly unknown[] = [
+  {},
+  { version: 0, dismissed: true },
+  { version: 2, dismissed: true },
+  { version: '1', dismissed: true },
+  { version: undefined, dismissed: true },
+  { version: TUTORIAL_RECORD_VERSION, dismissed: false },
+  { version: TUTORIAL_RECORD_VERSION, dismissed: 'true' },
+  { version: TUTORIAL_RECORD_VERSION, dismissed: 1 },
+  { version: TUTORIAL_RECORD_VERSION, dismissed: null },
+  { version: TUTORIAL_RECORD_VERSION },
+];
+
+const INVALID_TUTORIAL_FLAGS: readonly unknown[] = [
+  undefined,
+  null,
+  'true',
+  'false',
+  1,
+  0,
+  {},
+  [],
+];
+
+/** Formats an arbitrary test input for readable parameterized test titles. */
+function formatCase(value: unknown): string {
+  return JSON.stringify(value) ?? 'undefined';
+}
+
 describe('tutorialValidator', () => {
   it('builds a valid v1 dismissal record that passes validation', () => {
     const record = createTutorialDismissalRecord();
@@ -25,47 +54,29 @@ describe('tutorialValidator', () => {
     );
   });
 
-  it('returns false for missing, non-record, wrong-version, or non-true raw values', () => {
-    for (const raw of NON_RECORD_VALUES) {
+  for (const raw of NON_RECORD_VALUES) {
+    it(`returns false for non-record ${formatCase(raw)}`, () => {
       expect(validateTutorialDismissed(raw)).toBe(false);
-    }
+    });
+  }
 
-    const malformedRecords: readonly unknown[] = [
-      {},
-      { version: 0, dismissed: true },
-      { version: 2, dismissed: true },
-      { version: '1', dismissed: true },
-      { version: undefined, dismissed: true },
-      { version: TUTORIAL_RECORD_VERSION, dismissed: false },
-      { version: TUTORIAL_RECORD_VERSION, dismissed: 'true' },
-      { version: TUTORIAL_RECORD_VERSION, dismissed: 1 },
-      { version: TUTORIAL_RECORD_VERSION, dismissed: null },
-      { version: TUTORIAL_RECORD_VERSION },
-    ];
-    for (const raw of malformedRecords) {
+  for (const raw of MALFORMED_TUTORIAL_RECORDS) {
+    it(`returns false for malformed record ${formatCase(raw)}`, () => {
       expect(validateTutorialDismissed(raw)).toBe(false);
-    }
-  });
+    });
+  }
 
-  it('validates strict booleans and rejects non-booleans with RangeError', () => {
+  it('returns strict boolean flags unchanged', () => {
     expect(assertTutorialDismissedFlag(true)).toBe(true);
     expect(assertTutorialDismissedFlag(false)).toBe(false);
+  });
 
-    const invalidFlags: readonly unknown[] = [
-      undefined,
-      null,
-      'true',
-      'false',
-      1,
-      0,
-      {},
-      [],
-    ];
-    for (const bad of invalidFlags) {
+  for (const bad of INVALID_TUTORIAL_FLAGS) {
+    it(`rejects non-boolean flag ${formatCase(bad)} with RangeError`, () => {
       expect(() => assertTutorialDismissedFlag(bad)).toThrow(
         /boolean dismissed flag/,
       );
       expect(() => assertTutorialDismissedFlag(bad)).toThrow(RangeError);
-    }
-  });
+    });
+  }
 });

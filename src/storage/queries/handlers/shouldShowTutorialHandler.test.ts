@@ -97,4 +97,54 @@ describe('ShouldShowTutorialHandler', () => {
     await gameStateRepo.setTutorialDismissed(/* dismissed= */ false);
     expect(await handler.handle()).toBe(true);
   });
+
+  it('returns false when TUTORIAL is corrupt but a valid score-0 ACTIVE run exists', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    await gameStateRepo.save(VALID_ZERO_SCORE_STATE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ version: 99, dismissed: true }, GameStateRecordKey.TUTORIAL),
+    );
+    const handler = new ShouldShowTutorialHandler({
+      gameStateRepo,
+      leaderboardRepo: createLeaderboardRepository(db),
+    });
+
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
+    expect(await handler.handle()).toBe(false);
+  });
+
+  it('returns false when ACTIVE and TUTORIAL are corrupt but leaderboard has an entry', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    await leaderboardRepo.replaceAll([SAMPLE_LEADERBOARD_ENTRIES[0]!]);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put({ version: 99 }, GameStateRecordKey.ACTIVE);
+        await store.put(
+          { version: 99, dismissed: true },
+          GameStateRecordKey.TUTORIAL,
+        );
+      },
+    );
+    const handler = new ShouldShowTutorialHandler({
+      gameStateRepo,
+      leaderboardRepo,
+    });
+
+    expect(await handler.handle()).toBe(false);
+  });
 });

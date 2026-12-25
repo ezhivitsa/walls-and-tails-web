@@ -18,7 +18,10 @@ export enum CommandType {
   DISMISS_TUTORIAL = 'storage:dismiss_tutorial',
 }
 
-/** Auto-saves a PLAYING state, or clears the saved run on GAME_OVER. */
+/**
+ * Auto-saves a PLAYING state (or clears on GAME_OVER) and stamps tutorial
+ * dismissed atomically.
+ */
 export interface SaveGameStateCommand {
   readonly type: CommandType.SAVE_GAME_STATE;
   readonly state: GameState;
@@ -39,7 +42,10 @@ export interface RecordScoreCommand {
   readonly score: number;
 }
 
-/** Atomically clears saved run and logs final score on GAME_OVER transition. */
+/**
+ * Atomically clears saved run, stamps tutorial dismissed, and logs final score
+ * on GAME_OVER transition.
+ */
 export interface RecordGameOverCommand {
   readonly type: CommandType.RECORD_GAME_OVER;
   readonly state: GameState;
@@ -47,12 +53,18 @@ export interface RecordGameOverCommand {
   readonly expectedRunId?: string | null;
 }
 
-/** Atomically clears any unfinished saved run and archives its score (> 0). */
+/**
+ * Atomically clears any unfinished saved run, stamps tutorial dismissed if a
+ * valid run existed, and archives its score (> 0).
+ */
 export interface AbandonSavedGameCommand {
   readonly type: CommandType.ABANDON_SAVED_GAME;
 }
 
-/** Validates nextState up front, then atomically archives old run and saves. */
+/**
+ * Validates nextState up front, then atomically archives old run, saves the
+ * new run, and stamps tutorial dismissed.
+ */
 export interface StartNewRunCommand {
   readonly type: CommandType.START_NEW_RUN;
   readonly nextState: GameState;

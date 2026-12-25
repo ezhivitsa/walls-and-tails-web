@@ -39,7 +39,7 @@ export interface GetLeaderboardQuery {
   readonly type: QueryType.GET_LEADERBOARD;
 }
 
-/** Reads whether the interactive tutorial has been explicitly dismissed. */
+/** Reads the dismissal flag set by tutorial dismissal or gameplay. */
 export interface GetTutorialDismissedQuery {
   readonly type: QueryType.GET_TUTORIAL_DISMISSED;
 }

@@ -55,9 +55,10 @@ export enum DomExceptionName {
   UNKNOWN_ERROR = 'UnknownError',
 }
 
-/** Namespaced `localStorage` keys mapped 1:1 to `ObjectStoreName`. */
+/** Namespaced `localStorage` keys backing logical stores and tutorial state. */
 export enum LocalStorageKey {
   GAME_STATE = 'walls_and_tails:game_state',
+  TUTORIAL = 'walls_and_tails:tutorial',
   LEADERBOARD = 'walls_and_tails:leaderboard',
 }
 
@@ -127,15 +128,13 @@ export type DatabaseSnapshot = Readonly<Record<ObjectStoreName, StoreSnapshot>>;
 
 /**
  * Extended internal contract implemented by each concrete database tier so
- * `FallbackDatabase` can migrate data and clean stale stores transparently.
+ * `FallbackDatabase` can migrate data transparently between tiers.
  */
 export interface ManagedDatabase extends Database {
   /** Captures a full consistent snapshot of all logical object stores. */
   snapshotAll(): Promise<DatabaseSnapshot>;
   /** Replaces all logical object stores with the provided snapshot. */
   restoreAll(snapshot: DatabaseSnapshot): Promise<void>;
-  /** Clears a single object store (used for best-effort cleanup on demotion). */
-  clearStore(storeName: ObjectStoreName): Promise<void>;
 }
 
 /** Options configuring `createDatabase` (`IndexedDB -> localStorage -> Memory`). */

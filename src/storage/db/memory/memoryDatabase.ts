@@ -74,11 +74,6 @@ export class MemoryDatabase implements ManagedDatabase {
     }
   }
 
-  /** Empties a single in-memory object store. */
-  async clearStore(storeName: ObjectStoreName): Promise<void> {
-    this.stores.set(storeName, createEmptyStoreData());
-  }
-
   /** No-op: in-memory storage does not hold an external connection handle. */
   close(): void {
     // Nothing to release for in-memory storage.

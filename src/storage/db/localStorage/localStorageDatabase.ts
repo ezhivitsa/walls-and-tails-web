@@ -18,6 +18,7 @@ import {
   type DatabaseSnapshot,
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
+  GameStateRecordKey,
   type KeyValueStorage,
   LOCAL_STORAGE_ENVELOPE_VERSION,
   LocalStorageKey,
@@ -71,23 +72,61 @@ function parseStoreEnvelope(raw: string | null): MutableStoreData {
   };
 }
 
-/** Writes a store envelope to `localStorage`, or deletes the key when empty. */
+/** Writes one localStorage envelope only when its serialized value changed. */
+function writeKeyEnvelopeIfChanged(
+  storage: KeyValueStorage,
+  key: LocalStorageKey,
+  data: MutableStoreData,
+): void {
+  if (isStoreEmpty(data)) {
+    if (storage.getItem(key) !== null) {
+      storage.removeItem(key);
+    }
+    return;
+  }
+  const serialized = JSON.stringify({
+    version: LOCAL_STORAGE_ENVELOPE_VERSION,
+    keyed: data.keyed,
+    rows: data.rows,
+  });
+  if (storage.getItem(key) !== serialized) {
+    storage.setItem(key, serialized);
+  }
+}
+
+/** Splits `GAME_STATE` so `TUTORIAL` persists under its own physical key. */
+function splitGameStateStore(data: MutableStoreData): {
+  readonly primary: MutableStoreData;
+  readonly tutorial: MutableStoreData;
+} {
+  const primaryKeyed: Record<string, unknown> = {};
+  const tutorialKeyed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data.keyed)) {
+    if (key === GameStateRecordKey.TUTORIAL) {
+      tutorialKeyed[key] = value;
+    } else {
+      primaryKeyed[key] = value;
+    }
+  }
+  return {
+    primary: { keyed: primaryKeyed, rows: data.rows },
+    tutorial: { keyed: tutorialKeyed, rows: [] },
+  };
+}
+
+/** Writes a store envelope to `localStorage`, splitting `TUTORIAL` out. */
 function writeStoreEnvelope(
   storage: KeyValueStorage,
   name: ObjectStoreName,
   data: MutableStoreData,
 ): void {
-  const key = storageKeyForStore(name);
-  if (isStoreEmpty(data)) {
-    storage.removeItem(key);
+  if (name !== ObjectStoreName.GAME_STATE) {
+    writeKeyEnvelopeIfChanged(storage, storageKeyForStore(name), data);
     return;
   }
-  const envelope = {
-    version: LOCAL_STORAGE_ENVELOPE_VERSION,
-    keyed: data.keyed,
-    rows: data.rows,
-  };
-  storage.setItem(key, JSON.stringify(envelope));
+  const { primary, tutorial } = splitGameStateStore(data);
+  writeKeyEnvelopeIfChanged(storage, LocalStorageKey.GAME_STATE, primary);
+  writeKeyEnvelopeIfChanged(storage, LocalStorageKey.TUTORIAL, tutorial);
 }
 
 /** `localStorage`-backed implementation of `ManagedDatabase`. */
@@ -144,11 +183,6 @@ export class LocalStorageDatabase implements ManagedDatabase {
     }
   }
 
-  /** Removes a single logical store's key from `localStorage`. */
-  async clearStore(storeName: ObjectStoreName): Promise<void> {
-    this.storage.removeItem(storageKeyForStore(storeName));
-  }
-
   /** No-op: `localStorage` does not hold an open connection handle. */
   close(): void {
     // Nothing to release for synchronous KeyValueStorage.
@@ -156,7 +190,19 @@ export class LocalStorageDatabase implements ManagedDatabase {
 
   /** Reads and parses one logical store from `localStorage`. */
   private readStore(name: ObjectStoreName): MutableStoreData {
-    const raw = this.storage.getItem(storageKeyForStore(name));
-    return parseStoreEnvelope(raw);
+    const data = parseStoreEnvelope(
+      this.storage.getItem(storageKeyForStore(name)),
+    );
+    if (name !== ObjectStoreName.GAME_STATE) {
+      return data;
+    }
+    const tutorialStore = parseStoreEnvelope(
+      this.storage.getItem(LocalStorageKey.TUTORIAL),
+    );
+    if (Object.hasOwn(tutorialStore.keyed, GameStateRecordKey.TUTORIAL)) {
+      data.keyed[GameStateRecordKey.TUTORIAL] =
+        tutorialStore.keyed[GameStateRecordKey.TUTORIAL];
+    }
+    return data;
   }
 }

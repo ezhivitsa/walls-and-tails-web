@@ -21,9 +21,7 @@ export class ShouldShowTutorialHandler implements ShouldShowTutorialContract {
    * valid active saved run, and has zero leaderboard entries.
    */
   async handle(): Promise<boolean> {
-    const { tutorialDismissed, hasActiveRun } =
-      await this.deps.gameStateRepo.getTutorialSnapshot();
-    if (tutorialDismissed || hasActiveRun) {
+    if (await this.deps.gameStateRepo.hasTutorialBypass()) {
       return false;
     }
     const entries = await this.deps.leaderboardRepo.findTop();
