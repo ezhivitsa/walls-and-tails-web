@@ -16,3 +16,4 @@ export { MenuEmblem } from './menuEmblem';
 export { MenuIcon } from './menuIcon';
 export { ReloadIcon } from './reloadIcon';
 export { GameUiShell, type GameUiShellProps } from './shell';
+export { TargetGlyphIcon, type TargetGlyphIconProps } from './targetGlyphIcon';

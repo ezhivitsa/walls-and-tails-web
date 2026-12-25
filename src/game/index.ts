@@ -9,10 +9,19 @@ export {
   canMove,
   createInitialGameState,
   getHeadStep,
+  INITIAL_START_STEPS,
   isGameOver,
+  MAX_SEIZABLE_STEP,
   move,
 } from './engine';
 export { normalizeCoord, stepCell } from './grid';
+export {
+  getTargetEffect,
+  MIN_START_STEPS,
+  type TargetEffect,
+  type TargetStartStepsDelta,
+  type TargetWallDelta,
+} from './targets';
 export {
   type CellCoord,
   Direction,
@@ -32,5 +41,6 @@ export {
   isMoveBlockedByWall,
   isValidWallGraph,
   isWrapWall,
+  MAX_ACTIVE_WALLS,
   wallKey,
 } from './walls';

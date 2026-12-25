@@ -5,6 +5,8 @@ export {
   canMove,
   createInitialGameState,
   getHeadStep,
+  INITIAL_START_STEPS,
   isGameOver,
+  MAX_SEIZABLE_STEP,
   move,
 } from './engine';

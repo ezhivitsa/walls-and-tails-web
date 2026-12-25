@@ -40,9 +40,9 @@ import {
 const INITIAL_SCORE = 0;
 const INITIAL_ROUND = 1;
 /** Opening round starts at 3 so distance 2..3 targets are capturable. */
-const INITIAL_START_STEPS = 3;
+export const INITIAL_START_STEPS = 3;
 /** Maximum head number that can capture a target (1 or 2; 0 resets). */
-const MAX_SEIZABLE_STEP = 2;
+export const MAX_SEIZABLE_STEP = 2;
 
 /** Picks one of the 36 board cells uniformly at random using Math.random(). */
 function pickInitialHeadCell(): CellCoord {

@@ -1,0 +1,12 @@
+/*
+ * Scoped BEM styles for the hand-drawn `TargetGlyphIcon` component
+ * (`src/ui/components/targetGlyphIcon/TargetGlyphIcon.tsx`).
+ */
+
+.target-glyph-icon {
+  display: inline-block;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  pointer-events: none;
+}
