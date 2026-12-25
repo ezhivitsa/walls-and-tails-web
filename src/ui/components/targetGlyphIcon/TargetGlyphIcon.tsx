@@ -2,10 +2,13 @@
  * Pure leaf hand-drawn target pickup SVG badge component
  * (`src/ui/components/targetGlyphIcon/`).
  *
- * Mirrors the four canvas target glyphs (`+`, `-`, `-+`, `+ / --`) using only
- * existing `src/styles/main.css` ink custom properties so `src/ui` stays
- * strictly independent of `src/renderer`.
+ * Mirrors the four canvas target glyphs (`+`, `-`, `-+`, `+ / --`) in
+ * `src/renderer/entities/target/targetRenderer.ts` using only existing
+ * `src/styles/main.css` ink custom properties so `src/ui` stays strictly
+ * independent of `src/renderer`.
  */
+import type { ReactElement } from 'react';
+
 import { TargetType } from 'src/game';
 
 import styles from './TargetGlyphIcon.module.css';
@@ -41,9 +44,9 @@ const REMOVE_WALL_STROKES: readonly GlyphStroke[] = [
 
 /** Left charcoal `-` and right red `+` for `TargetType.REMOVE_TAIL_ADD_WALL`. */
 const REMOVE_TAIL_ADD_WALL_STROKES: readonly GlyphStroke[] = [
-  { d: 'M8.4 16.1C10.1 15.9 11.7 16.2 13.4 15.9', ink: GlyphInk.TAIL },
-  { d: 'M16.7 16.1C18.8 15.9 20.8 16.2 22.9 15.9', ink: GlyphInk.WALL },
-  { d: 'M19.9 12.9C19.7 15 20 17 19.7 19.1', ink: GlyphInk.WALL },
+  { d: 'M8.2 16.1C9.7 15.9 11.3 16.2 12.8 15.9', ink: GlyphInk.TAIL },
+  { d: 'M17.2 16.1C19.1 15.9 21.1 16.2 23 15.9', ink: GlyphInk.WALL },
+  { d: 'M20.2 13C20 15 20.3 17 20 19', ink: GlyphInk.WALL },
 ];
 
 /** Top charcoal `+` and two bottom red `-` for `ADD_TAIL_REMOVE_TWO_WALL`. */
@@ -118,7 +121,7 @@ export function TargetGlyphIcon({
   targetType,
   label,
   className,
-}: TargetGlyphIconProps) {
+}: TargetGlyphIconProps): ReactElement {
   const strokes = getGlyphStrokes(targetType);
   const trimmedLabel = label?.trim() ?? '';
   const isDecorative = trimmedLabel.length === 0;

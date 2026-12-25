@@ -7,6 +7,7 @@
  */
 export { mountReactGameUi } from './gameUi';
 export {
+  type BoardHintContext,
   type GameHudView,
   type GameOverOverlayView,
   type GameUi,
@@ -17,7 +18,6 @@ export {
   UiScreen,
 } from './types';
 export {
-  type BoardHintContext,
   canContinueSavedGame,
   DATE_PLACEHOLDER,
   SCORE_PLACEHOLDER,

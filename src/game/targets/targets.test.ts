@@ -18,6 +18,7 @@ import {
   applyTargetEffect,
   createInitialTarget,
   getInitialTargetCandidateCells,
+  getNextStartSteps,
   getTargetCandidateCells,
   getTargetEffect,
   getTargetWeights,
@@ -71,6 +72,45 @@ describe('target effects and startSteps floor clamping', () => {
     const invalidType = 'toString' as unknown as TargetType;
 
     expect(() => getTargetEffect(invalidType)).toThrow(RangeError);
+    expect(() =>
+      getNextStartSteps(/* currentStartSteps= */ 3, invalidType),
+    ).toThrow(RangeError);
+  });
+
+  it('computes pure next startSteps across all target types and floors', () => {
+    expect(
+      getNextStartSteps(/* currentStartSteps= */ 4, TargetType.ADD_WALL),
+    ).toBe(4);
+    expect(
+      getNextStartSteps(/* currentStartSteps= */ 4, TargetType.REMOVE_WALL),
+    ).toBe(4);
+    expect(
+      getNextStartSteps(
+        /* currentStartSteps= */ 4,
+        TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+      ),
+    ).toBe(5);
+    expect(
+      getNextStartSteps(
+        /* currentStartSteps= */ 4,
+        TargetType.REMOVE_TAIL_ADD_WALL,
+      ),
+    ).toBe(MIN_START_STEPS);
+    expect(
+      getNextStartSteps(
+        /* currentStartSteps= */ MIN_START_STEPS,
+        TargetType.REMOVE_TAIL_ADD_WALL,
+      ),
+    ).toBe(MIN_START_STEPS);
+    expect(
+      getNextStartSteps(
+        /* currentStartSteps= */ 2,
+        TargetType.REMOVE_TAIL_ADD_WALL,
+      ),
+    ).toBe(2);
+    expect(() =>
+      getNextStartSteps(/* currentStartSteps= */ 0, TargetType.ADD_WALL),
+    ).toThrow(RangeError);
   });
 
   it('floors reductions at MIN_START_STEPS (3) and keeps legacy < 3', () => {

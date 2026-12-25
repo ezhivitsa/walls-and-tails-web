@@ -43,6 +43,22 @@ const INITIAL_ROUND = 1;
 export const INITIAL_START_STEPS = 3;
 /** Maximum head number that can capture a target (1 or 2; 0 resets). */
 export const MAX_SEIZABLE_STEP = 2;
+/** Score awarded when capturing an open green target. */
+export const CAPTURE_SCORE_DELTA = 1;
+const ZERO_STEP_RESET_START_DELTA = 1;
+
+/**
+ * Computes the next round's `startSteps` after a 0-step reset transition,
+ * validating `startSteps >= MIN_VALID_START_STEPS`.
+ */
+export function getResetStartSteps(startSteps: number): number {
+  if (!Number.isInteger(startSteps) || startSteps < MIN_VALID_START_STEPS) {
+    throw new RangeError(
+      `Expected integer startSteps >= ${MIN_VALID_START_STEPS}, got ${startSteps}`,
+    );
+  }
+  return startSteps + ZERO_STEP_RESET_START_DELTA;
+}
 
 /** Picks one of the 36 board cells uniformly at random using Math.random(). */
 function pickInitialHeadCell(): CellCoord {
@@ -126,7 +142,7 @@ function withEvaluatedStatus(state: GameState): GameState {
 
 /** Executes an atomic 0-step reset transition without scoring. */
 function applyZeroStepReset(state: GameState, nextCell: CellCoord): GameState {
-  const nextStartSteps = state.startSteps + 1;
+  const nextStartSteps = getResetStartSteps(state.startSteps);
   const wallSummary = getWallSpawnSummary(state.activeWalls);
   const nextTarget = spawnTarget({
     headCell: nextCell,
@@ -171,7 +187,7 @@ function applyTargetCapture(state: GameState, nextCell: CellCoord): GameState {
   });
   const nextState: GameState = {
     status: GameStatus.PLAYING,
-    score: state.score + 1,
+    score: state.score + CAPTURE_SCORE_DELTA,
     round: state.round + 1,
     startSteps: effect.startSteps,
     steps: [{ cell: nextCell, number: effect.startSteps }],

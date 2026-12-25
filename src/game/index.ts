@@ -7,8 +7,10 @@
  */
 export {
   canMove,
+  CAPTURE_SCORE_DELTA,
   createInitialGameState,
   getHeadStep,
+  getResetStartSteps,
   INITIAL_START_STEPS,
   isGameOver,
   MAX_SEIZABLE_STEP,
@@ -16,8 +18,10 @@ export {
 } from './engine';
 export { normalizeCoord, stepCell } from './grid';
 export {
+  getNextStartSteps,
   getTargetEffect,
   MIN_START_STEPS,
+  MIN_VALID_START_STEPS,
   type TargetEffect,
   type TargetStartStepsDelta,
   type TargetWallDelta,

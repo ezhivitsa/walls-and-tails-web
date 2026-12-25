@@ -2,6 +2,7 @@
  * Shared UI view contracts, React store state snapshot, and mount host types
  * (`src/ui/`).
  */
+import type { TargetType } from 'src/game';
 import type { LeaderboardEntry } from 'src/storage';
 
 /** Active UI screen mirrored 1:1 with `InputScreen` in `src/input/`. */
@@ -12,6 +13,20 @@ export enum UiScreen {
   GAME_OVER = 'game_over',
   LEADERBOARD = 'leaderboard',
   TUTORIAL = 'tutorial',
+}
+
+/** Non-spatial snapshot of the current board state for contextual rule help. */
+export interface BoardHintContext {
+  /** Number displayed inside the active head circle (`>= 0`). */
+  readonly headNumber: number;
+  /** Current round's starting step budget (`>= MIN_VALID_START_STEPS`). */
+  readonly startSteps: number;
+  /** Active green target pickup type, or `null` when absent. */
+  readonly targetType: TargetType | null;
+  /** Number of active red walls currently on the board (`>= 0`). */
+  readonly activeWallCount: number;
+  /** Whether any active red wall sits on an outer wrap-around border. */
+  readonly hasWrapWalls: boolean;
 }
 
 /** Callbacks triggered by user interactions across all UI screens. */

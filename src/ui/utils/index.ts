@@ -4,7 +4,6 @@
  */
 export {
   type ActiveTargetHint,
-  type BoardHintContext,
   type BoardHintViewModel,
   buildTargetLegend,
   describeTargetType,

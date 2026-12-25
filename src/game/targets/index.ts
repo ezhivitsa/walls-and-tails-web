@@ -4,6 +4,7 @@
 export {
   applyTargetEffect,
   createInitialTarget,
+  getNextStartSteps,
   getTargetEffect,
   MIN_START_STEPS,
   MIN_VALID_START_STEPS,

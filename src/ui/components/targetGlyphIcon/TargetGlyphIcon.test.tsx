@@ -71,8 +71,14 @@ describe('TargetGlyphIcon', () => {
         <TargetGlyphIcon targetType={glyphCase.targetType} />,
       );
       const svg = getRenderedSvg(container);
+      const expectedTotalPaths =
+        TARGET_RING_STROKE_COUNT +
+        glyphCase.wallStrokeCount +
+        glyphCase.tailStrokeCount;
 
       expect(svg.classList.contains(styles['target-glyph-icon'])).toBe(true);
+      expect(svg.children).toHaveLength(expectedTotalPaths);
+      expect(svg.querySelectorAll('path')).toHaveLength(expectedTotalPaths);
       expect(countPathsByStroke(svg, 'var(--color-target-ink)')).toBe(
         TARGET_RING_STROKE_COUNT,
       );
@@ -141,7 +147,8 @@ describe('TargetGlyphIcon', () => {
     ).toThrow(RangeError);
   });
 
-  it('handles every TargetType in TARGET_TYPES across TargetGlyphIcon and boardHint', () => {
+  it('handles every TargetType enum member across TargetGlyphIcon and boardHint', () => {
+    const allEnumValues = Object.values(TargetType);
     const renderedMarkups = TARGET_TYPES.map((targetType) => {
       const { container, unmount } = render(
         <TargetGlyphIcon targetType={targetType} />,
@@ -151,35 +158,41 @@ describe('TargetGlyphIcon', () => {
       return markup;
     });
     const legend = buildTargetLegend();
-    const projectedTargets = TARGET_TYPES.map(
-      (targetType) =>
-        projectBoardHint({
-          headNumber: INITIAL_START_STEPS,
-          startSteps: INITIAL_START_STEPS,
-          targetType,
-          activeWallCount: 4,
-          hasWrapWalls: false,
-        }).activeTarget,
+    const projectedHints = TARGET_TYPES.map((targetType) =>
+      projectBoardHint({
+        headNumber: INITIAL_START_STEPS,
+        startSteps: INITIAL_START_STEPS,
+        targetType,
+        activeWallCount: 4,
+        hasWrapWalls: false,
+      }),
     );
     const describedTargets = TARGET_TYPES.map((targetType) =>
       describeTargetType(targetType),
     );
 
-    expect(new Set(renderedMarkups).size).toBe(TARGET_TYPES.length);
+    expect(new Set(TARGET_TYPES)).toEqual(new Set(allEnumValues));
+    expect(new Set(renderedMarkups).size).toBe(allEnumValues.length);
     expect(legend.map((entry) => entry.targetType)).toEqual([...TARGET_TYPES]);
-    expect(projectedTargets.map((target) => target?.targetType)).toEqual([
+    expect(projectedHints[0]?.legend.map((entry) => entry.targetType)).toEqual([
       ...TARGET_TYPES,
     ]);
+    expect(projectedHints.map((hint) => hint.activeTarget?.targetType)).toEqual(
+      [...TARGET_TYPES],
+    );
     expect(describedTargets.map((entry) => entry.targetType)).toEqual([
       ...TARGET_TYPES,
     ]);
-    expect(
-      projectedTargets.every(
-        (target) =>
-          target !== null &&
-          target.title.trim().length > 0 &&
-          target.description.trim().length > 0,
-      ),
-    ).toBe(true);
+    const incompleteTargets = TARGET_TYPES.flatMap((targetType, index) => {
+      const target = projectedHints[index]?.activeTarget;
+      const hasCopy =
+        target !== undefined &&
+        target !== null &&
+        target.title.trim().length > 0 &&
+        target.effectSummary.trim().length > 0 &&
+        target.description.trim().length > 0;
+      return hasCopy ? [] : [{ targetType, target }];
+    });
+    expect(incompleteTargets).toEqual([]);
   });
 });
