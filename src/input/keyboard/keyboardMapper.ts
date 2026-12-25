@@ -2,8 +2,9 @@
  * Pure desktop keyboard mapper for Walls and Tails (`src/input/keyboard/`).
  *
  * Maps Arrow keys and WASD (`event.code`) to cardinal movement directions and
- * `Escape` to back-to-menu navigation while enforcing screen-state gating,
- * held-key repeat suppression, IME/handled guards, and modifier filtering.
+ * `Escape` to screen-specific navigation (back to menu, dismiss overlay, or
+ * exit tutorial) while enforcing screen-state gating, held-key repeat
+ * suppression, IME/handled guards, and modifier filtering.
  */
 import { Direction } from 'src/game';
 
@@ -35,7 +36,8 @@ export interface KeyboardDecision {
   readonly action: KeyboardAction | null;
 }
 
-const ESCAPE_KEY_CODE = 'Escape';
+/** Physical key code for Escape navigation handling. */
+export const ESCAPE_KEY_CODE = 'Escape';
 
 const MOVEMENT_KEY_MAP: ReadonlyMap<string, Direction> = new Map([
   ['ArrowUp', Direction.UP],

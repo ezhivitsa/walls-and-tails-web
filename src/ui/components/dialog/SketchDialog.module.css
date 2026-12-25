@@ -32,7 +32,8 @@
   display: none;
 }
 
-.sketch-dialog__card {
+/* Zero-specificity base so consumer `cardClassName` overrides always win. */
+:where(.sketch-dialog__card) {
   display: flex;
   flex-direction: column;
   width: 100%;

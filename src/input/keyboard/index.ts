@@ -1,5 +1,6 @@
-/** Public entry point for keyboard direction and menu-navigation mapping. */
+/** Public entry point for keyboard direction and screen-navigation mapping. */
 export {
+  ESCAPE_KEY_CODE,
   type KeyboardAction,
   KeyboardActionType,
   type KeyboardDecision,

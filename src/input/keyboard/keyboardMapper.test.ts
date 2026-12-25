@@ -55,25 +55,29 @@ describe('resolveKeyboardEvent', () => {
     }
   }
 
-  it('suppresses auto-repeat while still preventing default scroll', () => {
+  it('suppresses repeated movement keys while still preventing default scroll', () => {
     const moveRepeat = resolveKeyboardEvent(
       createKeyboardEvent({ code: 'ArrowDown', repeat: true }),
       InputScreen.PLAYING,
     );
-    expect(moveRepeat).toEqual({ preventDefault: true, action: null });
 
-    for (const screen of [
-      InputScreen.PLAYING,
-      InputScreen.HINT,
-      InputScreen.TUTORIAL,
-    ]) {
+    expect(moveRepeat).toEqual({ preventDefault: true, action: null });
+  });
+
+  for (const screen of [
+    ...ESCAPE_ENABLED_SCREENS,
+    InputScreen.HINT,
+    InputScreen.TUTORIAL,
+  ]) {
+    it(`suppresses repeated Escape on ${screen}`, () => {
       const escapeRepeat = resolveKeyboardEvent(
         createKeyboardEvent({ code: 'Escape', repeat: true }),
         screen,
       );
+
       expect(escapeRepeat).toEqual({ preventDefault: true, action: null });
-    }
-  });
+    });
+  }
 
   for (const modifier of ['ctrlKey', 'metaKey', 'altKey'] as const) {
     it(`ignores movement and Escape shortcuts when ${modifier} is held`, () => {

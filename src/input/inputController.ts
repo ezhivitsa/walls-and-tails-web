@@ -7,6 +7,7 @@
  * `detach()` / `reset()` lifecycle management.
  */
 import {
+  ESCAPE_KEY_CODE,
   type KeyboardAction,
   KeyboardActionType,
   resolveKeyboardEvent,
@@ -16,6 +17,7 @@ import {
   type InputController,
   type InputControllerOptions,
   InputEventType,
+  InputScreen,
   type InputWindowTarget,
   isMoveScreen,
   type KeyboardEventLike,
@@ -41,6 +43,28 @@ function isEditableTarget(target: unknown): boolean {
     typeof target.tagName === 'string' &&
     EDITABLE_TAG_NAMES.has(target.tagName.toUpperCase())
   );
+}
+
+/** Exhaustively checks whether an Escape callback is wired for `screen`. */
+function hasEscapeHandler(
+  screen: InputScreen,
+  options: InputControllerOptions,
+): boolean {
+  switch (screen) {
+    case InputScreen.PLAYING:
+    case InputScreen.GAME_OVER:
+    case InputScreen.LEADERBOARD:
+    case InputScreen.MAIN_MENU:
+      return true;
+    case InputScreen.HINT:
+      return options.onDismissOverlay !== undefined;
+    case InputScreen.TUTORIAL:
+      return options.onExitTutorial !== undefined;
+    default: {
+      const unexpected: never = screen;
+      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
+    }
+  }
 }
 
 /** DOM-backed controller wiring stage pointer swipes and window key events. */
@@ -150,7 +174,14 @@ class DomInputController implements InputController {
       return;
     }
 
-    const decision = resolveKeyboardEvent(event, this.options.getScreen());
+    const screen = this.options.getScreen();
+    const decision = resolveKeyboardEvent(event, screen);
+    if (
+      event.code === ESCAPE_KEY_CODE &&
+      !hasEscapeHandler(screen, this.options)
+    ) {
+      return;
+    }
     if (decision.preventDefault) {
       event.preventDefault();
     }

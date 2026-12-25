@@ -5,6 +5,7 @@
  * (`src/ui/components/dialog/`).
  */
 import {
+  type ReactElement,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -15,17 +16,13 @@ import {
 import styles from './SketchDialog.module.css';
 
 const CANCEL_EVENT = 'cancel';
+const CLOSE_EVENT = 'close';
 
-/** Props accepted by the shared `SketchDialog` modal wrapper. */
-export interface SketchDialogProps {
+interface SketchDialogBaseProps {
   /** Controls whether the native `<dialog>` is open via `showModal()`. */
   readonly open: boolean;
   /** Optional DOM `id` placed on the native `<dialog>` element. */
   readonly id?: string;
-  /** Accessible heading element ID referenced by `aria-labelledby`. */
-  readonly ariaLabelledBy?: string;
-  /** Accessible label used when no visible heading ID is provided. */
-  readonly ariaLabel?: string;
   /** Disables interaction and defers initial focus while `true`. */
   readonly inert?: boolean;
   /** Optional extra BEM class appended to the outer `<dialog>` element. */
@@ -34,9 +31,17 @@ export interface SketchDialogProps {
   readonly cardClassName?: string;
   /** Element focused when the dialog opens and is no longer inert. */
   readonly initialFocusRef?: RefObject<HTMLElement | null>;
-  /** Explicit element focused after the dialog transitions from open to closed. */
+  /**
+   * Explicit element focused after the dialog transitions from open to closed.
+   * When the target is inside an `[inert]` tree while `inert` is `true`,
+   * restoration waits until `inert` clears unless focus moves elsewhere first.
+   */
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
-  /** Restores focus to the previously active element on close when `true`. */
+  /**
+   * Restores focus to the previously active element on close when `true`.
+   * Pass `returnFocusRef` when an `[inert]` ancestor may blur the trigger
+   * before open.
+   */
   readonly restoreFocusOnClose?: boolean;
   /** Called when the browser fires a native `cancel` event while non-inert. */
   readonly onCancel?: () => void;
@@ -44,11 +49,43 @@ export interface SketchDialogProps {
   readonly children: ReactNode;
 }
 
+type SketchDialogLabelProps =
+  | {
+      /** Accessible heading element ID referenced by `aria-labelledby`. */
+      readonly ariaLabelledBy: string;
+      readonly ariaLabel?: never;
+    }
+  | {
+      /** Accessible label used when no visible heading ID is provided. */
+      readonly ariaLabel: string;
+      readonly ariaLabelledBy?: never;
+    };
+
+/** Props accepted by the shared `SketchDialog` modal wrapper. */
+export type SketchDialogProps = SketchDialogBaseProps & SketchDialogLabelProps;
+
+interface DialogLatestProps {
+  readonly open: boolean;
+  readonly inert: boolean;
+  readonly onCancel?: () => void;
+  readonly initialFocusRef?: RefObject<HTMLElement | null>;
+}
+
 interface DialogVisibilityOptions {
   readonly dialogRef: RefObject<HTMLDialogElement | null>;
   readonly open: boolean;
+  readonly inert: boolean;
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
   readonly restoreFocusOnClose: boolean;
+  readonly latestRef: RefObject<DialogLatestProps>;
+  readonly cancelHandledRef: RefObject<boolean>;
+}
+
+interface PendingReturnFocusOptions {
+  readonly dialogRef: RefObject<HTMLDialogElement | null>;
+  readonly open: boolean;
+  readonly inert: boolean;
+  readonly pendingReturnFocusRef: RefObject<HTMLElement | null>;
 }
 
 interface DialogFocusOptions {
@@ -60,115 +97,302 @@ interface DialogFocusOptions {
 
 interface DialogCancelOptions {
   readonly dialogRef: RefObject<HTMLDialogElement | null>;
+  readonly open: boolean;
   readonly inert: boolean;
   readonly onCancel?: () => void;
+  readonly cancelHandledRef: RefObject<boolean>;
 }
 
-/** Reports whether `node` is connected and not inside an inert/hidden tree. */
-function isRestorableFocusTarget(
-  node: HTMLElement | null,
-): node is HTMLElement {
+interface DialogCloseSyncOptions {
+  readonly dialogRef: RefObject<HTMLDialogElement | null>;
+  readonly latestRef: RefObject<DialogLatestProps>;
+  readonly cancelHandledRef: RefObject<boolean>;
+}
+
+/** Checks whether `node` can receive return focus aside from `[inert]`. */
+function isEligibleFocusTarget(
+  node: HTMLElement,
+  dialog: HTMLDialogElement,
+): boolean {
   return (
-    node !== null &&
     node.isConnected &&
-    node.closest('[inert]') === null &&
-    node.closest('[hidden]') === null
+    !dialog.contains(node) &&
+    node.closest('[hidden]') === null &&
+    !node.matches(':disabled')
   );
 }
 
-/** Captures the active element outside `dialog` before opening as a modal. */
+/** Reports whether `node` is outside `dialog` and immediately focusable. */
+function isRestorableFocusTarget(
+  node: HTMLElement,
+  dialog: HTMLDialogElement,
+): boolean {
+  return (
+    isEligibleFocusTarget(node, dialog) && node.closest('[inert]') === null
+  );
+}
+
+/** Reports whether `node` is temporarily blocked only by an `[inert]` tree. */
+function isDeferredInertFocusTarget(
+  node: HTMLElement,
+  dialog: HTMLDialogElement,
+): boolean {
+  return (
+    isEligibleFocusTarget(node, dialog) && node.closest('[inert]') !== null
+  );
+}
+
+/** Captures the active element outside `dialog` and document root/body. */
 function capturePreviousFocus(dialog: HTMLDialogElement): HTMLElement | null {
-  const active = dialog.ownerDocument.activeElement;
-  if (active instanceof HTMLElement && !dialog.contains(active)) {
+  const doc = dialog.ownerDocument;
+  const active = doc.activeElement;
+  if (
+    active instanceof HTMLElement &&
+    active !== doc.body &&
+    active !== doc.documentElement &&
+    !dialog.contains(active)
+  ) {
     return active;
   }
   return null;
 }
 
-/** Closes `dialog` if open and restores focus when configured on close. */
+/** Focuses the configured return target after the dialog has closed. */
 function restoreFocusAfterClose(options: {
+  readonly dialog: HTMLDialogElement;
+  readonly inert: boolean;
   readonly previousFocus: HTMLElement | null;
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
   readonly restoreFocusOnClose: boolean;
+}): HTMLElement | null {
+  const {
+    dialog,
+    inert,
+    previousFocus,
+    returnFocusRef,
+    restoreFocusOnClose,
+  } = options;
+  const fallback = restoreFocusOnClose ? previousFocus : null;
+  const target = returnFocusRef?.current ?? fallback;
+  if (target === null) {
+    return null;
+  }
+  if (isRestorableFocusTarget(target, dialog)) {
+    target.focus();
+    return null;
+  }
+  return inert && isDeferredInertFocusTarget(target, dialog) ? target : null;
+}
+
+/** Keeps latest controlled dialog props synced for native event listeners. */
+function useLatestDialogProps(
+  props: DialogLatestProps,
+): RefObject<DialogLatestProps> {
+  const { open, inert, onCancel, initialFocusRef } = props;
+  const latestRef = useRef(props);
+  useLayoutEffect(() => {
+    latestRef.current = { open, inert, onCancel, initialFocusRef };
+  }, [open, inert, onCancel, initialFocusRef]);
+  return latestRef;
+}
+
+/** Reports whether a native `close` event is stale or already reconciled. */
+function isStaleCloseEvent(
+  dialog: HTMLDialogElement,
+  latest: DialogLatestProps,
+): boolean {
+  return !dialog.isConnected || !latest.open || dialog.open;
+}
+
+/** Reconciles an unexpected native `close` while React still wants open. */
+function reconcileUnexpectedClose({
+  dialog,
+  latestRef,
+  cancelHandledRef,
+}: {
+  readonly dialog: HTMLDialogElement;
+  readonly latestRef: RefObject<DialogLatestProps>;
+  readonly cancelHandledRef: RefObject<boolean>;
 }): void {
-  const { previousFocus, returnFocusRef, restoreFocusOnClose } = options;
-  if (!restoreFocusOnClose && returnFocusRef === undefined) {
+  const latest = latestRef.current;
+  if (isStaleCloseEvent(dialog, latest)) {
     return;
   }
-  const target = returnFocusRef?.current ?? previousFocus;
-  if (isRestorableFocusTarget(target)) {
-    target.focus();
+  const alreadyHandled = cancelHandledRef.current;
+  cancelHandledRef.current = false;
+  if (!latest.inert && !alreadyHandled) {
+    latest.onCancel?.();
+  }
+  const afterCancel = latestRef.current;
+  if (isStaleCloseEvent(dialog, afterCancel)) {
+    return;
+  }
+  dialog.showModal();
+  if (!afterCancel.inert) {
+    afterCancel.initialFocusRef?.current?.focus();
   }
 }
 
-/** Ensures an open native `<dialog>` closes cleanly if the host unmounts. */
-function useDialogUnmountClose(
-  dialogRef: RefObject<HTMLDialogElement | null>,
-): void {
+/** Reconciles unexpected native `close` events and closes on unmount. */
+function useDialogCloseReconciliation({
+  dialogRef,
+  latestRef,
+  cancelHandledRef,
+}: DialogCloseSyncOptions): void {
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
+    if (!dialog) {
+      return;
+    }
+    const handleClose = (): void => {
+      reconcileUnexpectedClose({ dialog, latestRef, cancelHandledRef });
+    };
+    dialog.addEventListener(CLOSE_EVENT, handleClose);
     return () => {
-      if (dialog?.open) {
+      dialog.removeEventListener(CLOSE_EVENT, handleClose);
+      if (dialog.open) {
         dialog.close();
       }
     };
-  }, [dialogRef]);
+  }, [dialogRef, latestRef, cancelHandledRef]);
 }
 
-/** Syncs native `<dialog>` open/close, unmount cleanup, and return focus. */
+/** Flushes deferred return focus once `inert` clears after a close. */
+function usePendingReturnFocus({
+  dialogRef,
+  open,
+  inert,
+  pendingReturnFocusRef,
+}: PendingReturnFocusOptions): void {
+  useLayoutEffect(() => {
+    if (open) {
+      pendingReturnFocusRef.current = null;
+      return;
+    }
+    if (inert) {
+      return;
+    }
+    const pending = pendingReturnFocusRef.current;
+    const dialog = dialogRef.current;
+    pendingReturnFocusRef.current = null;
+    if (
+      pending !== null &&
+      dialog !== null &&
+      capturePreviousFocus(dialog) === null &&
+      isRestorableFocusTarget(pending, dialog)
+    ) {
+      pending.focus();
+    }
+  }, [dialogRef, open, inert, pendingReturnFocusRef]);
+}
+
+interface ApplyDialogVisibilityOptions {
+  readonly dialog: HTMLDialogElement;
+  readonly open: boolean;
+  readonly inert: boolean;
+  readonly returnFocusRef?: RefObject<HTMLElement | null>;
+  readonly restoreFocusOnClose: boolean;
+  readonly wasOpenRef: RefObject<boolean>;
+  readonly previousFocusRef: RefObject<HTMLElement | null>;
+  readonly pendingReturnFocusRef: RefObject<HTMLElement | null>;
+}
+
+/** Applies one open/close visibility step and updates return-focus refs. */
+function applyDialogVisibility(options: ApplyDialogVisibilityOptions): void {
+  const { dialog, open, inert, returnFocusRef, restoreFocusOnClose } = options;
+  const { wasOpenRef, previousFocusRef, pendingReturnFocusRef } = options;
+  if (open) {
+    pendingReturnFocusRef.current = null;
+    if (!wasOpenRef.current) {
+      previousFocusRef.current = capturePreviousFocus(dialog);
+    }
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    wasOpenRef.current = true;
+    return;
+  }
+  if (dialog.open) {
+    dialog.close();
+  }
+  if (!wasOpenRef.current) {
+    return;
+  }
+  wasOpenRef.current = false;
+  const previousFocus = previousFocusRef.current;
+  previousFocusRef.current = null;
+  pendingReturnFocusRef.current = restoreFocusAfterClose({
+    dialog,
+    inert,
+    previousFocus,
+    returnFocusRef,
+    restoreFocusOnClose,
+  });
+}
+
+/** Syncs native `<dialog>` open/close transitions and return focus. */
 function useDialogVisibility({
   dialogRef,
   open,
+  inert,
   returnFocusRef,
   restoreFocusOnClose,
+  latestRef,
+  cancelHandledRef,
 }: DialogVisibilityOptions): void {
   const wasOpenRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const pendingReturnFocusRef = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) {
       return;
     }
-    if (open) {
-      if (!dialog.open) {
-        previousFocusRef.current = capturePreviousFocus(dialog);
-        dialog.showModal();
-      }
-      wasOpenRef.current = true;
-      return;
-    }
-    if (dialog.open) {
-      dialog.close();
-    }
-    if (wasOpenRef.current) {
-      wasOpenRef.current = false;
-      const previousFocus = previousFocusRef.current;
-      previousFocusRef.current = null;
-      restoreFocusAfterClose({
-        previousFocus,
-        returnFocusRef,
-        restoreFocusOnClose,
-      });
-    }
-  }, [dialogRef, open, returnFocusRef, restoreFocusOnClose]);
+    cancelHandledRef.current = false;
+    applyDialogVisibility({
+      dialog,
+      open,
+      inert: latestRef.current.inert,
+      returnFocusRef,
+      restoreFocusOnClose,
+      wasOpenRef,
+      previousFocusRef,
+      pendingReturnFocusRef,
+    });
+  }, [
+    dialogRef,
+    open,
+    returnFocusRef,
+    restoreFocusOnClose,
+    latestRef,
+    cancelHandledRef,
+  ]);
 
-  useDialogUnmountClose(dialogRef);
+  usePendingReturnFocus({ dialogRef, open, inert, pendingReturnFocusRef });
 }
 
-/** Focuses `initialFocusRef` when the open dialog is non-inert and unfocused. */
+/** Focuses `initialFocusRef` on open (once non-inert) or if focus escapes. */
 function useDialogFocus({
   dialogRef,
   initialFocusRef,
   open,
   inert,
 }: DialogFocusOptions): void {
+  const needsInitialFocusRef = useRef(true);
+
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!open || inert || !dialog?.open) {
+    if (!open) {
+      needsInitialFocusRef.current = true;
       return;
     }
-    if (dialog.contains(dialog.ownerDocument.activeElement)) {
+    const dialog = dialogRef.current;
+    if (inert || !dialog?.open) {
+      return;
+    }
+    const isInitialOpen = needsInitialFocusRef.current;
+    needsInitialFocusRef.current = false;
+    if (!isInitialOpen && dialog.contains(dialog.ownerDocument.activeElement)) {
       return;
     }
     initialFocusRef?.current?.focus();
@@ -178,17 +402,22 @@ function useDialogFocus({
 /** Intercepts native `<dialog>` cancel events so React controls visibility. */
 function useDialogCancel({
   dialogRef,
+  open,
   inert,
   onCancel,
+  cancelHandledRef,
 }: DialogCancelOptions): void {
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) {
+    if (!open || !dialog) {
       return;
     }
     const handleCancel = (event: Event): void => {
       event.preventDefault();
-      if (!inert) {
+      if (!inert && dialog.open) {
+        if (!event.cancelable) {
+          cancelHandledRef.current = true;
+        }
         onCancel?.();
       }
     };
@@ -196,7 +425,7 @@ function useDialogCancel({
     return () => {
       dialog.removeEventListener(CANCEL_EVENT, handleCancel);
     };
-  }, [dialogRef, inert, onCancel]);
+  }, [dialogRef, open, inert, onCancel, cancelHandledRef]);
 }
 
 /** Combines scoped dialog visibility classes with an optional extra class. */
@@ -207,25 +436,39 @@ function buildDialogClassName(open: boolean, className?: string): string {
   return className ? `${base} ${className}` : base;
 }
 
+/** Combines scoped dialog card classes with an optional extra class. */
+function buildCardClassName(cardClassName?: string): string {
+  return cardClassName
+    ? `${styles['sketch-dialog__card']} ${cardClassName}`
+    : styles['sketch-dialog__card'];
+}
+
 /** Renders a controlled translucent paper modal dialog with focus safety. */
-export function SketchDialog(props: SketchDialogProps) {
+export function SketchDialog(props: SketchDialogProps): ReactElement {
   const { open, id, ariaLabelledBy, ariaLabel, inert = false } = props;
   const { className, cardClassName, initialFocusRef, returnFocusRef } = props;
   const { restoreFocusOnClose = false, onCancel, children } = props;
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const cancelHandledRef = useRef(false);
+  const latestRef = useLatestDialogProps({
+    open,
+    inert,
+    onCancel,
+    initialFocusRef,
+  });
 
   useDialogVisibility({
     dialogRef,
     open,
+    inert,
     returnFocusRef,
     restoreFocusOnClose,
+    latestRef,
+    cancelHandledRef,
   });
+  useDialogCloseReconciliation({ dialogRef, latestRef, cancelHandledRef });
   useDialogFocus({ dialogRef, initialFocusRef, open, inert });
-  useDialogCancel({ dialogRef, inert, onCancel });
-
-  const cardClass = cardClassName
-    ? `${styles['sketch-dialog__card']} ${cardClassName}`
-    : styles['sketch-dialog__card'];
+  useDialogCancel({ dialogRef, open, inert, onCancel, cancelHandledRef });
 
   return (
     <dialog
@@ -236,7 +479,7 @@ export function SketchDialog(props: SketchDialogProps) {
       aria-label={ariaLabel}
       inert={inert}
     >
-      <div className={cardClass}>{children}</div>
+      <div className={buildCardClassName(cardClassName)}>{children}</div>
     </dialog>
   );
 }

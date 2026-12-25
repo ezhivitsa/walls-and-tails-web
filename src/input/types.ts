@@ -146,11 +146,16 @@ export interface InputControllerOptions {
   readonly getScreen: () => InputScreen;
   /** Called with a cardinal Direction on valid moves in PLAYING or TUTORIAL. */
   readonly onMove: (direction: Direction) => void;
-  /** Called when Escape returns to Main Menu from non-overlay screens. */
+  /**
+   * Called when Escape returns to Main Menu (PLAYING, GAME_OVER, LEADERBOARD).
+   */
   readonly onBackToMenu: () => void;
-  /** Called when Escape dismisses a modal overlay (e.g. HINT -> PLAYING). */
+  /**
+   * Called when Escape dismisses a modal overlay; leaves Escape unhandled if
+   * omitted.
+   */
   readonly onDismissOverlay?: () => void;
-  /** Called when Escape exits or skips the interactive TUTORIAL screen. */
+  /** Called when Escape exits TUTORIAL; leaves Escape unhandled if omitted. */
   readonly onExitTutorial?: () => void;
   /** Optional overrides for CSS-pixel deadzone and edge-guard thresholds. */
   readonly swipeConfig?: Partial<SwipeConfig>;

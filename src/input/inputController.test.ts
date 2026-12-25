@@ -342,24 +342,42 @@ describe('createInputController', () => {
     expect(harness.moves).toEqual([]);
   });
 
-  it('handles Escape cleanly on HINT and TUTORIAL when optional callbacks are omitted', () => {
-    const hintHarness = createInputTestHarness({
+  it('leaves Escape unhandled on HINT when onDismissOverlay is omitted', () => {
+    const harness = createInputTestHarness({
       initialScreen: InputScreen.HINT,
       omitOverlayCallbacks: true,
     });
-    const hintEscape = createKeyboardEvent({ code: 'Escape' });
-    hintHarness.pressKey(hintEscape);
-    expect(hintEscape.defaultPrevented).toBe(true);
-    expect(hintHarness.getBackToMenuCount()).toBe(0);
+    const escapeEvent = createKeyboardEvent({ code: 'Escape' });
+    const repeatedEscape = createKeyboardEvent({
+      code: 'Escape',
+      repeat: true,
+    });
 
-    const tutorialHarness = createInputTestHarness({
+    harness.pressKey(escapeEvent);
+    harness.pressKey(repeatedEscape);
+
+    expect(escapeEvent.defaultPrevented).toBe(false);
+    expect(repeatedEscape.defaultPrevented).toBe(false);
+    expect(harness.getBackToMenuCount()).toBe(0);
+  });
+
+  it('leaves Escape unhandled on TUTORIAL when onExitTutorial is omitted', () => {
+    const harness = createInputTestHarness({
       initialScreen: InputScreen.TUTORIAL,
       omitOverlayCallbacks: true,
     });
-    const tutorialEscape = createKeyboardEvent({ code: 'Escape' });
-    tutorialHarness.pressKey(tutorialEscape);
-    expect(tutorialEscape.defaultPrevented).toBe(true);
-    expect(tutorialHarness.getBackToMenuCount()).toBe(0);
+    const escapeEvent = createKeyboardEvent({ code: 'Escape' });
+    const repeatedEscape = createKeyboardEvent({
+      code: 'Escape',
+      repeat: true,
+    });
+
+    harness.pressKey(escapeEvent);
+    harness.pressKey(repeatedEscape);
+
+    expect(escapeEvent.defaultPrevented).toBe(false);
+    expect(repeatedEscape.defaultPrevented).toBe(false);
+    expect(harness.getBackToMenuCount()).toBe(0);
   });
 
   it('ignores Escape on MAIN_MENU without preventing default', () => {
