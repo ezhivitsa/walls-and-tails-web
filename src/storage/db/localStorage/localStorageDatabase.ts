@@ -2,9 +2,11 @@
  * `localStorage` implementation of the unified `Database` interface
  * (`src/storage/db/localStorage/`).
  *
- * Persists each logical object store (`game_state`, `leaderboard`) under its
- * namespaced `LocalStorageKey` as a versioned JSON envelope, using copy-on-write
- * staging so thrown errors roll back cleanly without mutating storage.
+ * Persists logical object stores as versioned JSON envelopes (routing
+ * `game_state.tutorial` to its own `LocalStorageKey.TUTORIAL` key so active
+ * runs can be evicted via `removeItem` under write quota), using copy-on-write
+ * staging and best-effort rollback of `LocalStorageKey.GAME_STATE` if the
+ * sibling tutorial write fails during commit.
  */
 import {
   createEmptyStoreData,
@@ -72,17 +74,21 @@ function parseStoreEnvelope(raw: string | null): MutableStoreData {
   };
 }
 
-/** Writes one localStorage envelope only when its serialized value changed. */
+/**
+ * Writes one localStorage envelope only when its serialized value changed,
+ * returning whether `setItem` or `removeItem` was invoked.
+ */
 function writeKeyEnvelopeIfChanged(
   storage: KeyValueStorage,
   key: LocalStorageKey,
   data: MutableStoreData,
-): void {
+): boolean {
   if (isStoreEmpty(data)) {
     if (storage.getItem(key) !== null) {
       storage.removeItem(key);
+      return true;
     }
-    return;
+    return false;
   }
   const serialized = JSON.stringify({
     version: LOCAL_STORAGE_ENVELOPE_VERSION,
@@ -91,6 +97,25 @@ function writeKeyEnvelopeIfChanged(
   });
   if (storage.getItem(key) !== serialized) {
     storage.setItem(key, serialized);
+    return true;
+  }
+  return false;
+}
+
+/** Best-effort restores a localStorage key to its prior raw string on error. */
+function restoreRawKey(
+  storage: KeyValueStorage,
+  key: LocalStorageKey,
+  previousRaw: string | null,
+): void {
+  try {
+    if (previousRaw === null) {
+      storage.removeItem(key);
+    } else {
+      storage.setItem(key, previousRaw);
+    }
+  } catch {
+    // Best-effort rollback so the original write error propagates cleanly.
   }
 }
 
@@ -125,8 +150,20 @@ function writeStoreEnvelope(
     return;
   }
   const { primary, tutorial } = splitGameStateStore(data);
-  writeKeyEnvelopeIfChanged(storage, LocalStorageKey.GAME_STATE, primary);
-  writeKeyEnvelopeIfChanged(storage, LocalStorageKey.TUTORIAL, tutorial);
+  const previousPrimary = storage.getItem(LocalStorageKey.GAME_STATE);
+  const primaryChanged = writeKeyEnvelopeIfChanged(
+    storage,
+    LocalStorageKey.GAME_STATE,
+    primary,
+  );
+  try {
+    writeKeyEnvelopeIfChanged(storage, LocalStorageKey.TUTORIAL, tutorial);
+  } catch (error) {
+    if (primaryChanged) {
+      restoreRawKey(storage, LocalStorageKey.GAME_STATE, previousPrimary);
+    }
+    throw error;
+  }
 }
 
 /** `localStorage`-backed implementation of `ManagedDatabase`. */

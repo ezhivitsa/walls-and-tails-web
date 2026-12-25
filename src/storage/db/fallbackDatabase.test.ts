@@ -587,4 +587,114 @@ describe('FallbackDatabase and createDatabase', () => {
     checkLocal.close();
     db.close();
   });
+
+  it('leaves untouched ACTIVE intact when a LEADERBOARD-only write hits quota', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const db = createDatabase({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: null,
+    });
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 5 }, GameStateRecordKey.ACTIVE),
+    );
+
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.LEADERBOARD],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) => tx.store(ObjectStoreName.LEADERBOARD).add({ score: 25 }),
+    );
+
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    const directIdb = new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb });
+    const persisted = await directIdb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+    );
+    expect(persisted).toEqual({ score: 5 });
+
+    directIdb.close();
+    db.close();
+  });
+
+  it('does not resurrect a non-ephemeral key put then deleted in the same failing tx', async () => {
+    const localHandle = createFaultyLocalStorage();
+    const seedLocal = new LocalStorageDatabase(localHandle.storage);
+    await seedLocal.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { score: 0, payload: 'legacy-active-run-taking-capacity-bytes' },
+            GameStateRecordKey.ACTIVE,
+          ),
+    );
+    seedLocal.close();
+
+    const db = createDatabase({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_AT_CAPACITY);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put(
+          {
+            score: 1,
+            payload: 'legacy-active-run-taking-capacity-bytes-expanded',
+          },
+          GameStateRecordKey.ACTIVE,
+        );
+        await store.put(
+          { version: 1, dismissed: true },
+          GameStateRecordKey.TUTORIAL,
+        );
+        await store.delete(GameStateRecordKey.TUTORIAL);
+      },
+    );
+
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const checkLocal = new LocalStorageDatabase(localHandle.storage);
+    const persisted = await checkLocal.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      async (tx) => ({
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
+        tutorial: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.TUTORIAL),
+      }),
+    );
+    expect(persisted.active).toBeUndefined();
+    expect(persisted.tutorial).toBeUndefined();
+
+    checkLocal.close();
+    db.close();
+  });
 });

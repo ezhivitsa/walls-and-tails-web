@@ -1213,4 +1213,47 @@ describe('CQRS tutorial dismissal and returning-player bypass', () => {
     ).toEqual({ state: VALID_ZERO_SCORE_STATE, runId: 'legacy-run-1' });
     reloaded.close();
   });
+
+  it('persists TUTORIAL into freed space when deferred ACTIVE eviction drains at capacity', async () => {
+    const localHandle = createFaultyLocalStorage();
+    const seedDb = createDatabase({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await createGameStateRepository(seedDb).save(VALID_ZERO_SCORE_STATE);
+    seedDb.close();
+
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_AT_CAPACITY);
+    const storage = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    await storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME });
+    // First DISMISS_TUTORIAL fails at capacity and defers ACTIVE eviction.
+    await storage.commandBus.dispatch({ type: CommandType.DISMISS_TUTORIAL });
+    // Subsequent ACTIVE mutation drains deferred eviction and syncs TUTORIAL.
+    await storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+    });
+    storage.close();
+
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const reloaded = createGameStorage({
+      indexedDb: null,
+      localStorage: localHandle.storage,
+    });
+    expect(
+      await reloaded.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
+    ).toBeNull();
+    expect(
+      await reloaded.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(true);
+    expect(
+      await reloaded.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
+    ).toBe(false);
+    reloaded.close();
+  });
 });

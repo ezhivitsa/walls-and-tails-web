@@ -50,6 +50,10 @@ export enum LocalStorageFaultMode {
 /** Handle exposing an in-memory KeyValueStorage with dynamic fault toggles. */
 export interface TestLocalStorageHandle {
   readonly storage: KeyValueStorage;
+  /**
+   * Switches fault mode. Enabling `QUOTA_AT_CAPACITY` snapshots the current
+   * total key + value UTF-16 character length, so seed fixtures before calling.
+   */
   setFaultMode(mode: LocalStorageFaultMode): void;
   getRaw(key: string): string | null;
   setRaw(key: string, value: string): void;
@@ -365,19 +369,19 @@ export function createTestLocalStorage(): KeyValueStorage {
   return createFaultyLocalStorage().storage;
 }
 
-/** Computes total serialized character length stored in a localStorage map. */
-function totalStoredLength(map: ReadonlyMap<string, string>): number {
+/** Computes total key + value UTF-16 character length stored in a map. */
+function totalStoredChars(map: ReadonlyMap<string, string>): number {
   let total = 0;
-  for (const stored of map.values()) {
-    total += stored.length;
+  for (const [key, stored] of map.entries()) {
+    total += key.length + stored.length;
   }
   return total;
 }
 
 interface LocalStorageQuotaCheck {
   readonly mode: LocalStorageFaultMode;
-  readonly capacityBytes: number;
-  readonly nextTotalBytes: number;
+  readonly capacityChars: number;
+  readonly nextTotalChars: number;
 }
 
 /** Enforces simulated localStorage quota faults before writing a value. */
@@ -390,7 +394,7 @@ function assertLocalStorageWritable(check: LocalStorageQuotaCheck): void {
   }
   if (
     check.mode === LocalStorageFaultMode.QUOTA_AT_CAPACITY &&
-    check.nextTotalBytes > check.capacityBytes
+    check.nextTotalChars > check.capacityChars
   ) {
     throw new DOMException(
       'localStorage quota at capacity',
@@ -415,7 +419,7 @@ export function createFaultyLocalStorage(
 ): TestLocalStorageHandle {
   const map = new Map<string, string>();
   let mode = initialMode;
-  let capacityBytes = 0;
+  let capacityChars = 0;
 
   const storage: KeyValueStorage = {
     getItem(key) {
@@ -423,10 +427,12 @@ export function createFaultyLocalStorage(
       return map.get(key) ?? null;
     },
     setItem(key, value) {
-      const existingLength = map.get(key)?.length ?? 0;
-      const nextTotalBytes =
-        totalStoredLength(map) - existingLength + value.length;
-      assertLocalStorageWritable({ mode, capacityBytes, nextTotalBytes });
+      const existing = map.get(key);
+      const existingChars =
+        existing === undefined ? 0 : key.length + existing.length;
+      const nextTotalChars =
+        totalStoredChars(map) - existingChars + key.length + value.length;
+      assertLocalStorageWritable({ mode, capacityChars, nextTotalChars });
       map.set(key, value);
     },
     removeItem(key) {
@@ -439,7 +445,7 @@ export function createFaultyLocalStorage(
     setFaultMode: (nextMode) => {
       mode = nextMode;
       if (nextMode === LocalStorageFaultMode.QUOTA_AT_CAPACITY) {
-        capacityBytes = totalStoredLength(map);
+        capacityChars = totalStoredChars(map);
       }
     },
     getRaw: (key) => map.get(key) ?? null,

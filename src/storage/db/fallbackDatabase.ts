@@ -58,18 +58,13 @@ type RecordedMutation =
       readonly store: ObjectStoreName;
     };
 
-interface FailedAttemptContext {
-  readonly workCompleted: boolean;
-  readonly state: RecordingState;
-}
-
 type AttemptOutcome<T> =
   | { readonly ok: true; readonly value: T; readonly state: RecordingState }
   | {
       readonly ok: false;
       readonly isStorageError: boolean;
       readonly error: unknown;
-      readonly failed: FailedAttemptContext;
+      readonly state: RecordingState;
     };
 
 interface RecordingState {
@@ -82,6 +77,18 @@ interface RecordingState {
 interface DeferredTierCleanup {
   readonly tier: ManagedDatabase;
   readonly targets: DemoteCleanupTarget[];
+}
+
+interface EvictedTierSync {
+  readonly tier: ManagedDatabase;
+  readonly stores: ReadonlySet<ObjectStoreName>;
+}
+
+interface DemoteTierRequest {
+  readonly failedTier: ManagedDatabase;
+  readonly options: DatabaseTransactionOptions;
+  readonly state: RecordingState;
+  readonly evicted: EvictedTierSync[];
 }
 
 /** Creates an empty mutation and write-intent recorder for one transaction. */
@@ -227,6 +234,7 @@ export class FallbackDatabase implements Database {
   private readonly tiers: readonly ManagedDatabase[];
   private readonly memoryDb: MemoryDatabase;
   private readonly clearOnDemote: readonly DemoteCleanupTarget[];
+  private readonly ephemeralTargetIds: ReadonlySet<string>;
   private readonly deferredCleanups: DeferredTierCleanup[] = [];
   private activeIndex = 0;
   private mirrorWarmed = false;
@@ -243,6 +251,9 @@ export class FallbackDatabase implements Database {
     this.memoryDb = new MemoryDatabase();
     this.tiers = [...primaryTiers, this.memoryDb];
     this.clearOnDemote = [...clearOnDemote];
+    this.ephemeralTargetIds = new Set(
+      this.clearOnDemote.map((target) => targetId(target.store, target.key)),
+    );
   }
 
   /** Executes `work(tx)` FIFO against the highest available database tier. */
@@ -277,22 +288,33 @@ export class FallbackDatabase implements Database {
     options: DatabaseTransactionOptions,
     work: (tx: DatabaseTransaction) => Promise<T> | T,
   ): Promise<T> {
+    const evicted: EvictedTierSync[] = [];
     while (this.activeIndex < this.tiers.length) {
       const tier = this.tiers[this.activeIndex]!;
       if (tier === this.memoryDb) {
-        return this.runOnMemoryTier(options, work);
+        const value = await this.runOnMemoryTier(options, work);
+        await this.syncEvictedTiers(evicted);
+        return value;
       }
       const outcome = await this.attemptTier(tier, options, work);
       if (outcome.ok) {
         await this.drainDeferredCleanups(options, outcome.state);
+        await this.syncEvictedTiers(evicted);
         return outcome.value;
       }
       if (!outcome.isStorageError) {
         throw outcome.error;
       }
-      await this.demoteCurrentTier(tier, options, outcome.failed);
+      await this.demoteCurrentTier({
+        failedTier: tier,
+        options,
+        state: outcome.state,
+        evicted,
+      });
     }
-    return this.runOnMemoryTier(options, work);
+    const value = await this.runOnMemoryTier(options, work);
+    await this.syncEvictedTiers(evicted);
+    return value;
   }
 
   /** Executes against MemoryDatabase, draining deferred cleanups on write. */
@@ -336,8 +358,7 @@ export class FallbackDatabase implements Database {
     try {
       await this.warmMirrorIfNeeded(tier);
     } catch (error) {
-      const failed = { workCompleted: false, state };
-      return { ok: false, isStorageError: true, error, failed };
+      return { ok: false, isStorageError: true, error, state };
     }
 
     let workInvoked = false;
@@ -356,8 +377,7 @@ export class FallbackDatabase implements Database {
     } catch (error) {
       const isStorageError =
         !workInvoked || workCompleted || state.storageFailed;
-      const failed = { workCompleted, state };
-      return { ok: false, isStorageError, error, failed };
+      return { ok: false, isStorageError, error, state };
     }
   }
 
@@ -388,45 +408,40 @@ export class FallbackDatabase implements Database {
     return { immediate, deferred };
   }
 
-  /** Best-effort deletes the specified ephemeral keys from `tier`. */
+  /** Best-effort deletes ephemeral keys and returns stores where delete ran. */
   private async deleteCleanupTargets(
     tier: ManagedDatabase,
     targets: readonly DemoteCleanupTarget[],
-  ): Promise<void> {
+  ): Promise<Set<ObjectStoreName>> {
+    const evictedStores = new Set<ObjectStoreName>();
     for (const target of targets) {
       try {
         await tier.transaction(
           { stores: [target.store], mode: DbTransactionMode.READ_WRITE },
           (tx) => tx.store(target.store).delete(target.key),
         );
+        evictedStores.add(target.store);
       } catch {
         // Best-effort cleanup so stale active runs do not resurrect on reload.
       }
     }
+    return evictedStores;
   }
 
-  /**
-   * Best-effort persists validated non-ephemeral `put` mutations (such as the
-   * first tutorial dismissal) onto `tier` after evicting stale ephemeral keys.
-   */
-  private async persistNonEphemeralPuts(
+  /** Best-effort writes non-ephemeral keyed records from mirror onto `tier`. */
+  private async persistStoreNonEphemeralKeys(
     tier: ManagedDatabase,
-    ops: readonly RecordedMutation[],
+    storeName: ObjectStoreName,
+    keyed: Readonly<Record<string, unknown>>,
   ): Promise<void> {
-    const ephemeralIds = new Set(
-      this.clearOnDemote.map((t) => targetId(t.store, t.key)),
-    );
-    for (const op of ops) {
-      if (
-        op.kind !== MutationKind.PUT ||
-        ephemeralIds.has(targetId(op.store, op.key))
-      ) {
+    for (const [key, value] of Object.entries(keyed)) {
+      if (this.ephemeralTargetIds.has(targetId(storeName, key))) {
         continue;
       }
       try {
         await tier.transaction(
-          { stores: [op.store], mode: DbTransactionMode.READ_WRITE },
-          (tx) => tx.store(op.store).put(op.value, op.key),
+          { stores: [storeName], mode: DbTransactionMode.READ_WRITE },
+          (tx) => tx.store(storeName).put(value, key),
         );
       } catch {
         // Best-effort preservation when tier still rejects writes.
@@ -434,22 +449,64 @@ export class FallbackDatabase implements Database {
     }
   }
 
+  /** Syncs surviving non-ephemeral records from memory mirror onto `tier`. */
+  private async persistNonEphemeralFromMirror(
+    tier: ManagedDatabase,
+    stores: ReadonlySet<ObjectStoreName>,
+  ): Promise<void> {
+    const snapshot = await this.memoryDb.snapshotAll();
+    for (const storeName of stores) {
+      await this.persistStoreNonEphemeralKeys(
+        tier,
+        storeName,
+        snapshot[storeName].keyed,
+      );
+    }
+  }
+
+  /** Syncs non-ephemeral mirror keys onto tiers that just freed ephemeral keys. */
+  private async syncEvictedTiers(
+    evicted: readonly EvictedTierSync[],
+  ): Promise<void> {
+    for (const entry of evicted) {
+      try {
+        await this.persistNonEphemeralFromMirror(entry.tier, entry.stores);
+      } finally {
+        entry.tier.close();
+      }
+    }
+  }
+
   /** Cleans up mutated keys immediately and defers untouched keys until write. */
   private async cleanupFailedTier(
     tier: ManagedDatabase,
-    options: DatabaseTransactionOptions,
-    failed: FailedAttemptContext,
+    request: DemoteTierRequest,
   ): Promise<void> {
     const { immediate, deferred } = this.partitionCleanupTargets(
-      options,
-      failed.state,
+      request.options,
+      request.state,
     );
-    await this.deleteCleanupTargets(tier, immediate);
-    if (failed.workCompleted && immediate.length > 0) {
-      await this.persistNonEphemeralPuts(tier, failed.state.ops);
-    }
+    const evictedStores = await this.deleteCleanupTargets(tier, immediate);
     if (deferred.length > 0) {
       this.deferredCleanups.push({ tier, targets: deferred });
+    }
+    if (evictedStores.size > 0) {
+      request.evicted.push({ tier, stores: evictedStores });
+    }
+  }
+
+  /** Deletes deferred targets on `tier`, syncs non-ephemeral keys, and closes. */
+  private async evictAndSyncDeferred(
+    tier: ManagedDatabase,
+    due: readonly DemoteCleanupTarget[],
+  ): Promise<void> {
+    try {
+      const evictedStores = await this.deleteCleanupTargets(tier, due);
+      if (evictedStores.size > 0) {
+        await this.persistNonEphemeralFromMirror(tier, evictedStores);
+      }
+    } finally {
+      tier.close();
     }
   }
 
@@ -469,11 +526,7 @@ export class FallbackDatabase implements Database {
       const due = entry.targets.filter((t) => isTargetAttempted(t, state));
       const kept = entry.targets.filter((t) => !isTargetAttempted(t, state));
       if (due.length > 0) {
-        try {
-          await this.deleteCleanupTargets(entry.tier, due);
-        } finally {
-          entry.tier.close();
-        }
+        await this.evictAndSyncDeferred(entry.tier, due);
       }
       if (kept.length > 0) {
         remaining.push({ tier: entry.tier, targets: kept });
@@ -484,14 +537,11 @@ export class FallbackDatabase implements Database {
   }
 
   /** Closes the failed tier, advances activeIndex, and migrates active state. */
-  private async demoteCurrentTier(
-    failedTier: ManagedDatabase,
-    options: DatabaseTransactionOptions,
-    failed: FailedAttemptContext,
-  ): Promise<void> {
+  private async demoteCurrentTier(request: DemoteTierRequest): Promise<void> {
+    const { failedTier } = request;
     const hadActiveSession = this.mirrorWarmed;
     if (hadActiveSession) {
-      await this.cleanupFailedTier(failedTier, options, failed);
+      await this.cleanupFailedTier(failedTier, request);
     }
     failedTier.close();
     this.activeIndex += 1;
@@ -511,7 +561,7 @@ export class FallbackDatabase implements Database {
         await nextTier.restoreAll(snapshot);
         return;
       } catch {
-        await this.cleanupFailedTier(nextTier, options, failed);
+        await this.cleanupFailedTier(nextTier, request);
         nextTier.close();
         this.activeIndex += 1;
       }
