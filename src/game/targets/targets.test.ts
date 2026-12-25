@@ -224,6 +224,12 @@ describe('piecewise-linear V4 probability weights and pressure valve', () => {
     expect(rollTargetType(weightOpts(/* activeWallCount= */ 1))).toBe(
       TargetType.ADD_WALL,
     );
+    // Low-wall (< 2) AddWall rule takes precedence over !canAddWall.
+    const lowBlocked = weightOpts(/* activeWallCount= */ 1, {
+      canAddWall: false,
+    });
+    expect(getTargetWeights(lowBlocked)).toEqual(expected);
+    expect(rollTargetType(lowBlocked)).toBe(TargetType.ADD_WALL);
     expect(randomSpy).not.toHaveBeenCalled();
   });
 
@@ -334,29 +340,31 @@ describe('piecewise-linear V4 probability weights and pressure valve', () => {
     expect(legacyOne).toEqual(atFloor);
   });
 
-  it('keeps sum 100, non-negative, anti-exploit across all (W, S)', () => {
+  describe('keeps sum 100, non-negative, anti-exploit across (W, S)', () => {
     const stepSamples = [1, 2, 3, 4, 10, 24, 50];
-    for (let walls = 0; walls <= 72; walls += 1) {
-      for (const startSteps of stepSamples) {
-        const weights = getTargetWeights(weightOpts(walls, { startSteps }));
-        const total = TARGET_TYPES.reduce(
-          (sum, type) => sum + weights[type],
-          0,
-        );
-        expect(total).toBeCloseTo(PROBABILITY_TOTAL, /* numDigits= */ 10);
+    for (const startSteps of stepSamples) {
+      for (let walls = 0; walls <= 72; walls += 1) {
+        it(`holds at W = ${walls}, S = ${startSteps}`, () => {
+          const weights = getTargetWeights(weightOpts(walls, { startSteps }));
+          const total = TARGET_TYPES.reduce(
+            (sum, type) => sum + weights[type],
+            0,
+          );
+          expect(total).toBeCloseTo(PROBABILITY_TOTAL, /* numDigits= */ 10);
 
-        for (const type of TARGET_TYPES) {
-          expect(weights[type]).toBeGreaterThanOrEqual(0);
-        }
+          for (const type of TARGET_TYPES) {
+            expect(weights[type]).toBeGreaterThanOrEqual(0);
+          }
 
-        // Anti-exploit invariant: resetting AW/AT2W never shrinks S.
-        if (walls < 30) {
-          const margin =
-            weights[TargetType.ADD_WALL] +
-            weights[TargetType.ADD_TAIL_REMOVE_TWO_WALL] -
-            weights[TargetType.REMOVE_TAIL_ADD_WALL];
-          expect(margin).toBeGreaterThan(0);
-        }
+          // Anti-exploit invariant: resetting AW/AT2W never shrinks S.
+          if (walls < 30) {
+            const margin =
+              weights[TargetType.ADD_WALL] +
+              weights[TargetType.ADD_TAIL_REMOVE_TWO_WALL] -
+              weights[TargetType.REMOVE_TAIL_ADD_WALL];
+            expect(margin).toBeGreaterThan(0);
+          }
+        });
       }
     }
   });
@@ -427,6 +435,21 @@ describe('deterministic weighted target sampling', () => {
         1 - Number.EPSILON / 2,
       ),
     ).toBe(TargetType.ADD_TAIL_REMOVE_TWO_WALL);
+
+    // At W = 25, S = 3, binary64 weight sum rounds strictly below 100, forcing
+    // a near-1 roll past the loop onto the `return lastPositiveType` fallback.
+    const subHundredOpts = weightOpts(/* activeWallCount= */ 25, {
+      startSteps: 3,
+    });
+    const subHundredWeights = getTargetWeights(subHundredOpts);
+    const subHundredSum = TARGET_TYPES.reduce(
+      (sum, type) => sum + subHundredWeights[type],
+      0,
+    );
+    expect(subHundredSum).toBeLessThan(PROBABILITY_TOTAL);
+    expect(rollWith(subHundredOpts, 1 - Number.EPSILON / 2)).toBe(
+      TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+    );
   });
 
   it('produces reproducible draws across runs with the same seed', () => {
@@ -465,7 +488,7 @@ describe('target placement and conditioned Round-1 spawn', () => {
     expect(initialCandidates).toHaveLength(18);
     for (const cell of initialCandidates) {
       const distance = torusManhattanDistance(head, cell);
-      expect(distance === 2 || distance === 3).toBe(true);
+      expect([2, 3]).toContain(distance);
     }
 
     const seen = new Set<string>();
@@ -476,6 +499,7 @@ describe('target placement and conditioned Round-1 spawn', () => {
       expect(target.type).toBe(TargetType.ADD_WALL);
       seen.add(cellKey(target.cell));
     }
+    expect(seen.size).toBe(18);
     expect(seen).toEqual(new Set(initialCandidates.map(cellKey)));
   });
 

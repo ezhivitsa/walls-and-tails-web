@@ -141,7 +141,8 @@ export function buildTwoByTwoBridgeFixture(topLeft: CellCoord): BridgeFixture {
 /**
  * Returns 5 biconnected walls around a 2x2 corner plus a 6th wall (`cutWall`)
  * whose placement leaves the board bridge-free (2-edge-connected) while turning
- * `br` into a single-cell articulation point (not 2-vertex-connected).
+ * the bottom-right cell of the 2x2 block into a single-cell articulation point
+ * (not 2-vertex-connected).
  */
 export function buildBridgeFreeCutVertexFixture(
   topLeft: CellCoord,
@@ -200,9 +201,26 @@ export function buildSubCapSaturatedBiconnectedWalls(): readonly WallEdge[] {
   return [...walls, ...added];
 }
 
+/** Precomputes open neighbor cell indices once per board for BFS oracle. */
+function buildOpenNeighborTable(
+  walls: readonly WallEdge[],
+): readonly (readonly number[])[] {
+  const table: number[][] = [];
+  for (const cell of ALL_CELLS) {
+    const neighbors: number[] = [];
+    for (const direction of DIRECTIONS) {
+      if (!isMoveBlockedByWall(walls, cell, direction)) {
+        neighbors.push(cellIndex(stepCell(cell, direction)));
+      }
+    }
+    table.push(neighbors);
+  }
+  return table;
+}
+
 /** Runs BFS skipping `excludedIdx` to count remaining reachable board cells. */
 function countReachableWithoutCell(
-  walls: readonly WallEdge[],
+  openNeighbors: readonly (readonly number[])[],
   excludedIdx: number,
 ): number {
   const startIdx = excludedIdx === 0 ? 1 : 0;
@@ -212,16 +230,11 @@ function countReachableWithoutCell(
   let reached = 1;
 
   for (let head = 0; head < queue.length; head += 1) {
-    const currentIdx = queue[head];
-    const current = ALL_CELLS[currentIdx ?? -1];
-    if (!current) {
+    const neighbors = openNeighbors[queue[head] ?? -1];
+    if (!neighbors) {
       continue;
     }
-    for (const direction of DIRECTIONS) {
-      if (isMoveBlockedByWall(walls, current, direction)) {
-        continue;
-      }
-      const nextIdx = cellIndex(stepCell(current, direction));
+    for (const nextIdx of neighbors) {
       if (nextIdx !== excludedIdx && visited[nextIdx] === 0) {
         visited[nextIdx] = 1;
         queue.push(nextIdx);
@@ -233,12 +246,16 @@ function countReachableWithoutCell(
 }
 
 /**
- * Brute-force biconnectivity oracle verifying every 35-cell vertex deletion
- * stays connected.
+ * Reports whether every 35-cell vertex deletion stays connected via
+ * brute-force BFS.
  */
 export function isBiconnectedBruteForce(walls: readonly WallEdge[]): boolean {
+  const openNeighbors = buildOpenNeighborTable(walls);
   for (let excluded = 0; excluded < BOARD_CELL_COUNT; excluded += 1) {
-    if (countReachableWithoutCell(walls, excluded) !== BOARD_CELL_COUNT - 1) {
+    if (
+      countReachableWithoutCell(openNeighbors, excluded) !==
+      BOARD_CELL_COUNT - 1
+    ) {
       return false;
     }
   }

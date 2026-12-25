@@ -19,6 +19,7 @@ import {
 import {
   applyTargetEffect,
   createInitialTarget,
+  getTargetEffect,
   MIN_VALID_START_STEPS,
   spawnTarget,
 } from '../targets';
@@ -32,7 +33,7 @@ import {
 } from '../types';
 import {
   countUniqueWalls,
-  hasCandidateWall,
+  getWallSpawnSummary,
   isMoveBlockedByWall,
 } from '../walls';
 
@@ -126,11 +127,12 @@ function withEvaluatedStatus(state: GameState): GameState {
 /** Executes an atomic 0-step reset transition without scoring. */
 function applyZeroStepReset(state: GameState, nextCell: CellCoord): GameState {
   const nextStartSteps = state.startSteps + 1;
+  const wallSummary = getWallSpawnSummary(state.activeWalls);
   const nextTarget = spawnTarget({
     headCell: nextCell,
-    activeWallCount: countUniqueWalls(state.activeWalls),
+    activeWallCount: wallSummary.activeWallCount,
     startSteps: nextStartSteps,
-    canAddWall: hasCandidateWall(state.activeWalls),
+    canAddWall: wallSummary.canAddWall,
   });
   const nextState: GameState = {
     status: GameStatus.PLAYING,
@@ -151,11 +153,21 @@ function applyTargetCapture(state: GameState, nextCell: CellCoord): GameState {
     { walls: state.activeWalls, startSteps: state.startSteps },
     state.target.type,
   );
+  // If a wall-adding capture returned the input unchanged, 0 candidates exist.
+  const wallAddNoOp =
+    getTargetEffect(state.target.type).wallDelta > 0 &&
+    effect.walls === state.activeWalls;
+  const wallSummary = wallAddNoOp
+    ? {
+        activeWallCount: countUniqueWalls(effect.walls),
+        canAddWall: false,
+      }
+    : getWallSpawnSummary(effect.walls);
   const nextTarget = spawnTarget({
     headCell: nextCell,
-    activeWallCount: countUniqueWalls(effect.walls),
+    activeWallCount: wallSummary.activeWallCount,
     startSteps: effect.startSteps,
-    canAddWall: hasCandidateWall(effect.walls),
+    canAddWall: wallSummary.canAddWall,
   });
   const nextState: GameState = {
     status: GameStatus.PLAYING,

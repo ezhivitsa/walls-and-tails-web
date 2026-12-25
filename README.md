@@ -19,23 +19,28 @@ and Redux Toolkit (for non-game UI screens).
 - **0-step reset:** Moving from a `0` head is never blocked by your tail or the
   target (only by walls). It clears the trail, increments `round` and
   `startSteps` by `1` without scoring, and re-rolls the target.
-- **Wall invariants:** Every cell touches at most 2 walls (so step `0` always
-  has at least 2 open sides), active unique walls cap at 30, and all 36 cells
-  stay biconnected (2-vertex-connected) so blocking any single cell never splits
-  the open passages into disconnected islands. At 30 walls or topological
-  saturation, the next spawn forces `RemoveWall` (`-1` wall) so every pickup
-  visibly updates the board.
+- **Wall invariants & target economy:** Every cell touches at most 2 walls (so
+  step `0` always has at least 2 open sides), new wall additions cap at 30
+  unique active walls, and all 36 cells stay biconnected (2-vertex-connected) so
+  blocking any single cell never splits open passages into disconnected islands.
+  Target spawns follow a `[2, 18, 24, 30]` probability curve: fewer than 2 walls
+  forces `AddWall`, `30` or more walls or topological saturation forces
+  `RemoveWall` (`-1` wall) so subsequent pickups visibly update the board, and
+  `startSteps <= 3` shifts `RemoveTailAddWall` weight onto `AddWall` on weighted
+  rolls. Resumed legacy saves remain loadable (a queued wall-adding target on a
+  restored saturated or cut-vertex board still no-ops its wall add before the
+  next spawn forces `RemoveWall`).
 - **Game Over:** Occurs when `head.number >= 1` and all 4 orthogonal directions
   are blocked by walls, your current tail, or an unseizable target (`>= 3`).
 
 ### Target Pickups
 
-| Target (`TargetType`)  | Visual Glyph        | Wall Change | `startSteps` Change |
-| ---------------------- | ------------------- | ----------- | ------------------- |
-| `AddWall`              | Red `+`             | `+1`        | `0`                 |
-| `RemoveWall`           | Red `-`             | `-1`        | `0`                 |
-| `AddTailRemoveTwoWall` | Black `+`, Red `--` | `-2`        | `+1`                |
-| `RemoveTailAddWall`    | Black `-`, Red `+`  | `+1`        | `-1` (min `3`)      |
+| Target (`TargetType`)  | Visual Glyph        | Wall Change | `startSteps` Change                 |
+| ---------------------- | ------------------- | ----------- | ----------------------------------- |
+| `AddWall`              | Red `+`             | `+1`        | `0`                                 |
+| `RemoveWall`           | Red `-`             | `-1`        | `0`                                 |
+| `AddTailRemoveTwoWall` | Black `+`, Red `--` | `-2`        | `+1`                                |
+| `RemoveTailAddWall`    | Black `-`, Red `+`  | `+1`        | `-1` (min `3`; legacy `1`/`2` kept) |
 
 ### Canonical Wall Edges
 
@@ -72,7 +77,7 @@ visible from either side.
 | -------------------------------- | ----------------------------------------------------------------------- |
 | `src/game/index.ts`              | Narrow public API imported by renderer, input, storage, UI, app, & E2E. |
 | `src/game/types.ts`              | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).        |
-| `src/game/grid/`                 | 6x6 torus coordinate normalization and cardinal cell stepping.          |
+| `src/game/grid/`                 | 6x6 torus coordinates, stepping, and Manhattan distance.                |
 | `src/game/walls/`                | 72-edge wall graph, degree-2 & 30-wall caps, Tarjan 2VC, add/remove.    |
 | `src/game/targets/`              | Target effects, `[2, 18, 24, 30]` curve, pressure valve, and spawning.  |
 | `src/game/engine/`               | Turn resolution (`move`, `canMove`, `isGameOver`, initial state).       |

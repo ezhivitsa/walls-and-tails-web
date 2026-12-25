@@ -23,12 +23,12 @@ import { addRandomWall, MAX_ACTIVE_WALLS, removeRandomWalls } from '../walls';
 
 /** Minimum structural startSteps accepted for restored legacy states. */
 export const MIN_VALID_START_STEPS = 1;
-/** Gameplay floor for RemoveTailAddWall reductions (aligned with RTW gate). */
+/** Gameplay floor for RemoveTailAddWall reductions (matches spawn gate). */
 export const MIN_START_STEPS = 3;
 /** Wall-count breakpoints for the three-segment linear probability curve. */
 const PROBABILITY_MIN_WALLS = 2;
 const PROBABILITY_KNEE_WALLS = 18;
-const PROBABILITY_EQ_WALLS = 24;
+const PROBABILITY_EQUILIBRIUM_WALLS = 24;
 const PROBABILITY_MAX_WALLS = MAX_ACTIVE_WALLS;
 /** Torus Manhattan distance band [2..3] for Round-1 targets (18 cells). */
 const INITIAL_TARGET_MIN_DISTANCE = 2;
@@ -41,10 +41,13 @@ export type TargetWeights = Readonly<Record<TargetType, number>>;
 export type TargetWallDelta = 1 | -1 | -2;
 export type TargetStartStepsDelta = -1 | 0 | 1;
 
+type ForcedTargetType = TargetType.ADD_WALL | TargetType.REMOVE_WALL;
+type ForcedWeightsMap = Readonly<Record<ForcedTargetType, TargetWeights>>;
+
 type AnchorWeights = readonly [
   atMin: number,
   atKnee: number,
-  atEq: number,
+  atEquilibrium: number,
   atMax: number,
 ];
 
@@ -85,8 +88,10 @@ const TARGET_EFFECTS: Readonly<Record<TargetType, TargetEffect>> = {
 /**
  * Piecewise-linear probability weights `[W=2, W=18, W=24, W=30]` summing to
  * 100 at every wall count: builds walls briskly up to 18, crosses E[dW] = 0
- * near 24, turns strongly negative toward 30, and maintains positive
- * `P(AW) + P(AT2W) - P(RTW)` everywhere so voluntary resets cannot exploit it.
+ * near 24, turns strongly negative toward 30, and keeps
+ * `P(AW) + P(AT2W) - P(RTW)` strictly positive across the interpolated
+ * `[2, 30)` curve (`0` under the forced `RemoveWall` valve where `P(RTW) = 0`)
+ * so voluntary resets cannot farm negative step drift.
  */
 const PROBABILITY_ANCHORS: Readonly<Record<TargetType, AnchorWeights>> = {
   [TargetType.ADD_WALL]: [92, 66, 34, 12],
@@ -109,6 +114,11 @@ const FORCED_REMOVE_WALL_WEIGHTS: TargetWeights = {
   [TargetType.REMOVE_WALL]: PROBABILITY_TOTAL,
   [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: 0,
   [TargetType.REMOVE_TAIL_ADD_WALL]: 0,
+};
+
+const FORCED_TARGET_WEIGHTS: ForcedWeightsMap = {
+  [TargetType.ADD_WALL]: FORCED_ADD_WALL_WEIGHTS,
+  [TargetType.REMOVE_WALL]: FORCED_REMOVE_WALL_WEIGHTS,
 };
 
 /** Validates that a wall count is a finite non-negative number. */
@@ -155,23 +165,23 @@ function applyStartStepsDelta(
 
 /** Linearly interpolates a single anchor tuple across `[2, 18, 24, 30]`. */
 function interpolateWeight(anchors: AnchorWeights, wallCount: number): number {
-  const [atMin, atKnee, atEq, atMax] = anchors;
+  const [atMin, atKnee, atEquilibrium, atMax] = anchors;
   if (wallCount <= PROBABILITY_KNEE_WALLS) {
     const ratio =
       (wallCount - PROBABILITY_MIN_WALLS) /
       (PROBABILITY_KNEE_WALLS - PROBABILITY_MIN_WALLS);
     return atMin + (atKnee - atMin) * ratio;
   }
-  if (wallCount <= PROBABILITY_EQ_WALLS) {
+  if (wallCount <= PROBABILITY_EQUILIBRIUM_WALLS) {
     const ratio =
       (wallCount - PROBABILITY_KNEE_WALLS) /
-      (PROBABILITY_EQ_WALLS - PROBABILITY_KNEE_WALLS);
-    return atKnee + (atEq - atKnee) * ratio;
+      (PROBABILITY_EQUILIBRIUM_WALLS - PROBABILITY_KNEE_WALLS);
+    return atKnee + (atEquilibrium - atKnee) * ratio;
   }
   const ratio =
-    (wallCount - PROBABILITY_EQ_WALLS) /
-    (PROBABILITY_MAX_WALLS - PROBABILITY_EQ_WALLS);
-  return atEq + (atMax - atEq) * ratio;
+    (wallCount - PROBABILITY_EQUILIBRIUM_WALLS) /
+    (PROBABILITY_MAX_WALLS - PROBABILITY_EQUILIBRIUM_WALLS);
+  return atEquilibrium + (atMax - atEquilibrium) * ratio;
 }
 
 /** Interpolates all four base weights for a wall count in `[2, 30)`. */
@@ -212,10 +222,18 @@ function suppressTailReductionAtFloor(
   };
 }
 
+/** Computes interpolated, floor-adjusted weights for unforced board states. */
+function computeInterpolatedWeights(
+  options: TargetWeightOptions,
+): TargetWeights {
+  const base = interpolateBaseWeights(options.activeWallCount);
+  return suppressTailReductionAtFloor(base, options.startSteps);
+}
+
 /** Returns the deterministic forced target type if a boundary rule applies. */
 function resolveForcedTargetType(
   options: TargetWeightOptions,
-): TargetType | null {
+): ForcedTargetType | null {
   if (options.activeWallCount < PROBABILITY_MIN_WALLS) {
     return TargetType.ADD_WALL;
   }
@@ -223,6 +241,14 @@ function resolveForcedTargetType(
     return TargetType.REMOVE_WALL;
   }
   return null;
+}
+
+/** Reports whether a shortest path allows direct capture in Round 1. */
+function isOpeningDistance(distance: number): boolean {
+  return (
+    distance >= INITIAL_TARGET_MIN_DISTANCE &&
+    distance <= INITIAL_TARGET_MAX_DISTANCE
+  );
 }
 
 /** Returns the wall and startSteps deltas associated with a target type. */
@@ -267,15 +293,10 @@ export function applyTargetEffect(
 export function getTargetWeights(options: TargetWeightOptions): TargetWeights {
   assertValidWeightOptions(options);
   const forced = resolveForcedTargetType(options);
-  if (forced === TargetType.ADD_WALL) {
-    return { ...FORCED_ADD_WALL_WEIGHTS };
+  if (forced !== null) {
+    return { ...FORCED_TARGET_WEIGHTS[forced] };
   }
-  if (forced === TargetType.REMOVE_WALL) {
-    return { ...FORCED_REMOVE_WALL_WEIGHTS };
-  }
-
-  const base = interpolateBaseWeights(options.activeWallCount);
-  return suppressTailReductionAtFloor(base, options.startSteps);
+  return computeInterpolatedWeights(options);
 }
 
 /**
@@ -291,7 +312,7 @@ export function rollTargetType(options: TargetWeightOptions): TargetType {
   }
 
   // Weighted roulette selection over cumulative intervals in [0, 100).
-  const weights = getTargetWeights(options);
+  const weights = computeInterpolatedWeights(options);
   const roll = Math.random() * PROBABILITY_TOTAL;
   let cumulative = 0;
   let lastPositiveType: TargetType = TargetType.ADD_WALL;
@@ -330,14 +351,9 @@ export function getTargetCandidateCells(
 export function getInitialTargetCandidateCells(
   headCell: CellCoord,
 ): readonly CellCoord[] {
-  const head = normalizeCoord(headCell);
-  return ALL_CELLS.filter((cell) => {
-    const distance = torusManhattanDistance(head, cell);
-    return (
-      distance >= INITIAL_TARGET_MIN_DISTANCE &&
-      distance <= INITIAL_TARGET_MAX_DISTANCE
-    );
-  });
+  return ALL_CELLS.filter((cell) =>
+    isOpeningDistance(torusManhattanDistance(headCell, cell)),
+  );
 }
 
 /** Picks a uniform random cell from a non-empty candidate list. */

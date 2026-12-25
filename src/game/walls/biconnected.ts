@@ -11,8 +11,10 @@ import { BOARD_CELL_COUNT } from '../grid';
 
 /** Number of orthogonal neighbors per cell on the 6x6 torus. */
 const NEIGHBORS_PER_CELL = 4;
-/** Discovery timestamp sentinel marking an unvisited vertex. */
+/** Discovery timestamp / parent sentinel marking an unvisited or root node. */
 const UNVISITED = -1;
+/** Placeholder mask assigned before the first `isBiconnectedInMask` call. */
+const EMPTY_MASK = new Uint8Array(0);
 
 /** Precomputed 36x4 flat torus adjacency arrays indexed by `cell * 4 + d`. */
 export interface TorusAdjacency {
@@ -20,88 +22,108 @@ export interface TorusAdjacency {
   readonly neighborEdges: Uint8Array;
 }
 
-/** Mutable state threaded through Tarjan's articulation-point DFS. */
-interface TarjanState {
+/**
+ * Reusable per-scan Tarjan DFS scratch state (allocated per public wall query
+ * so candidate loops avoid per-DFS heap churn without shared module state).
+ */
+export interface TarjanScratch {
   readonly adjacency: TorusAdjacency;
-  readonly blocked: Uint8Array;
-  readonly extraBlockedIdx: number;
   readonly disc: Int8Array;
   readonly low: Int8Array;
+  readonly parent: Int8Array;
+  blocked: Uint8Array;
+  extraBlockedIdx: number;
   timer: number;
   hasCutVertex: boolean;
 }
 
-/** Active recursion frame carrying the current vertex and DFS tree parent. */
-interface VisitFrame {
-  readonly node: number;
-  readonly parent: number;
+/** Allocates reusable Tarjan DFS scratch buffers for one scan over a board. */
+export function createTarjanScratch(adjacency: TorusAdjacency): TarjanScratch {
+  return {
+    adjacency,
+    disc: new Int8Array(BOARD_CELL_COUNT),
+    low: new Int8Array(BOARD_CELL_COUNT),
+    parent: new Int8Array(BOARD_CELL_COUNT),
+    blocked: EMPTY_MASK,
+    extraBlockedIdx: UNVISITED,
+    timer: 0,
+    hasCutVertex: false,
+  };
 }
 
-/** Reads a typed-array entry safely under `noUncheckedIndexedAccess`. */
+/** Reads an in-bounds typed-array entry, throwing RangeError otherwise. */
 function readSlot(values: Int8Array | Uint8Array, index: number): number {
-  return values[index] ?? UNVISITED;
+  const value = values[index];
+  if (value === undefined) {
+    throw new RangeError(`Typed-array index out of bounds: ${index}`);
+  }
+  return value;
 }
 
-/** Reports whether `edgeIdx` is open in `state`. */
-function isEdgeOpen(state: TarjanState, edgeIdx: number): boolean {
+/** Reports whether `edgeIdx` is open in `scratch`. */
+function isEdgeOpen(scratch: TarjanScratch, edgeIdx: number): boolean {
   return (
-    edgeIdx !== state.extraBlockedIdx && readSlot(state.blocked, edgeIdx) === 0
+    edgeIdx !== scratch.extraBlockedIdx &&
+    readSlot(scratch.blocked, edgeIdx) === 0
   );
 }
 
 /** Inspects one open neighbor during Tarjan DFS, returning tree-child delta. */
 function visitNeighbor(
-  state: TarjanState,
-  frame: VisitFrame,
+  scratch: TarjanScratch,
+  node: number,
   neighbor: number,
 ): number {
-  const neighborDisc = readSlot(state.disc, neighbor);
+  const neighborDisc = readSlot(scratch.disc, neighbor);
+  const nodeParent = readSlot(scratch.parent, node);
   if (neighborDisc !== UNVISITED) {
-    if (neighbor !== frame.parent) {
-      const currentLow = readSlot(state.low, frame.node);
-      state.low[frame.node] = Math.min(currentLow, neighborDisc);
+    if (neighbor !== nodeParent) {
+      const currentLow = readSlot(scratch.low, node);
+      scratch.low[node] = Math.min(currentLow, neighborDisc);
     }
     return 0;
   }
 
-  dfsArticulation(state, { node: neighbor, parent: frame.node });
-  if (state.hasCutVertex) {
+  scratch.parent[neighbor] = node;
+  dfsArticulation(scratch, neighbor);
+  if (scratch.hasCutVertex) {
     return 1;
   }
 
-  const childLow = readSlot(state.low, neighbor);
-  const nodeDisc = readSlot(state.disc, frame.node);
-  state.low[frame.node] = Math.min(readSlot(state.low, frame.node), childLow);
+  const childLow = readSlot(scratch.low, neighbor);
+  const nodeDisc = readSlot(scratch.disc, node);
+  scratch.low[node] = Math.min(readSlot(scratch.low, node), childLow);
   // Non-root `u` is a cut vertex iff a tree child cannot reach above `u`.
-  if (frame.parent !== UNVISITED && childLow >= nodeDisc) {
-    state.hasCutVertex = true;
+  if (nodeParent !== UNVISITED && childLow >= nodeDisc) {
+    scratch.hasCutVertex = true;
   }
   return 1;
 }
 
-/** Runs Tarjan's articulation-point DFS from `frame.node` (depth <= 36). */
-function dfsArticulation(state: TarjanState, frame: VisitFrame): void {
-  const stamp = state.timer;
-  state.timer = stamp + 1;
-  state.disc[frame.node] = stamp;
-  state.low[frame.node] = stamp;
+/** Runs Tarjan's articulation-point DFS from `node` (depth <= 36). */
+function dfsArticulation(scratch: TarjanScratch, node: number): void {
+  const stamp = scratch.timer;
+  scratch.timer = stamp + 1;
+  scratch.disc[node] = stamp;
+  scratch.low[node] = stamp;
 
+  const isRoot = readSlot(scratch.parent, node) === UNVISITED;
   let treeChildren = 0;
-  const base = frame.node * NEIGHBORS_PER_CELL;
+  const base = node * NEIGHBORS_PER_CELL;
   for (let offset = 0; offset < NEIGHBORS_PER_CELL; offset += 1) {
-    const edgeIdx = readSlot(state.adjacency.neighborEdges, base + offset);
-    if (!isEdgeOpen(state, edgeIdx)) {
+    const edgeIdx = readSlot(scratch.adjacency.neighborEdges, base + offset);
+    if (!isEdgeOpen(scratch, edgeIdx)) {
       continue;
     }
 
-    const neighbor = readSlot(state.adjacency.neighborCells, base + offset);
-    treeChildren += visitNeighbor(state, frame, neighbor);
-    if (state.hasCutVertex) {
+    const neighbor = readSlot(scratch.adjacency.neighborCells, base + offset);
+    treeChildren += visitNeighbor(scratch, node, neighbor);
+    if (scratch.hasCutVertex) {
       return;
     }
     // The DFS root is an articulation point iff it spawns >= 2 tree children.
-    if (frame.parent === UNVISITED && treeChildren > 1) {
-      state.hasCutVertex = true;
+    if (isRoot && treeChildren > 1) {
+      scratch.hasCutVertex = true;
       return;
     }
   }
@@ -110,25 +132,20 @@ function dfsArticulation(state: TarjanState, frame: VisitFrame): void {
 /**
  * Reports whether all 36 torus cells form one biconnected (2-vertex-connected)
  * open-passage component when `blocked` (plus optional `extraBlockedIdx`) edges
- * are closed.
+ * are closed, reusing `scratch` buffers across calls.
  */
 export function isBiconnectedInMask(
-  adjacency: TorusAdjacency,
+  scratch: TarjanScratch,
   blocked: Uint8Array,
-  extraBlockedIdx = -1,
+  extraBlockedIdx = UNVISITED,
 ): boolean {
-  const disc = new Int8Array(BOARD_CELL_COUNT).fill(UNVISITED);
-  const low = new Int8Array(BOARD_CELL_COUNT);
-  const state: TarjanState = {
-    adjacency,
-    blocked,
-    extraBlockedIdx,
-    disc,
-    low,
-    timer: 0,
-    hasCutVertex: false,
-  };
+  scratch.blocked = blocked;
+  scratch.extraBlockedIdx = extraBlockedIdx;
+  scratch.disc.fill(UNVISITED);
+  scratch.parent[0] = UNVISITED;
+  scratch.timer = 0;
+  scratch.hasCutVertex = false;
 
-  dfsArticulation(state, { node: 0, parent: UNVISITED });
-  return !state.hasCutVertex && state.timer === BOARD_CELL_COUNT;
+  dfsArticulation(scratch, /* node= */ 0);
+  return !scratch.hasCutVertex && scratch.timer === BOARD_CELL_COUNT;
 }

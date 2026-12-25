@@ -120,7 +120,7 @@ describe('torusManhattanDistance', () => {
     ).toBe(1);
   });
 
-  it('produces exact 6x6 torus distance shells [4, 8, 10, 8, 4, 1]', () => {
+  it('produces exact 6x6 torus distance shells [1, 4, 8, 10, 8, 4, 1]', () => {
     const counts = new Map<number, number>();
     const origin = { row: 2, col: 4 };
 

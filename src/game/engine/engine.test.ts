@@ -8,6 +8,7 @@ import {
 } from '../grid';
 import { FOUR_WALLS } from '../testing/testData';
 import {
+  buildBridgeFreeCutVertexFixture,
   buildSaturatedConnectedWalls,
   buildSubCapSaturatedBiconnectedWalls,
   createSequenceRng,
@@ -69,7 +70,7 @@ describe('initial game state setup', () => {
         expect(head).toEqual({ cell: expectedCell, number: 3 });
         expect(state.target.type).toBe(TargetType.ADD_WALL);
         expect(cellsEqual(state.target.cell, expectedCell)).toBe(false);
-        expect(distance === 2 || distance === 3).toBe(true);
+        expect([2, 3]).toContain(distance);
       });
     }
   });
@@ -285,6 +286,137 @@ describe('target capture lifecycle and atomic effect ordering', () => {
     expect(isBoardBiconnected(nextFloor.activeWalls)).toBe(true);
     expect(nextLegacy.startSteps).toBe(1);
     expect(nextLegacy.steps).toEqual([{ cell: { row: 1, col: 2 }, number: 1 }]);
+  });
+
+  it('rolls next target from post-capture startSteps (4->3 and 3->4)', () => {
+    // 4 -> 3 on FOUR_WALLS (W: 4 -> 5) suppresses RTW so 0.99 hits AT2W.
+    spyOn(Math, 'random').mockReturnValue(0.99);
+    const downState = createTestGameState({
+      startSteps: 4,
+      steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
+      target: {
+        cell: { row: 2, col: 3 },
+        type: TargetType.REMOVE_TAIL_ADD_WALL,
+      },
+      activeWalls: FOUR_WALLS,
+    });
+    const afterDown = move(downState, Direction.RIGHT);
+    expect(afterDown.startSteps).toBe(3);
+    expect(afterDown.activeWalls).toHaveLength(5);
+    expect(afterDown.target.type).toBe(TargetType.ADD_TAIL_REMOVE_TWO_WALL);
+
+    // 3 -> 4 from 5 walls (W: 5 -> 3) unlocks RTW so 0.999 hits RTW.
+    const fiveWalls: readonly WallEdge[] = [
+      ...FOUR_WALLS,
+      { row: 5, col: 2, side: WallSide.TOP },
+    ];
+    spyOn(Math, 'random').mockImplementation(
+      createSequenceRng([0, 0, 0.999, 0]),
+    );
+    const upState = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
+      target: {
+        cell: { row: 2, col: 3 },
+        type: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+      },
+      activeWalls: fiveWalls,
+    });
+    const afterUp = move(upState, Direction.RIGHT);
+    expect(afterUp.startSteps).toBe(4);
+    expect(afterUp.activeWalls).toHaveLength(3);
+    expect(afterUp.target.type).toBe(TargetType.REMOVE_TAIL_ADD_WALL);
+  });
+
+  it('activates and exits RemoveWall valve across 29<->30 and 26->25', () => {
+    const saturated36 = buildSaturatedConnectedWalls();
+    const base29 = saturated36.slice(0, 29);
+    const capped30 = saturated36.slice(0, 30);
+    const saturated26 = buildSubCapSaturatedBiconnectedWalls();
+    const randomSpy = spyOn(Math, 'random').mockReturnValue(0);
+
+    // 29 -> 30 activates forced RemoveWall (1 draw add + 0 type + 1 cell).
+    const hitCap = move(
+      createTestGameState({
+        startSteps: 5,
+        steps: [{ cell: { row: 1, col: 1 }, number: 2 }],
+        target: { cell: { row: 2, col: 1 }, type: TargetType.ADD_WALL },
+        activeWalls: base29,
+      }),
+      Direction.DOWN,
+    );
+    expect(hitCap.activeWalls).toHaveLength(30);
+    expect(hitCap.target.type).toBe(TargetType.REMOVE_WALL);
+    expect(randomSpy).toHaveBeenCalledTimes(2);
+
+    // 30 -> 29 exits valve and resumes weighted sampling (3 draws).
+    randomSpy.mockClear();
+    const exitCap = move(
+      createTestGameState({
+        startSteps: 5,
+        steps: [{ cell: { row: 1, col: 1 }, number: 2 }],
+        target: { cell: { row: 2, col: 1 }, type: TargetType.REMOVE_WALL },
+        activeWalls: capped30,
+      }),
+      Direction.DOWN,
+    );
+    expect(exitCap.activeWalls).toHaveLength(29);
+    expect(exitCap.target.type).toBe(TargetType.ADD_WALL);
+    expect(randomSpy).toHaveBeenCalledTimes(3);
+
+    // 26 -> 25 exits sub-cap saturation and resumes weighted sampling.
+    randomSpy.mockClear();
+    const exitSubCap = move(
+      createTestGameState({
+        startSteps: 5,
+        steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+        target: { cell: { row: 0, col: 1 }, type: TargetType.REMOVE_WALL },
+        activeWalls: saturated26,
+      }),
+      Direction.RIGHT,
+    );
+    expect(exitSubCap.activeWalls).toHaveLength(25);
+    expect(exitSubCap.target.type).toBe(TargetType.ADD_WALL);
+    expect(randomSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('heals a legacy cut-vertex save via RemoveWall pressure valve', () => {
+    const { walls, cutWall } = buildBridgeFreeCutVertexFixture({
+      row: 1,
+      col: 1,
+    });
+    const pinched = [...walls, cutWall];
+    const randomSpy = spyOn(Math, 'random').mockReturnValue(0);
+
+    // Queued AddWall on a restored pinched board no-ops and forces RemoveWall.
+    const queuedAdd = move(
+      createTestGameState({
+        startSteps: 5,
+        steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+        target: { cell: { row: 0, col: 1 }, type: TargetType.ADD_WALL },
+        activeWalls: pinched,
+      }),
+      Direction.RIGHT,
+    );
+    expect(queuedAdd.activeWalls).toBe(pinched);
+    expect(queuedAdd.target.type).toBe(TargetType.REMOVE_WALL);
+    expect(randomSpy).toHaveBeenCalledTimes(1);
+
+    // Removing the last wall (`cutWall`) restores 2VC and weighted spawns.
+    randomSpy.mockClear();
+    randomSpy.mockImplementation(createSequenceRng([0.99, 0, 0]));
+    const recovered = move(
+      createTestGameState({
+        startSteps: 5,
+        steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+        target: { cell: { row: 0, col: 1 }, type: TargetType.REMOVE_WALL },
+        activeWalls: pinched,
+      }),
+      Direction.RIGHT,
+    );
+    expect(isBoardBiconnected(recovered.activeWalls)).toBe(true);
+    expect(recovered.target.type).toBe(TargetType.ADD_WALL);
+    expect(randomSpy).toHaveBeenCalledTimes(3);
   });
 
   it('forces RemoveWall valve on saturated 36-wall and 26-wall boards', () => {
@@ -512,6 +644,37 @@ describe('0-step reset transitions', () => {
     const next = move(state, Direction.UP);
 
     expect(next.target.type).toBe(TargetType.ADD_WALL);
+    expect(randomSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('forces RemoveWall on 0-step reset at cap and sub-cap saturation', () => {
+    const capped30 = buildSaturatedConnectedWalls().slice(0, 30);
+    const saturated26 = buildSubCapSaturatedBiconnectedWalls();
+    const randomSpy = spyOn(Math, 'random').mockReturnValue(0);
+
+    const resetAt30 = move(
+      createTestGameState({
+        startSteps: 5,
+        steps: [{ cell: { row: 1, col: 1 }, number: 0 }],
+        target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+        activeWalls: capped30,
+      }),
+      Direction.DOWN,
+    );
+    expect(resetAt30.target.type).toBe(TargetType.REMOVE_WALL);
+    expect(randomSpy).toHaveBeenCalledTimes(1);
+
+    randomSpy.mockClear();
+    const resetAt26 = move(
+      createTestGameState({
+        startSteps: 5,
+        steps: [{ cell: { row: 0, col: 0 }, number: 0 }],
+        target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+        activeWalls: saturated26,
+      }),
+      Direction.RIGHT,
+    );
+    expect(resetAt26.target.type).toBe(TargetType.REMOVE_WALL);
     expect(randomSpy).toHaveBeenCalledTimes(1);
   });
 });
