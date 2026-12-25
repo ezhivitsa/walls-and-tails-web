@@ -11,4 +11,5 @@ export {
   normalizeCoord,
   pickRandomIndex,
   stepCell,
+  torusManhattanDistance,
 } from './grid';

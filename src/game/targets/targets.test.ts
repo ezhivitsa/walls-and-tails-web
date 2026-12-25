@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
-import { ALL_CELLS, BOARD_CELL_COUNT, cellKey } from '../grid';
+import {
+  ALL_CELLS,
+  BOARD_CELL_COUNT,
+  cellKey,
+  torusManhattanDistance,
+} from '../grid';
 import { FOUR_WALLS } from '../testing/testData';
 import {
   buildSaturatedConnectedWalls,
@@ -8,25 +13,41 @@ import {
   createTestRng,
 } from '../testing/testUtils';
 import { TARGET_TYPES, TargetType, type WallEdge, WallSide } from '../types';
-import { isBoardConnected } from '../walls';
+import { isBoardBiconnected } from '../walls';
 import {
   applyTargetEffect,
   createInitialTarget,
+  getInitialTargetCandidateCells,
   getTargetCandidateCells,
   getTargetEffect,
   getTargetWeights,
+  MIN_START_STEPS,
   pickTargetCell,
   PROBABILITY_TOTAL,
   rollTargetType,
   spawnTarget,
   type TargetEffectState,
+  type TargetWeightOptions,
 } from './targets';
 
 afterEach(() => {
   mock.restore();
 });
 
-describe('target effects and startSteps clamping', () => {
+/** Builds default open-board `TargetWeightOptions` above the tail floor. */
+function weightOpts(
+  activeWallCount: number,
+  overrides: Partial<TargetWeightOptions> = {},
+): TargetWeightOptions {
+  return {
+    activeWallCount,
+    startSteps: 6,
+    canAddWall: true,
+    ...overrides,
+  };
+}
+
+describe('target effects and startSteps floor clamping', () => {
   it('defines wall and startSteps deltas for all four target types', () => {
     expect(getTargetEffect(TargetType.ADD_WALL)).toEqual({
       wallDelta: 1,
@@ -52,21 +73,35 @@ describe('target effects and startSteps clamping', () => {
     expect(() => getTargetEffect(invalidType)).toThrow(RangeError);
   });
 
-  it('enforces a minimum startSteps floor of 1 on repeated reductions', () => {
+  it('floors reductions at MIN_START_STEPS (3) and keeps legacy < 3', () => {
     spyOn(Math, 'random').mockReturnValue(0);
-    let state: TargetEffectState = { walls: [], startSteps: 3 };
+    let state: TargetEffectState = { walls: [], startSteps: 5 };
 
     state = applyTargetEffect(state, TargetType.REMOVE_TAIL_ADD_WALL);
-    expect(state.startSteps).toBe(2);
+    expect(state.startSteps).toBe(4);
 
     state = applyTargetEffect(state, TargetType.REMOVE_TAIL_ADD_WALL);
-    expect(state.startSteps).toBe(1);
+    expect(state.startSteps).toBe(MIN_START_STEPS);
 
     state = applyTargetEffect(state, TargetType.REMOVE_TAIL_ADD_WALL);
-    expect(state.startSteps).toBe(1);
+    expect(state.startSteps).toBe(MIN_START_STEPS);
 
-    state = applyTargetEffect(state, TargetType.REMOVE_TAIL_ADD_WALL);
-    expect(state.startSteps).toBe(1);
+    // Restored legacy v1 states below 3 are never mutated upward or below 1.
+    const legacyOne = applyTargetEffect(
+      { walls: [], startSteps: 1 },
+      TargetType.REMOVE_TAIL_ADD_WALL,
+    );
+    const legacyTwoAdd = applyTargetEffect(
+      { walls: [], startSteps: 2 },
+      TargetType.ADD_WALL,
+    );
+    const legacyTwoReduce = applyTargetEffect(
+      { walls: [], startSteps: 2 },
+      TargetType.REMOVE_TAIL_ADD_WALL,
+    );
+    expect(legacyOne.startSteps).toBe(1);
+    expect(legacyTwoAdd.startSteps).toBe(2);
+    expect(legacyTwoReduce.startSteps).toBe(2);
   });
 
   it('validates startSteps before calling Math.random()', () => {
@@ -87,16 +122,16 @@ describe('target effects and startSteps clamping', () => {
     const randomSpy = spyOn(Math, 'random');
 
     const removeOne = applyTargetEffect(
-      { walls: [], startSteps: 2 },
+      { walls: [], startSteps: 3 },
       TargetType.REMOVE_WALL,
     );
     const removeTwo = applyTargetEffect(
-      { walls: [], startSteps: 2 },
+      { walls: [], startSteps: 3 },
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
     );
 
-    expect(removeOne).toEqual({ walls: [], startSteps: 2 });
-    expect(removeTwo).toEqual({ walls: [], startSteps: 3 });
+    expect(removeOne).toEqual({ walls: [], startSteps: 3 });
+    expect(removeTwo).toEqual({ walls: [], startSteps: 4 });
     expect(randomSpy).not.toHaveBeenCalled();
   });
 
@@ -104,12 +139,12 @@ describe('target effects and startSteps clamping', () => {
     spyOn(Math, 'random').mockReturnValue(0);
 
     const result = applyTargetEffect(
-      { walls: [], startSteps: 2 },
+      { walls: [], startSteps: 3 },
       TargetType.ADD_WALL,
     );
 
     expect(result.walls).toEqual([{ row: 0, col: 0, side: WallSide.TOP }]);
-    expect(result.startSteps).toBe(2);
+    expect(result.startSteps).toBe(3);
   });
 
   it('applies RemoveWall removing one wall without changing steps', () => {
@@ -130,45 +165,45 @@ describe('target effects and startSteps clamping', () => {
 
     randomSpy.mockReturnValue(0.5);
     const fromFour = applyTargetEffect(
-      { walls: FOUR_WALLS, startSteps: 2 },
+      { walls: FOUR_WALLS, startSteps: 3 },
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
     );
 
     randomSpy.mockReturnValue(0);
     const fromOne = applyTargetEffect(
-      { walls: single, startSteps: 2 },
+      { walls: single, startSteps: 3 },
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
     );
 
     expect(fromFour.walls).toEqual([FOUR_WALLS[0], FOUR_WALLS[3]]);
-    expect(fromFour.startSteps).toBe(3);
+    expect(fromFour.startSteps).toBe(4);
     expect(fromOne.walls).toEqual([]);
-    expect(fromOne.startSteps).toBe(3);
+    expect(fromOne.startSteps).toBe(4);
   });
 
-  it('applies RemoveTailAddWall adding 1 wall and clamping steps >= 1', () => {
+  it('applies RemoveTailAddWall adding 1 2VC wall and clamping >= 3', () => {
     const saturated = buildSaturatedConnectedWalls();
     spyOn(Math, 'random').mockReturnValue(0);
 
     const normal = applyTargetEffect(
-      { walls: [], startSteps: 1 },
+      { walls: [], startSteps: 4 },
       TargetType.REMOVE_TAIL_ADD_WALL,
     );
     const onSaturated = applyTargetEffect(
-      { walls: saturated, startSteps: 3 },
+      { walls: saturated, startSteps: 4 },
       TargetType.REMOVE_TAIL_ADD_WALL,
     );
 
     expect(normal.walls).toHaveLength(1);
-    expect(isBoardConnected(normal.walls)).toBe(true);
-    expect(normal.startSteps).toBe(1);
+    expect(isBoardBiconnected(normal.walls)).toBe(true);
+    expect(normal.startSteps).toBe(3);
     expect(onSaturated.walls).toBe(saturated);
-    expect(onSaturated.startSteps).toBe(2);
+    expect(onSaturated.startSteps).toBe(3);
   });
 });
 
-describe('piecewise-linear probability weights', () => {
-  it('forces AddWall when fewer than 2 active walls exist', () => {
+describe('piecewise-linear V4 probability weights and pressure valve', () => {
+  it('forces AddWall when fewer than 2 active walls exist without RNG', () => {
     const expected = {
       [TargetType.ADD_WALL]: 100,
       [TargetType.REMOVE_WALL]: 0,
@@ -177,239 +212,260 @@ describe('piecewise-linear probability weights', () => {
     };
     const randomSpy = spyOn(Math, 'random');
 
-    expect(getTargetWeights(/* activeWallCount= */ 0)).toEqual(expected);
-    expect(getTargetWeights(/* activeWallCount= */ 1)).toEqual(expected);
-    expect(rollTargetType(/* activeWallCount= */ 0)).toBe(TargetType.ADD_WALL);
-    expect(rollTargetType(/* activeWallCount= */ 1)).toBe(TargetType.ADD_WALL);
+    expect(getTargetWeights(weightOpts(/* activeWallCount= */ 0))).toEqual(
+      expected,
+    );
+    expect(getTargetWeights(weightOpts(/* activeWallCount= */ 1))).toEqual(
+      expected,
+    );
+    expect(rollTargetType(weightOpts(/* activeWallCount= */ 0))).toBe(
+      TargetType.ADD_WALL,
+    );
+    expect(rollTargetType(weightOpts(/* activeWallCount= */ 1))).toBe(
+      TargetType.ADD_WALL,
+    );
+    // Low-wall (< 2) AddWall rule takes precedence over !canAddWall.
+    const lowBlocked = weightOpts(/* activeWallCount= */ 1, {
+      canAddWall: false,
+    });
+    expect(getTargetWeights(lowBlocked)).toEqual(expected);
+    expect(rollTargetType(lowBlocked)).toBe(TargetType.ADD_WALL);
     expect(randomSpy).not.toHaveBeenCalled();
   });
 
-  it('returns exact anchor weights at x = 2, x = 25, and x = 50', () => {
-    expect(getTargetWeights(/* activeWallCount= */ 2)).toEqual({
-      [TargetType.ADD_WALL]: 90,
-      [TargetType.REMOVE_WALL]: 5,
-      [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: 2,
-      [TargetType.REMOVE_TAIL_ADD_WALL]: 3,
-    });
+  it('forces 100% RemoveWall at W >= 30 or !canAddWall without RNG', () => {
+    const expected = {
+      [TargetType.ADD_WALL]: 0,
+      [TargetType.REMOVE_WALL]: 100,
+      [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: 0,
+      [TargetType.REMOVE_TAIL_ADD_WALL]: 0,
+    };
+    const randomSpy = spyOn(Math, 'random');
 
-    expect(getTargetWeights(/* activeWallCount= */ 25)).toEqual({
-      [TargetType.ADD_WALL]: 80,
-      [TargetType.REMOVE_WALL]: 10,
+    expect(getTargetWeights(weightOpts(/* activeWallCount= */ 30))).toEqual(
+      expected,
+    );
+    expect(getTargetWeights(weightOpts(/* activeWallCount= */ 36))).toEqual(
+      expected,
+    );
+    expect(
+      getTargetWeights(
+        weightOpts(/* activeWallCount= */ 26, { canAddWall: false }),
+      ),
+    ).toEqual(expected);
+    expect(rollTargetType(weightOpts(/* activeWallCount= */ 30))).toBe(
+      TargetType.REMOVE_WALL,
+    );
+    expect(
+      rollTargetType(
+        weightOpts(/* activeWallCount= */ 26, { canAddWall: false }),
+      ),
+    ).toBe(TargetType.REMOVE_WALL);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('matches anchors at W = 2, 18, 24 and interpolates 10, 21, 27', () => {
+    expect(getTargetWeights(weightOpts(/* activeWallCount= */ 2))).toEqual({
+      [TargetType.ADD_WALL]: 92,
+      [TargetType.REMOVE_WALL]: 4,
       [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: 4,
-      [TargetType.REMOVE_TAIL_ADD_WALL]: 6,
+      [TargetType.REMOVE_TAIL_ADD_WALL]: 0,
     });
 
-    expect(getTargetWeights(/* activeWallCount= */ 50)).toEqual({
-      [TargetType.ADD_WALL]: 70,
-      [TargetType.REMOVE_WALL]: 14,
-      [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: 7,
-      [TargetType.REMOVE_TAIL_ADD_WALL]: 9,
+    expect(getTargetWeights(weightOpts(/* activeWallCount= */ 18))).toEqual({
+      [TargetType.ADD_WALL]: 66,
+      [TargetType.REMOVE_WALL]: 16,
+      [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: 6,
+      [TargetType.REMOVE_TAIL_ADD_WALL]: 12,
     });
-  });
 
-  it('interpolates linearly at interval midpoints', () => {
-    const lowMid = getTargetWeights(/* activeWallCount= */ 13.5);
-    const highMid = getTargetWeights(/* activeWallCount= */ 37.5);
+    expect(getTargetWeights(weightOpts(/* activeWallCount= */ 24))).toEqual({
+      [TargetType.ADD_WALL]: 34,
+      [TargetType.REMOVE_WALL]: 32,
+      [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: 14,
+      [TargetType.REMOVE_TAIL_ADD_WALL]: 20,
+    });
 
-    expect(lowMid[TargetType.ADD_WALL]).toBeCloseTo(85, /* numDigits= */ 10);
-    expect(lowMid[TargetType.REMOVE_WALL]).toBeCloseTo(
-      7.5,
+    const atTen = getTargetWeights(weightOpts(/* activeWallCount= */ 10));
+    expect(atTen[TargetType.ADD_WALL]).toBeCloseTo(79, /* numDigits= */ 10);
+    expect(atTen[TargetType.REMOVE_WALL]).toBeCloseTo(10, /* numDigits= */ 10);
+    expect(atTen[TargetType.ADD_TAIL_REMOVE_TWO_WALL]).toBeCloseTo(
+      5,
       /* numDigits= */ 10,
     );
-    expect(lowMid[TargetType.ADD_TAIL_REMOVE_TWO_WALL]).toBeCloseTo(
-      3,
-      /* numDigits= */ 10,
-    );
-    expect(lowMid[TargetType.REMOVE_TAIL_ADD_WALL]).toBeCloseTo(
-      4.5,
+    expect(atTen[TargetType.REMOVE_TAIL_ADD_WALL]).toBeCloseTo(
+      6,
       /* numDigits= */ 10,
     );
 
-    expect(highMid[TargetType.ADD_WALL]).toBeCloseTo(75, /* numDigits= */ 10);
-    expect(highMid[TargetType.REMOVE_WALL]).toBeCloseTo(
-      12,
+    const at21 = getTargetWeights(weightOpts(/* activeWallCount= */ 21));
+    expect(at21[TargetType.ADD_WALL]).toBeCloseTo(50, /* numDigits= */ 10);
+    expect(at21[TargetType.REMOVE_WALL]).toBeCloseTo(24, /* numDigits= */ 10);
+    expect(at21[TargetType.ADD_TAIL_REMOVE_TWO_WALL]).toBeCloseTo(
+      10,
       /* numDigits= */ 10,
     );
-    expect(highMid[TargetType.ADD_TAIL_REMOVE_TWO_WALL]).toBeCloseTo(
-      5.5,
+    expect(at21[TargetType.REMOVE_TAIL_ADD_WALL]).toBeCloseTo(
+      16,
       /* numDigits= */ 10,
     );
-    expect(highMid[TargetType.REMOVE_TAIL_ADD_WALL]).toBeCloseTo(
-      7.5,
-      /* numDigits= */ 10,
-    );
-  });
 
-  it('interpolates weights at asymmetric interior max x = 36', () => {
-    const atSat = getTargetWeights(/* activeWallCount= */ 36);
-
-    expect(atSat[TargetType.ADD_WALL]).toBeCloseTo(75.6, /* numDigits= */ 10);
-    expect(atSat[TargetType.REMOVE_WALL]).toBeCloseTo(
-      11.76,
+    const at27 = getTargetWeights(weightOpts(/* activeWallCount= */ 27));
+    expect(at27[TargetType.ADD_WALL]).toBeCloseTo(23, /* numDigits= */ 10);
+    expect(at27[TargetType.REMOVE_WALL]).toBeCloseTo(42, /* numDigits= */ 10);
+    expect(at27[TargetType.ADD_TAIL_REMOVE_TWO_WALL]).toBeCloseTo(
+      15,
       /* numDigits= */ 10,
     );
-    expect(atSat[TargetType.ADD_TAIL_REMOVE_TWO_WALL]).toBeCloseTo(
-      5.32,
-      /* numDigits= */ 10,
-    );
-    expect(atSat[TargetType.REMOVE_TAIL_ADD_WALL]).toBeCloseTo(
-      7.32,
+    expect(at27[TargetType.REMOVE_TAIL_ADD_WALL]).toBeCloseTo(
+      20,
       /* numDigits= */ 10,
     );
   });
 
-  describe('weights sum to 100 across active wall counts 0..60', () => {
-    for (let walls = 0; walls <= 60; walls += 1) {
-      it(`sums to 100 at ${walls} active walls`, () => {
-        const weights = getTargetWeights(walls);
-        const total = TARGET_TYPES.reduce(
-          (sum, type) => sum + weights[type],
-          0,
-        );
-        expect(total).toBeCloseTo(PROBABILITY_TOTAL, /* numDigits= */ 10);
-      });
+  it('suppresses RemoveTailAddWall onto AddWall when startSteps <= 3', () => {
+    const atFloor = getTargetWeights(
+      weightOpts(/* activeWallCount= */ 24, { startSteps: 3 }),
+    );
+    const legacyOne = getTargetWeights(
+      weightOpts(/* activeWallCount= */ 24, { startSteps: 1 }),
+    );
+
+    expect(atFloor).toEqual({
+      [TargetType.ADD_WALL]: 54,
+      [TargetType.REMOVE_WALL]: 32,
+      [TargetType.ADD_TAIL_REMOVE_TWO_WALL]: 14,
+      [TargetType.REMOVE_TAIL_ADD_WALL]: 0,
+    });
+    expect(legacyOne).toEqual(atFloor);
+  });
+
+  describe('keeps sum 100, non-negative, anti-exploit across (W, S)', () => {
+    const stepSamples = [1, 2, 3, 4, 10, 24, 50];
+    for (const startSteps of stepSamples) {
+      for (let walls = 0; walls <= 72; walls += 1) {
+        it(`holds at W = ${walls}, S = ${startSteps}`, () => {
+          const weights = getTargetWeights(weightOpts(walls, { startSteps }));
+          const total = TARGET_TYPES.reduce(
+            (sum, type) => sum + weights[type],
+            0,
+          );
+          expect(total).toBeCloseTo(PROBABILITY_TOTAL, /* numDigits= */ 10);
+
+          for (const type of TARGET_TYPES) {
+            expect(weights[type]).toBeGreaterThanOrEqual(0);
+          }
+
+          // Anti-exploit invariant: resetting AW/AT2W never shrinks S.
+          if (walls < 30) {
+            const margin =
+              weights[TargetType.ADD_WALL] +
+              weights[TargetType.ADD_TAIL_REMOVE_TWO_WALL] -
+              weights[TargetType.REMOVE_TAIL_ADD_WALL];
+            expect(margin).toBeGreaterThan(0);
+          }
+        });
+      }
     }
   });
 
-  it('clamps active wall counts above 50 to the x = 50 anchor weights', () => {
-    const atMax = getTargetWeights(/* activeWallCount= */ 50);
-
-    expect(getTargetWeights(/* activeWallCount= */ 51)).toEqual(atMax);
-    expect(getTargetWeights(/* activeWallCount= */ 72)).toEqual(atMax);
-  });
-
-  it('rejects negative or non-finite active wall counts', () => {
-    expect(() => getTargetWeights(/* activeWallCount= */ -1)).toThrow(
+  it('rejects invalid wall counts and startSteps with RangeError', () => {
+    expect(() =>
+      getTargetWeights(weightOpts(/* activeWallCount= */ -1)),
+    ).toThrow(RangeError);
+    expect(() => getTargetWeights(weightOpts(Number.NaN))).toThrow(RangeError);
+    expect(() =>
+      getTargetWeights(weightOpts(Number.POSITIVE_INFINITY)),
+    ).toThrow(RangeError);
+    expect(() =>
+      getTargetWeights(
+        weightOpts(/* activeWallCount= */ 10, { startSteps: 0 }),
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      getTargetWeights(
+        weightOpts(/* activeWallCount= */ 10, { startSteps: 2.5 }),
+      ),
+    ).toThrow(RangeError);
+    expect(() => rollTargetType(weightOpts(/* activeWallCount= */ -1))).toThrow(
       RangeError,
     );
-    expect(() => getTargetWeights(Number.NaN)).toThrow(RangeError);
-    expect(() => getTargetWeights(Number.POSITIVE_INFINITY)).toThrow(
-      RangeError,
-    );
-    expect(() => rollTargetType(/* activeWallCount= */ -1)).toThrow(RangeError);
-    expect(() => rollTargetType(Number.NaN)).toThrow(RangeError);
+    expect(() =>
+      rollTargetType(weightOpts(/* activeWallCount= */ 1, { startSteps: 0 })),
+    ).toThrow(RangeError);
   });
 });
 
 describe('deterministic weighted target sampling', () => {
-  const rollWith = (activeWallCount: number, sample: number): TargetType => {
+  const rollWith = (
+    options: TargetWeightOptions,
+    sample: number,
+  ): TargetType => {
     spyOn(Math, 'random').mockReturnValue(sample);
-    return rollTargetType(activeWallCount);
+    return rollTargetType(options);
   };
 
-  it('samples all four cumulative bands accurately at x = 2', () => {
-    expect(rollWith(/* activeWallCount= */ 2, /* sample= */ 0)).toBe(
-      TargetType.ADD_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 2, /* sample= */ 0.8999)).toBe(
-      TargetType.ADD_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 2, /* sample= */ 0.9)).toBe(
-      TargetType.REMOVE_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 2, /* sample= */ 0.9499)).toBe(
-      TargetType.REMOVE_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 2, /* sample= */ 0.95)).toBe(
+  it('samples all four cumulative bands at W = 24, startSteps = 6', () => {
+    const opts = weightOpts(/* activeWallCount= */ 24);
+    expect(rollWith(opts, /* sample= */ 0)).toBe(TargetType.ADD_WALL);
+    expect(rollWith(opts, 0.34 - Number.EPSILON)).toBe(TargetType.ADD_WALL);
+    expect(rollWith(opts, /* sample= */ 0.34)).toBe(TargetType.REMOVE_WALL);
+    expect(rollWith(opts, 0.66 - Number.EPSILON)).toBe(TargetType.REMOVE_WALL);
+    expect(rollWith(opts, /* sample= */ 0.66)).toBe(
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
     );
-    expect(rollWith(/* activeWallCount= */ 2, /* sample= */ 0.9699)).toBe(
+    expect(rollWith(opts, 0.8 - Number.EPSILON)).toBe(
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
     );
-    expect(rollWith(/* activeWallCount= */ 2, /* sample= */ 0.97)).toBe(
+    expect(rollWith(opts, /* sample= */ 0.8)).toBe(
       TargetType.REMOVE_TAIL_ADD_WALL,
     );
-    expect(rollWith(/* activeWallCount= */ 2, 1 - Number.EPSILON / 2)).toBe(
+    expect(rollWith(opts, 1 - Number.EPSILON / 2)).toBe(
       TargetType.REMOVE_TAIL_ADD_WALL,
     );
   });
 
-  it('shifts cumulative bands accurately at x = 25 and x = 50', () => {
-    expect(rollWith(/* activeWallCount= */ 25, 0.8 - Number.EPSILON)).toBe(
-      TargetType.ADD_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 25, /* sample= */ 0.8)).toBe(
-      TargetType.REMOVE_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 25, 0.9 - Number.EPSILON)).toBe(
-      TargetType.REMOVE_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 25, /* sample= */ 0.9)).toBe(
-      TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 25, 0.94 - Number.EPSILON)).toBe(
-      TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 25, /* sample= */ 0.94)).toBe(
-      TargetType.REMOVE_TAIL_ADD_WALL,
-    );
+  it('skips 0-weight RemoveTailAddWall on near-1 rolls (W=2, S<=3)', () => {
+    expect(
+      rollWith(weightOpts(/* activeWallCount= */ 2), 1 - Number.EPSILON / 2),
+    ).toBe(TargetType.ADD_TAIL_REMOVE_TWO_WALL);
+    expect(
+      rollWith(
+        weightOpts(/* activeWallCount= */ 24, { startSteps: 3 }),
+        1 - Number.EPSILON / 2,
+      ),
+    ).toBe(TargetType.ADD_TAIL_REMOVE_TWO_WALL);
 
-    expect(rollWith(/* activeWallCount= */ 50, 0.7 - Number.EPSILON)).toBe(
-      TargetType.ADD_WALL,
+    // At W = 25, S = 3, binary64 weight sum rounds strictly below 100, forcing
+    // a near-1 roll past the loop onto the `return lastPositiveType` fallback.
+    const subHundredOpts = weightOpts(/* activeWallCount= */ 25, {
+      startSteps: 3,
+    });
+    const subHundredWeights = getTargetWeights(subHundredOpts);
+    const subHundredSum = TARGET_TYPES.reduce(
+      (sum, type) => sum + subHundredWeights[type],
+      0,
     );
-    expect(rollWith(/* activeWallCount= */ 50, /* sample= */ 0.7)).toBe(
-      TargetType.REMOVE_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 50, 0.84 - Number.EPSILON)).toBe(
-      TargetType.REMOVE_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 50, /* sample= */ 0.84)).toBe(
+    expect(subHundredSum).toBeLessThan(PROBABILITY_TOTAL);
+    expect(rollWith(subHundredOpts, 1 - Number.EPSILON / 2)).toBe(
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 50, 0.91 - Number.EPSILON)).toBe(
-      TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 50, /* sample= */ 0.91)).toBe(
-      TargetType.REMOVE_TAIL_ADD_WALL,
-    );
-  });
-
-  it('samples interpolated bands at interior wall count x = 36', () => {
-    expect(rollWith(/* activeWallCount= */ 36, /* sample= */ 0)).toBe(
-      TargetType.ADD_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 36, /* sample= */ 0.7559)).toBe(
-      TargetType.ADD_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 36, /* sample= */ 0.756)).toBe(
-      TargetType.REMOVE_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 36, /* sample= */ 0.8735)).toBe(
-      TargetType.REMOVE_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 36, /* sample= */ 0.8736)).toBe(
-      TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 36, /* sample= */ 0.9267)).toBe(
-      TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 36, /* sample= */ 0.9269)).toBe(
-      TargetType.REMOVE_TAIL_ADD_WALL,
-    );
-    expect(rollWith(/* activeWallCount= */ 36, 1 - Number.EPSILON / 2)).toBe(
-      TargetType.REMOVE_TAIL_ADD_WALL,
-    );
-  });
-
-  it('handles IEEE-754 near-1 rounding fallback at x = 30', () => {
-    expect(rollWith(/* activeWallCount= */ 30, 1 - Number.EPSILON / 2)).toBe(
-      TargetType.REMOVE_TAIL_ADD_WALL,
     );
   });
 
   it('produces reproducible draws across runs with the same seed', () => {
     const randomSpy = spyOn(Math, 'random');
+    const opts = weightOpts(/* activeWallCount= */ 24);
     const seqA: TargetType[] = [];
     const seqB: TargetType[] = [];
 
     randomSpy.mockImplementation(createTestRng(/* seed= */ 1337));
     for (let i = 0; i < 200; i += 1) {
-      seqA.push(rollTargetType(/* activeWallCount= */ 25));
+      seqA.push(rollTargetType(opts));
     }
 
     randomSpy.mockImplementation(createTestRng(/* seed= */ 1337));
     for (let i = 0; i < 200; i += 1) {
-      seqB.push(rollTargetType(/* activeWallCount= */ 25));
+      seqB.push(rollTargetType(opts));
     }
 
     expect(seqA).toEqual(seqB);
@@ -417,12 +473,34 @@ describe('deterministic weighted target sampling', () => {
   });
 });
 
-describe('uniform target placement across 35 non-head cells', () => {
-  it('excludes only the normalized head cell from candidates', () => {
+describe('target placement and conditioned Round-1 spawn', () => {
+  it('excludes only the normalized head cell from general candidates', () => {
     const candidates = getTargetCandidateCells({ row: 6, col: -1 });
 
     expect(candidates).toHaveLength(BOARD_CELL_COUNT - 1);
     expect(candidates.map(cellKey)).not.toContain('0,5');
+  });
+
+  it('selects all 18 cells at Manhattan distance 2 or 3 for Round 1', () => {
+    const head = { row: 2, col: 3 };
+    const initialCandidates = getInitialTargetCandidateCells(head);
+
+    expect(initialCandidates).toHaveLength(18);
+    for (const cell of initialCandidates) {
+      const distance = torusManhattanDistance(head, cell);
+      expect([2, 3]).toContain(distance);
+    }
+
+    const seen = new Set<string>();
+    const randomSpy = spyOn(Math, 'random');
+    for (let i = 0; i < 18; i += 1) {
+      randomSpy.mockReturnValue((i + 0.5) / 18);
+      const target = createInitialTarget(head);
+      expect(target.type).toBe(TargetType.ADD_WALL);
+      seen.add(cellKey(target.cell));
+    }
+    expect(seen.size).toBe(18);
+    expect(seen).toEqual(new Set(initialCandidates.map(cellKey)));
   });
 
   it('hits every non-head cell once across a uniform 35-step sweep', () => {
@@ -452,33 +530,35 @@ describe('uniform target placement across 35 non-head cells', () => {
     expect(pickTargetCell({ row: 5, col: 5 })).toEqual({ row: 5, col: 4 });
   });
 
-  it('always spawns AddWall for the initial target off the head cell', () => {
-    const head = { row: 3, col: 4 };
-    spyOn(Math, 'random').mockReturnValue(0);
-
-    const target = createInitialTarget(head);
-
-    expect(target).toEqual({
-      cell: { row: 0, col: 0 },
-      type: TargetType.ADD_WALL,
-    });
-  });
-
-  it('draws type before cell and skips type draw when < 2 walls', () => {
+  it('draws type before cell and skips type draw on forced boundaries', () => {
     const randomSpy = spyOn(Math, 'random');
 
-    randomSpy.mockImplementation(createSequenceRng([0.85, 0]));
+    randomSpy.mockImplementation(createSequenceRng([0.5, 0]));
     const weighted = spawnTarget({
       headCell: { row: 1, col: 1 },
-      activeWallCount: 25,
+      activeWallCount: 24,
+      startSteps: 6,
+      canAddWall: true,
     });
     expect(randomSpy).toHaveBeenCalledTimes(2);
 
     randomSpy.mockClear();
     randomSpy.mockImplementation(createSequenceRng([0.99, 0]));
-    const forced = spawnTarget({
+    const forcedAdd = spawnTarget({
       headCell: { row: 0, col: 0 },
       activeWallCount: 1,
+      startSteps: 3,
+      canAddWall: true,
+    });
+    expect(randomSpy).toHaveBeenCalledTimes(1);
+
+    randomSpy.mockClear();
+    randomSpy.mockImplementation(createSequenceRng([0, 0.99]));
+    const forcedRemove = spawnTarget({
+      headCell: { row: 0, col: 0 },
+      activeWallCount: 30,
+      startSteps: 8,
+      canAddWall: false,
     });
     expect(randomSpy).toHaveBeenCalledTimes(1);
 
@@ -486,44 +566,43 @@ describe('uniform target placement across 35 non-head cells', () => {
       cell: { row: 0, col: 0 },
       type: TargetType.REMOVE_WALL,
     });
-    expect(forced).toEqual({
+    expect(forcedAdd).toEqual({
       cell: { row: 5, col: 5 },
       type: TargetType.ADD_WALL,
     });
-  });
-
-  it('allows respawning on previous target or vacated head cells', () => {
-    const randomSpy = spyOn(Math, 'random');
-
-    // Head moved from (0,0) to (0,1); respawn lands on vacated head (0,0).
-    randomSpy.mockImplementation(createSequenceRng([0.85, 0]));
-    const onVacatedHead = spawnTarget({
-      headCell: { row: 0, col: 1 },
-      activeWallCount: 25,
-    });
-
-    // Head moves to (0,2); next respawn may land on previous target (0,0).
-    randomSpy.mockImplementation(createSequenceRng([0, 0]));
-    const onPreviousTarget = spawnTarget({
-      headCell: { row: 0, col: 2 },
-      activeWallCount: 25,
-    });
-
-    expect(onVacatedHead).toEqual({
-      cell: { row: 0, col: 0 },
+    expect(forcedRemove).toEqual({
+      cell: { row: 0, col: 1 },
       type: TargetType.REMOVE_WALL,
     });
-    expect(onPreviousTarget).toEqual({
-      cell: { row: 0, col: 0 },
-      type: TargetType.ADD_WALL,
-    });
   });
 
-  it('validates headCell before calling Math.random() in spawnTarget', () => {
+  it('validates headCell, wall count, and startSteps before RNG', () => {
     const randomSpy = spyOn(Math, 'random');
-    const badOptions = { headCell: { row: 1.5, col: 0 }, activeWallCount: 25 };
 
-    expect(() => spawnTarget(badOptions)).toThrow(RangeError);
+    expect(() =>
+      spawnTarget({
+        headCell: { row: 1.5, col: 0 },
+        activeWallCount: 10,
+        startSteps: 4,
+        canAddWall: true,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      spawnTarget({
+        headCell: { row: 0, col: 0 },
+        activeWallCount: -1,
+        startSteps: 4,
+        canAddWall: true,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      spawnTarget({
+        headCell: { row: 0, col: 0 },
+        activeWallCount: 1,
+        startSteps: 0,
+        canAddWall: true,
+      }),
+    ).toThrow(RangeError);
     expect(randomSpy).not.toHaveBeenCalled();
   });
 });

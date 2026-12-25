@@ -59,7 +59,8 @@ export interface WallEdge {
  * - ADD_WALL: +1 wall, keep `startSteps`
  * - REMOVE_WALL: -1 wall, keep `startSteps`
  * - ADD_TAIL_REMOVE_TWO_WALL: -2 walls, +1 `startSteps`
- * - REMOVE_TAIL_ADD_WALL: +1 wall, -1 `startSteps` (floored at 1)
+ * - REMOVE_TAIL_ADD_WALL: +1 wall, -1 `startSteps` (floored at 3; preserves
+ *   lower legacy values)
  */
 export enum TargetType {
   ADD_WALL = 'AddWall',

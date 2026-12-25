@@ -3,10 +3,13 @@ import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { ALL_CELLS, stepCell } from '../grid';
 import { FOUR_WALLS } from '../testing/testData';
 import {
+  buildBridgeFreeCutVertexFixture,
   buildSaturatedConnectedWalls,
+  buildSubCapSaturatedBiconnectedWalls,
   buildTwoByTwoBridgeFixture,
   countIncidentWalls,
   createTestRng,
+  isBiconnectedBruteForce,
   oppositeDirection,
   wallBetweenCells,
 } from '../testing/testUtils';
@@ -15,14 +18,19 @@ import {
   addRandomWall,
   ALL_WALLS,
   canPlaceWall,
+  countUniqueWalls,
   getCandidateWalls,
   getIncidentWalls,
   getWallEndpoints,
+  getWallSpawnSummary,
+  hasCandidateWall,
   hasWall,
+  isBoardBiconnected,
   isBoardConnected,
   isMoveBlockedByWall,
   isValidWallGraph,
   isWrapWall,
+  MAX_ACTIVE_WALLS,
   MAX_WALLS_PER_CELL,
   removeRandomWalls,
   TOTAL_WALL_COUNT,
@@ -96,6 +104,7 @@ describe('canonical undirected wall edges', () => {
       { row: 5, col: 5 },
     ]);
     expect(hasWall([canonical], alias)).toBe(true);
+    expect(countUniqueWalls([canonical, alias])).toBe(1);
     expect(countIncidentWalls([alias], { row: 0, col: 5 })).toBe(1);
     expect(canPlaceWall([canonical], alias)).toBe(false);
   });
@@ -139,7 +148,7 @@ describe('canonical undirected wall edges', () => {
   });
 });
 
-describe('wall placement constraints and DFS connectivity', () => {
+describe('wall placement constraints, biconnectivity, and wall cap', () => {
   it('enforces the per-cell < 2 wall cap and rejects duplicate walls', () => {
     const cell = { row: 2, col: 2 };
     const topWall = wallForStep(cell, Direction.UP);
@@ -158,8 +167,47 @@ describe('wall placement constraints and DFS connectivity', () => {
     expect(candidateKeys.has(wallKey(bottomWall))).toBe(false);
     expect(candidateKeys.has(wallKey(leftWall))).toBe(false);
     expect(isBoardConnected([...walls, bottomWall])).toBe(true);
+    expect(isBoardBiconnected(walls)).toBe(true);
     expect(isValidWallGraph(walls)).toBe(true);
     expect(isValidWallGraph([...walls, bottomWall])).toBe(false);
+  });
+
+  it('rejects bridge-free walls creating a single-cell cut vertex', () => {
+    const { walls, cutWall } = buildBridgeFreeCutVertexFixture({
+      row: 1,
+      col: 1,
+    });
+    const pinched = [...walls, cutWall];
+
+    expect(isBoardBiconnected(walls)).toBe(true);
+    expect(isBiconnectedBruteForce(walls)).toBe(true);
+    // Pinched board stays 1-connected and bridge-free, yet fails 2VC check.
+    expect(isBoardConnected(pinched)).toBe(true);
+    expect(isValidWallGraph(pinched)).toBe(true);
+    expect(isBoardBiconnected(pinched)).toBe(false);
+    expect(isBiconnectedBruteForce(pinched)).toBe(false);
+    expect(canPlaceWall(walls, cutWall)).toBe(false);
+
+    const candidateKeys = new Set(getCandidateWalls(walls).map(wallKey));
+    expect(candidateKeys.has(wallKey(cutWall))).toBe(false);
+  });
+
+  it('detects a bridge-free cut vertex at the DFS root cell (0, 0)', () => {
+    // topLeft (5, 5) places the bottom-right cut vertex at DFS root (0, 0).
+    const { walls, cutWall } = buildBridgeFreeCutVertexFixture({
+      row: 5,
+      col: 5,
+    });
+    const pinched = [...walls, cutWall];
+
+    expect(isBoardBiconnected(walls)).toBe(true);
+    expect(isBiconnectedBruteForce(walls)).toBe(true);
+    expect(isBoardConnected(pinched)).toBe(true);
+    expect(isBoardBiconnected(pinched)).toBe(false);
+    expect(isBiconnectedBruteForce(pinched)).toBe(false);
+    expect(canPlaceWall(walls, cutWall)).toBe(false);
+    expect(getCandidateWalls(pinched)).toHaveLength(0);
+    expect(hasCandidateWall(pinched)).toBe(false);
   });
 
   it('rejects interior bridge walls that disconnect the 36-cell torus', () => {
@@ -170,18 +218,18 @@ describe('wall placement constraints and DFS connectivity', () => {
     expect(countIncidentWalls(walls, endB)).toBeLessThan(MAX_WALLS_PER_CELL);
     expect(isBoardConnected(walls)).toBe(true);
     expect(isValidWallGraph(walls)).toBe(true);
+    expect(isBoardBiconnected(walls)).toBe(false);
     expect(isBoardConnected([...walls, bridge])).toBe(false);
     expect(isValidWallGraph([...walls, bridge])).toBe(false);
     expect(canPlaceWall(walls, bridge)).toBe(false);
-
-    const candidateKeys = new Set(getCandidateWalls(walls).map(wallKey));
-    expect(candidateKeys.has(wallKey(bridge))).toBe(false);
+    expect(hasCandidateWall(walls)).toBe(false);
   });
 
   it('rejects bridge walls isolating a border-straddling block', () => {
     const { walls, bridge } = buildTwoByTwoBridgeFixture({ row: 5, col: 5 });
 
     expect(isBoardConnected(walls)).toBe(true);
+    expect(isBoardBiconnected(walls)).toBe(false);
     expect(isBoardConnected([...walls, bridge])).toBe(false);
     expect(canPlaceWall(walls, bridge)).toBe(false);
   });
@@ -196,6 +244,7 @@ describe('wall placement constraints and DFS connectivity', () => {
     expect(isBoardConnected(closed)).toBe(false);
     expect(canPlaceWall(walls, bridge)).toBe(false);
     expect(getCandidateWalls(closed)).toHaveLength(0);
+    expect(hasCandidateWall(closed)).toBe(false);
     expect(addRandomWall(closed)).toBe(closed);
   });
 
@@ -205,6 +254,7 @@ describe('wall placement constraints and DFS connectivity', () => {
     const randomSpy = spyOn(Math, 'random');
 
     expect(getCandidateWalls([])).toHaveLength(TOTAL_WALL_COUNT);
+    expect(hasCandidateWall([])).toBe(true);
 
     randomSpy.mockReturnValue(0);
     expect(addRandomWall([])).toEqual([firstWall]);
@@ -219,51 +269,150 @@ describe('wall placement constraints and DFS connectivity', () => {
     expect(runA).toEqual(runB);
   });
 
-  it('treats adding a wall as a no-op when the board is saturated', () => {
-    const saturated = buildSaturatedConnectedWalls();
+  it('no-ops wall adds at MAX_ACTIVE_WALLS or sub-cap saturation', () => {
+    const saturated36 = buildSaturatedConnectedWalls();
+    const base29 = saturated36.slice(0, MAX_ACTIVE_WALLS - 1);
+    const capped30 = saturated36.slice(0, MAX_ACTIVE_WALLS);
+    const candidate30 = saturated36[MAX_ACTIVE_WALLS - 1];
+    const candidate31 = saturated36[MAX_ACTIVE_WALLS];
+    const saturated26 = buildSubCapSaturatedBiconnectedWalls();
     const randomSpy = spyOn(Math, 'random');
 
-    expect(saturated).toHaveLength(36);
-    expect(isBoardConnected(saturated)).toBe(true);
-    for (const cell of ALL_CELLS) {
-      expect(countIncidentWalls(saturated, cell)).toBe(MAX_WALLS_PER_CELL);
+    expect(candidate30).toBeDefined();
+    expect(candidate31).toBeDefined();
+    if (!candidate30 || !candidate31) {
+      return;
     }
-    expect(getCandidateWalls(saturated)).toHaveLength(0);
 
-    const next = addRandomWall(saturated);
+    // Exact 29 vs 30 cap boundary on a biconnected board with open edges.
+    expect(canPlaceWall(base29, candidate30)).toBe(true);
+    expect(countUniqueWalls(capped30)).toBe(MAX_ACTIVE_WALLS);
+    expect(isBoardBiconnected(capped30)).toBe(true);
+    expect(canPlaceWall(capped30, candidate31)).toBe(false);
+    expect(getCandidateWalls(capped30)).toHaveLength(0);
+    expect(hasCandidateWall(capped30)).toBe(false);
+    expect(addRandomWall(capped30)).toBe(capped30);
 
-    expect(next).toBe(saturated);
-    expect(next).toHaveLength(36);
+    expect(saturated36).toHaveLength(36);
+    expect(isBoardBiconnected(saturated36)).toBe(true);
+    expect(getCandidateWalls(saturated36)).toHaveLength(0);
+    expect(hasCandidateWall(saturated36)).toBe(false);
+    expect(addRandomWall(saturated36)).toBe(saturated36);
+
+    // Verified 26-wall biconnected board (< 30) with zero legal candidates.
+    expect(countUniqueWalls(saturated26)).toBe(26);
+    expect(countUniqueWalls(saturated26)).toBeLessThan(MAX_ACTIVE_WALLS);
+    expect(isBoardBiconnected(saturated26)).toBe(true);
+    expect(isBiconnectedBruteForce(saturated26)).toBe(true);
+    expect(getCandidateWalls(saturated26)).toHaveLength(0);
+    expect(hasCandidateWall(saturated26)).toBe(false);
+    expect(addRandomWall(saturated26)).toBe(saturated26);
     expect(randomSpy).not.toHaveBeenCalled();
   });
 
-  it('keeps degree cap and connectivity through full random saturation', () => {
-    spyOn(Math, 'random').mockImplementation(createTestRng(/* seed= */ 2026));
-    let walls: readonly WallEdge[] = [];
+  it('validates malformed candidates in canPlaceWall at >= 30 walls', () => {
+    const capped30 = buildSaturatedConnectedWalls().slice(0, MAX_ACTIVE_WALLS);
+    const fractional: WallEdge = { row: 0.5, col: 0, side: WallSide.TOP };
+    const invalidSide = { row: 0, col: 0, side: 'bottom' as WallSide };
 
-    for (let step = 0; step < 45; step += 1) {
-      const before = walls;
-      walls = addRandomWall(walls);
+    expect(() => canPlaceWall(capped30, fractional)).toThrow(RangeError);
+    expect(() => canPlaceWall(capped30, invalidSide)).toThrow(RangeError);
+  });
 
-      expect(isBoardConnected(walls)).toBe(true);
-      expect(walls.length).toBeLessThanOrEqual(36);
-      expect(new Set(walls.map(wallKey)).size).toBe(walls.length);
+  it('computes activeWallCount and canAddWall in getWallSpawnSummary', () => {
+    const saturated36 = buildSaturatedConnectedWalls();
+    const base29 = saturated36.slice(0, MAX_ACTIVE_WALLS - 1);
+    const capped30 = saturated36.slice(0, MAX_ACTIVE_WALLS);
+    const saturated26 = buildSubCapSaturatedBiconnectedWalls();
 
-      for (const cell of ALL_CELLS) {
-        expect(countIncidentWalls(walls, cell)).toBeLessThanOrEqual(
-          MAX_WALLS_PER_CELL,
-        );
+    expect(getWallSpawnSummary([])).toEqual({
+      activeWallCount: 0,
+      canAddWall: true,
+    });
+    expect(getWallSpawnSummary([FOUR_WALLS[0]])).toEqual({
+      activeWallCount: 1,
+      canAddWall: true,
+    });
+    expect(getWallSpawnSummary(base29)).toEqual({
+      activeWallCount: 29,
+      canAddWall: true,
+    });
+    expect(getWallSpawnSummary(capped30)).toEqual({
+      activeWallCount: 30,
+      canAddWall: false,
+    });
+    expect(getWallSpawnSummary(saturated26)).toEqual({
+      activeWallCount: 26,
+      canAddWall: false,
+    });
+  });
+
+  it('counts unique walls against MAX_ACTIVE_WALLS with duplicates', () => {
+    const base29 = buildSaturatedConnectedWalls().slice(0, 29);
+    const first = base29[0];
+    expect(first).toBeDefined();
+    if (!first) {
+      return;
+    }
+    const alias: WallEdge = {
+      row: first.row + 6,
+      col: first.col - 6,
+      side: first.side,
+    };
+    const withDuplicate = [...base29, alias];
+
+    expect(withDuplicate).toHaveLength(30);
+    expect(countUniqueWalls(withDuplicate)).toBe(29);
+    expect(hasCandidateWall(withDuplicate)).toBe(true);
+  });
+
+  /** Independently asserts no inactive degree-eligible edge keeps 2VC. */
+  function assertNoLegalBiconnectedEdge(walls: readonly WallEdge[]): void {
+    for (const edge of ALL_WALLS) {
+      if (hasWall(walls, edge)) {
+        continue;
       }
-
-      if (walls === before) {
-        expect(getCandidateWalls(before)).toHaveLength(0);
-      } else {
-        expect(walls).toHaveLength(before.length + 1);
+      const [endA, endB] = getWallEndpoints(edge);
+      if (
+        countIncidentWalls(walls, endA) < MAX_WALLS_PER_CELL &&
+        countIncidentWalls(walls, endB) < MAX_WALLS_PER_CELL
+      ) {
+        expect(isBiconnectedBruteForce([...walls, edge])).toBe(false);
       }
     }
+  }
 
-    expect(walls.length).toBeGreaterThan(0);
-    expect(getCandidateWalls(walls)).toHaveLength(0);
+  describe('matches two-sided 2VC oracle and cap 30 across 30 seeds', () => {
+    for (let seed = 1; seed <= 30; seed += 1) {
+      it(`maintains 2VC and verifies exhaustion on seed ${seed}`, () => {
+        spyOn(Math, 'random').mockImplementation(createTestRng(seed * 97));
+        let walls: readonly WallEdge[] = [];
+
+        for (let step = 0; step < 34; step += 1) {
+          const before = walls;
+          walls = addRandomWall(walls);
+          const unique = countUniqueWalls(walls);
+
+          expect(unique).toBeLessThanOrEqual(MAX_ACTIVE_WALLS);
+          expect(isBoardBiconnected(walls)).toBe(true);
+          expect(isBiconnectedBruteForce(walls)).toBe(true);
+          expect(isValidWallGraph(walls)).toBe(true);
+
+          if (walls === before) {
+            expect(hasCandidateWall(before)).toBe(false);
+            expect(getCandidateWalls(before)).toHaveLength(0);
+            if (unique < MAX_ACTIVE_WALLS) {
+              assertNoLegalBiconnectedEdge(before);
+            }
+            break;
+          }
+          expect(unique).toBe(countUniqueWalls(before) + 1);
+        }
+
+        expect(countUniqueWalls(walls)).toBeGreaterThan(0);
+        expect(hasCandidateWall(walls)).toBe(false);
+      });
+    }
   });
 });
 
@@ -332,32 +481,49 @@ describe('safe random wall removal and graph restoration', () => {
     expect(afterAliasOnly).toEqual([]);
   });
 
-  it('restores degree eligibility on a saturated board after removal', () => {
+  it('keeps cap above MAX_ACTIVE_WALLS and restores adds below 30', () => {
     const saturated = buildSaturatedConnectedWalls();
     spyOn(Math, 'random').mockImplementation(createTestRng(/* seed= */ 11));
 
-    const afterRemoval = removeRandomWalls(saturated, /* count= */ 1);
+    const at35 = removeRandomWalls(saturated, /* count= */ 1);
+    const removedOne = saturated.find((wall) => !hasWall(at35, wall));
+    expect(at35).toHaveLength(35);
+    expect(removedOne).toBeDefined();
+    if (removedOne) {
+      // Still above MAX_ACTIVE_WALLS (30), so placement stays blocked.
+      expect(canPlaceWall(at35, removedOne)).toBe(false);
+      expect(hasCandidateWall(at35)).toBe(false);
+    }
 
-    expect(afterRemoval).toHaveLength(35);
-    const removed = saturated.find((wall) => !hasWall(afterRemoval, wall));
-    expect(removed).toBeDefined();
-    if (!removed) {
+    const at29 = removeRandomWalls(saturated, /* count= */ 7);
+    const removedBelowCap = saturated.find((wall) => !hasWall(at29, wall));
+    expect(at29).toHaveLength(29);
+    expect(isBoardBiconnected(at29)).toBe(true);
+    expect(removedBelowCap).toBeDefined();
+    if (!removedBelowCap) {
       return;
     }
 
-    const [endA, endB] = getWallEndpoints(removed);
-    expect(countIncidentWalls(afterRemoval, endA)).toBe(1);
-    expect(countIncidentWalls(afterRemoval, endB)).toBe(1);
-    expect(canPlaceWall(afterRemoval, removed)).toBe(true);
+    const [endA, endB] = getWallEndpoints(removedBelowCap);
+    expect(countIncidentWalls(at29, endA)).toBeLessThan(MAX_WALLS_PER_CELL);
+    expect(countIncidentWalls(at29, endB)).toBeLessThan(MAX_WALLS_PER_CELL);
+    expect(canPlaceWall(at29, removedBelowCap)).toBe(true);
+    expect(hasCandidateWall(at29)).toBe(true);
   });
 
-  it('restores bridge placement after opening a 2x2 block', () => {
+  it('restores 2VC placement once a 2x2 block opens two exits', () => {
     const { walls, bridge } = buildTwoByTwoBridgeFixture({ row: 1, col: 1 });
     expect(canPlaceWall(walls, bridge)).toBe(false);
-    spyOn(Math, 'random').mockImplementation(createTestRng(/* seed= */ 5));
 
-    const opened = removeRandomWalls(walls, /* count= */ 1);
+    // Opening only one wall leaves closing `bridge` as a single-exit bridge.
+    const openedOne = walls.slice(1);
+    expect(isBoardBiconnected(openedOne)).toBe(true);
+    expect(canPlaceWall(openedOne, bridge)).toBe(false);
 
-    expect(canPlaceWall(opened, bridge)).toBe(true);
+    // Opening walls on two distinct cells ((1,1) UP and (1,2) RIGHT) keeps the
+    // 2x2 block biconnected even after closing `bridge`.
+    const openedTwo = walls.filter((_, idx) => idx !== 0 && idx !== 3);
+    expect(isBoardBiconnected(openedTwo)).toBe(true);
+    expect(canPlaceWall(openedTwo, bridge)).toBe(true);
   });
 });

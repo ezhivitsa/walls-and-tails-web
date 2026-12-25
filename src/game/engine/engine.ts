@@ -19,7 +19,8 @@ import {
 import {
   applyTargetEffect,
   createInitialTarget,
-  MIN_START_STEPS,
+  getTargetEffect,
+  MIN_VALID_START_STEPS,
   spawnTarget,
 } from '../targets';
 import {
@@ -29,14 +30,17 @@ import {
   type GameState,
   GameStatus,
   type TailStep,
-  type WallEdge,
 } from '../types';
-import { isMoveBlockedByWall, wallKey } from '../walls';
+import {
+  countUniqueWalls,
+  getWallSpawnSummary,
+  isMoveBlockedByWall,
+} from '../walls';
 
 const INITIAL_SCORE = 0;
 const INITIAL_ROUND = 1;
-/** Opening round starts at 2 so the first target is immediately seizable. */
-const INITIAL_START_STEPS = 2;
+/** Opening round starts at 3 so distance 2..3 targets are capturable. */
+const INITIAL_START_STEPS = 3;
 /** Maximum head number that can capture a target (1 or 2; 0 resets). */
 const MAX_SEIZABLE_STEP = 2;
 
@@ -47,11 +51,6 @@ function pickInitialHeadCell(): CellCoord {
     throw new RangeError('No board cells available for initial head');
   }
   return chosen;
-}
-
-/** Counts distinct canonical active wall edges. */
-function countUniqueWalls(walls: readonly WallEdge[]): number {
-  return new Set(walls.map(wallKey)).size;
 }
 
 /** Reports whether any step in the current round occupies the given cell. */
@@ -73,7 +72,7 @@ function isPlayingStatus(status: GameStatus): boolean {
   }
 }
 
-/** Validates integer invariants for score, round, and startSteps. */
+/** Validates structural integer invariants for score, round, and startSteps. */
 function assertValidRoundCounters(state: GameState): void {
   const { score, round, startSteps } = state;
   if (!Number.isInteger(score) || score < INITIAL_SCORE) {
@@ -84,9 +83,9 @@ function assertValidRoundCounters(state: GameState): void {
       `Expected integer round >= ${INITIAL_ROUND}, got ${round}`,
     );
   }
-  if (!Number.isInteger(startSteps) || startSteps < MIN_START_STEPS) {
+  if (!Number.isInteger(startSteps) || startSteps < MIN_VALID_START_STEPS) {
     throw new RangeError(
-      `Expected integer startSteps >= ${MIN_START_STEPS}, got ${startSteps}`,
+      `Expected integer startSteps >= ${MIN_VALID_START_STEPS}, got ${startSteps}`,
     );
   }
 }
@@ -128,9 +127,12 @@ function withEvaluatedStatus(state: GameState): GameState {
 /** Executes an atomic 0-step reset transition without scoring. */
 function applyZeroStepReset(state: GameState, nextCell: CellCoord): GameState {
   const nextStartSteps = state.startSteps + 1;
+  const wallSummary = getWallSpawnSummary(state.activeWalls);
   const nextTarget = spawnTarget({
     headCell: nextCell,
-    activeWallCount: countUniqueWalls(state.activeWalls),
+    activeWallCount: wallSummary.activeWallCount,
+    startSteps: nextStartSteps,
+    canAddWall: wallSummary.canAddWall,
   });
   const nextState: GameState = {
     status: GameStatus.PLAYING,
@@ -146,14 +148,26 @@ function applyZeroStepReset(state: GameState, nextCell: CellCoord): GameState {
 
 /** Executes an atomic target capture: walls and startSteps before next roll. */
 function applyTargetCapture(state: GameState, nextCell: CellCoord): GameState {
-  // Apply wall mutations first so spawnTarget uses the updated wall count.
+  // Apply wall mutations first so spawnTarget uses the updated board state.
   const effect = applyTargetEffect(
     { walls: state.activeWalls, startSteps: state.startSteps },
     state.target.type,
   );
+  // If a wall-adding capture returned the input unchanged, 0 candidates exist.
+  const wallAddNoOp =
+    getTargetEffect(state.target.type).wallDelta > 0 &&
+    effect.walls === state.activeWalls;
+  const wallSummary = wallAddNoOp
+    ? {
+        activeWallCount: countUniqueWalls(effect.walls),
+        canAddWall: false,
+      }
+    : getWallSpawnSummary(effect.walls);
   const nextTarget = spawnTarget({
     headCell: nextCell,
-    activeWallCount: countUniqueWalls(effect.walls),
+    activeWallCount: wallSummary.activeWallCount,
+    startSteps: effect.startSteps,
+    canAddWall: wallSummary.canAddWall,
   });
   const nextState: GameState = {
     status: GameStatus.PLAYING,
@@ -201,9 +215,9 @@ export function getHeadStep(state: GameState): TailStep {
 }
 
 /**
- * Creates a fresh game state: score 0, round 1, startSteps 2, empty walls,
- * a random initial head cell with displayed number 2, and a random AddWall
- * target on one of the remaining 35 cells.
+ * Creates a fresh game state: score 0, round 1, startSteps 3, empty walls,
+ * a random initial head cell with displayed number 3, and a random AddWall
+ * target at torus Manhattan distance 2 or 3 from the head.
  */
 export function createInitialGameState(): GameState {
   const headCell = pickInitialHeadCell();
