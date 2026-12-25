@@ -69,14 +69,14 @@ interface DialogLatestProps {
   readonly inert: boolean;
   readonly onCancel?: () => void;
   readonly initialFocusRef?: RefObject<HTMLElement | null>;
+  readonly returnFocusRef?: RefObject<HTMLElement | null>;
+  readonly restoreFocusOnClose: boolean;
 }
 
 interface DialogVisibilityOptions {
   readonly dialogRef: RefObject<HTMLDialogElement | null>;
   readonly open: boolean;
   readonly inert: boolean;
-  readonly returnFocusRef?: RefObject<HTMLElement | null>;
-  readonly restoreFocusOnClose: boolean;
   readonly latestRef: RefObject<DialogLatestProps>;
   readonly cancelHandledRef: RefObject<boolean>;
 }
@@ -186,11 +186,10 @@ function restoreFocusAfterClose(options: {
 function useLatestDialogProps(
   props: DialogLatestProps,
 ): RefObject<DialogLatestProps> {
-  const { open, inert, onCancel, initialFocusRef } = props;
   const latestRef = useRef(props);
   useLayoutEffect(() => {
-    latestRef.current = { open, inert, onCancel, initialFocusRef };
-  }, [open, inert, onCancel, initialFocusRef]);
+    latestRef.current = props;
+  });
   return latestRef;
 }
 
@@ -332,8 +331,6 @@ function useDialogVisibility({
   dialogRef,
   open,
   inert,
-  returnFocusRef,
-  restoreFocusOnClose,
   latestRef,
   cancelHandledRef,
 }: DialogVisibilityOptions): void {
@@ -346,25 +343,19 @@ function useDialogVisibility({
     if (!dialog) {
       return;
     }
+    const latest = latestRef.current;
     cancelHandledRef.current = false;
     applyDialogVisibility({
       dialog,
       open,
-      inert: latestRef.current.inert,
-      returnFocusRef,
-      restoreFocusOnClose,
+      inert: latest.inert,
+      returnFocusRef: latest.returnFocusRef,
+      restoreFocusOnClose: latest.restoreFocusOnClose,
       wasOpenRef,
       previousFocusRef,
       pendingReturnFocusRef,
     });
-  }, [
-    dialogRef,
-    open,
-    returnFocusRef,
-    restoreFocusOnClose,
-    latestRef,
-    cancelHandledRef,
-  ]);
+  }, [dialogRef, open, latestRef, cancelHandledRef]);
 
   usePendingReturnFocus({ dialogRef, open, inert, pendingReturnFocusRef });
 }
@@ -453,17 +444,11 @@ export function SketchDialog(props: SketchDialogProps): ReactElement {
     inert,
     onCancel,
     initialFocusRef,
-  });
-
-  useDialogVisibility({
-    dialogRef,
-    open,
-    inert,
     returnFocusRef,
     restoreFocusOnClose,
-    latestRef,
-    cancelHandledRef,
   });
+
+  useDialogVisibility({ dialogRef, open, inert, latestRef, cancelHandledRef });
   useDialogCloseReconciliation({ dialogRef, latestRef, cancelHandledRef });
   useDialogFocus({ dialogRef, initialFocusRef, open, inert });
   useDialogCancel({ dialogRef, open, inert, onCancel, cancelHandledRef });
