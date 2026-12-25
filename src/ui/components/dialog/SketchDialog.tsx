@@ -204,16 +204,15 @@ function isStaleCloseEvent(
   return !dialog.isConnected || !latest.open || dialog.open;
 }
 
-/** Reconciles an unexpected native `close` while React still wants open. */
-function reconcileUnexpectedClose({
-  dialog,
-  latestRef,
-  cancelHandledRef,
-}: {
+interface ReconcileCloseOptions {
   readonly dialog: HTMLDialogElement;
   readonly latestRef: RefObject<DialogLatestProps>;
   readonly cancelHandledRef: RefObject<boolean>;
-}): void {
+}
+
+/** Reconciles an unexpected native `close` while React still wants open. */
+function reconcileUnexpectedClose(options: ReconcileCloseOptions): void {
+  const { dialog, latestRef, cancelHandledRef } = options;
   const latest = latestRef.current;
   if (isStaleCloseEvent(dialog, latest)) {
     return;
