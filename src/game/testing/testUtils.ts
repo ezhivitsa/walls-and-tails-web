@@ -1,4 +1,10 @@
-import { cellsEqual, stepCell } from '../grid';
+import {
+  ALL_CELLS,
+  BOARD_CELL_COUNT,
+  cellIndex,
+  cellsEqual,
+  stepCell,
+} from '../grid';
 import {
   type CellCoord,
   Direction,
@@ -7,8 +13,15 @@ import {
   GameStatus,
   TargetType,
   type WallEdge,
+  WallSide,
 } from '../types';
-import { ALL_WALLS, getIncidentWalls, wallForStep, wallKey } from '../walls';
+import {
+  ALL_WALLS,
+  getIncidentWalls,
+  isMoveBlockedByWall,
+  wallForStep,
+  wallKey,
+} from '../walls';
 import { HAMILTONIAN_CYCLE } from './testData';
 
 export type TestRandomFn = () => number;
@@ -16,6 +29,11 @@ export type TestRandomFn = () => number;
 export interface BridgeFixture {
   readonly walls: readonly WallEdge[];
   readonly bridge: WallEdge;
+}
+
+export interface CutVertexFixture {
+  readonly walls: readonly WallEdge[];
+  readonly cutWall: WallEdge;
 }
 
 const OPPOSITE_DIRECTION: Record<Direction, Direction> = {
@@ -118,6 +136,113 @@ export function buildTwoByTwoBridgeFixture(topLeft: CellCoord): BridgeFixture {
   ];
   const bridge = wallForStep(br, Direction.DOWN);
   return { walls, bridge };
+}
+
+/**
+ * Returns 5 biconnected walls around a 2x2 corner plus a 6th wall (`cutWall`)
+ * whose placement leaves the board bridge-free (2-edge-connected) while turning
+ * `br` into a single-cell articulation point (not 2-vertex-connected).
+ */
+export function buildBridgeFreeCutVertexFixture(
+  topLeft: CellCoord,
+): CutVertexFixture {
+  const tr = stepCell(topLeft, Direction.RIGHT);
+  const bl = stepCell(topLeft, Direction.DOWN);
+
+  const walls: WallEdge[] = [
+    wallForStep(topLeft, Direction.UP),
+    wallForStep(tr, Direction.UP),
+    wallForStep(topLeft, Direction.LEFT),
+    wallForStep(bl, Direction.LEFT),
+    wallForStep(bl, Direction.DOWN),
+  ];
+  const cutWall = wallForStep(tr, Direction.RIGHT);
+  return { walls, cutWall };
+}
+
+/**
+ * Reports whether `cell` belongs to the 12-cell independent set
+ * `{(r, c) : (r - c) mod 3 === 0}` used to construct a 26-wall saturated board.
+ */
+function isInIndependentTriad(cell: CellCoord): boolean {
+  return (((cell.row - cell.col) % 3) + 3) % 3 === 0;
+}
+
+/**
+ * Builds a verified 26-wall strictly biconnected board (< MAX_ACTIVE_WALLS)
+ * where every complement cell already touches 2 walls so 0 candidate walls
+ * remain legal under `canPlaceWall`.
+ */
+export function buildSubCapSaturatedBiconnectedWalls(): readonly WallEdge[] {
+  const removed = new Set<string>([
+    wallKey(wallForStep({ row: 0, col: 1 }, Direction.RIGHT)),
+    wallKey(wallForStep({ row: 3, col: 4 }, Direction.RIGHT)),
+  ]);
+  const added: readonly WallEdge[] = [
+    wallForStep({ row: 0, col: 1 }, Direction.DOWN),
+    wallForStep({ row: 0, col: 2 }, Direction.UP),
+    wallForStep({ row: 3, col: 4 }, Direction.DOWN),
+    wallForStep({ row: 3, col: 5 }, Direction.UP),
+  ];
+  const walls: WallEdge[] = [];
+
+  for (const wall of ALL_WALLS) {
+    const neighbor = stepCell(
+      wall,
+      wall.side === WallSide.TOP ? Direction.UP : Direction.RIGHT,
+    );
+    const bothInComplement =
+      !isInIndependentTriad(wall) && !isInIndependentTriad(neighbor);
+    if (bothInComplement && !removed.has(wallKey(wall))) {
+      walls.push(wall);
+    }
+  }
+  return [...walls, ...added];
+}
+
+/** Runs BFS skipping `excludedIdx` to count remaining reachable board cells. */
+function countReachableWithoutCell(
+  walls: readonly WallEdge[],
+  excludedIdx: number,
+): number {
+  const startIdx = excludedIdx === 0 ? 1 : 0;
+  const visited = new Uint8Array(BOARD_CELL_COUNT);
+  const queue: number[] = [startIdx];
+  visited[startIdx] = 1;
+  let reached = 1;
+
+  for (let head = 0; head < queue.length; head += 1) {
+    const currentIdx = queue[head];
+    const current = ALL_CELLS[currentIdx ?? -1];
+    if (!current) {
+      continue;
+    }
+    for (const direction of DIRECTIONS) {
+      if (isMoveBlockedByWall(walls, current, direction)) {
+        continue;
+      }
+      const nextIdx = cellIndex(stepCell(current, direction));
+      if (nextIdx !== excludedIdx && visited[nextIdx] === 0) {
+        visited[nextIdx] = 1;
+        queue.push(nextIdx);
+        reached += 1;
+      }
+    }
+  }
+  return reached;
+}
+
+/**
+ * Brute-force biconnectivity oracle verifying every 35-cell vertex deletion
+ * stays connected.
+ */
+export function isBiconnectedBruteForce(walls: readonly WallEdge[]): boolean {
+  for (let excluded = 0; excluded < BOARD_CELL_COUNT; excluded += 1) {
+    if (countReachableWithoutCell(walls, excluded) !== BOARD_CELL_COUNT - 1) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Builds a valid GameState with sensible defaults and optional overrides. */

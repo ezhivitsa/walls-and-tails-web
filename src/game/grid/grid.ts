@@ -73,6 +73,18 @@ export function stepCell(cell: CellCoord, direction: Direction): CellCoord {
   };
 }
 
+/** Computes the shortest orthogonal torus distance between two board cells. */
+export function torusManhattanDistance(a: CellCoord, b: CellCoord): number {
+  const normA = normalizeCoord(a);
+  const normB = normalizeCoord(b);
+  const rowDiff = Math.abs(normA.row - normB.row);
+  const colDiff = Math.abs(normA.col - normB.col);
+  return (
+    Math.min(rowDiff, FIELD_ROWS - rowDiff) +
+    Math.min(colDiff, FIELD_COLS - colDiff)
+  );
+}
+
 /** Picks a uniform random index in `[0, length - 1]` using `Math.random()`. */
 export function pickRandomIndex(length: number): number {
   if (!Number.isInteger(length) || length <= 0) {

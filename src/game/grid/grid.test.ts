@@ -14,6 +14,7 @@ import {
   normalizeCoord,
   pickRandomIndex,
   stepCell,
+  torusManhattanDistance,
 } from './grid';
 
 describe('torus coordinates and cardinal stepping', () => {
@@ -98,4 +99,42 @@ describe('pickRandomIndex', () => {
       expect(() => pickRandomIndex(invalid)).toThrow(RangeError);
     });
   }
+});
+
+describe('torusManhattanDistance', () => {
+  it('computes shortest wrapped distance for interior and border cells', () => {
+    expect(torusManhattanDistance({ row: 2, col: 3 }, { row: 2, col: 3 })).toBe(
+      0,
+    );
+    expect(torusManhattanDistance({ row: 0, col: 0 }, { row: 5, col: 0 })).toBe(
+      1,
+    );
+    expect(torusManhattanDistance({ row: 0, col: 0 }, { row: 0, col: 5 })).toBe(
+      1,
+    );
+    expect(torusManhattanDistance({ row: 0, col: 0 }, { row: 3, col: 3 })).toBe(
+      6,
+    );
+    expect(
+      torusManhattanDistance({ row: -1, col: 6 }, { row: 5, col: 1 }),
+    ).toBe(1);
+  });
+
+  it('produces exact 6x6 torus distance shells [4, 8, 10, 8, 4, 1]', () => {
+    const counts = new Map<number, number>();
+    const origin = { row: 2, col: 4 };
+
+    for (const cell of ALL_CELLS) {
+      const dist = torusManhattanDistance(origin, cell);
+      counts.set(dist, (counts.get(dist) ?? 0) + 1);
+    }
+
+    expect(counts.get(0)).toBe(1);
+    expect(counts.get(1)).toBe(4);
+    expect(counts.get(2)).toBe(8);
+    expect(counts.get(3)).toBe(10);
+    expect(counts.get(4)).toBe(8);
+    expect(counts.get(5)).toBe(4);
+    expect(counts.get(6)).toBe(1);
+  });
 });

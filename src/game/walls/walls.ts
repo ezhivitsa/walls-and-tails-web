@@ -3,11 +3,12 @@
  * add/remove operations on the 6x6 torus.
  *
  * Each cell owns two canonical edges (`TOP` and `RIGHT`), yielding 72 unique
- * undirected edges (`0..71`). Wall placement enforces two invariants so no
- * board becomes unwinnable:
- * 1. Every cell touches at most `MAX_WALLS_PER_CELL` (2) active walls.
- * 2. All 36 cells stay reachable in a single connected component (verified via
- *    iterative DFS over the remaining open edges).
+ * undirected edges (`0..71`). Wall placement enforces three invariants so
+ * dense boards stay navigable without single-cell bottlenecks:
+ * 1. Total unique active walls stay at or below `MAX_ACTIVE_WALLS` (30).
+ * 2. Every cell touches at most `MAX_WALLS_PER_CELL` (2) active walls.
+ * 3. All 36 cells remain biconnected (2-vertex-connected, zero articulation
+ *    points) over the remaining open passages.
  */
 import {
   ALL_CELLS,
@@ -25,11 +26,14 @@ import {
   type WallEdge,
   WallSide,
 } from '../types';
+import { isBiconnectedInMask, type TorusAdjacency } from './biconnected';
 
 /** Each of the 36 torus cells owns two canonical edges (TOP and RIGHT). */
 export const TOTAL_WALL_COUNT = BOARD_CELL_COUNT * 2;
 /** Degree cap per cell so every cell always keeps at least two open sides. */
 export const MAX_WALLS_PER_CELL = 2;
+/** Active wall ceiling reserving >= 12 surplus open exits across the board. */
+export const MAX_ACTIVE_WALLS = 30;
 
 interface DfsTraversal {
   readonly blocked: Uint8Array;
@@ -73,6 +77,23 @@ function wallIndex(wall: WallEdge): number {
   return cellIndex(wall) * 2 + wallSideOffset(wall.side);
 }
 
+/** Precomputes flat 36x4 neighbor cell and canonical edge index tables. */
+function buildTorusAdjacency(cells: readonly CellCoord[]): TorusAdjacency {
+  const slotCount = BOARD_CELL_COUNT * DIRECTIONS.length;
+  const neighborCells = new Uint8Array(slotCount);
+  const neighborEdges = new Uint8Array(slotCount);
+
+  for (const [cellIdx, cell] of cells.entries()) {
+    const base = cellIdx * DIRECTIONS.length;
+    for (const [dirIdx, direction] of DIRECTIONS.entries()) {
+      neighborCells[base + dirIdx] = cellIndex(stepCell(cell, direction));
+      neighborEdges[base + dirIdx] = wallIndex(wallForStep(cell, direction));
+    }
+  }
+
+  return { neighborCells, neighborEdges };
+}
+
 /** Returns a stable string key for a canonical undirected wall edge. */
 export function wallKey(wall: WallEdge): string {
   const { row, col } = normalizeCoord(wall);
@@ -112,6 +133,8 @@ export function wallForStep(cell: CellCoord, direction: Direction): WallEdge {
     }
   }
 }
+
+const TORUS_ADJACENCY: TorusAdjacency = buildTorusAdjacency(ALL_CELLS);
 
 /** Returns the two torus-adjacent cells separated by a canonical wall edge. */
 export function getWallEndpoints(
@@ -158,6 +181,17 @@ function buildBlockedMask(walls: readonly WallEdge[]): Uint8Array {
   return mask;
 }
 
+/** Counts active unique edges set in a 72-slot blocked-wall mask. */
+function countBlockedMask(blocked: Uint8Array): number {
+  let count = 0;
+  for (let i = 0; i < blocked.length; i += 1) {
+    if (blocked[i] === 1) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 /** Counts active walls touching a cell in the given wall occupancy mask. */
 function countCellWallsInMask(blocked: Uint8Array, cell: CellCoord): number {
   let count = 0;
@@ -174,22 +208,20 @@ function pushOpenNeighbors(
   traversal: DfsTraversal,
   currentIdx: number,
 ): number {
-  const current = ALL_CELLS[currentIdx];
-  if (!current) {
-    return 0;
-  }
-
   let added = 0;
-  for (const direction of DIRECTIONS) {
-    const edgeIdx = wallIndex(wallForStep(current, direction));
-    const open =
-      traversal.blocked[edgeIdx] === 0 && edgeIdx !== traversal.extraBlockedIdx;
-    if (!open) {
+  const base = currentIdx * DIRECTIONS.length;
+  for (let offset = 0; offset < DIRECTIONS.length; offset += 1) {
+    const edgeIdx = TORUS_ADJACENCY.neighborEdges[base + offset];
+    if (
+      edgeIdx === undefined ||
+      traversal.blocked[edgeIdx] !== 0 ||
+      edgeIdx === traversal.extraBlockedIdx
+    ) {
       continue;
     }
 
-    const nextIdx = cellIndex(stepCell(current, direction));
-    if (traversal.visited[nextIdx] === 0) {
+    const nextIdx = TORUS_ADJACENCY.neighborCells[base + offset];
+    if (nextIdx !== undefined && traversal.visited[nextIdx] === 0) {
       traversal.visited[nextIdx] = 1;
       traversal.stack.push(nextIdx);
       added += 1;
@@ -222,7 +254,7 @@ function isConnectedInMask(blocked: Uint8Array, extraBlockedIdx = -1): boolean {
   return visitedCount === BOARD_CELL_COUNT;
 }
 
-/** Checks whether a candidate wall satisfies degree cap and connectivity. */
+/** Checks whether a candidate wall satisfies degree cap and biconnectivity. */
 function isCandidateInMask(blocked: Uint8Array, candidate: WallEdge): boolean {
   const candidateIdx = wallIndex(candidate);
   if (blocked[candidateIdx] !== 0) {
@@ -238,8 +270,9 @@ function isCandidateInMask(blocked: Uint8Array, candidate: WallEdge): boolean {
     return false;
   }
 
-  // Test connectivity with candidateIdx temporarily closed via extraBlockedIdx.
-  return isConnectedInMask(blocked, candidateIdx);
+  // Require biconnectivity with candidateIdx temporarily closed so no single
+  // unseizable target cell can split the remaining open passages.
+  return isBiconnectedInMask(TORUS_ADJACENCY, blocked, candidateIdx);
 }
 
 /** Returns distinct canonical walls in first-seen insertion order. */
@@ -255,6 +288,11 @@ function dedupeCanonicalWalls(walls: readonly WallEdge[]): WallEdge[] {
     }
   }
   return unique;
+}
+
+/** Counts distinct canonical active wall edges, ignoring aliased duplicates. */
+export function countUniqueWalls(walls: readonly WallEdge[]): number {
+  return countBlockedMask(buildBlockedMask(walls));
 }
 
 /** Reports whether the canonical wall edge is present in the active set. */
@@ -281,8 +319,17 @@ export function isBoardConnected(walls: readonly WallEdge[]): boolean {
 }
 
 /**
+ * Reports whether all 36 torus cells form a single biconnected
+ * (2-vertex-connected) open-passage component with no single-cell bottlenecks.
+ */
+export function isBoardBiconnected(walls: readonly WallEdge[]): boolean {
+  return isBiconnectedInMask(TORUS_ADJACENCY, buildBlockedMask(walls));
+}
+
+/**
  * Reports whether walls form a valid torus board graph: every cell touches at
  * most MAX_WALLS_PER_CELL (2) active walls and all 36 cells stay connected.
+ * Preserves 1-connectivity so legacy persisted saves remain loadable.
  */
 export function isValidWallGraph(walls: readonly WallEdge[]): boolean {
   const blocked = buildBlockedMask(walls);
@@ -295,15 +342,19 @@ export function isValidWallGraph(walls: readonly WallEdge[]): boolean {
 }
 
 /**
- * Reports whether a wall edge can legally be added: it must be inactive, both
- * incident cells must touch fewer than 2 walls, and all 36 cells must stay
- * connected in a single component.
+ * Reports whether a wall edge can legally be added: unique active walls must be
+ * below MAX_ACTIVE_WALLS (30), the edge must be inactive, both incident cells
+ * must touch fewer than 2 walls, and all 36 cells must stay biconnected.
  */
 export function canPlaceWall(
   walls: readonly WallEdge[],
   candidate: WallEdge,
 ): boolean {
-  return isCandidateInMask(buildBlockedMask(walls), candidate);
+  const blocked = buildBlockedMask(walls);
+  if (countBlockedMask(blocked) >= MAX_ACTIVE_WALLS) {
+    return false;
+  }
+  return isCandidateInMask(blocked, candidate);
 }
 
 /** Lists all inactive torus wall edges that can legally be added right now. */
@@ -311,12 +362,24 @@ export function getCandidateWalls(
   walls: readonly WallEdge[],
 ): readonly WallEdge[] {
   const blocked = buildBlockedMask(walls);
+  if (countBlockedMask(blocked) >= MAX_ACTIVE_WALLS) {
+    return [];
+  }
   return ALL_WALLS.filter((wall) => isCandidateInMask(blocked, wall));
+}
+
+/** Reports whether at least one wall edge can legally be added right now. */
+export function hasCandidateWall(walls: readonly WallEdge[]): boolean {
+  const blocked = buildBlockedMask(walls);
+  if (countBlockedMask(blocked) >= MAX_ACTIVE_WALLS) {
+    return false;
+  }
+  return ALL_WALLS.some((wall) => isCandidateInMask(blocked, wall));
 }
 
 /**
  * Adds one uniformly chosen valid wall edge and returns the updated wall list,
- * or returns the existing wall list unchanged when the board is saturated.
+ * or returns the existing wall list unchanged when capped or saturated.
  */
 export function addRandomWall(walls: readonly WallEdge[]): readonly WallEdge[] {
   const candidates = getCandidateWalls(walls);

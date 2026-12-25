@@ -5,5 +5,6 @@ export {
   applyTargetEffect,
   createInitialTarget,
   MIN_START_STEPS,
+  MIN_VALID_START_STEPS,
   spawnTarget,
 } from './targets';
