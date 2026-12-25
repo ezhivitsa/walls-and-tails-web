@@ -366,6 +366,22 @@ describe('wall placement constraints, biconnectivity, and wall cap', () => {
     expect(hasCandidateWall(withDuplicate)).toBe(true);
   });
 
+  /** Independently asserts no inactive degree-eligible edge keeps 2VC. */
+  function assertNoLegalBiconnectedEdge(walls: readonly WallEdge[]): void {
+    for (const edge of ALL_WALLS) {
+      if (hasWall(walls, edge)) {
+        continue;
+      }
+      const [endA, endB] = getWallEndpoints(edge);
+      if (
+        countIncidentWalls(walls, endA) < MAX_WALLS_PER_CELL &&
+        countIncidentWalls(walls, endB) < MAX_WALLS_PER_CELL
+      ) {
+        expect(isBiconnectedBruteForce([...walls, edge])).toBe(false);
+      }
+    }
+  }
+
   describe('matches two-sided 2VC oracle and cap 30 across 30 seeds', () => {
     for (let seed = 1; seed <= 30; seed += 1) {
       it(`maintains 2VC and verifies exhaustion on seed ${seed}`, () => {
@@ -386,21 +402,7 @@ describe('wall placement constraints, biconnectivity, and wall cap', () => {
             expect(hasCandidateWall(before)).toBe(false);
             expect(getCandidateWalls(before)).toHaveLength(0);
             if (unique < MAX_ACTIVE_WALLS) {
-              // Two-sided oracle: no degree-eligible edge was wrongly rejected.
-              for (const edge of ALL_WALLS) {
-                if (hasWall(before, edge)) {
-                  continue;
-                }
-                const [endA, endB] = getWallEndpoints(edge);
-                if (
-                  countIncidentWalls(before, endA) < MAX_WALLS_PER_CELL &&
-                  countIncidentWalls(before, endB) < MAX_WALLS_PER_CELL
-                ) {
-                  expect(isBiconnectedBruteForce([...before, edge])).toBe(
-                    false,
-                  );
-                }
-              }
+              assertNoLegalBiconnectedEdge(before);
             }
             break;
           }
