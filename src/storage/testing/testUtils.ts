@@ -44,11 +44,16 @@ export enum LocalStorageFaultMode {
   NONE = 'none',
   THROW_ON_READ = 'throw_on_read',
   QUOTA_ON_WRITE = 'quota_on_write',
+  QUOTA_AT_CAPACITY = 'quota_at_capacity',
 }
 
 /** Handle exposing an in-memory KeyValueStorage with dynamic fault toggles. */
 export interface TestLocalStorageHandle {
   readonly storage: KeyValueStorage;
+  /**
+   * Switches fault mode. Enabling `QUOTA_AT_CAPACITY` snapshots the current
+   * total key + value UTF-16 character length, so seed fixtures before calling.
+   */
   setFaultMode(mode: LocalStorageFaultMode): void;
   getRaw(key: string): string | null;
   setRaw(key: string, value: string): void;
@@ -260,13 +265,21 @@ export function createFaultyIndexedDb(
   };
 }
 
-/** Directly seeds an untrusted raw game_state record bypassing validation. */
-export async function seedRawGameStateRecord(
-  indexedDb: IDBFactory,
-  rawRecord: unknown,
-  dbName: string = DEFAULT_STORAGE_DB_NAME,
+interface SeedRawGameStateKeyOptions {
+  readonly indexedDb: IDBFactory;
+  readonly key: GameStateRecordKey;
+  readonly rawRecord: unknown;
+  readonly dbName: string;
+}
+
+/** Seeds an untrusted raw record at `key` inside `game_state`. */
+async function seedRawGameStateKey(
+  options: SeedRawGameStateKeyOptions,
 ): Promise<void> {
-  const db = new IndexedDbDatabase({ indexedDb, dbName });
+  const db = new IndexedDbDatabase({
+    indexedDb: options.indexedDb,
+    dbName: options.dbName,
+  });
   try {
     await db.transaction(
       {
@@ -276,12 +289,40 @@ export async function seedRawGameStateRecord(
       async (tx) => {
         await tx
           .store(ObjectStoreName.GAME_STATE)
-          .put(rawRecord, GameStateRecordKey.ACTIVE);
+          .put(options.rawRecord, options.key);
       },
     );
   } finally {
     db.close();
   }
+}
+
+/** Directly seeds an untrusted raw game_state record bypassing validation. */
+export function seedRawGameStateRecord(
+  indexedDb: IDBFactory,
+  rawRecord: unknown,
+  dbName: string = DEFAULT_STORAGE_DB_NAME,
+): Promise<void> {
+  return seedRawGameStateKey({
+    indexedDb,
+    key: GameStateRecordKey.ACTIVE,
+    rawRecord,
+    dbName,
+  });
+}
+
+/** Directly seeds an untrusted raw tutorial record bypassing validation. */
+export function seedRawTutorialRecord(
+  indexedDb: IDBFactory,
+  rawRecord: unknown,
+  dbName: string = DEFAULT_STORAGE_DB_NAME,
+): Promise<void> {
+  return seedRawGameStateKey({
+    indexedDb,
+    key: GameStateRecordKey.TUTORIAL,
+    rawRecord,
+    dbName,
+  });
 }
 
 /** Directly seeds untrusted raw leaderboard rows bypassing validation. */
@@ -328,30 +369,70 @@ export function createTestLocalStorage(): KeyValueStorage {
   return createFaultyLocalStorage().storage;
 }
 
+/** Computes total key + value UTF-16 character length stored in a map. */
+function totalStoredChars(map: ReadonlyMap<string, string>): number {
+  let total = 0;
+  for (const [key, stored] of map.entries()) {
+    total += key.length + stored.length;
+  }
+  return total;
+}
+
+interface LocalStorageQuotaCheck {
+  readonly mode: LocalStorageFaultMode;
+  readonly capacityChars: number;
+  readonly nextTotalChars: number;
+}
+
+/** Enforces simulated localStorage quota faults before writing a value. */
+function assertLocalStorageWritable(check: LocalStorageQuotaCheck): void {
+  if (check.mode === LocalStorageFaultMode.QUOTA_ON_WRITE) {
+    throw new DOMException(
+      'localStorage quota full',
+      DomExceptionName.QUOTA_EXCEEDED_ERROR,
+    );
+  }
+  if (
+    check.mode === LocalStorageFaultMode.QUOTA_AT_CAPACITY &&
+    check.nextTotalChars > check.capacityChars
+  ) {
+    throw new DOMException(
+      'localStorage quota at capacity',
+      DomExceptionName.QUOTA_EXCEEDED_ERROR,
+    );
+  }
+}
+
+/** Enforces simulated localStorage read faults before reading a key. */
+function assertLocalStorageReadable(mode: LocalStorageFaultMode): void {
+  if (mode === LocalStorageFaultMode.THROW_ON_READ) {
+    throw new DOMException(
+      'localStorage read blocked',
+      DomExceptionName.SECURITY_ERROR,
+    );
+  }
+}
+
 /** Creates an in-memory KeyValueStorage with dynamic read/quota faults. */
 export function createFaultyLocalStorage(
   initialMode: LocalStorageFaultMode = LocalStorageFaultMode.NONE,
 ): TestLocalStorageHandle {
   const map = new Map<string, string>();
   let mode = initialMode;
+  let capacityChars = 0;
 
   const storage: KeyValueStorage = {
     getItem(key) {
-      if (mode === LocalStorageFaultMode.THROW_ON_READ) {
-        throw new DOMException(
-          'localStorage read blocked',
-          DomExceptionName.SECURITY_ERROR,
-        );
-      }
+      assertLocalStorageReadable(mode);
       return map.get(key) ?? null;
     },
     setItem(key, value) {
-      if (mode === LocalStorageFaultMode.QUOTA_ON_WRITE) {
-        throw new DOMException(
-          'localStorage quota full',
-          DomExceptionName.QUOTA_EXCEEDED_ERROR,
-        );
-      }
+      const existing = map.get(key);
+      const existingChars =
+        existing === undefined ? 0 : key.length + existing.length;
+      const nextTotalChars =
+        totalStoredChars(map) - existingChars + key.length + value.length;
+      assertLocalStorageWritable({ mode, capacityChars, nextTotalChars });
       map.set(key, value);
     },
     removeItem(key) {
@@ -363,6 +444,9 @@ export function createFaultyLocalStorage(
     storage,
     setFaultMode: (nextMode) => {
       mode = nextMode;
+      if (nextMode === LocalStorageFaultMode.QUOTA_AT_CAPACITY) {
+        capacityChars = totalStoredChars(map);
+      }
     },
     getRaw: (key) => map.get(key) ?? null,
     setRaw: (key, value) => {

@@ -17,11 +17,17 @@ import {
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
   DbTransactionMode,
+  type DemoteCleanupTarget,
   DomExceptionName,
+  GameStateRecordKey,
   type KeyValueStorage,
   type ManagedDatabase,
   ObjectStoreName,
 } from './types';
+
+const DEFAULT_DEMOTE_CLEANUP: readonly DemoteCleanupTarget[] = [
+  { store: ObjectStoreName.GAME_STATE, key: GameStateRecordKey.ACTIVE },
+];
 
 enum MutationKind {
   PUT = 'put',
@@ -53,16 +59,62 @@ type RecordedMutation =
     };
 
 type AttemptOutcome<T> =
-  | { readonly ok: true; readonly value: T }
+  | { readonly ok: true; readonly value: T; readonly state: RecordingState }
   | {
       readonly ok: false;
       readonly isStorageError: boolean;
       readonly error: unknown;
+      readonly state: RecordingState;
     };
 
 interface RecordingState {
   readonly ops: RecordedMutation[];
+  readonly clearedStores: Set<ObjectStoreName>;
+  readonly attemptedKeys: Set<string>;
   storageFailed: boolean;
+}
+
+interface DeferredTierCleanup {
+  readonly tier: ManagedDatabase;
+  readonly targets: DemoteCleanupTarget[];
+}
+
+interface EvictedTierSync {
+  readonly tier: ManagedDatabase;
+  readonly stores: ReadonlySet<ObjectStoreName>;
+}
+
+interface DemoteTierRequest {
+  readonly failedTier: ManagedDatabase;
+  readonly options: DatabaseTransactionOptions;
+  readonly state: RecordingState;
+  readonly evicted: EvictedTierSync[];
+}
+
+/** Creates an empty mutation and write-intent recorder for one transaction. */
+function createRecordingState(): RecordingState {
+  return {
+    ops: [],
+    clearedStores: new Set<ObjectStoreName>(),
+    attemptedKeys: new Set<string>(),
+    storageFailed: false,
+  };
+}
+
+/** Builds a composite key identifying a store and out-of-line record key. */
+function targetId(store: ObjectStoreName, key: string): string {
+  return `${store}:${key}`;
+}
+
+/** Reports whether `state` attempted to mutate or clear `target`. */
+function isTargetAttempted(
+  target: DemoteCleanupTarget,
+  state: RecordingState,
+): boolean {
+  return (
+    state.clearedStores.has(target.store) ||
+    state.attemptedKeys.has(targetId(target.store, target.key))
+  );
 }
 
 /** Reports whether an error from a store call indicates a caller misuse bug. */
@@ -99,6 +151,7 @@ function wrapRecordingStore(
     get: (key) => trackStoreCall(state, () => realStore.get(key)),
     getAll: () => trackStoreCall(state, () => realStore.getAll()),
     put: async (value, key) => {
+      state.attemptedKeys.add(targetId(storeName, key));
       await trackStoreCall(state, () => realStore.put(value, key));
       state.ops.push({ kind: MutationKind.PUT, store: storeName, key, value });
     },
@@ -107,10 +160,12 @@ function wrapRecordingStore(
       state.ops.push({ kind: MutationKind.ADD, store: storeName, value });
     },
     delete: async (key) => {
+      state.attemptedKeys.add(targetId(storeName, key));
       await trackStoreCall(state, () => realStore.delete(key));
       state.ops.push({ kind: MutationKind.DELETE, store: storeName, key });
     },
     clear: async () => {
+      state.clearedStores.add(storeName);
       await trackStoreCall(state, () => realStore.clear());
       state.ops.push({ kind: MutationKind.CLEAR, store: storeName });
     },
@@ -178,7 +233,9 @@ function resolveBrowserLocalStorage(): KeyValueStorage | null {
 export class FallbackDatabase implements Database {
   private readonly tiers: readonly ManagedDatabase[];
   private readonly memoryDb: MemoryDatabase;
-  private readonly clearOnDemote: ReadonlySet<ObjectStoreName>;
+  private readonly clearOnDemote: readonly DemoteCleanupTarget[];
+  private readonly ephemeralTargetIds: ReadonlySet<string>;
+  private readonly deferredCleanups: DeferredTierCleanup[] = [];
   private activeIndex = 0;
   private mirrorWarmed = false;
   private queue: Promise<void> = Promise.resolve();
@@ -189,11 +246,14 @@ export class FallbackDatabase implements Database {
    */
   constructor(
     primaryTiers: readonly ManagedDatabase[],
-    clearOnDemote: readonly ObjectStoreName[] = [ObjectStoreName.GAME_STATE],
+    clearOnDemote: readonly DemoteCleanupTarget[] = DEFAULT_DEMOTE_CLEANUP,
   ) {
     this.memoryDb = new MemoryDatabase();
     this.tiers = [...primaryTiers, this.memoryDb];
-    this.clearOnDemote = new Set(clearOnDemote);
+    this.clearOnDemote = [...clearOnDemote];
+    this.ephemeralTargetIds = new Set(
+      this.clearOnDemote.map((target) => targetId(target.store, target.key)),
+    );
   }
 
   /** Executes `work(tx)` FIFO against the highest available database tier. */
@@ -228,21 +288,54 @@ export class FallbackDatabase implements Database {
     options: DatabaseTransactionOptions,
     work: (tx: DatabaseTransaction) => Promise<T> | T,
   ): Promise<T> {
+    const evicted: EvictedTierSync[] = [];
     while (this.activeIndex < this.tiers.length) {
       const tier = this.tiers[this.activeIndex]!;
       if (tier === this.memoryDb) {
-        return tier.transaction(options, work);
+        const value = await this.runOnMemoryTier(options, work);
+        await this.syncEvictedTiers(evicted);
+        return value;
       }
       const outcome = await this.attemptTier(tier, options, work);
       if (outcome.ok) {
+        await this.drainDeferredCleanups(options, outcome.state);
+        await this.syncEvictedTiers(evicted);
         return outcome.value;
       }
       if (!outcome.isStorageError) {
         throw outcome.error;
       }
-      await this.demoteCurrentTier(tier, options);
+      await this.demoteCurrentTier({
+        failedTier: tier,
+        options,
+        state: outcome.state,
+        evicted,
+      });
     }
-    return this.memoryDb.transaction(options, work);
+    const value = await this.runOnMemoryTier(options, work);
+    await this.syncEvictedTiers(evicted);
+    return value;
+  }
+
+  /** Executes against MemoryDatabase, draining deferred cleanups on write. */
+  private async runOnMemoryTier<T>(
+    options: DatabaseTransactionOptions,
+    work: (tx: DatabaseTransaction) => Promise<T> | T,
+  ): Promise<T> {
+    const needsTracking =
+      options.mode === DbTransactionMode.READ_WRITE &&
+      this.deferredCleanups.length > 0;
+    if (!needsTracking) {
+      return this.memoryDb.transaction(options, work);
+    }
+    const state = createRecordingState();
+    const value = await this.memoryDb.transaction(options, (realTx) =>
+      work({
+        store: (name) => wrapRecordingStore(name, realTx.store(name), state),
+      }),
+    );
+    await this.drainDeferredCleanups(options, state);
+    return value;
   }
 
   /** Warms the memory mirror once from `tier` on first access. */
@@ -261,62 +354,194 @@ export class FallbackDatabase implements Database {
     options: DatabaseTransactionOptions,
     work: (tx: DatabaseTransaction) => Promise<T> | T,
   ): Promise<AttemptOutcome<T>> {
+    const state = createRecordingState();
     try {
       await this.warmMirrorIfNeeded(tier);
     } catch (error) {
-      return { ok: false, isStorageError: true, error };
+      return { ok: false, isStorageError: true, error, state };
     }
 
-    const state: RecordingState = { ops: [], storageFailed: false };
     let workInvoked = false;
     let workCompleted = false;
     try {
       const value = await tier.transaction(options, async (realTx) => {
         workInvoked = true;
-        const wrappedTx: DatabaseTransaction = {
+        const result = await work({
           store: (name) => wrapRecordingStore(name, realTx.store(name), state),
-        };
-        const result = await work(wrappedTx);
+        });
         workCompleted = true;
         return result;
       });
       await replayMutations(this.memoryDb, options, state.ops);
-      return { ok: true, value };
+      return { ok: true, value, state };
     } catch (error) {
       const isStorageError =
         !workInvoked || workCompleted || state.storageFailed;
-      return { ok: false, isStorageError, error };
+      return { ok: false, isStorageError, error, state };
     }
   }
 
-  /** Best-effort clears ephemeral stores on a failing tier during write fail. */
-  private async clearEphemeralStores(
-    tier: ManagedDatabase,
+  /** Splits cleanup targets into immediate (mutated) vs deferred (untouched). */
+  private partitionCleanupTargets(
     options: DatabaseTransactionOptions,
-  ): Promise<void> {
+    state: RecordingState,
+  ): {
+    readonly immediate: DemoteCleanupTarget[];
+    readonly deferred: DemoteCleanupTarget[];
+  } {
+    const immediate: DemoteCleanupTarget[] = [];
+    const deferred: DemoteCleanupTarget[] = [];
     if (options.mode !== DbTransactionMode.READ_WRITE) {
-      return;
+      return { immediate, deferred };
     }
-    for (const storeName of options.stores) {
-      if (!this.clearOnDemote.has(storeName)) {
+    const touchedStores = new Set(options.stores);
+    for (const target of this.clearOnDemote) {
+      if (!touchedStores.has(target.store)) {
         continue;
       }
+      if (isTargetAttempted(target, state)) {
+        immediate.push(target);
+      } else {
+        deferred.push(target);
+      }
+    }
+    return { immediate, deferred };
+  }
+
+  /** Best-effort deletes ephemeral keys and returns stores where delete ran. */
+  private async deleteCleanupTargets(
+    tier: ManagedDatabase,
+    targets: readonly DemoteCleanupTarget[],
+  ): Promise<Set<ObjectStoreName>> {
+    const evictedStores = new Set<ObjectStoreName>();
+    for (const target of targets) {
       try {
-        await tier.clearStore(storeName);
+        await tier.transaction(
+          { stores: [target.store], mode: DbTransactionMode.READ_WRITE },
+          (tx) => tx.store(target.store).delete(target.key),
+        );
+        evictedStores.add(target.store);
       } catch {
         // Best-effort cleanup so stale active runs do not resurrect on reload.
       }
     }
+    return evictedStores;
+  }
+
+  /** Best-effort writes non-ephemeral keyed records from mirror onto `tier`. */
+  private async persistStoreNonEphemeralKeys(
+    tier: ManagedDatabase,
+    storeName: ObjectStoreName,
+    keyed: Readonly<Record<string, unknown>>,
+  ): Promise<void> {
+    for (const [key, value] of Object.entries(keyed)) {
+      if (this.ephemeralTargetIds.has(targetId(storeName, key))) {
+        continue;
+      }
+      try {
+        await tier.transaction(
+          { stores: [storeName], mode: DbTransactionMode.READ_WRITE },
+          (tx) => tx.store(storeName).put(value, key),
+        );
+      } catch {
+        // Best-effort preservation when tier still rejects writes.
+      }
+    }
+  }
+
+  /** Syncs surviving non-ephemeral records from memory mirror onto `tier`. */
+  private async persistNonEphemeralFromMirror(
+    tier: ManagedDatabase,
+    stores: ReadonlySet<ObjectStoreName>,
+  ): Promise<void> {
+    const snapshot = await this.memoryDb.snapshotAll();
+    for (const storeName of stores) {
+      await this.persistStoreNonEphemeralKeys(
+        tier,
+        storeName,
+        snapshot[storeName].keyed,
+      );
+    }
+  }
+
+  /** Syncs non-ephemeral mirror keys onto tiers that just freed ephemeral keys. */
+  private async syncEvictedTiers(
+    evicted: readonly EvictedTierSync[],
+  ): Promise<void> {
+    for (const entry of evicted) {
+      try {
+        await this.persistNonEphemeralFromMirror(entry.tier, entry.stores);
+      } finally {
+        entry.tier.close();
+      }
+    }
+  }
+
+  /** Cleans up mutated keys immediately and defers untouched keys until write. */
+  private async cleanupFailedTier(
+    tier: ManagedDatabase,
+    request: DemoteTierRequest,
+  ): Promise<void> {
+    const { immediate, deferred } = this.partitionCleanupTargets(
+      request.options,
+      request.state,
+    );
+    const evictedStores = await this.deleteCleanupTargets(tier, immediate);
+    if (deferred.length > 0) {
+      this.deferredCleanups.push({ tier, targets: deferred });
+    }
+    if (evictedStores.size > 0) {
+      request.evicted.push({ tier, stores: evictedStores });
+    }
+  }
+
+  /** Deletes deferred targets on `tier`, syncs non-ephemeral keys, and closes. */
+  private async evictAndSyncDeferred(
+    tier: ManagedDatabase,
+    due: readonly DemoteCleanupTarget[],
+  ): Promise<void> {
+    try {
+      const evictedStores = await this.deleteCleanupTargets(tier, due);
+      if (evictedStores.size > 0) {
+        await this.persistNonEphemeralFromMirror(tier, evictedStores);
+      }
+    } finally {
+      tier.close();
+    }
+  }
+
+  /** Evicts deferred ephemeral keys once a lower tier actually mutates them. */
+  private async drainDeferredCleanups(
+    options: DatabaseTransactionOptions,
+    state: RecordingState,
+  ): Promise<void> {
+    if (
+      options.mode !== DbTransactionMode.READ_WRITE ||
+      this.deferredCleanups.length === 0
+    ) {
+      return;
+    }
+    const remaining: DeferredTierCleanup[] = [];
+    for (const entry of this.deferredCleanups) {
+      const due = entry.targets.filter((t) => isTargetAttempted(t, state));
+      const kept = entry.targets.filter((t) => !isTargetAttempted(t, state));
+      if (due.length > 0) {
+        await this.evictAndSyncDeferred(entry.tier, due);
+      }
+      if (kept.length > 0) {
+        remaining.push({ tier: entry.tier, targets: kept });
+      }
+    }
+    this.deferredCleanups.length = 0;
+    this.deferredCleanups.push(...remaining);
   }
 
   /** Closes the failed tier, advances activeIndex, and migrates active state. */
-  private async demoteCurrentTier(
-    failedTier: ManagedDatabase,
-    options: DatabaseTransactionOptions,
-  ): Promise<void> {
+  private async demoteCurrentTier(request: DemoteTierRequest): Promise<void> {
+    const { failedTier } = request;
     const hadActiveSession = this.mirrorWarmed;
     if (hadActiveSession) {
-      await this.clearEphemeralStores(failedTier, options);
+      await this.cleanupFailedTier(failedTier, request);
     }
     failedTier.close();
     this.activeIndex += 1;
@@ -336,7 +561,7 @@ export class FallbackDatabase implements Database {
         await nextTier.restoreAll(snapshot);
         return;
       } catch {
-        await this.clearEphemeralStores(nextTier, options);
+        await this.cleanupFailedTier(nextTier, request);
         nextTier.close();
         this.activeIndex += 1;
       }

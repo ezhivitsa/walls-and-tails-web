@@ -94,7 +94,13 @@ describe('IndexedDbDatabase', () => {
       });
       expect(snapshot[ObjectStoreName.LEADERBOARD].rows).toHaveLength(1);
 
-      await db.clearStore(ObjectStoreName.GAME_STATE);
+      await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        (tx) => tx.store(ObjectStoreName.GAME_STATE).clear(),
+      );
       const afterClear = await db.snapshotAll();
       expect(afterClear[ObjectStoreName.GAME_STATE].keyed).toEqual({});
       expect(afterClear[ObjectStoreName.LEADERBOARD].rows).toHaveLength(1);

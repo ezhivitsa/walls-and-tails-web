@@ -2,7 +2,7 @@
  * Unit tests for `LocalStorageDatabase`
  * (`src/storage/db/localStorage/localStorageDatabase.ts`).
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 
 import {
   createFaultyLocalStorage,
@@ -151,5 +151,224 @@ describe('LocalStorageDatabase', () => {
 
     handle.setFaultMode(LocalStorageFaultMode.THROW_ON_READ);
     await expect(db.snapshotAll()).rejects.toThrow();
+  });
+
+  it('stores tutorial under its own key so ACTIVE deletes via removeItem under write quota', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put({ score: 5 }, GameStateRecordKey.ACTIVE);
+        await store.put(
+          { version: 1, dismissed: true },
+          GameStateRecordKey.TUTORIAL,
+        );
+      },
+    );
+
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).not.toBeNull();
+    expect(handle.getRaw(LocalStorageKey.TUTORIAL)).not.toBeNull();
+
+    // Deleting ACTIVE succeeds even when setItem throws unconditionally.
+    handle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).delete(GameStateRecordKey.ACTIVE),
+    );
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+    expect(handle.getRaw(LocalStorageKey.TUTORIAL)).not.toBeNull();
+
+    handle.setFaultMode(LocalStorageFaultMode.NONE);
+    const snapshot = await db.snapshotAll();
+    expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+    });
+
+    // Clearing GAME_STATE removes both physical keys cleanly.
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) => tx.store(ObjectStoreName.GAME_STATE).clear(),
+    );
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+    expect(handle.getRaw(LocalStorageKey.TUTORIAL)).toBeNull();
+  });
+
+  it('skips localStorage writes when deleting an absent key while still rejecting readonly', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ version: 1, dismissed: true }, GameStateRecordKey.TUTORIAL),
+    );
+
+    const setSpy = spyOn(handle.storage, 'setItem');
+    const removeSpy = spyOn(handle.storage, 'removeItem');
+    try {
+      await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .delete(GameStateRecordKey.ACTIVE),
+      );
+      expect(setSpy).not.toHaveBeenCalled();
+      expect(removeSpy).not.toHaveBeenCalled();
+    } finally {
+      setSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
+
+    await expect(
+      db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .delete(GameStateRecordKey.ACTIVE),
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('isolates corruption between GAME_STATE and TUTORIAL keys during merge', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put({ score: 5 }, GameStateRecordKey.ACTIVE);
+        await store.put(
+          { version: 1, dismissed: true },
+          GameStateRecordKey.TUTORIAL,
+        );
+      },
+    );
+
+    // Corrupt TUTORIAL key preserves valid ACTIVE.
+    handle.setRaw(LocalStorageKey.TUTORIAL, '{corrupt');
+    const withCorruptTutorial = await db.snapshotAll();
+    expect(withCorruptTutorial[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.ACTIVE]: { score: 5 },
+    });
+
+    // Corrupt GAME_STATE key preserves valid TUTORIAL.
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ version: 1, dismissed: true }, GameStateRecordKey.TUTORIAL),
+    );
+    handle.setRaw(LocalStorageKey.GAME_STATE, '{corrupt');
+    const withCorruptActive = await db.snapshotAll();
+    expect(withCorruptActive[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+    });
+  });
+
+  it('syncs and clears LocalStorageKey.TUTORIAL directly via restoreAll', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.restoreAll({
+      [ObjectStoreName.GAME_STATE]: {
+        keyed: {
+          [GameStateRecordKey.ACTIVE]: { score: 4 },
+          [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+        },
+        rows: [],
+      },
+      [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: [] },
+    });
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).not.toBeNull();
+    expect(handle.getRaw(LocalStorageKey.TUTORIAL)).not.toBeNull();
+
+    await db.restoreAll({
+      [ObjectStoreName.GAME_STATE]: {
+        keyed: { [GameStateRecordKey.ACTIVE]: { score: 4 } },
+        rows: [],
+      },
+      [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: [] },
+    });
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).not.toBeNull();
+    expect(handle.getRaw(LocalStorageKey.TUTORIAL)).toBeNull();
+  });
+
+  it('rolls back LocalStorageKey.GAME_STATE when sibling TUTORIAL write throws', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { score: 5, padding: '01234567890123456789' },
+            GameStateRecordKey.ACTIVE,
+          ),
+    );
+    const previousRaw = handle.getRaw(LocalStorageKey.GAME_STATE);
+
+    // Slightly shrinking ACTIVE fits, but adding TUTORIAL exceeds capacity.
+    handle.setFaultMode(LocalStorageFaultMode.QUOTA_AT_CAPACITY);
+    await expect(
+      db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        async (tx) => {
+          const store = tx.store(ObjectStoreName.GAME_STATE);
+          await store.put(
+            { score: 6, padding: '0123456789' },
+            GameStateRecordKey.ACTIVE,
+          );
+          await store.put(
+            { version: 1, dismissed: true },
+            GameStateRecordKey.TUTORIAL,
+          );
+        },
+      ),
+    ).rejects.toThrow();
+
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBe(previousRaw);
+    expect(handle.getRaw(LocalStorageKey.TUTORIAL)).toBeNull();
   });
 });

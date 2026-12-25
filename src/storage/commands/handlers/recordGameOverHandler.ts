@@ -11,7 +11,10 @@ import type { CommandHandlersDeps } from './types';
 
 type RecordGameOverContract = CommandHandler<RecordGameOverCommand>;
 
-/** Handles `RecordGameOverCommand`: clears saved run & logs score atomically. */
+/**
+ * Handles `RecordGameOverCommand`: clears saved run, stamps tutorial
+ * dismissed, and logs final score atomically.
+ */
 export class RecordGameOverHandler implements RecordGameOverContract {
   private readonly deps: CommandHandlersDeps;
 
@@ -20,7 +23,10 @@ export class RecordGameOverHandler implements RecordGameOverContract {
     this.deps = deps;
   }
 
-  /** Validates GAME_OVER state and commits clear + score in one transaction. */
+  /**
+   * Validates GAME_OVER state and atomically clears active run, stamps
+   * tutorial dismissed, and logs final score in one transaction.
+   */
   async handle(command: RecordGameOverCommand): Promise<void> {
     const { state } = command;
     if (state.status !== GameStatus.GAME_OVER && !isGameOver(state)) {
@@ -37,6 +43,7 @@ export class RecordGameOverHandler implements RecordGameOverContract {
           );
         }
         await this.deps.gameStateRepo.deleteInTransaction(tx);
+        await this.deps.gameStateRepo.dismissTutorialInTransaction(tx);
         await this.deps.leaderboardRepo.recordScoreInTransaction(
           tx,
           state.score,

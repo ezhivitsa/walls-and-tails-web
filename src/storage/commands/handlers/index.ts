@@ -4,6 +4,7 @@
  */
 export { AbandonSavedGameHandler } from './abandonSavedGameHandler';
 export { ClearSavedGameHandler } from './clearSavedGameHandler';
+export { DismissTutorialHandler } from './dismissTutorialHandler';
 export { RecordGameOverHandler } from './recordGameOverHandler';
 export { RecordScoreHandler } from './recordScoreHandler';
 export { SaveGameStateHandler } from './saveGameStateHandler';

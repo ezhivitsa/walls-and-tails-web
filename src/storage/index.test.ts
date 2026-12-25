@@ -54,7 +54,16 @@ describe('src/storage barrel', () => {
   it('exports public storage factories, commands, queries, and guards', () => {
     expect(MAX_LEADERBOARD_ENTRIES).toBe(10);
     expect<string>(CommandType.SAVE_GAME_STATE).toBe('storage:save_game_state');
+    expect<string>(CommandType.DISMISS_TUTORIAL).toBe(
+      'storage:dismiss_tutorial',
+    );
     expect<string>(QueryType.GET_SAVED_GAME).toBe('storage:get_saved_game');
+    expect<string>(QueryType.GET_TUTORIAL_DISMISSED).toBe(
+      'storage:get_tutorial_dismissed',
+    );
+    expect<string>(QueryType.SHOULD_SHOW_TUTORIAL).toBe(
+      'storage:should_show_tutorial',
+    );
 
     expect(typeof createDatabase).toBe('function');
     expect(typeof isIsoUtcTimestamp).toBe('function');

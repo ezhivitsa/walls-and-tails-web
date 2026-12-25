@@ -20,6 +20,11 @@ import {
   toGameStateRecord,
   validateGameStateRun,
 } from './gameStateValidator';
+import {
+  assertTutorialDismissedFlag,
+  createTutorialDismissalRecord,
+  validateTutorialDismissed,
+} from './tutorialValidator';
 
 /** Thrown when a stale tab tries to update/finish a replaced or deleted run. */
 export class RunConflictError extends Error {
@@ -50,6 +55,15 @@ export interface GameStateRepository {
   findActiveRun(): Promise<SavedGameRun | null>;
   /** Reports whether a valid resumable active run exists (even at score 0). */
   hasActive(): Promise<boolean>;
+  /** Reports whether the tutorial dismissal flag is strictly persisted true. */
+  isTutorialDismissed(): Promise<boolean>;
+  /**
+   * Reports in one read-only transaction whether tutorial auto-launch is
+   * bypassed by a valid dismissal flag or a valid active saved run.
+   */
+  hasTutorialBypass(): Promise<boolean>;
+  /** Validates and persists or clears the tutorial dismissal flag. */
+  setTutorialDismissed(dismissed: boolean): Promise<void>;
   /** Validates and persists a playable `GameState` with optional `runId`. */
   save(state: GameState, runId?: string): Promise<void>;
   /** Saves only if the persisted active run matches `expectedRunId`. */
@@ -69,6 +83,8 @@ export interface GameStateRepository {
     tx: DatabaseTransaction,
     expectedRunId: string | null,
   ): Promise<SavedGameRun>;
+  /** Persists `{ version: 1, dismissed: true }` in `tx` unless already set. */
+  dismissTutorialInTransaction(tx: DatabaseTransaction): Promise<void>;
   /** Validates and writes a playable `GameState` inside an existing tx. */
   saveInTransaction(
     tx: DatabaseTransaction,
@@ -125,6 +141,16 @@ export class DatabaseGameStateRepository implements GameStateRepository {
     return current;
   }
 
+  /** Persists `{ version: 1, dismissed: true }` in `tx` unless already set. */
+  async dismissTutorialInTransaction(tx: DatabaseTransaction): Promise<void> {
+    if (await this.isTutorialDismissedInTransaction(tx)) {
+      return;
+    }
+    await tx
+      .store(ObjectStoreName.GAME_STATE)
+      .put(createTutorialDismissalRecord(), GameStateRecordKey.TUTORIAL);
+  }
+
   /** Validates and writes a playable `GameState` inside an existing tx. */
   async saveInTransaction(
     tx: DatabaseTransaction,
@@ -163,6 +189,56 @@ export class DatabaseGameStateRepository implements GameStateRepository {
   /** Reports whether a valid resumable active run exists (even at score 0). */
   async hasActive(): Promise<boolean> {
     return (await this.findActiveRun()) !== null;
+  }
+
+  /** Reports whether the tutorial dismissal flag is strictly persisted true. */
+  isTutorialDismissed(): Promise<boolean> {
+    return this.db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) => this.isTutorialDismissedInTransaction(tx),
+    );
+  }
+
+  /**
+   * Reports in one read-only transaction whether tutorial auto-launch is
+   * bypassed by a valid dismissal flag or a valid active saved run.
+   */
+  hasTutorialBypass(): Promise<boolean> {
+    return this.db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      async (tx) => {
+        if (await this.isTutorialDismissedInTransaction(tx)) {
+          return true;
+        }
+        return (await this.findActiveRunInTransaction(tx)) !== null;
+      },
+    );
+  }
+
+  /** Validates and persists or clears the tutorial dismissal flag. */
+  async setTutorialDismissed(dismissed: boolean): Promise<void> {
+    const validFlag = assertTutorialDismissedFlag(dismissed);
+    await this.db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        if (validFlag) {
+          await this.dismissTutorialInTransaction(tx);
+          return;
+        }
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .delete(GameStateRecordKey.TUTORIAL);
+      },
+    );
   }
 
   /** Validates and persists a playable `GameState` in a read-write tx. */
@@ -215,6 +291,16 @@ export class DatabaseGameStateRepository implements GameStateRepository {
         await this.deleteInTransaction(tx);
       },
     );
+  }
+
+  /** Reads and validates tutorial dismissal inside an existing transaction. */
+  private async isTutorialDismissedInTransaction(
+    tx: DatabaseTransaction,
+  ): Promise<boolean> {
+    const raw: unknown = await tx
+      .store(ObjectStoreName.GAME_STATE)
+      .get(GameStateRecordKey.TUTORIAL);
+    return validateTutorialDismissed(raw);
   }
 }
 

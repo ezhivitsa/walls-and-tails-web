@@ -13,6 +13,7 @@ export {
   type CommandBus,
   type CommandHandler,
   CommandType,
+  type DismissTutorialCommand,
   type RecordGameOverCommand,
   type RecordScoreCommand,
   type SaveGameStateCommand,
@@ -37,12 +38,14 @@ export {
   type GetLeaderboardQuery,
   type GetSavedGameQuery,
   type GetSavedRunQuery,
+  type GetTutorialDismissedQuery,
   type HasSavedGameQuery,
   type QueryBus,
   type QueryHandler,
   type QueryResult,
   type QueryResultMap,
   QueryType,
+  type ShouldShowTutorialQuery,
   type StorageQuery,
 } from './queries';
 export {

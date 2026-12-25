@@ -46,9 +46,31 @@ describe('RecordGameOverHandler', () => {
     });
 
     expect(await gameStateRepo.findActive()).toBeNull();
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
     expect(await leaderboardRepo.findTop()).toEqual([
       { score: VALID_GAME_OVER_STATE.score, endedAt: SAMPLE_TIMESTAMPS[0]! },
     ]);
+  });
+
+  it('stamps tutorial dismissed even on a score-0 GAME_OVER with empty board', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    await gameStateRepo.save(VALID_ZERO_SCORE_STATE);
+
+    const handler = new RecordGameOverHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+    await handler.handle({
+      type: CommandType.RECORD_GAME_OVER,
+      state: { ...VALID_GAME_OVER_STATE, score: 0 },
+    });
+
+    expect(await gameStateRepo.findActive()).toBeNull();
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
+    expect(await leaderboardRepo.findTop()).toEqual([]);
   });
 
   it('rejects active PLAYING states without mutating storage', async () => {
@@ -70,6 +92,7 @@ describe('RecordGameOverHandler', () => {
     ).rejects.toThrow(RangeError);
 
     expect(await gameStateRepo.findActive()).toEqual(VALID_MIDGAME_STATE);
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
     expect(await leaderboardRepo.findTop()).toEqual([]);
   });
 
@@ -96,6 +119,7 @@ describe('RecordGameOverHandler', () => {
       state: VALID_ZERO_SCORE_STATE,
       runId: 'run-2',
     });
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
     expect(await leaderboardRepo.findTop()).toEqual([]);
   });
 });

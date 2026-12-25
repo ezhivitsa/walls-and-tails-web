@@ -2,9 +2,11 @@
  * `localStorage` implementation of the unified `Database` interface
  * (`src/storage/db/localStorage/`).
  *
- * Persists each logical object store (`game_state`, `leaderboard`) under its
- * namespaced `LocalStorageKey` as a versioned JSON envelope, using copy-on-write
- * staging so thrown errors roll back cleanly without mutating storage.
+ * Persists logical object stores as versioned JSON envelopes (routing
+ * `game_state.tutorial` to its own `LocalStorageKey.TUTORIAL` key so active
+ * runs can be evicted via `removeItem` under write quota), using copy-on-write
+ * staging and best-effort rollback of `LocalStorageKey.GAME_STATE` if the
+ * sibling tutorial write fails during commit.
  */
 import {
   createEmptyStoreData,
@@ -18,6 +20,7 @@ import {
   type DatabaseSnapshot,
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
+  GameStateRecordKey,
   type KeyValueStorage,
   LOCAL_STORAGE_ENVELOPE_VERSION,
   LocalStorageKey,
@@ -71,23 +74,96 @@ function parseStoreEnvelope(raw: string | null): MutableStoreData {
   };
 }
 
-/** Writes a store envelope to `localStorage`, or deletes the key when empty. */
+/**
+ * Writes one localStorage envelope only when its serialized value changed,
+ * returning whether `setItem` or `removeItem` was invoked.
+ */
+function writeKeyEnvelopeIfChanged(
+  storage: KeyValueStorage,
+  key: LocalStorageKey,
+  data: MutableStoreData,
+): boolean {
+  if (isStoreEmpty(data)) {
+    if (storage.getItem(key) !== null) {
+      storage.removeItem(key);
+      return true;
+    }
+    return false;
+  }
+  const serialized = JSON.stringify({
+    version: LOCAL_STORAGE_ENVELOPE_VERSION,
+    keyed: data.keyed,
+    rows: data.rows,
+  });
+  if (storage.getItem(key) !== serialized) {
+    storage.setItem(key, serialized);
+    return true;
+  }
+  return false;
+}
+
+/** Best-effort restores a localStorage key to its prior raw string on error. */
+function restoreRawKey(
+  storage: KeyValueStorage,
+  key: LocalStorageKey,
+  previousRaw: string | null,
+): void {
+  try {
+    if (previousRaw === null) {
+      storage.removeItem(key);
+    } else {
+      storage.setItem(key, previousRaw);
+    }
+  } catch {
+    // Best-effort rollback so the original write error propagates cleanly.
+  }
+}
+
+/** Splits `GAME_STATE` so `TUTORIAL` persists under its own physical key. */
+function splitGameStateStore(data: MutableStoreData): {
+  readonly primary: MutableStoreData;
+  readonly tutorial: MutableStoreData;
+} {
+  const primaryKeyed: Record<string, unknown> = {};
+  const tutorialKeyed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data.keyed)) {
+    if (key === GameStateRecordKey.TUTORIAL) {
+      tutorialKeyed[key] = value;
+    } else {
+      primaryKeyed[key] = value;
+    }
+  }
+  return {
+    primary: { keyed: primaryKeyed, rows: data.rows },
+    tutorial: { keyed: tutorialKeyed, rows: [] },
+  };
+}
+
+/** Writes a store envelope to `localStorage`, splitting `TUTORIAL` out. */
 function writeStoreEnvelope(
   storage: KeyValueStorage,
   name: ObjectStoreName,
   data: MutableStoreData,
 ): void {
-  const key = storageKeyForStore(name);
-  if (isStoreEmpty(data)) {
-    storage.removeItem(key);
+  if (name !== ObjectStoreName.GAME_STATE) {
+    writeKeyEnvelopeIfChanged(storage, storageKeyForStore(name), data);
     return;
   }
-  const envelope = {
-    version: LOCAL_STORAGE_ENVELOPE_VERSION,
-    keyed: data.keyed,
-    rows: data.rows,
-  };
-  storage.setItem(key, JSON.stringify(envelope));
+  const { primary, tutorial } = splitGameStateStore(data);
+  const previousPrimary = storage.getItem(LocalStorageKey.GAME_STATE);
+  const primaryChanged = writeKeyEnvelopeIfChanged(
+    storage,
+    LocalStorageKey.GAME_STATE,
+    primary,
+  );
+  try {
+    writeKeyEnvelopeIfChanged(storage, LocalStorageKey.TUTORIAL, tutorial);
+  } catch (error) {
+    if (primaryChanged) {
+      restoreRawKey(storage, LocalStorageKey.GAME_STATE, previousPrimary);
+    }
+    throw error;
+  }
 }
 
 /** `localStorage`-backed implementation of `ManagedDatabase`. */
@@ -144,11 +220,6 @@ export class LocalStorageDatabase implements ManagedDatabase {
     }
   }
 
-  /** Removes a single logical store's key from `localStorage`. */
-  async clearStore(storeName: ObjectStoreName): Promise<void> {
-    this.storage.removeItem(storageKeyForStore(storeName));
-  }
-
   /** No-op: `localStorage` does not hold an open connection handle. */
   close(): void {
     // Nothing to release for synchronous KeyValueStorage.
@@ -156,7 +227,19 @@ export class LocalStorageDatabase implements ManagedDatabase {
 
   /** Reads and parses one logical store from `localStorage`. */
   private readStore(name: ObjectStoreName): MutableStoreData {
-    const raw = this.storage.getItem(storageKeyForStore(name));
-    return parseStoreEnvelope(raw);
+    const data = parseStoreEnvelope(
+      this.storage.getItem(storageKeyForStore(name)),
+    );
+    if (name !== ObjectStoreName.GAME_STATE) {
+      return data;
+    }
+    const tutorialStore = parseStoreEnvelope(
+      this.storage.getItem(LocalStorageKey.TUTORIAL),
+    );
+    if (Object.hasOwn(tutorialStore.keyed, GameStateRecordKey.TUTORIAL)) {
+      data.keyed[GameStateRecordKey.TUTORIAL] =
+        tutorialStore.keyed[GameStateRecordKey.TUTORIAL];
+    }
+    return data;
   }
 }

@@ -16,3 +16,9 @@ export {
   validateGameStateRecord,
   validateGameStateRun,
 } from './gameStateValidator';
+export {
+  assertTutorialDismissedFlag,
+  createTutorialDismissalRecord,
+  type TutorialDismissalRecord,
+  validateTutorialDismissed,
+} from './tutorialValidator';

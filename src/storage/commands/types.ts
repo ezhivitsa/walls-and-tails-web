@@ -15,9 +15,13 @@ export enum CommandType {
   RECORD_GAME_OVER = 'storage:record_game_over',
   ABANDON_SAVED_GAME = 'storage:abandon_saved_game',
   START_NEW_RUN = 'storage:start_new_run',
+  DISMISS_TUTORIAL = 'storage:dismiss_tutorial',
 }
 
-/** Auto-saves a PLAYING state, or clears the saved run on GAME_OVER. */
+/**
+ * Auto-saves a PLAYING state (or clears on GAME_OVER) and stamps tutorial
+ * dismissed atomically.
+ */
 export interface SaveGameStateCommand {
   readonly type: CommandType.SAVE_GAME_STATE;
   readonly state: GameState;
@@ -38,7 +42,10 @@ export interface RecordScoreCommand {
   readonly score: number;
 }
 
-/** Atomically clears saved run and logs final score on GAME_OVER transition. */
+/**
+ * Atomically clears saved run, stamps tutorial dismissed, and logs final score
+ * on GAME_OVER transition.
+ */
 export interface RecordGameOverCommand {
   readonly type: CommandType.RECORD_GAME_OVER;
   readonly state: GameState;
@@ -46,17 +53,28 @@ export interface RecordGameOverCommand {
   readonly expectedRunId?: string | null;
 }
 
-/** Atomically clears any unfinished saved run and archives its score (> 0). */
+/**
+ * Atomically clears any unfinished saved run, stamps tutorial dismissed if a
+ * valid run existed, and archives its score (> 0).
+ */
 export interface AbandonSavedGameCommand {
   readonly type: CommandType.ABANDON_SAVED_GAME;
 }
 
-/** Validates nextState up front, then atomically archives old run and saves. */
+/**
+ * Validates nextState up front, then atomically archives old run, saves the
+ * new run, and stamps tutorial dismissed.
+ */
 export interface StartNewRunCommand {
   readonly type: CommandType.START_NEW_RUN;
   readonly nextState: GameState;
   /** Optional unique identity stored on the new active run. */
   readonly runId?: string;
+}
+
+/** Marks the interactive tutorial as permanently dismissed (idempotent). */
+export interface DismissTutorialCommand {
+  readonly type: CommandType.DISMISS_TUTORIAL;
 }
 
 /** Discriminated union of all write commands handled by `CommandBus`. */
@@ -66,7 +84,8 @@ export type StorageCommand =
   | RecordScoreCommand
   | RecordGameOverCommand
   | AbandonSavedGameCommand
-  | StartNewRunCommand;
+  | StartNewRunCommand
+  | DismissTutorialCommand;
 
 /** Single-responsibility handler executing one concrete write command type. */
 export interface CommandHandler<C extends StorageCommand> {

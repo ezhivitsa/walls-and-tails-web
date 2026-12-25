@@ -7,8 +7,10 @@ import { describe, expect, it } from 'bun:test';
 
 import {
   createDatabase,
+  type Database,
   DbTransactionMode,
   LocalStorageKey,
+  MemoryDatabase,
   ObjectStoreName,
 } from '../db';
 import {
@@ -142,8 +144,134 @@ for (const { label, createDb } of createDatabaseCases()) {
         db.close();
       }
     });
+
+    it('round-trips tutorial dismissal independently from active saved runs', async () => {
+      const db = createDb();
+      try {
+        const repo = createGameStateRepository(db);
+        expect(await repo.isTutorialDismissed()).toBe(false);
+        expect(await repo.hasTutorialBypass()).toBe(false);
+
+        // Direct repository save does not auto-stamp tutorial dismissal.
+        await repo.save(VALID_ZERO_SCORE_STATE);
+        expect(await repo.isTutorialDismissed()).toBe(false);
+        expect(await repo.hasTutorialBypass()).toBe(true);
+
+        await repo.setTutorialDismissed(/* dismissed= */ true);
+        await repo.setTutorialDismissed(/* dismissed= */ true);
+        expect(await repo.isTutorialDismissed()).toBe(true);
+        expect(await repo.hasTutorialBypass()).toBe(true);
+
+        // Deleting ACTIVE must preserve TUTORIAL.
+        await repo.delete();
+        expect(await repo.isTutorialDismissed()).toBe(true);
+        expect(await repo.hasTutorialBypass()).toBe(true);
+
+        // Clearing TUTORIAL must preserve ACTIVE.
+        await repo.save(VALID_MIDGAME_STATE);
+        await repo.setTutorialDismissed(/* dismissed= */ false);
+        expect(await repo.isTutorialDismissed()).toBe(false);
+        expect(await repo.hasTutorialBypass()).toBe(true);
+        expect(await repo.findActive()).toEqual(VALID_MIDGAME_STATE);
+      } finally {
+        db.close();
+      }
+    });
+
+    it('falls back to false for corrupt tutorial records and self-heals on dismiss', async () => {
+      const db = createDb();
+      try {
+        const repo = createGameStateRepository(db);
+        await db.transaction(
+          {
+            stores: [ObjectStoreName.GAME_STATE],
+            mode: DbTransactionMode.READ_WRITE,
+          },
+          async (tx) => {
+            await tx
+              .store(ObjectStoreName.GAME_STATE)
+              .put(
+                { version: 99, dismissed: true },
+                GameStateRecordKey.TUTORIAL,
+              );
+          },
+        );
+        expect(await repo.isTutorialDismissed()).toBe(false);
+        expect(await repo.hasTutorialBypass()).toBe(false);
+
+        // Dismissing overwrites the corrupt record with a valid v1 record.
+        await repo.setTutorialDismissed(/* dismissed= */ true);
+        expect(await repo.isTutorialDismissed()).toBe(true);
+      } finally {
+        db.close();
+      }
+    });
+
+    it('rejects non-boolean tutorial dismissal flags with RangeError', async () => {
+      const db = createDb();
+      try {
+        const repo = createGameStateRepository(db);
+        await repo.setTutorialDismissed(/* dismissed= */ true);
+        await expect(
+          repo.setTutorialDismissed('true' as unknown as boolean),
+        ).rejects.toThrow(RangeError);
+        await expect(
+          repo.setTutorialDismissed(null as unknown as boolean),
+        ).rejects.toThrow(RangeError);
+        expect(await repo.isTutorialDismissed()).toBe(true);
+      } finally {
+        db.close();
+      }
+    });
   });
 }
+
+describe('GameStateRepository tutorial short-circuits', () => {
+  it('short-circuits hasTutorialBypass without reading ACTIVE once dismissed', async () => {
+    const inner = new MemoryDatabase();
+    const readKeys: string[] = [];
+    const putKeys: string[] = [];
+    const recordingDb: Database = {
+      transaction(options, work) {
+        return inner.transaction(options, (tx) =>
+          work({
+            store: (name) => {
+              const realStore = tx.store(name);
+              return {
+                get: (key) => {
+                  readKeys.push(key);
+                  return realStore.get(key);
+                },
+                getAll: () => realStore.getAll(),
+                put: (value, key) => {
+                  putKeys.push(key);
+                  return realStore.put(value, key);
+                },
+                add: (value) => realStore.add(value),
+                delete: (key) => realStore.delete(key),
+                clear: () => realStore.clear(),
+              };
+            },
+          }),
+        );
+      },
+      close: () => inner.close(),
+    };
+
+    const repo = createGameStateRepository(recordingDb);
+    await repo.save(VALID_MIDGAME_STATE);
+    await repo.setTutorialDismissed(/* dismissed= */ true);
+    readKeys.length = 0;
+    putKeys.length = 0;
+
+    expect(await repo.hasTutorialBypass()).toBe(true);
+    expect(readKeys).toEqual([GameStateRecordKey.TUTORIAL]);
+
+    // Repeat dismissal skips redundant put when already valid.
+    await repo.setTutorialDismissed(/* dismissed= */ true);
+    expect(putKeys).toEqual([]);
+  });
+});
 
 describe('GameStateRepository RunConflictError on FallbackDatabase', () => {
   it('rethrows RunConflictError without demoting IndexedDB to localStorage', async () => {

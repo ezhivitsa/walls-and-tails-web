@@ -14,6 +14,7 @@ export {
   attachAppTestHook,
   type SeedLeaderboardDetail,
   type SeedSavedGameDetail,
+  type SetTutorialDismissedDetail,
 } from './appTestHook';
 export {
   attachBoardTestHook,

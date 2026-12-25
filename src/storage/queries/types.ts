@@ -15,6 +15,8 @@ export enum QueryType {
   GET_SAVED_RUN = 'storage:get_saved_run',
   HAS_SAVED_GAME = 'storage:has_saved_game',
   GET_LEADERBOARD = 'storage:get_leaderboard',
+  GET_TUTORIAL_DISMISSED = 'storage:get_tutorial_dismissed',
+  SHOULD_SHOW_TUTORIAL = 'storage:should_show_tutorial',
 }
 
 /** Loads and validates the active resumable saved run, or `null`. */
@@ -37,12 +39,27 @@ export interface GetLeaderboardQuery {
   readonly type: QueryType.GET_LEADERBOARD;
 }
 
+/** Reads the dismissal flag set by tutorial dismissal or gameplay. */
+export interface GetTutorialDismissedQuery {
+  readonly type: QueryType.GET_TUTORIAL_DISMISSED;
+}
+
+/**
+ * Checks whether the player qualifies for automatic first-run tutorial launch
+ * (not dismissed, no valid active saved run, and zero leaderboard entries).
+ */
+export interface ShouldShowTutorialQuery {
+  readonly type: QueryType.SHOULD_SHOW_TUTORIAL;
+}
+
 /** Discriminated union of all read queries handled by `QueryBus`. */
 export type StorageQuery =
   | GetSavedGameQuery
   | GetSavedRunQuery
   | HasSavedGameQuery
-  | GetLeaderboardQuery;
+  | GetLeaderboardQuery
+  | GetTutorialDismissedQuery
+  | ShouldShowTutorialQuery;
 
 /** Compile-time map from each `QueryType` to its exact read result type. */
 export interface QueryResultMap {
@@ -50,6 +67,8 @@ export interface QueryResultMap {
   readonly [QueryType.GET_SAVED_RUN]: SavedGameRun | null;
   readonly [QueryType.HAS_SAVED_GAME]: boolean;
   readonly [QueryType.GET_LEADERBOARD]: readonly LeaderboardEntry[];
+  readonly [QueryType.GET_TUTORIAL_DISMISSED]: boolean;
+  readonly [QueryType.SHOULD_SHOW_TUTORIAL]: boolean;
 }
 
 /** Resolves the typed return value for a concrete `StorageQuery`. */

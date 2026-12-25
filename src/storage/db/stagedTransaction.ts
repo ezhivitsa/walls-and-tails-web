@@ -115,10 +115,14 @@ function createStagedStore(context: StagedStoreContext): DatabaseStore {
       mutateStagedStore(context, (data) => {
         data.rows.push(cloneRecord(value));
       }),
-    delete: (key) =>
-      mutateStagedStore(context, (data) => {
+    delete: async (key) => {
+      assertWritable(context.mode);
+      const data = context.load(context.name);
+      if (Object.hasOwn(data.keyed, key)) {
         delete data.keyed[key];
-      }),
+        context.markDirty(context.name);
+      }
+    },
     clear: () =>
       mutateStagedStore(context, (data) => {
         data.keyed = {};

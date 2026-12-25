@@ -6,7 +6,10 @@ import { ALL_OBJECT_STORES, DbTransactionMode } from 'src/storage/db';
 import type { CommandHandler, StartNewRunCommand } from '../types';
 import type { CommandHandlersDeps } from './types';
 
-/** Handles `StartNewRunCommand`: validates nextState, archives old, saves new. */
+/**
+ * Handles `StartNewRunCommand`: validates nextState, archives old run, saves
+ * the new run, and stamps tutorial dismissed atomically.
+ */
 export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
   private readonly deps: CommandHandlersDeps;
 
@@ -15,7 +18,10 @@ export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
     this.deps = deps;
   }
 
-  /** Validates nextState and runId up front, then commits atomically. */
+  /**
+   * Validates nextState and runId up front, then atomically archives old run,
+   * saves nextState, and stamps tutorial dismissed.
+   */
   async handle(command: StartNewRunCommand): Promise<void> {
     this.deps.gameStateRepo.assertPlayable(command.nextState, command.runId);
     await this.deps.db.transaction(
@@ -27,6 +33,7 @@ export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
           command.nextState,
           command.runId,
         );
+        await this.deps.gameStateRepo.dismissTutorialInTransaction(tx);
         await this.deps.leaderboardRepo.recordScoreInTransaction(
           tx,
           saved?.score ?? 0,
