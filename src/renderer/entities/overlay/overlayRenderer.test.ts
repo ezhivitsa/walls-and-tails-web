@@ -317,7 +317,7 @@ describe('cell focus overlay and deduplication', () => {
     const badKind = {
       kind: 'unknown',
     } as unknown as BoardOverlay;
-    const badDirection = {
+    const badDirection: BoardOverlay = {
       kind: BoardOverlayKind.PATH_ARROW,
       from: { row: 1, col: 1 },
       direction: 'diagonal' as unknown as Direction,
