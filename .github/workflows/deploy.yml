@@ -43,7 +43,7 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Verify E2E test hook is stripped from production bundle
+      - name: Verify production bundle (E2E hooks stripped, PWA assets valid)
         run: bun run verify:prod-bundle
 
       - name: Setup Pages
