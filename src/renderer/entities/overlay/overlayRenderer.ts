@@ -78,9 +78,11 @@ interface OverlayMetrics {
   readonly wallHaloWidth: number;
   readonly wallHaloWobble: number;
   readonly wallHaloExtend: number;
-  readonly wallAccentWidth: number;
-  readonly wallAccentWobble: number;
-  readonly wallAccentOffset: number;
+  readonly wallTickWidth: number;
+  readonly wallTickWobble: number;
+  readonly wallTickInnerOffset: number;
+  readonly wallTickOuterOffset: number;
+  readonly wallTickSplay: number;
   readonly arrowWidth: number;
   readonly arrowWobble: number;
   readonly arrowHeadLength: number;
@@ -102,13 +104,20 @@ interface DashedArrowSpec {
 }
 
 const ARROW_DASH_SPANS: readonly (readonly [start: number, end: number])[] = [
-  [0, 0.36],
-  [0.54, 0.94],
+  [0, 0.4],
+  [0.56, 0.96],
 ];
-const ARROW_START_RATIO = 0.35;
-const ARROW_END_CLEARANCE_RATIO = 0.23;
+const ARROW_START_RATIO = 0.36;
+const ARROW_END_CLEARANCE_RATIO = 0.2;
 const ARROW_HEAD_ANGLE_RAD = Math.PI / 5;
-const WALL_ACCENT_TRIM_RATIO = 0.14;
+const WALL_TICK_POSITIONS: readonly (readonly [
+  t: number,
+  splaySign: number,
+])[] = [
+  [0.24, -1],
+  [0.5, 0],
+  [0.76, 1],
+];
 const CELL_FOCUS_RADIUS_RATIO = 0.425;
 const CELL_FOCUS_DASH_COUNT = 12;
 const CELL_FOCUS_DASH_DUTY = 0.54;
@@ -123,16 +132,18 @@ function computeOverlayMetrics(cellSize: number): OverlayMetrics {
   return {
     wallHaloWidth: clamp(cellSize * 0.24, /* min= */ 11, /* max= */ 22),
     wallHaloWobble: clamp(cellSize * 0.018, /* min= */ 0.7, /* max= */ 1.6),
-    wallHaloExtend: clamp(cellSize * 0.05, /* min= */ 2, /* max= */ 5),
-    wallAccentWidth: clamp(cellSize * 0.028, /* min= */ 1.4, /* max= */ 2.6),
-    wallAccentWobble: clamp(cellSize * 0.014, /* min= */ 0.5, /* max= */ 1.2),
-    wallAccentOffset: clamp(cellSize * 0.115, /* min= */ 5, /* max= */ 10),
-    arrowWidth: clamp(cellSize * 0.036, /* min= */ 1.8, /* max= */ 3.4),
-    arrowWobble: clamp(cellSize * 0.014, /* min= */ 0.5, /* max= */ 1.2),
-    arrowHeadLength: clamp(cellSize * 0.13, /* min= */ 6, /* max= */ 13),
+    wallHaloExtend: clamp(cellSize * 0.06, /* min= */ 2.5, /* max= */ 6),
+    wallTickWidth: clamp(cellSize * 0.028, /* min= */ 1.4, /* max= */ 2.6),
+    wallTickWobble: clamp(cellSize * 0.01, /* min= */ 0.4, /* max= */ 0.9),
+    wallTickInnerOffset: clamp(cellSize * 0.085, /* min= */ 4, /* max= */ 8),
+    wallTickOuterOffset: clamp(cellSize * 0.165, /* min= */ 7, /* max= */ 15),
+    wallTickSplay: clamp(cellSize * 0.04, /* min= */ 1.5, /* max= */ 4),
+    arrowWidth: clamp(cellSize * 0.046, /* min= */ 2.2, /* max= */ 4.2),
+    arrowWobble: clamp(cellSize * 0.013, /* min= */ 0.5, /* max= */ 1.1),
+    arrowHeadLength: clamp(cellSize * 0.16, /* min= */ 7.5, /* max= */ 16),
     focusRadius: cellSize * CELL_FOCUS_RADIUS_RATIO,
-    focusWidth: clamp(cellSize * 0.032, /* min= */ 1.6, /* max= */ 3.0),
-    focusWobble: clamp(cellSize * 0.014, /* min= */ 0.6, /* max= */ 1.2),
+    focusWidth: clamp(cellSize * 0.026, /* min= */ 1.3, /* max= */ 2.4),
+    focusWobble: clamp(cellSize * 0.014, /* min= */ 0.5, /* max= */ 1.1),
   };
 }
 
@@ -281,31 +292,42 @@ function extendSegment(segment: Segment, amount: number): Segment {
   };
 }
 
-/** Builds a parallel trimmed accent line offset perpendicularly from `segment`. */
-function buildOffsetAccentSegment(
+/** Builds six outward hand-drawn emphasis ticks (3 per side) along a wall. */
+function buildWallSpotlightTicks(
   segment: Segment,
-  offset: number,
-  trimRatio: number,
-): Segment {
+  metrics: OverlayMetrics,
+): readonly Segment[] {
   const dx = segment.to.x - segment.from.x;
   const dy = segment.to.y - segment.from.y;
   const length = Math.hypot(dx, dy);
   if (length === 0) {
-    return segment;
+    return [];
   }
-  const nx = (-dy / length) * offset;
-  const ny = (dx / length) * offset;
-  const endRatio = 1 - trimRatio;
-  return {
-    from: {
-      x: segment.from.x + dx * trimRatio + nx,
-      y: segment.from.y + dy * trimRatio + ny,
-    },
-    to: {
-      x: segment.from.x + dx * endRatio + nx,
-      y: segment.from.y + dy * endRatio + ny,
-    },
-  };
+  const tx = dx / length;
+  const ty = dy / length;
+  const nx = -ty;
+  const ny = tx;
+  const ticks: Segment[] = [];
+
+  for (const sideSign of [1, -1]) {
+    for (const [t, splaySign] of WALL_TICK_POSITIONS) {
+      const baseX = segment.from.x + dx * t;
+      const baseY = segment.from.y + dy * t;
+      const splay = splaySign * metrics.wallTickSplay;
+      ticks.push({
+        from: {
+          x: baseX + nx * metrics.wallTickInnerOffset * sideSign,
+          y: baseY + ny * metrics.wallTickInnerOffset * sideSign,
+        },
+        to: {
+          x: baseX + nx * metrics.wallTickOuterOffset * sideSign + tx * splay,
+          y: baseY + ny * metrics.wallTickOuterOffset * sideSign + ty * splay,
+        },
+      });
+    }
+  }
+
+  return ticks;
 }
 
 /** Splits a shaft segment into fixed hand-drawn dash sub-segments. */
@@ -370,12 +392,12 @@ function computeWrapReach(
         layout.fieldY,
         layout.height - (layout.fieldY + layout.fieldSize),
       );
-  const ideal = clamp(layout.cellSize * 0.2, /* min= */ 6, /* max= */ 18);
+  const ideal = clamp(layout.cellSize * 0.3, /* min= */ 8, /* max= */ 28);
   const maxSafe = Math.max(0, availableMargin - WRAP_EDGE_PADDING_PX);
   return Math.min(ideal, maxSafe);
 }
 
-/** Draws a golden highlighter halo and flanking accent lines around a wall. */
+/** Draws a soft golden highlighter glow and emphasis rays around a wall. */
 function drawWallSpotlight(context: OverlayDrawContext, wall: WallEdge): void {
   const { pen, layout, metrics } = context;
   const segments = buildWallSegments(layout, wall);
@@ -390,22 +412,13 @@ function drawWallSpotlight(context: OverlayDrawContext, wall: WallEdge): void {
       retraceCount: 0,
     });
 
-    const leftAccent = buildOffsetAccentSegment(
-      segment,
-      metrics.wallAccentOffset,
-      WALL_ACCENT_TRIM_RATIO,
-    );
-    const rightAccent = buildOffsetAccentSegment(
-      segment,
-      -metrics.wallAccentOffset,
-      WALL_ACCENT_TRIM_RATIO,
-    );
-    for (const [accentIdx, accent] of [leftAccent, rightAccent].entries()) {
-      pen.drawLine(accent, BOARD_THEME.overlayInk, {
-        baseWidth: metrics.wallAccentWidth,
-        wobble: metrics.wallAccentWobble,
-        seed: wallSpotlightSeed(wall, segmentIndex, accentIdx + 1),
-        segments: 10,
+    const ticks = buildWallSpotlightTicks(segment, metrics);
+    for (const [tickIdx, tick] of ticks.entries()) {
+      pen.drawLine(tick, BOARD_THEME.overlayWallAccentInk, {
+        baseWidth: metrics.wallTickWidth,
+        wobble: metrics.wallTickWobble,
+        seed: wallSpotlightSeed(wall, segmentIndex, tickIdx + 1),
+        segments: 6,
         retraceCount: 0,
       });
     }
@@ -426,7 +439,7 @@ function drawDashedArrow(
   );
 
   for (const [i, dash] of dashes.entries()) {
-    pen.drawLine(dash, BOARD_THEME.overlayInk, {
+    pen.drawLine(dash, BOARD_THEME.overlayArrowInk, {
       baseWidth: metrics.arrowWidth,
       wobble: metrics.arrowWobble,
       seed: spec.seedBase + i,
@@ -436,12 +449,12 @@ function drawDashedArrow(
   }
 
   for (const [i, wing] of wings.entries()) {
-    pen.drawLine(wing, BOARD_THEME.overlayInk, {
+    pen.drawLine(wing, BOARD_THEME.overlayArrowInk, {
       baseWidth: metrics.arrowWidth,
       wobble: metrics.arrowWobble * 0.7,
       seed: spec.seedBase + dashes.length + i,
       segments: 6,
-      retraceCount: 0,
+      retraceCount: 1,
     });
   }
 }
@@ -532,7 +545,7 @@ function drawCellFocus(context: OverlayDrawContext, cell: CellCoord): void {
   };
 
   pen.fillTintCircle(circle, BOARD_THEME.overlayCellTint);
-  pen.drawDashedCircle(circle, BOARD_THEME.overlayInk, {
+  pen.drawDashedCircle(circle, BOARD_THEME.overlayFocusInk, {
     baseWidth: metrics.focusWidth,
     wobble: metrics.focusWobble,
     seed: cellFocusSeed(cell),

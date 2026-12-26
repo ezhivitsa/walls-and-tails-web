@@ -44,11 +44,13 @@ const ALL_CELLS = Array.from({ length: FIELD_ROWS * FIELD_COLS }, (_, idx) => ({
   col: idx % FIELD_COLS,
 }));
 
-/** Collects all 12 wall spotlight seeds emitted for one board cell. */
+/** Collects all 28 wall spotlight seeds emitted for one board cell. */
 function collectWallSeedsForCell(row: number, col: number): readonly number[] {
   return [WallSide.TOP, WallSide.RIGHT].flatMap((side) =>
     [0, 1].flatMap((seg) =>
-      [0, 1, 2].map((part) => wallSpotlightSeed({ row, col, side }, seg, part)),
+      Array.from({ length: 7 }, (_, part) =>
+        wallSpotlightSeed({ row, col, side }, seg, part),
+      ),
     ),
   );
 }
@@ -91,7 +93,7 @@ describe('overlay seed determinism and uniqueness', () => {
     );
     const cellSeeds = new Set(ALL_CELLS.map(cellFocusSeed));
 
-    expect(wallSeeds.size).toBe(FIELD_ROWS * FIELD_COLS * 2 * 2 * 3);
+    expect(wallSeeds.size).toBe(FIELD_ROWS * FIELD_COLS * 2 * 2 * 7);
     expect(arrowSeeds.size).toBe(FIELD_ROWS * FIELD_COLS * 4 * 8);
     expect(cellSeeds.size).toBe(FIELD_ROWS * FIELD_COLS);
     expect(Math.min(...wallSeeds)).toBeGreaterThanOrEqual(
@@ -113,7 +115,7 @@ describe('overlay seed determinism and uniqueness', () => {
 });
 
 describe('wall spotlight overlay', () => {
-  it('paints a highlighter halo and two flanking accents for an interior wall', () => {
+  it('paints a highlighter halo and six flanking rays for an interior wall', () => {
     const pen = new RecordingSketchPen();
     const wall: WallEdge = { row: 2, col: 1, side: WallSide.RIGHT };
 
@@ -121,24 +123,33 @@ describe('wall spotlight overlay', () => {
       { kind: BoardOverlayKind.WALL_SPOTLIGHT, wall },
     ]);
 
-    expect(pen.lineCalls).toHaveLength(3);
+    // 1 translucent golden halo + 6 flanking shine ticks (3 per side)
+    expect(pen.lineCalls).toHaveLength(7);
     const halo = requireItem(pen.lineCalls, /* index= */ 0);
-    const accentA = requireItem(pen.lineCalls, /* index= */ 1);
-    const accentB = requireItem(pen.lineCalls, /* index= */ 2);
+    const ticks = pen.lineCalls.slice(/* start= */ 1);
 
     expect(halo.color).toBe(BOARD_THEME.overlayWallHalo);
-    expect(accentA.color).toBe(BOARD_THEME.overlayInk);
-    expect(accentB.color).toBe(BOARD_THEME.overlayInk);
-    expect(halo.options.baseWidth).toBeGreaterThan(accentA.options.baseWidth);
+    expect(
+      ticks.every((tick) => tick.color === BOARD_THEME.overlayWallAccentInk),
+    ).toBe(true);
+    expect(halo.options.baseWidth).toBeGreaterThan(
+      requireItem(ticks, /* index= */ 0).options.baseWidth,
+    );
 
     const wallX = TEST_LAYOUT.fieldX + 2 * TEST_LAYOUT.cellSize;
     expect(halo.segment.from.x).toBe(wallX);
     expect(halo.segment.to.x).toBe(wallX);
-    expect(accentA.segment.from.x).toBeLessThan(wallX);
-    expect(accentB.segment.from.x).toBeGreaterThan(wallX);
+    expect(
+      ticks
+        .slice(/* start= */ 0, /* end= */ 3)
+        .every((t) => t.segment.from.x < wallX),
+    ).toBe(true);
+    expect(
+      ticks.slice(/* start= */ 3).every((t) => t.segment.from.x > wallX),
+    ).toBe(true);
   });
 
-  it('mirrors halo and flanking accents onto both borders for wrap walls', () => {
+  it('mirrors halo and flanking rays onto both borders for wrap walls', () => {
     const pen = new RecordingSketchPen();
     const wrapWall: WallEdge = { row: 0, col: 4, side: WallSide.TOP };
 
@@ -146,10 +157,10 @@ describe('wall spotlight overlay', () => {
       { kind: BoardOverlayKind.WALL_SPOTLIGHT, wall: wrapWall },
     ]);
 
-    // 2 mirrored segments * (1 halo + 2 flanking accent strokes) = 6 lines
-    expect(pen.lineCalls).toHaveLength(6);
+    // 2 mirrored segments * (1 halo + 6 flanking rays) = 14 lines
+    expect(pen.lineCalls).toHaveLength(14);
     const topHalo = requireItem(pen.lineCalls, /* index= */ 0);
-    const bottomHalo = requireItem(pen.lineCalls, /* index= */ 3);
+    const bottomHalo = requireItem(pen.lineCalls, /* index= */ 7);
     expect(topHalo.color).toBe(BOARD_THEME.overlayWallHalo);
     expect(bottomHalo.color).toBe(BOARD_THEME.overlayWallHalo);
     expect(topHalo.segment.from.y).toBe(TEST_LAYOUT.fieldY);
@@ -186,7 +197,7 @@ describe('path arrow overlay', () => {
     // 2 shaft dashes + 2 arrowhead wings
     expect(pen.lineCalls).toHaveLength(4);
     expect(
-      pen.lineCalls.every((call) => call.color === BOARD_THEME.overlayInk),
+      pen.lineCalls.every((call) => call.color === BOARD_THEME.overlayArrowInk),
     ).toBe(true);
 
     const fromRect = cellToCanvas(TEST_LAYOUT, /* row= */ 2, /* col= */ 5);
@@ -271,7 +282,7 @@ describe('cell focus overlay and deduplication', () => {
     const ring = requireItem(pen.dashedCircleCalls, /* index= */ 0);
 
     expect(tint.color).toBe(BOARD_THEME.overlayCellTint);
-    expect(ring.color).toBe(BOARD_THEME.overlayInk);
+    expect(ring.color).toBe(BOARD_THEME.overlayFocusInk);
     expect(tint.circle).toEqual({
       cx: rect.cx,
       cy: rect.cy,

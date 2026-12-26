@@ -290,13 +290,13 @@ describe('BoardRenderer', () => {
       // Overlays in OVERLAY_BOARD_STATE:
       // 2 cell focus rings (2 * [TINT, DASHED_CIRCLE])
       // + 1 wrap path arrow (8 LINE) + 1 interior path arrow (4 LINE)
-      // + 1 interior wall spotlight (3 LINE) + 1 wrap wall spotlight (6 LINE)
+      // + 1 interior wall spotlight (7 LINE) + 1 wrap wall spotlight (14 LINE)
       expect(overlayPen.drawOrder.slice(baseCount)).toEqual([
         DrawCallKind.TINT,
         DrawCallKind.DASHED_CIRCLE,
         DrawCallKind.TINT,
         DrawCallKind.DASHED_CIRCLE,
-        ...Array.from({ length: 8 + 4 + 3 + 6 }, () => DrawCallKind.LINE),
+        ...Array.from({ length: 8 + 4 + 7 + 14 }, () => DrawCallKind.LINE),
       ]);
     });
 

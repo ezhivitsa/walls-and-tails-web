@@ -16,9 +16,11 @@ export const BOARD_THEME = {
   headTint: 'rgb(47 50 59 / 9%)',
   targetInk: '#2d8a56',
   targetPassiveInk: 'rgb(45 138 86 / 46%)',
-  overlayInk: '#c26e0c',
-  overlayWallHalo: 'rgb(245 188 52 / 42%)',
-  overlayCellTint: 'rgb(245 188 52 / 14%)',
+  overlayArrowInk: '#a85506',
+  overlayFocusInk: 'rgb(194 110 12 / 72%)',
+  overlayWallAccentInk: '#c26e0c',
+  overlayWallHalo: 'rgb(250 198 58 / 24%)',
+  overlayCellTint: 'rgb(245 188 52 / 11%)',
 } as const;
 
 /** Reserved base offsets preventing seed collisions between board layers. */
