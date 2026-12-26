@@ -28,7 +28,7 @@ type EmittedBundleItemLike = EmittedChunkLike | EmittedAssetLike;
 
 /** Normalizes a relative asset path to POSIX `/` separators without `./`. */
 function normalizePosixPath(filePath: string): string {
-  return filePath.split('\\').join('/').replace(/^(?:\.\/)+/, '');
+  return filePath.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '');
 }
 
 /** Returns true for dotfiles and OS thumbnail metadata segments. */
