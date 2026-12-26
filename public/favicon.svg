@@ -1,0 +1,72 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 72 72"
+  width="72"
+  height="72"
+  fill="none"
+>
+  <rect
+    x="2"
+    y="2"
+    width="68"
+    height="68"
+    rx="14"
+    fill="#faf9f5"
+    stroke="#7d88be"
+    stroke-opacity="0.45"
+    stroke-width="2"
+  />
+  <path
+    d="M35.6 8C36.3 28 35.2 46 36.1 64"
+    fill="none"
+    stroke="#7d88be"
+    stroke-width="2"
+    stroke-linecap="round"
+  />
+  <path
+    d="M8 36.2C26 35.4 46 36.7 64 35.8"
+    fill="none"
+    stroke="#7d88be"
+    stroke-width="2"
+    stroke-linecap="round"
+  />
+  <path
+    d="M35.8 11C36.4 18 35.4 27 36.2 34.8"
+    fill="none"
+    stroke="#c93b3b"
+    stroke-width="3.6"
+    stroke-linecap="round"
+  />
+  <circle
+    cx="21.5"
+    cy="22"
+    r="9.5"
+    stroke="#232730"
+    stroke-width="2.2"
+    fill="#2f323b"
+    fill-opacity="0.08"
+  />
+  <path
+    d="M18.6 19.8C18.7 17.9 20.0 17.2 21.6 17.2C23.3 17.2 24.4 18.2 24.4 19.6C24.4 20.8 23.6 21.7 22.0 23.0L18.5 26.0H24.6"
+    fill="none"
+    stroke="#232730"
+    stroke-width="2.1"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle
+    cx="50.5"
+    cy="50"
+    r="9.5"
+    fill="none"
+    stroke="#2d8a56"
+    stroke-width="2.2"
+  />
+  <path
+    d="M50.5 45.8V54.2M46.3 50H54.7"
+    fill="none"
+    stroke="#c93b3b"
+    stroke-width="2.2"
+    stroke-linecap="round"
+  />
+</svg>
