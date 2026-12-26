@@ -1544,6 +1544,10 @@ test.describe('1x DPR border snapping', () => {
     expect(result.nextLineCount).toBeGreaterThanOrEqual(2);
     // 55dvh at 961px (528.55px), including the snapped 1px bottom border.
     expect(result.chromeBefore.height).toBeCloseTo(961 * 0.55, 1);
+    await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toHaveCSS(
+      'border-bottom-width',
+      '1px',
+    );
     expect(result.nextAfter.y).toBeGreaterThan(result.skipBefore.y);
     expect(result.chromeOverflowBefore.scrollHeight).toBeGreaterThan(
       result.chromeOverflowBefore.clientHeight,
