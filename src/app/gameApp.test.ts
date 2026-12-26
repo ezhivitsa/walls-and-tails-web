@@ -748,11 +748,23 @@ describe('createGameApp', () => {
 
     app.destroy();
     onCloseHint();
-    onOpenHint();
 
     expect(app.getScreen()).toBe(UiScreen.HINT);
     expect(getInput().getResetCount()).toBe(resetsBeforeDestroy);
     expect(getUi().state.hintSetContextCount).toBe(setsBeforeDestroy);
+
+    const playingDb = new MemoryDatabase();
+    const playing = await seedAndContinue(
+      playingDb,
+      APP_ONE_MOVE_FROM_CAPTURE,
+      'run-destroy-open-hint',
+    );
+    const playingResets = playing.getInput().getResetCount();
+    playing.app.destroy();
+    playing.getUi().callbacks.onOpenHint();
+    expect(playing.app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(playing.getInput().getResetCount()).toBe(playingResets);
+    expect(playing.getUi().state.hintSetContextCount).toBe(0);
   });
 
   const fallbackCryptoCases: readonly {

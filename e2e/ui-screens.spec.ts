@@ -514,11 +514,33 @@ test('keeps Board Guide legend free of horizontal overflow on 480x360 narrow lan
   expect(headingBox.y).toBeGreaterThanOrEqual(0);
   expect(closeBox.y + closeBox.height).toBeLessThanOrEqual(360);
 
-  const horizontalOverflow = await guideBody.evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-  }));
-  expect(horizontalOverflow.scrollWidth).toBeLessThanOrEqual(
-    horizontalOverflow.clientWidth,
+  const layout = await guideBody.evaluate((el: HTMLElement) => {
+    const columnTops = Array.from(
+      el.children,
+      (col) => col.getBoundingClientRect().top,
+    );
+    const spans = Array.from(el.querySelectorAll('li > span'));
+    const overflowingSpans = spans
+      .filter((span) => span.scrollWidth > span.clientWidth)
+      .map((span) => span.textContent ?? '');
+    return {
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      columnTops,
+      legendSpanCount: spans.length,
+      overflowingSpans,
+    };
+  });
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+  expect(layout.legendSpanCount).toBeGreaterThan(0);
+  expect(layout.overflowingSpans).toEqual([]);
+  const firstColumnTop = requireValue(
+    layout.columnTops[0] ?? null,
+    '480x360 first column top',
   );
+  const secondColumnTop = requireValue(
+    layout.columnTops[1] ?? null,
+    '480x360 second column top',
+  );
+  expect(secondColumnTop).toBeGreaterThan(firstColumnTop);
 });
