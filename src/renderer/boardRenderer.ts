@@ -6,6 +6,7 @@
  * 2. Active red walls with torus wrap mirroring (`entities/wall`)
  * 3. Green target circle and interior glyph (`entities/target`)
  * 4. Numbered tail circles and emphasized active head (`entities/tail`)
+ * 5. Optional static board overlays (`entities/overlay`)
  */
 import {
   getHeadStep,
@@ -16,6 +17,7 @@ import {
   type WallEdge,
 } from '../game';
 import { drawPaperAndGrid } from './entities/grid';
+import { type BoardOverlay, drawOverlays } from './entities/overlay';
 import { drawTail } from './entities/tail';
 import { drawTarget, TargetVisualState } from './entities/target';
 import { drawWalls } from './entities/wall';
@@ -27,6 +29,7 @@ export interface BoardRenderState {
   readonly activeWalls: readonly WallEdge[];
   readonly steps: readonly TailStep[];
   readonly target: Target | null;
+  readonly overlays?: readonly BoardOverlay[];
 }
 
 /**
@@ -85,6 +88,9 @@ export class BoardRenderer {
         });
       }
       drawTail(this.pen, layout, state.steps);
+      if (state.overlays && state.overlays.length > 0) {
+        drawOverlays(this.pen, layout, state.overlays);
+      }
     });
   }
 }

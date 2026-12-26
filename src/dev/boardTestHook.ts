@@ -12,13 +12,20 @@ import {
 } from '../domIds';
 import {
   type CellCoord,
+  type Direction,
+  DIRECTIONS,
   type TailStep,
   type Target,
   TARGET_TYPES,
   type WallEdge,
   WallSide,
 } from '../game';
-import type { BoardCanvas, BoardRenderState } from '../renderer';
+import {
+  type BoardCanvas,
+  type BoardOverlay,
+  BoardOverlayKind,
+  type BoardRenderState,
+} from '../renderer';
 
 /** Query parameter enabling bare canvas-only mode for board entity tests. */
 export const BOARD_ONLY_QUERY_PARAM = 'e2e=board';
@@ -79,6 +86,28 @@ function isTarget(value: unknown): value is Target {
   );
 }
 
+/** Checks whether a value is a valid Direction enum member. */
+function isDirection(value: unknown): value is Direction {
+  return DIRECTIONS.some((direction) => direction === value);
+}
+
+/** Checks whether a value is a valid declarative BoardOverlay descriptor. */
+function isBoardOverlay(value: unknown): value is BoardOverlay {
+  if (!isRecord(value)) {
+    return false;
+  }
+  switch (value.kind) {
+    case BoardOverlayKind.WALL_SPOTLIGHT:
+      return isWallEdge(value.wall);
+    case BoardOverlayKind.PATH_ARROW:
+      return isCellCoord(value.from) && isDirection(value.direction);
+    case BoardOverlayKind.CELL_FOCUS:
+      return isCellCoord(value.cell);
+    default:
+      return false;
+  }
+}
+
 /** Checks whether an untrusted event payload is a valid BoardRenderState. */
 function isBoardRenderState(value: unknown): value is BoardRenderState {
   return (
@@ -87,7 +116,9 @@ function isBoardRenderState(value: unknown): value is BoardRenderState {
     value.activeWalls.every(isWallEdge) &&
     Array.isArray(value.steps) &&
     value.steps.every(isTailStep) &&
-    (value.target === null || isTarget(value.target))
+    (value.target === null || isTarget(value.target)) &&
+    (value.overlays === undefined ||
+      (Array.isArray(value.overlays) && value.overlays.every(isBoardOverlay)))
   );
 }
 

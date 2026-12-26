@@ -16,6 +16,9 @@ export const BOARD_THEME = {
   headTint: 'rgb(47 50 59 / 9%)',
   targetInk: '#2d8a56',
   targetPassiveInk: 'rgb(45 138 86 / 46%)',
+  overlayInk: '#c26e0c',
+  overlayWallHalo: 'rgb(245 188 52 / 42%)',
+  overlayCellTint: 'rgb(245 188 52 / 14%)',
 } as const;
 
 /** Reserved base offsets preventing seed collisions between board layers. */
@@ -28,4 +31,7 @@ export const SEED_NAMESPACE = {
   tailBase: 20_000,
   targetBase: 30_000,
   glyphBase: 40_000,
+  overlayWallBase: 50_000,
+  overlayArrowBase: 60_000,
+  overlayCellBase: 70_000,
 } as const;

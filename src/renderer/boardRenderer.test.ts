@@ -4,12 +4,14 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { TargetType } from '../game';
+import { Direction, TargetType, WallSide } from '../game';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
+import { BoardOverlayKind } from './entities/overlay';
 import {
   LATE_ROUND_BOARD_STATE,
   LOCKED_TARGET_BOARD_STATE,
   MIDGAME_BOARD_STATE,
+  OVERLAY_BOARD_STATE,
 } from './testing/testData';
 import {
   createTestLayout,
@@ -247,5 +249,103 @@ describe('BoardRenderer', () => {
         ).toThrow(RangeError);
       });
     }
+  });
+
+  describe('static board overlays layer', () => {
+    it('stays draw-call identical when overlays is omitted or empty', () => {
+      const omittedPen = new RecordingSketchPen();
+      const emptyPen = new RecordingSketchPen();
+
+      new BoardRenderer(omittedPen).render(TEST_LAYOUT, MIDGAME_BOARD_STATE);
+      new BoardRenderer(emptyPen).render(TEST_LAYOUT, {
+        ...MIDGAME_BOARD_STATE,
+        overlays: [],
+      });
+
+      expect(emptyPen.drawOrder).toEqual(omittedPen.drawOrder);
+      expect(emptyPen.lineCalls).toEqual(omittedPen.lineCalls);
+      expect(emptyPen.circleCalls).toEqual(omittedPen.circleCalls);
+      expect(emptyPen.dashedCircleCalls).toEqual(omittedPen.dashedCircleCalls);
+      expect(emptyPen.tintCalls).toEqual(omittedPen.tintCalls);
+      expect(emptyPen.textCalls).toEqual(omittedPen.textCalls);
+    });
+
+    it('paints overlays strictly after tail and active head in z-order', () => {
+      const basePen = new RecordingSketchPen();
+      const overlayPen = new RecordingSketchPen();
+      const baseState: BoardRenderState = {
+        activeWalls: OVERLAY_BOARD_STATE.activeWalls,
+        steps: OVERLAY_BOARD_STATE.steps,
+        target: OVERLAY_BOARD_STATE.target,
+      };
+
+      new BoardRenderer(basePen).render(TEST_LAYOUT, baseState);
+      new BoardRenderer(overlayPen).render(TEST_LAYOUT, OVERLAY_BOARD_STATE);
+
+      const baseCount = basePen.drawOrder.length;
+      expect(overlayPen.drawOrder.slice(/* start= */ 0, baseCount)).toEqual(
+        basePen.drawOrder,
+      );
+
+      // Overlays in OVERLAY_BOARD_STATE:
+      // 2 cell focus rings (2 * [TINT, DASHED_CIRCLE])
+      // + 1 wrap path arrow (8 LINE) + 1 interior path arrow (4 LINE)
+      // + 1 interior wall spotlight (3 LINE) + 1 wrap wall spotlight (6 LINE)
+      expect(overlayPen.drawOrder.slice(baseCount)).toEqual([
+        DrawCallKind.TINT,
+        DrawCallKind.DASHED_CIRCLE,
+        DrawCallKind.TINT,
+        DrawCallKind.DASHED_CIRCLE,
+        ...Array.from({ length: 8 + 4 + 3 + 6 }, () => DrawCallKind.LINE),
+      ]);
+    });
+
+    it('normalizes aliased overlay coordinates identically to canonical ones', () => {
+      const canonicalPen = new RecordingSketchPen();
+      const aliasedPen = new RecordingSketchPen();
+      const base: BoardRenderState = {
+        activeWalls: [{ row: 0, col: 4, side: WallSide.TOP }],
+        steps: [{ cell: { row: 1, col: 5 }, number: 2 }],
+        target: null,
+      };
+
+      new BoardRenderer(canonicalPen).render(TEST_LAYOUT, {
+        ...base,
+        overlays: [
+          { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 1, col: 0 } },
+          {
+            kind: BoardOverlayKind.PATH_ARROW,
+            from: { row: 1, col: 5 },
+            direction: Direction.RIGHT,
+          },
+          {
+            kind: BoardOverlayKind.WALL_SPOTLIGHT,
+            wall: { row: 0, col: 4, side: WallSide.TOP },
+          },
+        ],
+      });
+      new BoardRenderer(aliasedPen).render(TEST_LAYOUT, {
+        ...base,
+        overlays: [
+          { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
+          {
+            kind: BoardOverlayKind.PATH_ARROW,
+            from: { row: -5, col: 11 },
+            direction: Direction.RIGHT,
+          },
+          {
+            kind: BoardOverlayKind.WALL_SPOTLIGHT,
+            wall: { row: 6, col: -2, side: WallSide.TOP },
+          },
+        ],
+      });
+
+      expect(aliasedPen.drawOrder).toEqual(canonicalPen.drawOrder);
+      expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
+      expect(aliasedPen.dashedCircleCalls).toEqual(
+        canonicalPen.dashedCircleCalls,
+      );
+      expect(aliasedPen.tintCalls).toEqual(canonicalPen.tintCalls);
+    });
   });
 });

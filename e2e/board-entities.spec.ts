@@ -6,14 +6,15 @@
 import { expect, test } from '@playwright/test';
 
 import { BOARD_ONLY_QUERY_PARAM } from 'src/dev';
-import { TARGET_TYPES, WallSide } from 'src/game';
-import type { BoardRenderState } from 'src/renderer';
+import { Direction, TARGET_TYPES, WallSide } from 'src/game';
+import { BoardOverlayKind, type BoardRenderState } from 'src/renderer';
 import {
   DENSE_TRAPPED_BOARD_STATE,
   LATE_ROUND_BOARD_STATE,
   LOCKED_TARGET_BOARD_STATE,
   MIDGAME_BOARD_STATE,
   OPENING_BOARD_STATE,
+  OVERLAY_BOARD_STATE,
   WRAP_CORNER_BOARD_STATE,
 } from 'src/renderer/testing/testData';
 
@@ -68,6 +69,11 @@ const BOARD_SCENARIOS: readonly BoardSnapshotScenario[] = [
     label: 'dense trapped board with 16 walls and RemoveTailAddWall',
     snapshot: 'dense-trapped-board.png',
     state: DENSE_TRAPPED_BOARD_STATE,
+  },
+  {
+    label: 'static overlays with wrap arrow, wall spotlights, and focus rings',
+    snapshot: 'overlay-board.png',
+    state: OVERLAY_BOARD_STATE,
   },
 ];
 
@@ -238,6 +244,55 @@ test('renders aliased and duplicate walls identically to canonical', async ({
 });
 
 /**
+ * Verifies omitting `overlays` matches `overlays: []` pixel-for-pixel, and
+ * aliased/duplicated overlays render identically to canonical overlays.
+ */
+test('renders empty and aliased overlays deterministically', async ({ page }) => {
+  await page.goto(APP_URL);
+  await waitForReadyCanvas(page);
+
+  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
+  const omittedOverlaysPng = await readCanvasDataUrl(page);
+
+  await renderStateOnPage(page, { ...MIDGAME_BOARD_STATE, overlays: [] });
+  expect(await readCanvasDataUrl(page)).toBe(omittedOverlaysPng);
+
+  await renderStateOnPage(page, OVERLAY_BOARD_STATE);
+  const canonicalOverlayPng = await readCanvasDataUrl(page);
+
+  const aliasedOverlayState: BoardRenderState = {
+    ...OVERLAY_BOARD_STATE,
+    overlays: [
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: -4, col: 6 } },
+      {
+        kind: BoardOverlayKind.PATH_ARROW,
+        from: { row: -5, col: 11 },
+        direction: Direction.RIGHT,
+      },
+      {
+        kind: BoardOverlayKind.PATH_ARROW,
+        from: { row: 7, col: 0 },
+        direction: Direction.DOWN,
+      },
+      {
+        kind: BoardOverlayKind.WALL_SPOTLIGHT,
+        wall: { row: 8, col: -5, side: WallSide.RIGHT },
+      },
+      {
+        kind: BoardOverlayKind.WALL_SPOTLIGHT,
+        wall: { row: 6, col: -2, side: WallSide.TOP },
+      },
+      // Duplicate canonical entries should be deduplicated cleanly.
+      ...(OVERLAY_BOARD_STATE.overlays ?? []),
+    ],
+  };
+
+  await renderStateOnPage(page, aliasedOverlayState);
+  expect(await readCanvasDataUrl(page)).toBe(canonicalOverlayPng);
+});
+
+/**
  * Verifies empty states, single-step heads, zero-step heads, and two-digit
  * steps all render cleanly without errors.
  */
@@ -331,6 +386,18 @@ test('ignores malformed board:render payloads without losing state', async ({
     activeWalls: [],
     steps: [{ cell: { row: 1.5, col: 2 }, number: 1 }],
     target: null,
+  });
+  await dispatchRawBoardEvent(page, {
+    activeWalls: [],
+    steps: [],
+    target: null,
+    overlays: [
+      {
+        kind: BoardOverlayKind.PATH_ARROW,
+        from: { row: 1, col: 5 },
+        direction: 'diagonal',
+      },
+    ],
   });
 
   expect(pageErrors).toEqual([]);
