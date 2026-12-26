@@ -320,7 +320,7 @@ describe('PlaySessionController', () => {
     expect(second.expectedRunId).toBe(first.runId);
     expect(second.runId).toBeDefined();
     expect(second.runId).not.toBe(first.runId);
-    expect(saved.runId).toBe(second.runId);
+    expect(saved.runId).toBe(second.runId ?? null);
     expect(saved.state).toEqual(activeState);
     expect(harness.errors).toEqual([]);
   });
