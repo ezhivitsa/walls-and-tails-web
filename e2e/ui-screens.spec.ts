@@ -24,6 +24,7 @@ import {
   LEADERBOARD_DATE_TEST_ID,
   LEADERBOARD_ELEMENT_ID,
   LEADERBOARD_LIST_ELEMENT_ID,
+  LEADERBOARD_RANK_TEST_ID,
   LEADERBOARD_SCORE_TEST_ID,
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
@@ -40,6 +41,7 @@ import {
   TUTORIAL_SKIP_BUTTON_ID,
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
+import type { LeaderboardEntry } from 'src/storage';
 import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
 
 import {
@@ -68,13 +70,20 @@ const SHIFT_TAB_KEY = 'Shift+Tab';
 const MIN_TOUCH_TARGET_PX = 44;
 const STAGE_SWIPE_DISTANCE_PX = 80;
 const MAX_UI_DIFF_PIXELS = 40;
+const MIN_SCALED_STAGE_HEIGHT_PX = 180;
+const MIN_SCALED_LANDSCAPE_COPY_HEIGHT_PX = 120;
 const TUTORIAL_EDGE_VIEWPORTS = [
   { width: 361, height: 740 },
   { width: 480, height: 360 },
-  { width: 580, height: 800 },
-  { width: 581, height: 800 },
+  { width: 598, height: 800 },
+  { width: 599, height: 800 },
   { width: 600, height: 800 },
   { width: 1280, height: 800 },
+] as const;
+const SCALED_TUTORIAL_VIEWPORTS = [
+  { width: 1280, height: 800 },
+  { width: 599, height: 800 },
+  { width: 320, height: 480 },
 ] as const;
 
 interface BoxRect {
@@ -167,10 +176,7 @@ async function readElementBox(page: Page, id: string): Promise<BoxRect> {
 }
 
 /** Captures an element's scroll and client dimensions across both axes. */
-async function readElementOverflow(
-  page: Page,
-  id: string,
-): Promise<ElementOverflow> {
+function readElementOverflow(page: Page, id: string): Promise<ElementOverflow> {
   return page.locator(`#${id}`).evaluate((el: HTMLElement) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,
@@ -310,11 +316,10 @@ async function assertTutorialStable(
   ).toBeLessThanOrEqual(copyOverflow.clientHeight + 1);
 }
 
-/** Walks all 3 Tutorial boards and worst-case feedback asserting stability. */
-async function verifyFullTutorialStability(
+/** Walks all 3 first-run Tutorial boards and feedback asserting stability. */
+async function verifyFirstRunTutorialStability(
   page: Page,
   prefix: string,
-  expectedFinalLabel: string,
 ): Promise<void> {
   const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
   const progress = page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`);
@@ -362,7 +367,7 @@ async function verifyFullTutorialStability(
 
   await page.keyboard.press(ENTER_KEY);
   await expect(progress).toHaveText('3 / 3');
-  await expect(nextBtn).toHaveText(expectedFinalLabel);
+  await expect(nextBtn).toHaveText('Start Playing');
   await expect(skipBtn).toBeVisible();
   await assertTutorialStable(page, baseline, `${prefix} B3 step 1`);
   await page.keyboard.press(ARROW_DOWN_KEY);
@@ -380,6 +385,102 @@ async function verifyFullTutorialStability(
   await page.keyboard.press(ARROW_LEFT_KEY);
   await expect(feedback).toContainText('Tutorial complete');
   await assertTutorialStable(page, baseline, `${prefix} B3 ignored`);
+}
+
+/** Asserts every Leaderboard row separates rank, score, and date cleanly. */
+async function assertLeaderboardCellsSeparated(page: Page): Promise<void> {
+  const rows = await page
+    .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`)
+    .evaluateAll(
+      (items, testIds) =>
+        items.map((item) => {
+          const rank = item.querySelector(`[data-testid="${testIds.rank}"]`);
+          const score = item.querySelector(`[data-testid="${testIds.score}"]`);
+          const date = item.querySelector(`[data-testid="${testIds.date}"]`);
+          if (
+            !(rank instanceof HTMLElement) ||
+            !(score instanceof HTMLElement) ||
+            !(date instanceof HTMLElement)
+          ) {
+            throw new Error('Missing leaderboard row cell');
+          }
+          const rankRect = rank.getBoundingClientRect();
+          const scoreRect = score.getBoundingClientRect();
+          const dateRect = date.getBoundingClientRect();
+          return {
+            rankRight: rankRect.right,
+            scoreLeft: scoreRect.left,
+            scoreRight: scoreRect.right,
+            dateLeft: dateRect.left,
+            scoreScrollWidth: score.scrollWidth,
+            scoreClientWidth: score.clientWidth,
+          };
+        }),
+      {
+        rank: LEADERBOARD_RANK_TEST_ID,
+        score: LEADERBOARD_SCORE_TEST_ID,
+        date: LEADERBOARD_DATE_TEST_ID,
+      },
+    );
+  expect(rows).toHaveLength(10);
+  for (const [index, row] of rows.entries()) {
+    expect(row.rankRight, `row ${index + 1} rank->score`).toBeLessThanOrEqual(
+      row.scoreLeft + 1,
+    );
+    expect(row.scoreRight, `row ${index + 1} score->date`).toBeLessThanOrEqual(
+      row.dateLeft + 1,
+    );
+    expect(
+      row.scoreScrollWidth,
+      `row ${index + 1} score clipped`,
+    ).toBeLessThanOrEqual(row.scoreClientWidth);
+  }
+}
+
+/** Verifies Leaderboard geometry, overflow, and cell separation when seeded. */
+async function verifyLeaderboardStability(
+  page: Page,
+  entries: readonly LeaderboardEntry[],
+  expectedFirstScore: string,
+): Promise<void> {
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
+  await waitForAnimationFrame(page);
+  const emptyListBox = await readElementBox(page, LEADERBOARD_LIST_ELEMENT_ID);
+  const emptyBackBox = await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID);
+  const emptyRowBoxes = await readLeaderboardRowBoxes(page);
+  await page.keyboard.press(ESCAPE_KEY);
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_LEADERBOARD,
+    entries,
+  });
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
+  await expect(
+    page
+      .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`)
+      .first()
+      .getByTestId(LEADERBOARD_SCORE_TEST_ID),
+  ).toHaveText(expectedFirstScore);
+  await waitForAnimationFrame(page);
+
+  const listOverflow = await readElementOverflow(
+    page,
+    LEADERBOARD_LIST_ELEMENT_ID,
+  );
+  expect(listOverflow.scrollWidth).toBeLessThanOrEqual(
+    listOverflow.clientWidth,
+  );
+  expect(await readElementBox(page, LEADERBOARD_LIST_ELEMENT_ID)).toEqual(
+    emptyListBox,
+  );
+  expect(await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID)).toEqual(
+    emptyBackBox,
+  );
+  expect(await readLeaderboardRowBoxes(page)).toEqual(emptyRowBoxes);
+  await assertLeaderboardCellsSeparated(page);
 }
 
 /** Captures all 10 Leaderboard row boxes for shift verification. */
@@ -1040,7 +1141,7 @@ test('keeps Tutorial stage stable and overflow-free at narrow 320x568 viewport',
 
   await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
   await waitForCanvasStageMatch(page);
-  await verifyFullTutorialStability(page, '320x568', 'Start Playing');
+  await verifyFirstRunTutorialStability(page, '320x568');
 });
 
 for (const viewport of TUTORIAL_EDGE_VIEWPORTS) {
@@ -1053,15 +1154,43 @@ for (const viewport of TUTORIAL_EDGE_VIEWPORTS) {
 
     await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
     await waitForCanvasStageMatch(page);
-    await verifyFullTutorialStability(page, sizeLabel, 'Start Playing');
+    await verifyFirstRunTutorialStability(page, sizeLabel);
   });
 }
 
-test('keeps Tutorial playable and keyboard-scrollable under large text scaling', async ({
+for (const viewport of SCALED_TUTORIAL_VIEWPORTS) {
+  const sizeLabel = `${viewport.width}x${viewport.height}`;
+  test(`keeps Tutorial playable without horizontal copy overflow at ${sizeLabel} under 200% text scaling`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize(viewport);
+    await page.goto(APP_URL);
+    await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+    await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    await waitForCanvasStageMatch(page);
+
+    const copyOverflow = await readElementOverflow(
+      page,
+      TUTORIAL_COPY_ELEMENT_ID,
+    );
+    expect(copyOverflow.scrollWidth).toBeLessThanOrEqual(
+      copyOverflow.clientWidth,
+    );
+    const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
+    expect(stageBox.height).toBeGreaterThanOrEqual(MIN_SCALED_STAGE_HEIGHT_PX);
+  });
+}
+
+test('keeps landscape Tutorial copy readable at 844x390 under 200% text scaling', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 844, height: 390 });
   await page.goto(APP_URL);
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
   await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
@@ -1069,33 +1198,41 @@ test('keeps Tutorial playable and keyboard-scrollable under large text scaling',
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '32px';
   });
-  for (const width of [1280, 581]) {
-    await page.setViewportSize({ width, height: 800 });
-    await waitForCanvasStageMatch(page);
-    const copyOverflow = await readElementOverflow(
-      page,
-      TUTORIAL_COPY_ELEMENT_ID,
-    );
-    expect(copyOverflow.scrollWidth, `${width}px copy x`).toBeLessThanOrEqual(
-      copyOverflow.clientWidth,
-    );
-    const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
-    expect(stageBox.height, `${width}px stage height`).toBeGreaterThanOrEqual(
-      100,
-    );
-  }
-
-  // Narrow 320x480 at 200% text scaling still preserves a playable stage.
-  await page.setViewportSize({ width: 320, height: 480 });
   await waitForCanvasStageMatch(page);
-  const stage320 = await readElementBox(page, STAGE_ELEMENT_ID);
-  expect(stage320.height).toBeGreaterThanOrEqual(180);
 
-  // At 320x568 with 32px root font, copy scrolls by keyboard, resets, and shows feedback.
+  const copyBox = await readElementBox(page, TUTORIAL_COPY_ELEMENT_ID);
+  expect(copyBox.height).toBeGreaterThanOrEqual(
+    MIN_SCALED_LANDSCAPE_COPY_HEIGHT_PX,
+  );
+  const copyOverflow = await readElementOverflow(
+    page,
+    TUTORIAL_COPY_ELEMENT_ID,
+  );
+  expect(copyOverflow.scrollWidth).toBeLessThanOrEqual(
+    copyOverflow.clientWidth,
+  );
+  const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
+  expect(stageBox.height).toBeGreaterThanOrEqual(MIN_SCALED_STAGE_HEIGHT_PX);
+});
+
+test('keeps 320x568 Tutorial keyboard-scrollable, resets scroll, and keeps Board 3 unclipped under 200% text scaling', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  const chromeRegion = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+  await expect(chromeRegion).toBeVisible();
+
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
   await waitForCanvasStageMatch(page);
+
   const stageBeforeBoards = await readElementBox(page, STAGE_ELEMENT_ID);
   const copyRegion = page.locator(`#${TUTORIAL_COPY_ELEMENT_ID}`);
+  const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
   const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
   await expect(copyRegion).toHaveAttribute('tabindex', '0');
   await expect
@@ -1107,16 +1244,23 @@ test('keeps Tutorial playable and keyboard-scrollable under large text scaling',
     .toBeGreaterThan(0);
 
   await copyRegion.focus();
-  const scrollSettled = copyRegion.evaluate(
-    (el: HTMLElement) =>
-      new Promise<void>((resolve) => {
-        el.addEventListener('scrollend', () => resolve(), { once: true });
-      }),
-  );
+  const scrollEnd = await copyRegion.evaluateHandle((el: HTMLElement) => ({
+    settled: new Promise<void>((resolve) => {
+      el.addEventListener('scrollend', () => resolve(), { once: true });
+    }),
+  }));
   await page.keyboard.press(PAGE_DOWN_KEY);
-  await scrollSettled;
+  await scrollEnd.evaluate(({ settled }) => settled);
+  await scrollEnd.dispose();
   expect(
     await copyRegion.evaluate((el: HTMLElement) => el.scrollTop),
+  ).toBeGreaterThan(0);
+
+  await chromeRegion.evaluate((el: HTMLElement) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  expect(
+    await chromeRegion.evaluate((el: HTMLElement) => el.scrollTop),
   ).toBeGreaterThan(0);
 
   await page.keyboard.press(ARROW_UP_KEY);
@@ -1126,33 +1270,18 @@ test('keeps Tutorial playable and keyboard-scrollable under large text scaling',
   await expect
     .poll(() => copyRegion.evaluate((el: HTMLElement) => el.scrollTop))
     .toBe(0);
+  await expect
+    .poll(() => chromeRegion.evaluate((el: HTMLElement) => el.scrollTop))
+    .toBe(0);
 
   await page.keyboard.press(ARROW_DOWN_KEY);
-  await expect(page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`)).toContainText(
-    'Your own tail blocks you',
-  );
+  await expect(feedback).toContainText('Your own tail blocks you');
   await expect
     .poll(() => copyRegion.evaluate((el: HTMLElement) => el.scrollTop))
     .toBeGreaterThan(0);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        ([copyId, feedbackId]) => {
-          const copy = document.getElementById(copyId);
-          const feedbackEl = document.getElementById(feedbackId);
-          if (!copy || !feedbackEl) {
-            return false;
-          }
-          const copyRect = copy.getBoundingClientRect();
-          const feedbackRect = feedbackEl.getBoundingClientRect();
-          return feedbackRect.top < copyRect.bottom;
-        },
-        [TUTORIAL_COPY_ELEMENT_ID, TUTORIAL_FEEDBACK_ELEMENT_ID] as const,
-      ),
-    )
-    .toBe(true);
+  await expect(feedback).toBeInViewport();
 
-  // Advancing to Board 3 keeps #stage fixed even with the longer Board 3 title.
+  // Advancing to Board 3 keeps #stage fixed and wraps Start Playing cleanly.
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await page.keyboard.press(ARROW_DOWN_KEY);
   await expect(nextBtn).toBeFocused();
@@ -1173,6 +1302,17 @@ test('keeps Tutorial playable and keyboard-scrollable under large text scaling',
   expect(await readElementBox(page, STAGE_ELEMENT_ID)).toEqual(
     stageBeforeBoards,
   );
+  const nextOverflow = await readElementOverflow(page, TUTORIAL_NEXT_BUTTON_ID);
+  expect(nextOverflow.scrollWidth).toBeLessThanOrEqual(
+    nextOverflow.clientWidth,
+  );
+  const chromeOverflow = await readElementOverflow(
+    page,
+    TUTORIAL_CHROME_ELEMENT_ID,
+  );
+  expect(chromeOverflow.scrollWidth).toBeLessThanOrEqual(
+    chromeOverflow.clientWidth,
+  );
 });
 
 test('keeps heading and Next CTA pinned when ultra-short landscape copy scrolls', async ({
@@ -1184,6 +1324,7 @@ test('keeps heading and Next CTA pinned when ultra-short landscape copy scrolls'
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
   await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
   const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
 
   await page.keyboard.press(ARROW_UP_KEY);
   await page.keyboard.press(ARROW_RIGHT_KEY);
@@ -1203,6 +1344,8 @@ test('keeps heading and Next CTA pinned when ultra-short landscape copy scrolls'
   await waitForCanvasStageMatch(page);
 
   const stageBefore = await readStageCanvasMetrics(page);
+  const copyBefore = await readElementBox(page, TUTORIAL_COPY_ELEMENT_ID);
+  expect(copyBefore.height).toBeGreaterThan(0);
   const titleBefore = roundBox(
     await readElementBox(page, TUTORIAL_TITLE_ELEMENT_ID),
   );
@@ -1210,10 +1353,23 @@ test('keeps heading and Next CTA pinned when ultra-short landscape copy scrolls'
     await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID),
   );
 
+  const copyRegion = page.locator(`#${TUTORIAL_COPY_ELEMENT_ID}`);
   await page.keyboard.press(ARROW_DOWN_KEY);
-  await expect(page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`)).toContainText(
-    'Your own tail blocks you',
-  );
+  await expect(feedback).toContainText('Your own tail blocks you');
+  await expect
+    .poll(() =>
+      copyRegion.evaluate((el: HTMLElement) => ({
+        overflows: el.scrollHeight > el.clientHeight,
+        scrolled: el.scrollTop > 0,
+      })),
+    )
+    .toEqual({ overflows: true, scrolled: true });
+  await expect(feedback).toBeInViewport();
+  expect(
+    await page
+      .locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)
+      .evaluate((el: HTMLElement) => el.scrollTop),
+  ).toBe(0);
   await waitForCanvasStageMatch(page);
 
   const titleAfter = roundBox(
@@ -1469,36 +1625,7 @@ test('keeps Leaderboard list, rows, and Back button steady when populated', asyn
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(APP_URL);
-  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
-  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
-  await waitForAnimationFrame(page);
-  const emptyListBox = await readElementBox(page, LEADERBOARD_LIST_ELEMENT_ID);
-  const emptyBackBox = await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID);
-  const emptyRowBoxes = await readLeaderboardRowBoxes(page);
-  await page.keyboard.press(ESCAPE_KEY);
-  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
-
-  await dispatchAppTestEvent(page, {
-    action: AppTestAction.SEED_LEADERBOARD,
-    entries: E2E_LEADERBOARD_ENTRIES,
-  });
-  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
-  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
-  await expect(
-    page
-      .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`)
-      .first()
-      .getByTestId(LEADERBOARD_SCORE_TEST_ID),
-  ).toHaveText('42');
-  await waitForAnimationFrame(page);
-
-  expect(await readElementBox(page, LEADERBOARD_LIST_ELEMENT_ID)).toEqual(
-    emptyListBox,
-  );
-  expect(await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID)).toEqual(
-    emptyBackBox,
-  );
-  expect(await readLeaderboardRowBoxes(page)).toEqual(emptyRowBoxes);
+  await verifyLeaderboardStability(page, E2E_LEADERBOARD_ENTRIES, '42');
 });
 
 test('keeps 480x360 Leaderboard rows and Back button steady with 10 four-digit scores', async ({
@@ -1507,45 +1634,32 @@ test('keeps 480x360 Leaderboard rows and Back button steady with 10 four-digit s
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 480, height: 360 });
   await page.goto(APP_URL);
-  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
-  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
-  await waitForAnimationFrame(page);
-  const emptyListBox = await readElementBox(page, LEADERBOARD_LIST_ELEMENT_ID);
-  const emptyBackBox = await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID);
-  const emptyRowBoxes = await readLeaderboardRowBoxes(page);
-  await page.keyboard.press(ESCAPE_KEY);
-
-  await dispatchAppTestEvent(page, {
-    action: AppTestAction.SEED_LEADERBOARD,
-    entries: E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES,
-  });
-  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
-  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
-  await expect(
-    page
-      .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`)
-      .first()
-      .getByTestId(LEADERBOARD_SCORE_TEST_ID),
-  ).toHaveText('9999');
-  await waitForAnimationFrame(page);
-
-  const listOverflow = await readElementOverflow(
+  await verifyLeaderboardStability(
     page,
-    LEADERBOARD_LIST_ELEMENT_ID,
+    E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES,
+    '9999',
   );
-  expect(listOverflow.scrollWidth).toBeLessThanOrEqual(
-    listOverflow.clientWidth,
-  );
-  expect(await readElementBox(page, LEADERBOARD_LIST_ELEMENT_ID)).toEqual(
-    emptyListBox,
-  );
-  expect(await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID)).toEqual(
-    emptyBackBox,
-  );
-  expect(await readLeaderboardRowBoxes(page)).toEqual(emptyRowBoxes);
 });
 
-test('keeps Game HUD and stage steady across Board Guide modal and large scores', async ({
+test('falls back to a single scrollable Leaderboard column at 320x280 without overlap', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 280 });
+  await page.goto(APP_URL);
+  await verifyLeaderboardStability(
+    page,
+    E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES,
+    '9999',
+  );
+  const fifthBorder = await page
+    .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`)
+    .nth(4)
+    .evaluate((el: HTMLElement) => getComputedStyle(el).borderBottomStyle);
+  expect(fifthBorder).not.toBe('none');
+});
+
+test('keeps Game HUD and stage steady across Board Guide modal', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1564,28 +1678,59 @@ test('keeps Game HUD and stage steady across Board Guide modal and large scores'
   await page.mouse.move(/* x= */ 0, /* y= */ 0);
   await waitForAnimationFrame(page);
   expect(await readHudMetrics(page)).toEqual(hudBaseline);
-
-  for (const score of [9999, 9999999]) {
-    await openSeededPlayState(page, {
-      ...E2E_MIDGAME_STATE,
-      score,
-      round: score + 1,
-    });
-    await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText(
-      String(score),
-    );
-    expect(await readHudMetrics(page)).toEqual(hudBaseline);
-    const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
-    expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(
-      hudOverflow.clientWidth,
-    );
-    expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
-      hudOverflow.clientHeight,
-    );
-  }
 });
 
-test('keeps 320x568 Game HUD steady and overflow-free at 4-digit scores', async ({
+test('keeps Game HUD steady and score unclipped at 4-digit score', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  const hudBaseline = await readHudMetrics(page);
+
+  await openSeededPlayState(page, {
+    ...E2E_MIDGAME_STATE,
+    score: 9999,
+    round: 10000,
+  });
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('9999');
+  expect(await readHudMetrics(page)).toEqual(hudBaseline);
+
+  const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
+  expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
+  expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
+    hudOverflow.clientHeight,
+  );
+  const scoreOverflow = await readElementOverflow(page, HUD_SCORE_ELEMENT_ID);
+  expect(scoreOverflow.scrollWidth).toBeLessThanOrEqual(
+    scoreOverflow.clientWidth,
+  );
+});
+
+test('keeps Game HUD steady and contained at 7-digit score', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  const hudBaseline = await readHudMetrics(page);
+
+  await openSeededPlayState(page, {
+    ...E2E_MIDGAME_STATE,
+    score: 9999999,
+    round: 10000000,
+  });
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('9999999');
+  expect(await readHudMetrics(page)).toEqual(hudBaseline);
+
+  const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
+  expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
+  expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
+    hudOverflow.clientHeight,
+  );
+});
+
+test('keeps 320x568 Game HUD steady and unclipped at 4-digit scores', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1604,6 +1749,10 @@ test('keeps 320x568 Game HUD steady and overflow-free at 4-digit scores', async 
 
   const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
   expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
+  const scoreOverflow = await readElementOverflow(page, HUD_SCORE_ELEMENT_ID);
+  expect(scoreOverflow.scrollWidth).toBeLessThanOrEqual(
+    scoreOverflow.clientWidth,
+  );
   expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
     hudOverflow.clientHeight,
   );

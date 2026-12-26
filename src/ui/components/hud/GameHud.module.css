@@ -97,12 +97,11 @@
     align-items: center;
     gap: 0.15rem;
     width: 100%;
-    container-type: inline-size;
   }
 
   .hud__score-value {
     max-width: 100%;
-    font-size: clamp(0.95rem, 24.5cqi, 1.6rem);
+    font-size: 1.6rem;
   }
 
   .hud__actions {

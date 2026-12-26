@@ -159,37 +159,44 @@ function TutorialHeader({ state, headingRef }: TutorialHeaderProps) {
   );
 }
 
-/** Resets copy scroll on prompt changes and reveals overflowing feedback. */
-function useTutorialCopyScroll(
-  state: TutorialViewState,
-  copyRef: RefObject<HTMLDivElement | null>,
-  feedbackRef: RefObject<HTMLParagraphElement | null>,
-): void {
-  const { boardNumber, prompt, feedbackMessage, feedbackTone } = state;
+interface TutorialCopyScrollOptions {
+  readonly state: TutorialViewState;
+  readonly chromeRef: RefObject<HTMLElement | null>;
+  readonly copyRef: RefObject<HTMLDivElement | null>;
+  readonly feedbackRef: RefObject<HTMLParagraphElement | null>;
+}
+
+/** Resets scroll on prompt changes and reveals overflowing feedback. */
+function useTutorialCopyScroll(options: TutorialCopyScrollOptions): void {
+  const { state, chromeRef, copyRef, feedbackRef } = options;
+  const { boardNumber, prompt } = state;
 
   useEffect(() => {
-    const copy = copyRef.current;
-    if (!copy) {
-      return;
+    if (chromeRef.current) {
+      chromeRef.current.scrollTop = 0;
     }
-    if (typeof copy.scrollTo === 'function') {
-      copy.scrollTo({ top: 0, behavior: 'instant' });
+    if (copyRef.current) {
+      copyRef.current.scrollTop = 0;
     }
-    copy.scrollTop = 0;
-  }, [boardNumber, prompt, copyRef]);
+  }, [boardNumber, prompt, chromeRef, copyRef]);
 
   useEffect(() => {
-    if (feedbackMessage !== null) {
+    if (state.feedbackMessage !== null) {
       feedbackRef.current?.scrollIntoView({ block: 'nearest' });
     }
-  }, [feedbackMessage, feedbackTone, feedbackRef]);
+  }, [state, feedbackRef]);
+}
+
+interface TutorialCopyProps {
+  readonly state: TutorialViewState;
+  readonly chromeRef: RefObject<HTMLElement | null>;
 }
 
 /** Renders the live step prompt and persistent inline status feedback slot. */
-function TutorialCopy({ state }: { readonly state: TutorialViewState }) {
+function TutorialCopy({ state, chromeRef }: TutorialCopyProps) {
   const copyRef = useRef<HTMLDivElement>(null);
   const feedbackRef = useRef<HTMLParagraphElement>(null);
-  useTutorialCopyScroll(state, copyRef, feedbackRef);
+  useTutorialCopyScroll({ state, chromeRef, copyRef, feedbackRef });
 
   return (
     <div
@@ -268,6 +275,13 @@ function TutorialActions({ state, proceedRef }: TutorialActionsProps) {
   );
 }
 
+/** Builds BEM class names for the outer tutorial chrome section. */
+function buildTutorialChromeClass(shown: boolean): string {
+  return shown
+    ? styles.tutorial
+    : `${styles.tutorial} ${styles['tutorial--hidden']}`;
+}
+
 /**
  * Renders the responsive interactive tutorial header/sidebar in `GameHud`'s
  * exact `.game--playing` flex sibling slot outside `#stage`.
@@ -277,6 +291,7 @@ export function TutorialChrome(): ReactElement {
   const state = useSelector(selectTutorialState);
   const busy = useSelector(selectBusy);
   const focusToken = useSelector(selectTutorialFocusToken);
+  const chromeRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const proceedRef = useRef<HTMLButtonElement>(null);
   const shown = visible && state !== null;
@@ -290,14 +305,11 @@ export function TutorialChrome(): ReactElement {
     proceedRef,
   });
 
-  const chromeClass = shown
-    ? styles.tutorial
-    : `${styles.tutorial} ${styles['tutorial--hidden']}`;
-
   return (
     <section
       id={TUTORIAL_CHROME_ELEMENT_ID}
-      className={chromeClass}
+      ref={chromeRef}
+      className={buildTutorialChromeClass(shown)}
       aria-labelledby={state !== null ? TUTORIAL_TITLE_ELEMENT_ID : undefined}
       aria-label={state === null ? 'Interactive tutorial' : undefined}
       hidden={!shown}
@@ -306,7 +318,7 @@ export function TutorialChrome(): ReactElement {
       {state !== null && (
         <div className={styles.tutorial__inner}>
           <TutorialHeader state={state} headingRef={headingRef} />
-          <TutorialCopy state={state} />
+          <TutorialCopy state={state} chromeRef={chromeRef} />
           <TutorialActions state={state} proceedRef={proceedRef} />
         </div>
       )}

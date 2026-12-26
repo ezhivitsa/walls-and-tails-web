@@ -26,6 +26,7 @@
 }
 
 .leaderboard__panel {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -105,7 +106,9 @@
 }
 
 .leaderboard__score {
+  overflow: hidden;
   font-weight: 700;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -158,6 +161,18 @@
     min-width: 12rem;
     min-height: 2.4rem;
     padding: 0.4rem 1.25rem;
+  }
+
+  @container (width <= 24rem) {
+    .leaderboard__list {
+      grid-template-columns: 1fr;
+      grid-template-rows: none;
+      grid-auto-flow: row;
+    }
+
+    .leaderboard__row:nth-child(5) {
+      border-bottom: 1px solid var(--color-rule);
+    }
   }
 }
 

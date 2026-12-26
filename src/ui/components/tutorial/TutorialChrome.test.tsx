@@ -221,12 +221,8 @@ describe('TutorialChrome', () => {
     );
   });
 
-  it('exposes focusable copy region, resets scrollTop on prompt change, and reveals mounted feedback', () => {
+  it('exposes the tutorial copy container as a focusable named region', () => {
     const { container, ui } = renderWithUiStore(<TutorialChrome />);
-    const scrollIntoViewSpy = spyOn(
-      Element.prototype,
-      'scrollIntoView',
-    ).mockImplementation(() => undefined);
 
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
@@ -237,23 +233,68 @@ describe('TutorialChrome', () => {
     expect(copyRegion.tabIndex).toBe(0);
     expect(copyRegion.getAttribute('role')).toBe('region');
     expect(copyRegion.getAttribute('aria-label')).toBe('Tutorial instructions');
+  });
 
+  it('resets chrome and copy scrollTop when the prompt changes', () => {
+    const { container, ui } = renderWithUiStore(<TutorialChrome />);
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.setScreen(UiScreen.TUTORIAL);
+    });
+    const chrome = getRequiredElement(container, TUTORIAL_CHROME_ELEMENT_ID);
+    const copyRegion = getRequiredElement(container, TUTORIAL_COPY_ELEMENT_ID);
+    chrome.scrollTop = 32;
     copyRegion.scrollTop = 48;
+
     act(() => {
       ui.tutorial.setState({
         ...UI_TUTORIAL_AWAITING_STATE,
         prompt: 'Outer edges wrap around to the opposite side.',
       });
     });
-    expect(copyRegion.scrollTop).toBe(0);
 
+    expect(chrome.scrollTop).toBe(0);
+    expect(copyRegion.scrollTop).toBe(0);
+  });
+
+  it('scrolls newly mounted feedback into view without stealing focus', () => {
+    const { container, ui } = renderWithUiStore(<TutorialChrome />);
+    const scrollIntoViewSpy = spyOn(
+      Element.prototype,
+      'scrollIntoView',
+    ).mockImplementation(() => undefined);
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.setScreen(UiScreen.TUTORIAL);
+    });
     const skipBtn = getRequiredElement(container, TUTORIAL_SKIP_BUTTON_ID);
     skipBtn.focus();
     scrollIntoViewSpy.mockClear();
+
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_BLOCKED_STATE);
     });
+
     expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'nearest' });
     expect(document.activeElement).toBe(skipBtn);
+  });
+
+  it('re-scrolls feedback into view when the same blocked message repeats', () => {
+    const { ui } = renderWithUiStore(<TutorialChrome />);
+    const scrollIntoViewSpy = spyOn(
+      Element.prototype,
+      'scrollIntoView',
+    ).mockImplementation(() => undefined);
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_BLOCKED_STATE);
+      ui.setScreen(UiScreen.TUTORIAL);
+    });
+    scrollIntoViewSpy.mockClear();
+
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_BLOCKED_STATE);
+    });
+
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'nearest' });
   });
 });

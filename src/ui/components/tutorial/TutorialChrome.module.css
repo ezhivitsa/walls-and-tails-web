@@ -171,7 +171,8 @@
 
   .tutorial__next {
     flex: 1;
-    min-width: 0;
+    min-width: min(100%, 9.5rem);
+    white-space: normal;
   }
 }
 
@@ -185,12 +186,9 @@
   .tutorial {
     display: flex;
     flex-direction: column;
-    flex-shrink: 0;
     width: clamp(14.5rem, 32vw, 17.5rem);
     max-width: none;
     max-height: none;
-    overflow-y: auto;
-    overscroll-behavior: contain;
     border-bottom: none;
     border-right: 1.5px solid var(--color-rule);
   }
@@ -222,10 +220,8 @@
 
   .tutorial__copy {
     flex: 1 1 auto;
-    min-height: 0;
+    min-height: 4rem;
     height: auto;
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
 
   .tutorial__prompt {
@@ -250,7 +246,6 @@
     justify-content: flex-start;
     gap: 0.45rem;
     width: 100%;
-    margin-top: 0;
     padding-top: 0.35rem;
   }
 
