@@ -180,18 +180,21 @@
   }
 }
 
-/* Reserve action space up to 55dvh so removing Skip avoids shrinking chrome. */
+/* Reserve missing Skip row up to 55dvh without capping wrapped CTA height. */
 @container (width <= 17rem) {
   .tutorial__actions {
     flex-flow: column nowrap;
     align-items: stretch;
-    justify-content: flex-end;
-    min-height: min(6.1rem, max(0px, 55dvh - 3.8rem - min(8.5rem, 30dvh)));
+    justify-content: flex-start;
   }
 
   .tutorial__next {
     flex: none;
     min-width: 0;
+  }
+
+  .tutorial__next:only-child {
+    margin-top: min(3.25rem, max(0px, 55dvh - 6.65rem - min(8.5rem, 30dvh)));
   }
 }
 
@@ -261,7 +264,6 @@
     justify-content: flex-start;
     gap: 0.45rem;
     width: 100%;
-    min-height: 0;
     padding: 0.35rem 0 0.7rem;
   }
 
@@ -270,6 +272,10 @@
     flex: none;
     width: 100%;
     min-width: 0;
+  }
+
+  .tutorial__next:only-child {
+    margin-top: 0;
   }
 }
 

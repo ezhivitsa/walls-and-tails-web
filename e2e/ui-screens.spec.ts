@@ -73,6 +73,8 @@ const STAGE_SWIPE_DISTANCE_PX = 80;
 const MAX_UI_DIFF_PIXELS = 40;
 const MIN_SCALED_STAGE_SIZE_PX = 180;
 const MIN_SCALED_LANDSCAPE_COPY_HEIGHT_PX = 120;
+// SketchButton's 2px focus outline sits 3px outside the button border.
+const MIN_FOCUS_RING_CLEARANCE_PX = 5;
 const TUTORIAL_EDGE_VIEWPORTS = [
   { width: 361, height: 740 },
   { width: 480, height: 360 },
@@ -91,8 +93,9 @@ const SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS = [
   { width: 480, height: 360 },
 ] as const;
 const SCALED_BOARD3_COMPLETE_CASES = [
-  { width: 320, height: 844, fontSizePx: 24 },
-  { width: 412, height: 915, fontSizePx: 32 },
+  { width: 320, height: 844, fontSizePx: 24, minNextHeightPx: 66 },
+  { width: 412, height: 915, fontSizePx: 32, minNextHeightPx: 88 },
+  { width: 280, height: 1200, fontSizePx: 32, minNextHeightPx: 100 },
 ] as const;
 
 interface BoxRect {
@@ -1295,15 +1298,11 @@ for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
     );
     const chromeBox = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
     const nextBox = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
-    const actionsBottomPad = await page
-      .locator(`#${TUTORIAL_NEXT_BUTTON_ID}`)
-      .evaluate((el: HTMLElement) => {
-        const parent = el.parentElement ?? el;
-        return Number.parseFloat(getComputedStyle(parent).paddingBottom);
-      });
     const nextBottomOffset = nextBox.y + nextBox.height - chromeBox.y;
     const trailingScrollPad = chromeOverflow.scrollHeight - nextBottomOffset;
-    expect(trailingScrollPad).toBeGreaterThanOrEqual(actionsBottomPad - 1);
+    expect(trailingScrollPad).toBeGreaterThanOrEqual(
+      MIN_FOCUS_RING_CLEARANCE_PX,
+    );
 
     const stageBefore = await readStageCanvasMetrics(page);
     const minStageSide = Math.min(
@@ -1362,7 +1361,12 @@ test('keeps compact 320x280 landscape Tutorial free of horizontal overflow under
   await assertNoHorizontalOverflow(page, TUTORIAL_NEXT_BUTTON_ID);
 });
 
-for (const { width, height, fontSizePx } of SCALED_BOARD3_COMPLETE_CASES) {
+for (const {
+  width,
+  height,
+  fontSizePx,
+  minNextHeightPx,
+} of SCALED_BOARD3_COMPLETE_CASES) {
   test(`keeps stage and chrome steady when finishing Board 3 at ${width}x${height} with ${fontSizePx}px root text`, async ({
     page,
   }) => {
@@ -1387,13 +1391,8 @@ for (const { width, height, fontSizePx } of SCALED_BOARD3_COMPLETE_CASES) {
     const skipBefore = await readElementBox(page, TUTORIAL_SKIP_BUTTON_ID);
     const nextBefore = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
     expect(skipBefore.y + skipBefore.height).toBeLessThanOrEqual(nextBefore.y);
-    const overflowBefore = await readElementOverflow(
-      page,
-      TUTORIAL_CHROME_ELEMENT_ID,
-    );
-    expect(overflowBefore.scrollWidth).toBeLessThanOrEqual(
-      overflowBefore.clientWidth,
-    );
+    expect(nextBefore.height).toBeGreaterThanOrEqual(minNextHeightPx);
+    await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
 
     await page.keyboard.press(ARROW_LEFT_KEY);
     await expect(skipBtn).toHaveCount(0);
@@ -1404,16 +1403,7 @@ for (const { width, height, fontSizePx } of SCALED_BOARD3_COMPLETE_CASES) {
     expect(await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID)).toEqual(
       chromeBefore,
     );
-    const overflowAfter = await readElementOverflow(
-      page,
-      TUTORIAL_CHROME_ELEMENT_ID,
-    );
-    expect(overflowAfter.scrollWidth).toBeLessThanOrEqual(
-      overflowAfter.clientWidth,
-    );
-    expect(overflowAfter.scrollHeight).toBeGreaterThanOrEqual(
-      Math.floor(chromeBefore.height),
-    );
+    await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
   });
 }
 
