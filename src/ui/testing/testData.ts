@@ -4,6 +4,8 @@
 import { type GameState, GameStatus, TargetType, WallSide } from 'src/game';
 import type { LeaderboardEntry } from 'src/storage';
 
+import type { BoardHintContext } from '../types';
+
 /** Valid opening run at score 0 with one active step (Continue enabled). */
 export const UI_ZERO_SCORE_STATE: GameState = {
   status: GameStatus.PLAYING,
@@ -47,4 +49,40 @@ export const UI_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] = [
 export const UI_INVALID_DATE_LEADERBOARD_ENTRY: LeaderboardEntry = {
   score: 15,
   endedAt: 'not-a-date',
+};
+
+/** Coordinate-free Board Guide context in the capturable step phase (`1`). */
+export const UI_HINT_CONTEXT_CAPTURE: BoardHintContext = {
+  headNumber: 1,
+  startSteps: 4,
+  targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+  activeWallCount: 5,
+  hasWrapWalls: true,
+};
+
+/** Coordinate-free Board Guide context in the countdown phase (`4`). */
+export const UI_HINT_CONTEXT_COUNTDOWN: BoardHintContext = {
+  headNumber: 4,
+  startSteps: 5,
+  targetType: TargetType.ADD_WALL,
+  activeWallCount: 3,
+  hasWrapWalls: false,
+};
+
+/** Coordinate-free Board Guide context in the `0`-step reset phase. */
+export const UI_HINT_CONTEXT_RESET: BoardHintContext = {
+  headNumber: 0,
+  startSteps: 4,
+  targetType: TargetType.REMOVE_TAIL_ADD_WALL,
+  activeWallCount: 6,
+  hasWrapWalls: true,
+};
+
+/** Coordinate-free Board Guide context with no active green target. */
+export const UI_HINT_CONTEXT_NO_TARGET: BoardHintContext = {
+  headNumber: 2,
+  startSteps: 3,
+  targetType: null,
+  activeWallCount: 0,
+  hasWrapWalls: false,
 };

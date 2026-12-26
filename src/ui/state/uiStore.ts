@@ -9,6 +9,7 @@ import {
 } from '@reduxjs/toolkit';
 
 import type {
+  BoardGuideView,
   GameHudView,
   GameOverOverlayView,
   GameUi,
@@ -58,6 +59,8 @@ function registerIntentListeners(
       uiIntentActions.openLeaderboardRequested.type,
       callbacks.onOpenLeaderboard,
     ],
+    [uiIntentActions.openHintRequested.type, callbacks.onOpenHint],
+    [uiIntentActions.closeHintRequested.type, callbacks.onCloseHint],
     [uiIntentActions.reloadGameRequested.type, callbacks.onReloadGame],
     [uiIntentActions.openMenuRequested.type, callbacks.onOpenMenu],
     [uiIntentActions.tryAgainRequested.type, callbacks.onTryAgain],
@@ -102,6 +105,7 @@ interface PrimaryControllers {
 }
 
 interface SecondaryControllers {
+  readonly hint: BoardGuideView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
 }
@@ -125,11 +129,16 @@ function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
   };
 }
 
-/** Builds Game Over and Leaderboard controllers dispatching Redux actions. */
+/** Builds Board Guide, Game Over, and Leaderboard controllers. */
 function createSecondaryControllers(
   dispatch: UiDispatch,
 ): SecondaryControllers {
   return {
+    hint: {
+      setContext: (context) => {
+        dispatch(uiActions.setHintContext(context));
+      },
+    },
     gameOver: {
       setFinalScore: (score) => {
         dispatch(uiActions.setGameOverScore(score));

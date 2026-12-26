@@ -6,10 +6,13 @@
  * handling so `gameApp.ts` stays a thin screen and transition router.
  */
 import {
+  countUniqueWalls,
   createInitialGameState,
   type Direction,
   type GameState,
   GameStatus,
+  getHeadStep,
+  isWrapWall,
   move,
 } from '../game';
 import type { BoardCanvas, BoardRenderState } from '../renderer';
@@ -20,6 +23,7 @@ import {
   RunConflictError,
 } from '../storage';
 import {
+  type BoardHintContext,
   canContinueSavedGame,
   type GameHudView,
   type GameOverOverlayView,
@@ -108,6 +112,21 @@ export class PlaySessionController {
   /** Returns the active `GameState` during play/Game Over, or `null`. */
   getActiveState(): GameState | null {
     return this.activeState;
+  }
+
+  /** Projects the active run into coordinate-free Board Guide context. */
+  getBoardHintContext(): BoardHintContext | null {
+    if (this.destroyed || this.activeState === null) {
+      return null;
+    }
+    const { activeWalls, startSteps, target } = this.activeState;
+    return {
+      headNumber: getHeadStep(this.activeState).number,
+      startSteps,
+      targetType: target.type,
+      activeWallCount: countUniqueWalls(activeWalls),
+      hasWrapWalls: activeWalls.some(isWrapWall),
+    };
   }
 
   /**

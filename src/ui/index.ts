@@ -7,6 +7,7 @@
  */
 export { mountReactGameUi } from './gameUi';
 export {
+  type BoardGuideView,
   type BoardHintContext,
   type GameHudView,
   type GameOverOverlayView,

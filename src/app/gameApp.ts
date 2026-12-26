@@ -36,6 +36,9 @@ class WallsAndTailsApp implements GameApp {
   private readonly openMainMenuAction = (): void => {
     void this.openMainMenu();
   };
+  private readonly closeHintAction = (): void => {
+    this.closeHint();
+  };
   private screen: UiScreen = UiScreen.MAIN_MENU;
   private initPromise: Promise<void> | null = null;
   private transitionPending = false;
@@ -143,6 +146,10 @@ class WallsAndTailsApp implements GameApp {
       onOpenLeaderboard: () => {
         void this.openLeaderboard();
       },
+      onOpenHint: () => {
+        this.openHint();
+      },
+      onCloseHint: this.closeHintAction,
       onReloadGame: startRun,
       onOpenMenu: this.openMainMenuAction,
       onTryAgain: startRun,
@@ -175,7 +182,11 @@ class WallsAndTailsApp implements GameApp {
           clearPlaySession: true,
         };
       case UiScreen.HINT:
-        return { moveEnabled: false, onEscape: null, clearPlaySession: false };
+        return {
+          moveEnabled: false,
+          onEscape: this.closeHintAction,
+          clearPlaySession: false,
+        };
       default: {
         const unexpected: never = screen;
         throw new RangeError(`Unexpected UI screen: ${String(unexpected)}`);
@@ -336,6 +347,37 @@ class WallsAndTailsApp implements GameApp {
       this.setScreen(UiScreen.LEADERBOARD);
       return () => this.ui.leaderboard.focusBack();
     });
+  }
+
+  /** Lazily projects the active board and opens the Board Guide modal. */
+  private openHint(): void {
+    if (
+      this.destroyed ||
+      this.transitionPending ||
+      this.screen !== UiScreen.PLAYING
+    ) {
+      return;
+    }
+    const context = this.playSession.getBoardHintContext();
+    if (context === null) {
+      return;
+    }
+    this.input.reset();
+    this.ui.hint.setContext(context);
+    this.setScreen(UiScreen.HINT);
+  }
+
+  /** Closes the Board Guide modal back to active play without dropping run. */
+  private closeHint(): void {
+    if (
+      this.destroyed ||
+      this.transitionPending ||
+      this.screen !== UiScreen.HINT
+    ) {
+      return;
+    }
+    this.input.reset();
+    this.setScreen(UiScreen.PLAYING);
   }
 
   /** Refreshes Continue Game enablement via QueryBus and shows Main Menu. */

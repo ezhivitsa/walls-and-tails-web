@@ -1243,6 +1243,7 @@ export default defineConfig([
       'src/ui/components/backArrowIcon/**/*.{ts,tsx}',
       'src/ui/components/button/**/*.{ts,tsx}',
       'src/ui/components/dialog/**/*.{ts,tsx}',
+      'src/ui/components/hintIcon/**/*.{ts,tsx}',
       'src/ui/components/menuEmblem/**/*.{ts,tsx}',
       'src/ui/components/menuIcon/**/*.{ts,tsx}',
       'src/ui/components/reloadIcon/**/*.{ts,tsx}',
@@ -1272,6 +1273,7 @@ export default defineConfig([
   },
   {
     files: [
+      'src/ui/components/boardGuide/**/*.{ts,tsx}',
       'src/ui/components/hud/**/*.{ts,tsx}',
       'src/ui/components/menu/**/*.{ts,tsx}',
       'src/ui/components/gameOver/**/*.{ts,tsx}',
@@ -1288,7 +1290,7 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:hud|menu|gameOver|leaderboard|shell|index)' +
+                '(?:boardGuide|hud|menu|gameOver|leaderboard|shell|index)' +
                 '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
               message: 'UI screens cannot import sibling screens or shell.',
             },
@@ -1316,7 +1318,7 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:backArrowIcon|button|dialog|menuEmblem|menuIcon|' +
+                '(?:backArrowIcon|button|dialog|hintIcon|menuEmblem|menuIcon|' +
                 'reloadIcon|targetGlyphIcon|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
               message: 'GameUiShell composes screen barrels, not leaf parts.',
             },
@@ -1338,8 +1340,10 @@ export default defineConfig([
       'src/ui/utils/**/*.{ts,tsx}',
       'src/ui/state/**/*.{ts,tsx}',
       'src/ui/components/backArrowIcon/**/*.{ts,tsx}',
+      'src/ui/components/boardGuide/**/*.{ts,tsx}',
       'src/ui/components/button/**/*.{ts,tsx}',
       'src/ui/components/dialog/**/*.{ts,tsx}',
+      'src/ui/components/hintIcon/**/*.{ts,tsx}',
       'src/ui/components/hud/**/*.{ts,tsx}',
       'src/ui/components/menu/**/*.{ts,tsx}',
       'src/ui/components/menuEmblem/**/*.{ts,tsx}',

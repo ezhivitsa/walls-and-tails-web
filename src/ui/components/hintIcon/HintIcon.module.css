@@ -1,0 +1,10 @@
+/*
+ * Scoped BEM styles for the hand-drawn `HintIcon` component
+ * (`src/ui/components/hintIcon/HintIcon.tsx`).
+ */
+
+.hint-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  pointer-events: none;
+}

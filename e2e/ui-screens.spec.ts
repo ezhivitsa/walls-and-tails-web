@@ -7,12 +7,16 @@ import { expect, test } from '@playwright/test';
 
 import { AppTestAction } from 'src/dev';
 import {
+  BOARD_GUIDE_CLOSE_BUTTON_ID,
+  BOARD_GUIDE_ELEMENT_ID,
+  BOARD_GUIDE_HEADING_ID,
   GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_OVER_MENU_BUTTON_ID,
   GAME_OVER_SCORE_ELEMENT_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
   HUD_ELEMENT_ID,
+  HUD_HINT_BUTTON_ID,
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
@@ -25,6 +29,7 @@ import {
   MENU_CONTINUE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  STAGE_ELEMENT_ID,
 } from 'src/domIds';
 import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
 
@@ -44,7 +49,49 @@ import {
 const APP_URL = '/';
 const ARROW_RIGHT_KEY = 'ArrowRight';
 const ESCAPE_KEY = 'Escape';
+const PAGE_DOWN_KEY = 'PageDown';
+const SHIFT_TAB_KEY = 'Shift+Tab';
+const MIN_TOUCH_TARGET_PX = 44;
 const MAX_UI_DIFF_PIXELS = 40;
+
+interface BoxRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Returns a Playwright layout measurement or throws loudly when `null`. */
+function requireValue<T>(value: T | null, label: string): T {
+  if (value === null) {
+    throw new Error(`Expected ${label} to be present.`);
+  }
+  return value;
+}
+
+/** Asserts one HUD icon button meets 44px touch sizing and fits inside HUD. */
+function assertHudButtonInBounds(
+  hudBox: BoxRect,
+  buttonBox: BoxRect,
+  label: string,
+): void {
+  const right = buttonBox.x + buttonBox.width;
+  const bottom = buttonBox.y + buttonBox.height;
+  expect(buttonBox.width, `${label} width`).toBeGreaterThanOrEqual(
+    MIN_TOUCH_TARGET_PX,
+  );
+  expect(buttonBox.height, `${label} height`).toBeGreaterThanOrEqual(
+    MIN_TOUCH_TARGET_PX,
+  );
+  expect(buttonBox.x, `${label} left`).toBeGreaterThanOrEqual(hudBox.x - 1);
+  expect(right, `${label} right`).toBeLessThanOrEqual(
+    hudBox.x + hudBox.width + 1,
+  );
+  expect(buttonBox.y, `${label} top`).toBeGreaterThanOrEqual(hudBox.y - 1);
+  expect(bottom, `${label} bottom`).toBeLessThanOrEqual(
+    hudBox.y + hudBox.height + 1,
+  );
+}
 
 test('renders Main Menu with Continue disabled when no run exists', async ({
   page,
@@ -59,7 +106,7 @@ test('renders Main Menu with Continue disabled when no run exists', async ({
   });
 });
 
-test('renders Game HUD with live score and hand-drawn controls', async ({
+test('renders Game HUD with live score and hand-drawn controls without overflow', async ({
   page,
 }) => {
   await page.goto(APP_URL);
@@ -68,9 +115,127 @@ test('renders Game HUD with live score and hand-drawn controls', async ({
   await openSeededPlayState(page, E2E_MIDGAME_STATE);
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('7');
 
+  const hud = page.locator(`#${HUD_ELEMENT_ID}`);
+  const hudOverflow = await hud.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+  }));
+  expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
+  expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
+    hudOverflow.clientHeight,
+  );
+
+  const hudBox = requireValue(await hud.boundingBox(), 'HUD bounding box');
+  const hintBox = requireValue(
+    await page.locator(`#${HUD_HINT_BUTTON_ID}`).boundingBox(),
+    'Board Guide button box',
+  );
+  const menuBox = requireValue(
+    await page.locator(`#${HUD_MENU_BUTTON_ID}`).boundingBox(),
+    'Main Menu button box',
+  );
+  const reloadBox = requireValue(
+    await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).boundingBox(),
+    'Restart button box',
+  );
+  assertHudButtonInBounds(hudBox, hintBox, 'Board Guide');
+  assertHudButtonInBounds(hudBox, menuBox, 'Main Menu');
+  assertHudButtonInBounds(hudBox, reloadBox, 'Restart');
+
+  // Menu button sits between Board Guide (?) and Restart on the layout axis.
+  if (hudBox.width >= hudBox.height) {
+    expect(hintBox.x).toBeLessThan(menuBox.x);
+    expect(menuBox.x).toBeLessThan(reloadBox.x);
+  } else {
+    expect(hintBox.y).toBeLessThan(menuBox.y);
+    expect(menuBox.y).toBeLessThan(reloadBox.y);
+  }
+
   await expect(page).toHaveScreenshot('game-hud.png', {
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
+});
+
+test('opens Board Guide modal from HUD, blocks moves, and restores focus on Close and Escape', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  await waitForCanvasStageMatch(page);
+  const boardBeforeGuide = await readCanvasDataUrl(page);
+
+  const hintButton = page.locator(`#${HUD_HINT_BUTTON_ID}`);
+  const guideDialog = page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`);
+  const closeButton = page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`);
+  const guideBody = guideDialog.getByRole('region', { name: 'Board rules' });
+
+  await hintButton.click();
+  await expect(guideDialog).toBeVisible();
+  const guideHeading = page.locator(`#${BOARD_GUIDE_HEADING_ID}`);
+  await expect(guideHeading).toHaveText('Board Guide');
+  await expect(closeButton).toBeFocused();
+  await expect(guideBody).toBeVisible();
+  await expect(guideBody).toHaveAttribute('tabindex', '0');
+
+  const viewport = requireValue(page.viewportSize(), 'viewport size');
+  const headingBox = requireValue(
+    await guideHeading.boundingBox(),
+    'Board Guide heading box',
+  );
+  const closeBox = requireValue(
+    await closeButton.boundingBox(),
+    'Board Guide close button box',
+  );
+  const lastLegendBox = requireValue(
+    await guideDialog.locator('li').last().boundingBox(),
+    'last Board Guide legend row box',
+  );
+  expect(headingBox.y).toBeGreaterThanOrEqual(0);
+  expect(closeBox.height).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  expect(closeBox.y + closeBox.height).toBeLessThanOrEqual(viewport.height);
+  expect(lastLegendBox.y + lastLegendBox.height).toBeLessThanOrEqual(
+    viewport.height,
+  );
+  const bodyOverflow = await guideBody.evaluate(
+    (el: HTMLElement) => el.scrollHeight - el.clientHeight,
+  );
+  expect(bodyOverflow).toBeLessThanOrEqual(1);
+  const hudInert = await page
+    .locator(`#${HUD_ELEMENT_ID}`)
+    .evaluate((el: HTMLElement) => el.inert);
+  expect(hudInert).toBe(true);
+  const stageInert = await page
+    .locator(`#${STAGE_ELEMENT_ID}`)
+    .evaluate((el: HTMLElement) => el.inert);
+  expect(stageInert).toBe(true);
+
+  // Directional moves must be blocked while Board Guide is open.
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await waitForAnimationFrame(page);
+  expect(await readCanvasDataUrl(page)).toBe(boardBeforeGuide);
+  await expect(guideDialog).toBeVisible();
+
+  await expect(page).toHaveScreenshot('board-guide.png', {
+    maxDiffPixels: MAX_UI_DIFF_PIXELS,
+  });
+
+  // Close button returns to active play and restores focus to #hud-hint.
+  await closeButton.click();
+  await expect(guideDialog).toBeHidden();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeHidden();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await expect(hintButton).toBeFocused();
+
+  // Escape closes Board Guide back to PLAYING (never Main Menu).
+  await hintButton.click();
+  await expect(guideDialog).toBeVisible();
+  await page.keyboard.press(ESCAPE_KEY);
+  await expect(guideDialog).toBeHidden();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeHidden();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await expect(hintButton).toBeFocused();
 });
 
 test('transitions PLAYING to modal Game Over via move without board jump', async ({
@@ -230,4 +395,152 @@ test('keeps Leaderboard Back button reachable on 520px medium-height viewports',
 
   await backButton.click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+});
+
+test('fits all three HUD controls without horizontal overflow on 320px portrait viewports', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+
+  const hud = page.locator(`#${HUD_ELEMENT_ID}`);
+  await expect(hud).toBeVisible();
+  const overflow = await hud.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+
+  const hudBox = requireValue(await hud.boundingBox(), '320px HUD box');
+  const hintBox = requireValue(
+    await page.locator(`#${HUD_HINT_BUTTON_ID}`).boundingBox(),
+    '320px Board Guide button box',
+  );
+  const menuBox = requireValue(
+    await page.locator(`#${HUD_MENU_BUTTON_ID}`).boundingBox(),
+    '320px Main Menu button box',
+  );
+  const reloadBox = requireValue(
+    await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).boundingBox(),
+    '320px Restart button box',
+  );
+  assertHudButtonInBounds(hudBox, hintBox, '320px Board Guide');
+  assertHudButtonInBounds(hudBox, menuBox, '320px Main Menu');
+  assertHudButtonInBounds(hudBox, reloadBox, '320px Restart');
+  expect(reloadBox.x + reloadBox.width).toBeLessThanOrEqual(320);
+});
+
+test('scrolls overflowing RESET Board Guide copy by keyboard on 320x568 with heading and Close pinned', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  // Step right from head 1 onto open (1, 3) to reach the longest RESET copy.
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
+
+  const guideDialog = page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`);
+  const guideHeading = page.locator(`#${BOARD_GUIDE_HEADING_ID}`);
+  const closeButton = page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`);
+  const guideBody = guideDialog.getByRole('region', { name: 'Board rules' });
+
+  await expect(guideDialog).toBeVisible();
+  await expect(guideBody).toContainText('0 — Reset move');
+
+  const initialOverflow = await guideBody.evaluate(
+    (el: HTMLElement) => el.scrollHeight - el.clientHeight,
+  );
+  expect(initialOverflow).toBeGreaterThan(0);
+
+  // Shift+Tab moves focus from Close into the scrollable body region.
+  await expect(closeButton).toBeFocused();
+  await page.keyboard.press(SHIFT_TAB_KEY);
+  await expect(guideBody).toBeFocused();
+  await page.keyboard.press(PAGE_DOWN_KEY);
+  await expect
+    .poll(() => guideBody.evaluate((el: HTMLElement) => el.scrollTop))
+    .toBeGreaterThan(0);
+
+  await guideBody.evaluate((el: HTMLElement) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const headingBox = requireValue(
+    await guideHeading.boundingBox(),
+    '320x568 heading box',
+  );
+  const closeBox = requireValue(
+    await closeButton.boundingBox(),
+    '320x568 close box',
+  );
+  const bodyBox = requireValue(
+    await guideBody.boundingBox(),
+    '320x568 body box',
+  );
+  const lastLegendBox = requireValue(
+    await guideDialog.locator('li').last().boundingBox(),
+    '320x568 last legend row box',
+  );
+  expect(headingBox.y).toBeGreaterThanOrEqual(0);
+  expect(closeBox.y + closeBox.height).toBeLessThanOrEqual(568);
+  expect(lastLegendBox.y + lastLegendBox.height).toBeLessThanOrEqual(
+    bodyBox.y + bodyBox.height + 1,
+  );
+});
+
+test('keeps Board Guide legend free of horizontal overflow on 480x360 narrow landscape', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 360 });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
+
+  const guideDialog = page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`);
+  const guideHeading = page.locator(`#${BOARD_GUIDE_HEADING_ID}`);
+  const closeButton = page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`);
+  const guideBody = guideDialog.getByRole('region', { name: 'Board rules' });
+  await expect(guideDialog).toBeVisible();
+
+  const headingBox = requireValue(
+    await guideHeading.boundingBox(),
+    '480x360 heading box',
+  );
+  const closeBox = requireValue(
+    await closeButton.boundingBox(),
+    '480x360 close box',
+  );
+  expect(headingBox.y).toBeGreaterThanOrEqual(0);
+  expect(closeBox.y + closeBox.height).toBeLessThanOrEqual(360);
+
+  const layout = await guideBody.evaluate((el: HTMLElement) => {
+    const columnTops = Array.from(
+      el.children,
+      (col) => col.getBoundingClientRect().top,
+    );
+    const spans = Array.from(el.querySelectorAll('li > span'));
+    const overflowingSpans = spans
+      .filter((span) => span.scrollWidth > span.clientWidth)
+      .map((span) => span.textContent ?? '');
+    return {
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      columnTops,
+      legendSpanCount: spans.length,
+      overflowingSpans,
+    };
+  });
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+  expect(layout.legendSpanCount).toBeGreaterThan(0);
+  expect(layout.overflowingSpans).toEqual([]);
+  const firstColumnTop = requireValue(
+    layout.columnTops[0] ?? null,
+    '480x360 first column top',
+  );
+  const secondColumnTop = requireValue(
+    layout.columnTops[1] ?? null,
+    '480x360 second column top',
+  );
+  expect(secondColumnTop).toBeGreaterThan(firstColumnTop);
 });

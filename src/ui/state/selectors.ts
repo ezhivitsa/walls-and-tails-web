@@ -4,7 +4,7 @@
  */
 import type { LeaderboardEntry } from 'src/storage';
 
-import { type GameUiState, UiScreen } from '../types';
+import { type BoardHintContext, type GameUiState, UiScreen } from '../types';
 import type { UiRootState } from './uiStore';
 
 interface UiScreenLayout {
@@ -152,6 +152,11 @@ export function selectLeaderboardFocusToken(state: UiRootState): number {
 /** Selects whether the contextual Board Guide (`HINT`) modal is visible. */
 export function selectHintVisible(state: UiRootState): boolean {
   return state.ui.screen === UiScreen.HINT;
+}
+
+/** Selects the coordinate-free context rendered by `BoardGuideDialog`. */
+export function selectHintContext(state: UiRootState): BoardHintContext | null {
+  return state.ui.hintContext;
 }
 
 /** Selects whether the interactive `TUTORIAL` overlay is visible. */

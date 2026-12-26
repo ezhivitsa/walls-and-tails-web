@@ -1,0 +1,350 @@
+/*
+ * Scoped BEM styles for the contextual `BoardGuideDialog` modal keeping rule
+ * guidance legible across desktop, mobile portrait, and short landscape
+ * (`src/ui/components/boardGuide/BoardGuideDialog.tsx`).
+ */
+
+.board-guide__card {
+  gap: 0.85rem;
+  max-width: 28rem;
+  overflow: hidden;
+  padding: 1.3rem 1.35rem 1.25rem;
+}
+
+.board-guide__header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.45rem;
+  border-bottom: 1.5px solid var(--color-rule);
+}
+
+.board-guide__title {
+  margin: 0;
+  color: var(--color-ui-ink-deep);
+  font-size: clamp(1.25rem, 3.6vmin, 1.55rem);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.board-guide__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.board-guide__body:focus-visible {
+  outline: 2px solid var(--color-ui-ink-deep);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.board-guide__column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.board-guide__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.65rem 0.8rem;
+  border: 1.5px solid var(--color-rule);
+  border-left: 4px solid var(--color-ui-ink);
+  border-radius: 8px;
+  background-color: var(--color-paper);
+}
+
+.board-guide__section--capture {
+  border-left-color: var(--color-target-ink);
+  background-color: var(--color-primary-tint);
+}
+
+.board-guide__section--countdown {
+  border-left-color: var(--color-ui-ink-deep);
+}
+
+.board-guide__section--reset {
+  border-left-color: var(--color-ink-strong);
+  background-color: var(--color-head-tint);
+}
+
+.board-guide__section--target {
+  border-left-color: var(--color-target-ink);
+}
+
+.board-guide__section--wrap-highlight {
+  border-left-color: var(--color-wall-ink);
+}
+
+.board-guide__eyebrow {
+  margin: 0;
+  color: var(--color-ui-ink-deep);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.board-guide__section-title {
+  margin: 0;
+  color: var(--color-ink-strong);
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.board-guide__description {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.board-guide__target-header {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.1rem;
+}
+
+.board-guide__target-icon {
+  width: 2.15rem;
+  height: 2.15rem;
+}
+
+.board-guide__target-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.board-guide__target-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.board-guide__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border: 1.5px solid var(--color-rule);
+  border-radius: 999px;
+  background-color: var(--color-paper-card);
+  color: var(--color-ui-ink-deep);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.board-guide__legend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem 0.8rem;
+  border: 1.5px solid var(--color-rule);
+  border-radius: 8px;
+  background-color: var(--color-paper);
+}
+
+.board-guide__legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-guide__legend-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.board-guide__legend-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.board-guide__legend-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-ink-strong);
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.board-guide__legend-effect {
+  color: var(--color-ui-ink-deep);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.board-guide__footer {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding-top: 0.15rem;
+}
+
+.board-guide__close {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 1.25rem;
+  font-size: 0.96rem;
+  letter-spacing: 0.03em;
+}
+
+@media (width <= 480px) {
+  .board-guide__card {
+    gap: 0.65rem;
+    padding: 1rem 1.05rem 0.95rem;
+  }
+
+  .board-guide__header {
+    padding-bottom: 0.35rem;
+  }
+
+  .board-guide__body {
+    gap: 0.55rem;
+  }
+
+  .board-guide__column {
+    gap: 0.55rem;
+  }
+
+  .board-guide__section {
+    gap: 0.2rem;
+    padding: 0.55rem 0.7rem;
+  }
+
+  .board-guide__description {
+    font-size: 0.84rem;
+    line-height: 1.35;
+  }
+
+  .board-guide__legend {
+    gap: 0.35rem;
+    padding: 0.55rem 0.7rem;
+  }
+
+  .board-guide__legend-list {
+    gap: 0.3rem;
+  }
+
+  .board-guide__legend-item {
+    gap: 0.4rem;
+  }
+}
+
+@media (orientation: landscape) and (height <= 500px) {
+  .board-guide__card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    max-width: 48rem;
+    padding: 0.6rem 1.05rem 0.7rem;
+  }
+
+  .board-guide__header {
+    grid-column: 1;
+    grid-row: 1;
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  .board-guide__title {
+    font-size: 1.15rem;
+  }
+
+  .board-guide__body {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    align-self: stretch;
+    padding-top: 0.4rem;
+    border-top: 1.5px solid var(--color-rule);
+  }
+
+  .board-guide__column {
+    gap: 0.4rem;
+  }
+
+  .board-guide__section {
+    gap: 0.15rem;
+    padding: 0.42rem 0.65rem;
+  }
+
+  .board-guide__section-title {
+    font-size: 0.88rem;
+  }
+
+  .board-guide__description {
+    font-size: 0.78rem;
+    line-height: 1.28;
+  }
+
+  .board-guide__target-icon {
+    width: 1.85rem;
+    height: 1.85rem;
+  }
+
+  .board-guide__legend {
+    gap: 0.25rem;
+    padding: 0.42rem 0.65rem;
+  }
+
+  .board-guide__legend-list {
+    gap: 0.2rem;
+  }
+
+  .board-guide__legend-icon {
+    width: 1.3rem;
+    height: 1.3rem;
+  }
+
+  .board-guide__legend-label {
+    font-size: 0.78rem;
+  }
+
+  .board-guide__legend-effect {
+    font-size: 0.72rem;
+  }
+
+  .board-guide__footer {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 0;
+  }
+
+  .board-guide__close {
+    width: auto;
+    min-width: 7.5rem;
+  }
+}
+
+@media (orientation: landscape) and (height <= 500px) and (width >= 35rem) {
+  .board-guide__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 0.55rem;
+  }
+}

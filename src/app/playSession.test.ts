@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { Direction, GameStatus } from '../game';
+import { Direction, GameStatus, TargetType, WallSide } from '../game';
 import type { BoardCanvas } from '../renderer';
 import {
   CommandType,
@@ -588,5 +588,79 @@ describe('PlaySessionController', () => {
 
     expect(harness.getRunConflicts()).toBe(0);
     expect(harness.errors).toEqual([]);
+  });
+
+  it('projects coordinate-free BoardHintContext with wrap detection and clears on clear/destroy', async () => {
+    const harness = createPlaySessionHarness();
+    expect(harness.session.getBoardHintContext()).toBeNull();
+
+    await harness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: {
+        ...APP_ONE_MOVE_FROM_GAME_OVER,
+        activeWalls: [
+          { row: 0, col: 2, side: WallSide.TOP },
+          { row: 2, col: 2, side: WallSide.RIGHT },
+        ],
+      },
+      runId: 'run-hint-context',
+    });
+    await harness.session.continueSavedRun();
+
+    expect(harness.session.getBoardHintContext()).toEqual({
+      headNumber: 2,
+      startSteps: 4,
+      targetType: TargetType.ADD_WALL,
+      activeWallCount: 2,
+      hasWrapWalls: true,
+    });
+
+    harness.session.clear();
+    expect(harness.session.getBoardHintContext()).toBeNull();
+
+    await harness.session.continueSavedRun();
+    expect(harness.session.getBoardHintContext()).not.toBeNull();
+    harness.session.destroy();
+    expect(harness.session.getBoardHintContext()).toBeNull();
+  });
+
+  it('deduplicates walls via countUniqueWalls when an injected storage bypasses validation', async () => {
+    const baseStorage = createGameStorage({ database: new MemoryDatabase() });
+    const dupStorage: GameStorage = {
+      commandBus: baseStorage.commandBus,
+      queryBus: {
+        async execute<Q extends StorageQuery>(
+          query: Q,
+        ): Promise<QueryResult<Q>> {
+          if (query.type === QueryType.GET_SAVED_RUN) {
+            const dupRun: SavedGameRun = {
+              state: {
+                ...APP_ZERO_SCORE_STATE,
+                activeWalls: [
+                  { row: 2, col: 2, side: WallSide.RIGHT },
+                  { row: 2, col: 2, side: WallSide.RIGHT },
+                ],
+              },
+              runId: 'run-hint-dup-walls',
+            };
+            return dupRun as QueryResult<Q>;
+          }
+          return baseStorage.queryBus.execute(query);
+        },
+      },
+      close: () => baseStorage.close(),
+    };
+    const dupHarness = createPlaySessionHarness({
+      storageOverride: dupStorage,
+    });
+    await dupHarness.session.continueSavedRun();
+
+    expect(dupHarness.session.getBoardHintContext()).toEqual({
+      headNumber: 2,
+      startSteps: 2,
+      targetType: TargetType.ADD_WALL,
+      activeWallCount: 1,
+      hasWrapWalls: false,
+    });
   });
 });

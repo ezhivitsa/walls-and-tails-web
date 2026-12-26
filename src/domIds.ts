@@ -6,8 +6,13 @@ export const GAME_CANVAS_ELEMENT_ID = 'game-canvas';
 
 export const HUD_ELEMENT_ID = 'game-hud';
 export const HUD_SCORE_ELEMENT_ID = 'hud-score';
+export const HUD_HINT_BUTTON_ID = 'hud-hint';
 export const HUD_RELOAD_BUTTON_ID = 'hud-reload';
 export const HUD_MENU_BUTTON_ID = 'hud-menu';
+
+export const BOARD_GUIDE_ELEMENT_ID = 'board-guide';
+export const BOARD_GUIDE_HEADING_ID = 'board-guide-heading';
+export const BOARD_GUIDE_CLOSE_BUTTON_ID = 'board-guide-close';
 
 export const MAIN_MENU_ELEMENT_ID = 'main-menu';
 export const MENU_NEW_GAME_BUTTON_ID = 'menu-new-game';

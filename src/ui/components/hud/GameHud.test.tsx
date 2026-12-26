@@ -4,8 +4,15 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { act, fireEvent, screen } from '@testing-library/react';
+import { createRef } from 'react';
 
-import { HUD_ELEMENT_ID, HUD_SCORE_ELEMENT_ID } from 'src/domIds';
+import {
+  HUD_ELEMENT_ID,
+  HUD_HINT_BUTTON_ID,
+  HUD_MENU_BUTTON_ID,
+  HUD_RELOAD_BUTTON_ID,
+  HUD_SCORE_ELEMENT_ID,
+} from 'src/domIds';
 import {
   getRequiredElement,
   renderWithUiStore,
@@ -80,21 +87,41 @@ describe('GameHud', () => {
     expect(scoreEl.textContent).toBe('19');
   });
 
-  it('dispatches Restart and Main Menu intent actions on click', () => {
-    const { ui, calls } = renderWithUiStore(<GameHud />);
+  it('renders Board Guide, Menu, divider, and Restart in touch-safe order and dispatches intents', () => {
+    const hintButtonRef = createRef<HTMLButtonElement>();
+    const { container, ui, calls } = renderWithUiStore(
+      <GameHud hintButtonRef={hintButtonRef} />,
+    );
     act(() => {
       ui.setScreen(UiScreen.PLAYING);
     });
 
-    const restartBtn = screen.getByRole('button', { name: 'Restart game' });
+    const guideBtn = screen.getByRole('button', { name: 'Open board guide' });
     const menuBtn = screen.getByRole('button', { name: 'Open main menu' });
-    expect(restartBtn.getAttribute('title')).toBe('Restart game');
+    const restartBtn = screen.getByRole('button', { name: 'Restart game' });
+    expect(hintButtonRef.current).toBe(
+      getRequiredElement<HTMLButtonElement>(container, HUD_HINT_BUTTON_ID),
+    );
+    expect(guideBtn.id).toBe(HUD_HINT_BUTTON_ID);
+    expect(guideBtn.getAttribute('title')).toBe('Board guide');
     expect(menuBtn.getAttribute('title')).toBe('Open main menu');
+    expect(restartBtn.getAttribute('title')).toBe('Restart game');
 
-    fireEvent.click(restartBtn);
+    const actions = container.querySelector(`.${styles.hud__actions}`);
+    const children = Array.from(actions?.children ?? []);
+    expect(children.map((el) => el.id || el.className)).toEqual([
+      HUD_HINT_BUTTON_ID,
+      HUD_MENU_BUTTON_ID,
+      styles.hud__separator,
+      HUD_RELOAD_BUTTON_ID,
+    ]);
+    expect(children[2]?.getAttribute('aria-hidden')).toBe('true');
+
+    fireEvent.click(guideBtn);
     fireEvent.click(menuBtn);
+    fireEvent.click(restartBtn);
 
-    expect(calls).toEqual(['reload', 'open-menu']);
+    expect(calls).toEqual(['open-hint', 'open-menu', 'reload']);
   });
 
   it('records calls while also running custom renderWithUiStore overrides', () => {

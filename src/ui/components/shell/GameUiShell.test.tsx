@@ -7,11 +7,16 @@ import { act, fireEvent } from '@testing-library/react';
 import { createRef } from 'react';
 
 import {
+  BOARD_GUIDE_CLOSE_BUTTON_ID,
+  BOARD_GUIDE_ELEMENT_ID,
   GAME_ROOT_ELEMENT_ID,
   HUD_ELEMENT_ID,
+  HUD_HINT_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
+  MENU_CONTINUE_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
+import { UI_HINT_CONTEXT_CAPTURE } from 'src/ui/testing/testData';
 import {
   getRequiredElement,
   renderWithUiStore,
@@ -66,5 +71,70 @@ describe('GameUiShell', () => {
     });
     fireEvent.click(getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID));
     expect(calls).toEqual(['new']);
+  });
+
+  it('wires Board Guide dialog open, return focus to #hud-hint, and clean close on MAIN_MENU', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui, calls } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const hintBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      HUD_HINT_BUTTON_ID,
+    );
+    const guideDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      BOARD_GUIDE_ELEMENT_ID,
+    );
+    const guideCloseBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      BOARD_GUIDE_CLOSE_BUTTON_ID,
+    );
+
+    act(() => {
+      ui.setScreen(UiScreen.PLAYING);
+    });
+    fireEvent.click(hintBtn);
+    expect(calls).toEqual(['open-hint']);
+
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setScreen(UiScreen.HINT);
+    });
+    expect(guideDialog.open).toBe(true);
+    expect(document.activeElement).toBe(guideCloseBtn);
+
+    fireEvent.click(guideCloseBtn);
+    expect(calls).toEqual(['open-hint', 'close-hint']);
+
+    act(() => {
+      ui.setScreen(UiScreen.PLAYING);
+    });
+    expect(guideDialog.open).toBe(false);
+    expect(document.activeElement).toBe(hintBtn);
+
+    // RunConflictError flow: busy -> MAIN_MENU -> !busy + focusPrimary().
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setScreen(UiScreen.HINT);
+    });
+    expect(guideDialog.open).toBe(true);
+    act(() => {
+      ui.setBusy(true);
+    });
+    act(() => {
+      ui.menu.setCanContinue(true);
+      ui.setScreen(UiScreen.MAIN_MENU);
+    });
+    expect(guideDialog.open).toBe(false);
+    act(() => {
+      ui.setBusy(false);
+      ui.menu.focusPrimary();
+    });
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, MENU_CONTINUE_BUTTON_ID),
+    );
   });
 });
