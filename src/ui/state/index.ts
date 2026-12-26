@@ -7,6 +7,7 @@ export {
   selectCanContinue,
   selectGameOverScore,
   selectGameOverVisible,
+  selectHintContext,
   selectHintVisible,
   selectHudCovered,
   selectHudInert,

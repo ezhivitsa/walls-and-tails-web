@@ -10,7 +10,10 @@ import {
   type Direction,
   type GameState,
   GameStatus,
+  getHeadStep,
+  isWrapWall,
   move,
+  wallKey,
 } from '../game';
 import type { BoardCanvas, BoardRenderState } from '../renderer';
 import {
@@ -20,6 +23,7 @@ import {
   RunConflictError,
 } from '../storage';
 import {
+  type BoardHintContext,
   canContinueSavedGame,
   type GameHudView,
   type GameOverOverlayView,
@@ -108,6 +112,22 @@ export class PlaySessionController {
   /** Returns the active `GameState` during play/Game Over, or `null`. */
   getActiveState(): GameState | null {
     return this.activeState;
+  }
+
+  /** Projects the active run into coordinate-free Board Guide context. */
+  getBoardHintContext(): BoardHintContext | null {
+    if (this.destroyed || this.activeState === null) {
+      return null;
+    }
+    const { activeWalls, startSteps, target } = this.activeState;
+    const uniqueWallCount = new Set(activeWalls.map(wallKey)).size;
+    return {
+      headNumber: getHeadStep(this.activeState).number,
+      startSteps,
+      targetType: target.type,
+      activeWallCount: uniqueWallCount,
+      hasWrapWalls: activeWalls.some(isWrapWall),
+    };
   }
 
   /**

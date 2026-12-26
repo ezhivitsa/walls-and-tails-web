@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { Direction, GameStatus } from '../game';
+import { Direction, GameStatus, TargetType, WallSide } from '../game';
 import type { BoardCanvas } from '../renderer';
 import {
   CommandType,
@@ -588,5 +588,53 @@ describe('PlaySessionController', () => {
 
     expect(harness.getRunConflicts()).toBe(0);
     expect(harness.errors).toEqual([]);
+  });
+
+  it('projects coordinate-free BoardHintContext with deduplicated walls and wrap detection', async () => {
+    const harness = createPlaySessionHarness();
+    expect(harness.session.getBoardHintContext()).toBeNull();
+
+    await harness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: {
+        ...APP_ONE_MOVE_FROM_GAME_OVER,
+        activeWalls: [
+          { row: 0, col: 2, side: WallSide.TOP },
+          { row: 0, col: 2, side: WallSide.TOP },
+          { row: 2, col: 2, side: WallSide.RIGHT },
+        ],
+      },
+      runId: 'run-hint-context',
+    });
+    await harness.session.continueSavedRun();
+
+    expect(harness.session.getBoardHintContext()).toEqual({
+      headNumber: 2,
+      startSteps: 4,
+      targetType: TargetType.ADD_WALL,
+      activeWallCount: 2,
+      hasWrapWalls: true,
+    });
+
+    // Clear and destroy both drop active state and return null context.
+    harness.session.clear();
+    expect(harness.session.getBoardHintContext()).toBeNull();
+
+    await harness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ZERO_SCORE_STATE,
+      runId: 'run-hint-no-wrap',
+    });
+    await harness.session.continueSavedRun();
+    expect(harness.session.getBoardHintContext()).toEqual({
+      headNumber: 2,
+      startSteps: 2,
+      targetType: TargetType.ADD_WALL,
+      activeWallCount: 0,
+      hasWrapWalls: false,
+    });
+
+    harness.session.destroy();
+    expect(harness.session.getBoardHintContext()).toBeNull();
   });
 });

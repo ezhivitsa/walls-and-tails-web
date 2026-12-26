@@ -6,7 +6,12 @@ import type { Direction } from 'src/game';
 import type { InputController } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
 import type { LeaderboardEntry } from 'src/storage';
-import { type GameUi, type GameUiCallbacks, UiScreen } from 'src/ui';
+import {
+  type BoardHintContext,
+  type GameUi,
+  type GameUiCallbacks,
+  UiScreen,
+} from 'src/ui';
 
 import type { AppInputCallbacks } from '../types';
 
@@ -21,6 +26,8 @@ export interface MockUiHarness {
     hudScore: number;
     canContinue: boolean;
     menuFocusCount: number;
+    hintContext: BoardHintContext | null;
+    hintSetContextCount: number;
     gameOverScore: number;
     leaderboardEntries: readonly LeaderboardEntry[];
     leaderboardFocusCount: number;
@@ -73,6 +80,8 @@ function createInitialMockUiState(): MockUiHarness['state'] {
     hudScore: 0,
     canContinue: false,
     menuFocusCount: 0,
+    hintContext: null,
+    hintSetContextCount: 0,
     gameOverScore: 0,
     leaderboardEntries: [],
     leaderboardFocusCount: 0,
@@ -103,11 +112,17 @@ function createMockPrimaryViews(
   };
 }
 
-/** Builds mock Game Over and Leaderboard views wired to `state`. */
+/** Builds mock Board Guide, Game Over, and Leaderboard views. */
 function createMockSecondaryViews(
   state: MockUiHarness['state'],
-): Pick<GameUi, 'gameOver' | 'leaderboard'> {
+): Pick<GameUi, 'hint' | 'gameOver' | 'leaderboard'> {
   return {
+    hint: {
+      setContext: (context) => {
+        state.hintContext = context;
+        state.hintSetContextCount += 1;
+      },
+    },
     gameOver: {
       setFinalScore: (score) => {
         state.gameOverScore = score;
@@ -134,6 +149,9 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
     ...createMockSecondaryViews(state),
     setScreen: (screen) => {
       state.screen = screen;
+      if (screen !== UiScreen.HINT) {
+        state.hintContext = null;
+      }
     },
     setBusy: (busy) => {
       state.busy = busy;

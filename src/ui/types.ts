@@ -34,6 +34,8 @@ export interface GameUiCallbacks {
   readonly onNewGame: () => void;
   readonly onContinueGame: () => void;
   readonly onOpenLeaderboard: () => void;
+  readonly onOpenHint: () => void;
+  readonly onCloseHint: () => void;
   readonly onReloadGame: () => void;
   readonly onOpenMenu: () => void;
   readonly onTryAgain: () => void;
@@ -51,6 +53,11 @@ export interface MainMenuView {
   focusPrimary(): void;
 }
 
+/** Mounted contextual Board Guide dialog view controller. */
+export interface BoardGuideView {
+  setContext(context: BoardHintContext | null): void;
+}
+
 /** Mounted Game Over overlay view controller. */
 export interface GameOverOverlayView {
   setFinalScore(score: number): void;
@@ -66,6 +73,7 @@ export interface LeaderboardView {
 export interface GameUi {
   readonly hud: GameHudView;
   readonly menu: MainMenuView;
+  readonly hint: BoardGuideView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
   setScreen(screen: UiScreen): void;
@@ -80,6 +88,7 @@ export interface GameUiState {
   readonly hudScore: number;
   readonly canContinue: boolean;
   readonly menuFocusToken: number;
+  readonly hintContext: BoardHintContext | null;
   readonly gameOverScore: number;
   readonly leaderboardEntries: readonly LeaderboardEntry[];
   readonly leaderboardFocusToken: number;

@@ -6,7 +6,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
 import type { LeaderboardEntry } from 'src/storage';
 
-import { type GameUiState, UiScreen } from '../types';
+import { type BoardHintContext, type GameUiState, UiScreen } from '../types';
 
 /** Initial Main Menu state rendered synchronously on mount before `init()`. */
 export const INITIAL_GAME_UI_STATE: GameUiState = {
@@ -15,6 +15,7 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   hudScore: 0,
   canContinue: false,
   menuFocusToken: 0,
+  hintContext: null,
   gameOverScore: 0,
   leaderboardEntries: [],
   leaderboardFocusToken: 0,
@@ -26,6 +27,9 @@ const uiSlice = createSlice({
   reducers: {
     setScreen(state, action: PayloadAction<UiScreen>) {
       state.screen = action.payload;
+      if (action.payload !== UiScreen.HINT) {
+        state.hintContext = null;
+      }
     },
     setBusy(state, action: PayloadAction<boolean>) {
       state.busy = action.payload;
@@ -38,6 +42,9 @@ const uiSlice = createSlice({
     },
     requestMenuFocus(state) {
       state.menuFocusToken += 1;
+    },
+    setHintContext(state, action: PayloadAction<BoardHintContext | null>) {
+      state.hintContext = action.payload ? { ...action.payload } : null;
     },
     setGameOverScore(state, action: PayloadAction<number>) {
       state.gameOverScore = action.payload;

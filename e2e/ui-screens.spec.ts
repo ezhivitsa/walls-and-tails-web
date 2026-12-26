@@ -7,12 +7,16 @@ import { expect, test } from '@playwright/test';
 
 import { AppTestAction } from 'src/dev';
 import {
+  BOARD_GUIDE_CLOSE_BUTTON_ID,
+  BOARD_GUIDE_ELEMENT_ID,
+  BOARD_GUIDE_HEADING_ID,
   GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_OVER_MENU_BUTTON_ID,
   GAME_OVER_SCORE_ELEMENT_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
   HUD_ELEMENT_ID,
+  HUD_HINT_BUTTON_ID,
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
@@ -25,6 +29,7 @@ import {
   MENU_CONTINUE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  STAGE_ELEMENT_ID,
 } from 'src/domIds';
 import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
 
@@ -59,7 +64,7 @@ test('renders Main Menu with Continue disabled when no run exists', async ({
   });
 });
 
-test('renders Game HUD with live score and hand-drawn controls', async ({
+test('renders Game HUD with live score and hand-drawn controls without overflow', async ({
   page,
 }) => {
   await page.goto(APP_URL);
@@ -68,9 +73,95 @@ test('renders Game HUD with live score and hand-drawn controls', async ({
   await openSeededPlayState(page, E2E_MIDGAME_STATE);
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('7');
 
+  const hud = page.locator(`#${HUD_ELEMENT_ID}`);
+  const hudOverflow = await hud.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
+
+  const hudBox = await hud.boundingBox();
+  const hintBox = await page.locator(`#${HUD_HINT_BUTTON_ID}`).boundingBox();
+  const menuBox = await page.locator(`#${HUD_MENU_BUTTON_ID}`).boundingBox();
+  const reloadBox = await page
+    .locator(`#${HUD_RELOAD_BUTTON_ID}`)
+    .boundingBox();
+  expect(hudBox).not.toBeNull();
+  expect(hintBox).not.toBeNull();
+  expect(menuBox).not.toBeNull();
+  expect(reloadBox).not.toBeNull();
+  if (hudBox && hintBox && menuBox && reloadBox) {
+    for (const buttonBox of [hintBox, menuBox, reloadBox]) {
+      expect(buttonBox.x).toBeGreaterThanOrEqual(hudBox.x - 1);
+      expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(
+        hudBox.x + hudBox.width + 1,
+      );
+    }
+    // Menu button sits between Board Guide (?) and Restart on either axis.
+    const horizontalOrder = hintBox.x < menuBox.x && menuBox.x < reloadBox.x;
+    const verticalOrder = hintBox.y < menuBox.y && menuBox.y < reloadBox.y;
+    expect(horizontalOrder || verticalOrder).toBe(true);
+  }
+
   await expect(page).toHaveScreenshot('game-hud.png', {
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
+});
+
+test('opens Board Guide modal from HUD, blocks moves, and restores focus on Close and Escape', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  await waitForCanvasStageMatch(page);
+  const boardBeforeGuide = await readCanvasDataUrl(page);
+
+  const hintButton = page.locator(`#${HUD_HINT_BUTTON_ID}`);
+  const guideDialog = page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`);
+  const closeButton = page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`);
+
+  await hintButton.click();
+  await expect(guideDialog).toBeVisible();
+  await expect(page.locator(`#${BOARD_GUIDE_HEADING_ID}`)).toHaveText(
+    'Board Guide',
+  );
+  await expect(closeButton).toBeFocused();
+  expect(
+    await page
+      .locator(`#${HUD_ELEMENT_ID}`)
+      .evaluate((el: HTMLElement) => el.inert),
+  ).toBe(true);
+  expect(
+    await page
+      .locator(`#${STAGE_ELEMENT_ID}`)
+      .evaluate((el: HTMLElement) => el.inert),
+  ).toBe(true);
+
+  // Directional moves must be blocked while Board Guide is open.
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await waitForAnimationFrame(page);
+  expect(await readCanvasDataUrl(page)).toBe(boardBeforeGuide);
+  await expect(guideDialog).toBeVisible();
+
+  await expect(page).toHaveScreenshot('board-guide.png', {
+    maxDiffPixels: MAX_UI_DIFF_PIXELS,
+  });
+
+  // Close button returns to active play and restores focus to #hud-hint.
+  await closeButton.click();
+  await expect(guideDialog).toBeHidden();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeHidden();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await expect(hintButton).toBeFocused();
+
+  // Escape closes Board Guide back to PLAYING (never Main Menu).
+  await hintButton.click();
+  await expect(guideDialog).toBeVisible();
+  await page.keyboard.press(ESCAPE_KEY);
+  await expect(guideDialog).toBeHidden();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeHidden();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await expect(hintButton).toBeFocused();
 });
 
 test('transitions PLAYING to modal Game Over via move without board jump', async ({
@@ -230,4 +321,28 @@ test('keeps Leaderboard Back button reachable on 520px medium-height viewports',
 
   await backButton.click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+});
+
+test('fits all three HUD controls without horizontal overflow on 320px portrait viewports', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+
+  const hud = page.locator(`#${HUD_ELEMENT_ID}`);
+  await expect(hud).toBeVisible();
+  const overflow = await hud.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+
+  const reloadBox = await page
+    .locator(`#${HUD_RELOAD_BUTTON_ID}`)
+    .boundingBox();
+  expect(reloadBox).not.toBeNull();
+  expect((reloadBox?.x ?? 0) + (reloadBox?.width ?? 0)).toBeLessThanOrEqual(
+    320,
+  );
 });

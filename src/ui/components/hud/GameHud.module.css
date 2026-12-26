@@ -1,6 +1,7 @@
 /*
  * Scoped BEM styles for the live `GameHud` component (`SCORE: <N>`, circular
- * Reload & Menu icon buttons) (`src/ui/components/hud/GameHud.tsx`).
+ * Board Guide, Menu, and separated Restart icon buttons)
+ * (`src/ui/components/hud/GameHud.tsx`).
  */
 
 .hud {
@@ -22,6 +23,7 @@
   display: flex;
   align-items: baseline;
   gap: 0.45rem;
+  white-space: nowrap;
   user-select: none;
 }
 
@@ -43,23 +45,43 @@
 .hud__actions {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.55rem;
+}
+
+.hud__separator {
+  flex-shrink: 0;
+  width: 1.5px;
+  height: 1.5rem;
+  border-radius: 1px;
+  background-color: var(--color-rule);
 }
 
 .hud__button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
+}
+
+@media (width <= 360px) {
+  .hud {
+    gap: 0.5rem;
+    padding: 0.55rem 0.75rem 0.45rem;
+  }
+
+  .hud__actions {
+    gap: 0.375rem;
+  }
 }
 
 @media (orientation: landscape) and (height <= 500px) {
   .hud {
     flex-direction: column;
     justify-content: center;
-    gap: 1rem;
+    gap: 0.85rem;
     width: auto;
     min-width: 8.75rem;
     max-width: 10rem;
@@ -76,5 +98,15 @@
 
   .hud__score-value {
     font-size: 1.6rem;
+  }
+
+  .hud__actions {
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .hud__separator {
+    width: 2rem;
+    height: 1.5px;
   }
 }

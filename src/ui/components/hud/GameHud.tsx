@@ -1,11 +1,14 @@
 /**
  * React Game HUD component rendering the live `SCORE: <N>` readout and
- * hand-drawn Restart and Main Menu buttons (`src/ui/components/hud/`).
+ * hand-drawn Board Guide (`?`), Main Menu, and Restart icon buttons
+ * (`src/ui/components/hud/`).
  */
+import type { ReactNode, RefObject } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import {
   HUD_ELEMENT_ID,
+  HUD_HINT_BUTTON_ID,
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
@@ -20,45 +23,91 @@ import {
 } from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
+import { HintIcon } from '../hintIcon';
 import { MenuIcon } from '../menuIcon';
 import { ReloadIcon } from '../reloadIcon';
 import styles from './GameHud.module.css';
 
-/** Renders the circular Restart and Main Menu icon buttons inside the HUD. */
-function HudActions() {
+/** Props accepted by the live `GameHud` component. */
+export interface GameHudProps {
+  /** Optional ref attached to the Board Guide button for return focus. */
+  readonly hintButtonRef?: RefObject<HTMLButtonElement | null>;
+}
+
+interface HudIconButtonProps {
+  readonly id: string;
+  readonly label: string;
+  readonly title?: string;
+  readonly buttonRef?: RefObject<HTMLButtonElement | null>;
+  readonly onClick: () => void;
+  readonly children: ReactNode;
+}
+
+/** Renders one circular hand-drawn HUD icon button with accessible labels. */
+function HudIconButton({
+  id,
+  label,
+  title = label,
+  buttonRef,
+  onClick,
+  children,
+}: HudIconButtonProps) {
+  return (
+    <SketchButton
+      id={id}
+      ref={buttonRef}
+      variant={SketchButtonVariant.ICON}
+      className={styles.hud__button}
+      aria-label={label}
+      title={title}
+      onClick={onClick}
+    >
+      {children}
+    </SketchButton>
+  );
+}
+
+/** Renders the Board Guide, Main Menu, divider, and Restart HUD controls. */
+function HudActions({ hintButtonRef }: GameHudProps) {
   const dispatch = useDispatch<UiDispatch>();
   return (
     <div className={styles.hud__actions}>
-      <SketchButton
-        id={HUD_RELOAD_BUTTON_ID}
-        variant={SketchButtonVariant.ICON}
-        className={styles.hud__button}
-        aria-label="Restart game"
-        title="Restart game"
+      <HudIconButton
+        id={HUD_HINT_BUTTON_ID}
+        label="Open board guide"
+        title="Board guide"
+        buttonRef={hintButtonRef}
         onClick={() => {
-          dispatch(uiIntentActions.reloadGameRequested());
+          dispatch(uiIntentActions.openHintRequested());
         }}
       >
-        <ReloadIcon />
-      </SketchButton>
-      <SketchButton
+        <HintIcon />
+      </HudIconButton>
+      <HudIconButton
         id={HUD_MENU_BUTTON_ID}
-        variant={SketchButtonVariant.ICON}
-        className={styles.hud__button}
-        aria-label="Open main menu"
-        title="Open main menu"
+        label="Open main menu"
         onClick={() => {
           dispatch(uiIntentActions.openMenuRequested());
         }}
       >
         <MenuIcon />
-      </SketchButton>
+      </HudIconButton>
+      <span className={styles.hud__separator} aria-hidden="true" />
+      <HudIconButton
+        id={HUD_RELOAD_BUTTON_ID}
+        label="Restart game"
+        onClick={() => {
+          dispatch(uiIntentActions.reloadGameRequested());
+        }}
+      >
+        <ReloadIcon />
+      </HudIconButton>
     </div>
   );
 }
 
-/** Renders the live gameplay score readout and Reload / Menu icon actions. */
-export function GameHud() {
+/** Renders the live score readout and Board Guide, Menu, and Restart buttons. */
+export function GameHud({ hintButtonRef }: GameHudProps = {}) {
   const visible = useSelector(selectHudVisible);
   const score = useSelector(selectHudScore);
   const inert = useSelector(selectHudInert);
@@ -81,7 +130,7 @@ export function GameHud() {
           {score}
         </span>
       </div>
-      <HudActions />
+      <HudActions hintButtonRef={hintButtonRef} />
     </header>
   );
 }

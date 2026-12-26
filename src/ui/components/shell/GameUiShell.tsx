@@ -1,9 +1,9 @@
 /**
  * Root React UI shell rendering all non-game screens (`GameHud`, `MainMenu`,
- * `GameOverDialog`, `LeaderboardScreen`) around the stable Canvas2D stage
- * (`src/ui/components/shell/`).
+ * `BoardGuideDialog`, `GameOverDialog`, `LeaderboardScreen`) around the stable
+ * Canvas2D stage (`src/ui/components/shell/`).
  */
-import { memo, type RefObject } from 'react';
+import { memo, type RefObject, useRef } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -17,6 +17,7 @@ import {
   selectStageCovered,
 } from 'src/ui/state';
 
+import { BoardGuideDialog } from '../boardGuide';
 import { GameOverDialog } from '../gameOver';
 import { GameHud } from '../hud';
 import { LeaderboardScreen } from '../leaderboard';
@@ -65,6 +66,7 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
   const playingLayout = useSelector(selectPlayingLayout);
   const busy = useSelector(selectBusy);
   const stageCovered = useSelector(selectStageCovered);
+  const hintButtonRef = useRef<HTMLButtonElement>(null);
   const rootClass = playingLayout
     ? `${styles.game} ${styles['game--playing']}`
     : styles.game;
@@ -75,13 +77,14 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
       className={rootClass}
       aria-busy={busy || undefined}
     >
-      <GameHud />
+      <GameHud hintButtonRef={hintButtonRef} />
       <GameCanvasStage
         stageCovered={stageCovered}
         stageRef={stageRef}
         canvasRef={canvasRef}
       />
       <MainMenu />
+      <BoardGuideDialog returnFocusRef={hintButtonRef} />
       <GameOverDialog />
       <LeaderboardScreen />
     </main>

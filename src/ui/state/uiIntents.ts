@@ -12,6 +12,8 @@ export const uiIntentActions = {
   newGameRequested: createAction('ui/newGameRequested'),
   continueGameRequested: createAction('ui/continueGameRequested'),
   openLeaderboardRequested: createAction('ui/openLeaderboardRequested'),
+  openHintRequested: createAction('ui/openHintRequested'),
+  closeHintRequested: createAction('ui/closeHintRequested'),
   reloadGameRequested: createAction('ui/reloadGameRequested'),
   openMenuRequested: createAction('ui/openMenuRequested'),
   tryAgainRequested: createAction('ui/tryAgainRequested'),

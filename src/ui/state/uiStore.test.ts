@@ -5,13 +5,17 @@
 import { describe, expect, it } from 'bun:test';
 
 import { createRecordingCallbacks } from '../testing/recordingCallbacks';
-import { UI_LEADERBOARD_ENTRIES } from '../testing/testData';
+import {
+  UI_HINT_CONTEXT_CAPTURE,
+  UI_LEADERBOARD_ENTRIES,
+} from '../testing/testData';
 import { UiScreen } from '../types';
 import {
   selectBusy,
   selectCanContinue,
   selectGameOverScore,
   selectGameOverVisible,
+  selectHintContext,
   selectHintVisible,
   selectHudCovered,
   selectHudInert,
@@ -198,7 +202,8 @@ describe('Redux Toolkit UI store', () => {
       destroyed = true;
     });
 
-    ui.setScreen(UiScreen.PLAYING);
+    ui.setScreen(UiScreen.HINT);
+    ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
     ui.setBusy(true);
     ui.hud.setScore(18);
     ui.menu.setCanContinue(true);
@@ -212,10 +217,25 @@ describe('Redux Toolkit UI store', () => {
     expect(selectHudScore(state)).toBe(18);
     expect(selectCanContinue(state)).toBe(true);
     expect(selectMenuFocusToken(state)).toBe(1);
+    expect(selectHintContext(state)).toEqual(UI_HINT_CONTEXT_CAPTURE);
+    expect(selectHintContext(state)).not.toBe(UI_HINT_CONTEXT_CAPTURE);
     expect(selectGameOverScore(state)).toBe(24);
     expect(selectLeaderboardEntries(state)).toEqual(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardEntries(state)).not.toBe(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardFocusToken(state)).toBe(1);
+
+    // Leaving HINT clears stale hintContext automatically.
+    ui.setScreen(UiScreen.PLAYING);
+    expect(selectHintContext(store.getState())).toBeNull();
+
+    // Setting context before entering HINT preserves it until leaving HINT.
+    ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+    ui.setScreen(UiScreen.HINT);
+    expect(selectHintContext(store.getState())).toEqual(
+      UI_HINT_CONTEXT_CAPTURE,
+    );
+    ui.setScreen(UiScreen.MAIN_MENU);
+    expect(selectHintContext(store.getState())).toBeNull();
 
     ui.destroy();
     expect(destroyed).toBe(true);
@@ -230,6 +250,8 @@ describe('Redux Toolkit UI store', () => {
     store.dispatch(uiIntentActions.newGameRequested());
     store.dispatch(uiIntentActions.continueGameRequested());
     store.dispatch(uiIntentActions.openLeaderboardRequested());
+    store.dispatch(uiIntentActions.openHintRequested());
+    store.dispatch(uiIntentActions.closeHintRequested());
     store.dispatch(uiIntentActions.reloadGameRequested());
     store.dispatch(uiIntentActions.openMenuRequested());
     store.dispatch(uiIntentActions.tryAgainRequested());
@@ -239,6 +261,8 @@ describe('Redux Toolkit UI store', () => {
       'new',
       'continue',
       'leaderboard',
+      'open-hint',
+      'close-hint',
       'reload',
       'open-menu',
       'try-again',
@@ -247,7 +271,7 @@ describe('Redux Toolkit UI store', () => {
 
     bindIntentCallbacks(second.callbacks);
     store.dispatch(uiIntentActions.newGameRequested());
-    expect(first.calls).toHaveLength(7);
+    expect(first.calls).toHaveLength(9);
     expect(second.calls).toEqual(['new']);
 
     clearIntentCallbacks();

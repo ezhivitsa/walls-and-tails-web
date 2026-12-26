@@ -7,11 +7,13 @@ import { describe, expect, it } from 'bun:test';
 import { act, fireEvent } from '@testing-library/react';
 
 import {
+  BOARD_GUIDE_CLOSE_BUTTON_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_OVER_MENU_BUTTON_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
   GAME_ROOT_ELEMENT_ID,
   HUD_ELEMENT_ID,
+  HUD_HINT_BUTTON_ID,
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
@@ -112,6 +114,10 @@ describe('mountReactGameUi and GameUiShell', () => {
       fireEvent.click(
         getRequiredElement(mountNode, MENU_LEADERBOARD_BUTTON_ID),
       );
+      fireEvent.click(getRequiredElement(mountNode, HUD_HINT_BUTTON_ID));
+      fireEvent.click(
+        getRequiredElement(mountNode, BOARD_GUIDE_CLOSE_BUTTON_ID),
+      );
       fireEvent.click(getRequiredElement(mountNode, HUD_RELOAD_BUTTON_ID));
       fireEvent.click(getRequiredElement(mountNode, HUD_MENU_BUTTON_ID));
       fireEvent.click(
@@ -126,6 +132,8 @@ describe('mountReactGameUi and GameUiShell', () => {
         'new',
         'continue',
         'leaderboard',
+        'open-hint',
+        'close-hint',
         'reload',
         'open-menu',
         'try-again',

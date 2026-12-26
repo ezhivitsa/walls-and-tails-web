@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
-import { Direction, type GameState } from '../game';
+import { Direction, type GameState, TargetType } from '../game';
 import {
   CommandType,
   createGameStorage,
@@ -535,6 +535,118 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(app.getScreen()).toBe(UiScreen.PLAYING);
     app.destroy();
+  });
+
+  it('lazily opens Board Guide, blocks moves, closes on Close or Escape, and guards non-PLAYING screens', async () => {
+    const db = new MemoryDatabase();
+    const { app, board, getUi, getInput } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_GAME_OVER,
+      'run-guide',
+    );
+    const activeBefore = app.getActiveState();
+    const rendersBefore = board.renders.length;
+
+    // Lazy projection invariant: zero hint updates during startup or normal moves.
+    expect(getUi().state.hintSetContextCount).toBe(0);
+    getInput().triggerMove(Direction.UP);
+    await flushAsyncWork();
+    expect(getUi().state.hintSetContextCount).toBe(0);
+    const activeAfterMove = app.getActiveState();
+    expect(activeAfterMove).not.toEqual(activeBefore);
+    const rendersAfterMove = board.renders.length;
+    expect(rendersAfterMove).toBeGreaterThan(rendersBefore);
+
+    // Clicking ? transitions PLAYING -> HINT with projected context & resets input.
+    const resetsBeforeOpen = getInput().getResetCount();
+    getUi().callbacks.onOpenHint();
+    expect(app.getScreen()).toBe(UiScreen.HINT);
+    expect(getUi().state.screen).toBe(UiScreen.HINT);
+    expect(getUi().state.hintSetContextCount).toBe(1);
+    expect(getUi().state.hintContext).toEqual({
+      headNumber: 1,
+      startSteps: 4,
+      targetType: TargetType.ADD_WALL,
+      activeWallCount: 2,
+      hasWrapWalls: false,
+    });
+    expect(getInput().getResetCount()).toBe(resetsBeforeOpen + 1);
+    expect(getInput().isMoveEnabled()).toBe(false);
+    expect(getInput().isEscapeEnabled()).toBe(true);
+    expect(app.getActiveState()).toEqual(activeAfterMove);
+
+    // Directional moves while Board Guide is open are completely blocked.
+    getInput().triggerMove(Direction.RIGHT);
+    expect(app.getActiveState()).toEqual(activeAfterMove);
+    expect(board.renders).toHaveLength(rendersAfterMove);
+
+    // Duplicate openHint while already open is ignored.
+    getUi().callbacks.onOpenHint();
+    expect(getUi().state.hintSetContextCount).toBe(1);
+
+    // Close button returns cleanly to PLAYING and clears hint context.
+    getUi().callbacks.onCloseHint();
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(getUi().state.screen).toBe(UiScreen.PLAYING);
+    expect(getUi().state.hintContext).toBeNull();
+    expect(getInput().isMoveEnabled()).toBe(true);
+    expect(app.getActiveState()).toEqual(activeAfterMove);
+
+    // Escape from HINT returns to PLAYING (never booting to Main Menu).
+    getUi().callbacks.onOpenHint();
+    expect(app.getScreen()).toBe(UiScreen.HINT);
+    expect(getUi().state.hintSetContextCount).toBe(2);
+    getInput().triggerEscape();
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(getUi().state.screen).toBe(UiScreen.PLAYING);
+    expect(getUi().state.hintContext).toBeNull();
+    expect(app.getActiveState()).toEqual(activeAfterMove);
+
+    // Opening or closing hint outside its valid screen is ignored.
+    getUi().callbacks.onCloseHint();
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    getUi().callbacks.onOpenMenu();
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    getUi().callbacks.onOpenHint();
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(getUi().state.hintSetContextCount).toBe(2);
+    app.destroy();
+  });
+
+  it('closes Board Guide cleanly when an in-flight move triggers RunConflictError', async () => {
+    const sharedDb = new MemoryDatabase();
+    const tabA = await seedAndContinue(
+      sharedDb,
+      APP_ONE_MOVE_FROM_CAPTURE,
+      'run-hint-conflict',
+    );
+    const tabB = mountTestApp(sharedDb);
+    await tabB.app.init();
+    tabB.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    // Tab A advances the run so Tab B's CAS token becomes stale.
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+
+    // Tab B makes a stale move and opens Board Guide before persistence settles.
+    tabB.getInput().triggerMove(Direction.LEFT);
+    tabB.getUi().callbacks.onOpenHint();
+    expect(tabB.app.getScreen()).toBe(UiScreen.HINT);
+    expect(tabB.getUi().state.hintContext).not.toBeNull();
+
+    // In-flight RunConflictError returns Tab B cleanly to Main Menu.
+    await flushAsyncWork();
+    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.getUi().state.screen).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.getUi().state.hintContext).toBeNull();
+    expect(tabB.app.getActiveState()).toBeNull();
+    expect(tabB.getUi().state.canContinue).toBe(true);
+    expect(tabB.getUi().state.menuFocusCount).toBe(1);
+
+    tabA.app.destroy();
+    tabB.app.destroy();
   });
 
   const fallbackCryptoCases: readonly {

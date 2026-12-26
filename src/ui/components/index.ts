@@ -2,6 +2,7 @@
  * Narrow barrel re-exporting all React UI components (`src/ui/components/`).
  */
 export { BackArrowIcon } from './backArrowIcon';
+export { BoardGuideDialog, type BoardGuideDialogProps } from './boardGuide';
 export {
   SketchButton,
   type SketchButtonProps,
@@ -9,7 +10,8 @@ export {
 } from './button';
 export { SketchDialog, type SketchDialogProps } from './dialog';
 export { GameOverDialog } from './gameOver';
-export { GameHud } from './hud';
+export { HintIcon } from './hintIcon';
+export { GameHud, type GameHudProps } from './hud';
 export { LeaderboardScreen } from './leaderboard';
 export { MainMenu } from './menu';
 export { MenuEmblem } from './menuEmblem';
