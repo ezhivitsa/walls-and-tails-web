@@ -263,8 +263,13 @@ const APP_FORBIDDEN_SLICES_PATTERN = {
 };
 
 const STORAGE_SLICE_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/)storage(?:/|$)',
+  regex: '^(?:\\.{1,2}/|src/)storage(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'tutorialController must stay storage-blind without src/storage.',
+};
+
+const STORAGE_BACKED_APP_PATTERN = {
+  regex: '^\\.(?:/(?:(?:playSession|gameApp|index)(?:\\.[cm]?[jt]sx?)?)?)?$',
+  message: 'tutorialController cannot import storage-backed app modules.',
 };
 
 const DEV_DEEP_PATTERN = {
@@ -1487,7 +1492,13 @@ export default defineConfig([
     rules: {
       'no-restricted-imports': [
         'error',
-        { patterns: [...APP_PROD_PATTERNS, STORAGE_SLICE_PATTERN] },
+        {
+          patterns: [
+            ...APP_PROD_PATTERNS,
+            STORAGE_SLICE_PATTERN,
+            STORAGE_BACKED_APP_PATTERN,
+          ],
+        },
       ],
       'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
     },

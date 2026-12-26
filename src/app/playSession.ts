@@ -55,6 +55,12 @@ function toBoardRenderState(state: GameState): BoardRenderState {
   };
 }
 
+/** Options controlling `PlaySessionController.startFreshRun()`. */
+export interface StartFreshRunOptions {
+  /** Reject with `RunConflictError` if another tab already saved a run. */
+  readonly requireEmptyActiveSlot?: boolean;
+}
+
 /** Dependencies and screen-transition callbacks for `PlaySessionController`. */
 export interface PlaySessionOptions {
   readonly board: BoardCanvas;
@@ -157,13 +163,15 @@ export class PlaySessionController {
   }
 
   /**
-   * Starts a fresh run, atomically archiving any unfinished score > 0.
+   * Starts a fresh run, atomically archiving any unfinished score > 0 unless
+   * `options.requireEmptyActiveSlot` rejects an occupied slot with
+   * `RunConflictError`.
    *
    * Callers must serialize calls and await `drainPendingWrites()` first so
    * queued move writes settle before archiving. Rejects on storage failure,
    * no-ops if already destroyed, and skips presenting if destroyed in flight.
    */
-  async startFreshRun(): Promise<void> {
+  async startFreshRun(options: StartFreshRunOptions = {}): Promise<void> {
     if (this.destroyed) {
       return;
     }
@@ -173,6 +181,7 @@ export class PlaySessionController {
       type: CommandType.START_NEW_RUN,
       nextState,
       runId,
+      requireEmptyActiveSlot: options.requireEmptyActiveSlot,
     });
     if (!this.destroyed) {
       this.presentPlayingState(nextState, runId);

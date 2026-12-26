@@ -250,7 +250,7 @@ function buildIgnoredResult(
       message = 'This board is complete — continue to the next board.';
       break;
     case TutorialPhase.TUTORIAL_COMPLETE:
-      message = 'Tutorial complete — start playing or return to the menu.';
+      message = 'Tutorial complete — no more moves needed.';
       break;
     default: {
       const unexpected: never = session.phase;

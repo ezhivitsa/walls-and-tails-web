@@ -8,7 +8,12 @@
 import type { Direction, GameState } from '../game';
 import type { InputController } from '../input';
 import type { BoardCanvas } from '../renderer';
-import { CommandType, type GameStorage, QueryType } from '../storage';
+import {
+  CommandType,
+  type GameStorage,
+  QueryType,
+  RunConflictError,
+} from '../storage';
 import {
   canContinueSavedGame,
   type GameUi,
@@ -37,6 +42,11 @@ const DEFAULT_SCREEN_POLICY: ScreenPolicy = {
   clearPlaySession: true,
   clearTutorialSession: true,
 };
+
+/** Merges per-screen capability overrides onto `DEFAULT_SCREEN_POLICY`. */
+function createScreenPolicy(overrides: Partial<ScreenPolicy>): ScreenPolicy {
+  return { ...DEFAULT_SCREEN_POLICY, ...overrides };
+}
 
 /** Coordinates top-level screens, transitions, and peer session controllers. */
 class WallsAndTailsApp implements GameApp {
@@ -161,7 +171,7 @@ class WallsAndTailsApp implements GameApp {
         this.setScreen(UiScreen.TUTORIAL);
       },
       onCompleteTutorial: (origin) => {
-        void this.exitTutorial(origin);
+        void this.exitTutorial(origin, /* completed= */ true);
       },
     });
   }
@@ -201,11 +211,6 @@ class WallsAndTailsApp implements GameApp {
     };
   }
 
-  /** Merges per-screen capability overrides onto `DEFAULT_SCREEN_POLICY`. */
-  private policy(overrides: Partial<ScreenPolicy>): ScreenPolicy {
-    return { ...DEFAULT_SCREEN_POLICY, ...overrides };
-  }
-
   /** Returns exhaustive input-capability and session retention policy. */
   private getScreenPolicy(screen: UiScreen): ScreenPolicy {
     const onEscape = this.openMainMenuAction;
@@ -213,23 +218,23 @@ class WallsAndTailsApp implements GameApp {
       case UiScreen.MAIN_MENU:
         return DEFAULT_SCREEN_POLICY;
       case UiScreen.TUTORIAL:
-        return this.policy({
+        return createScreenPolicy({
           moveEnabled: true,
           onEscape,
           clearTutorialSession: false,
         });
       case UiScreen.PLAYING:
-        return this.policy({
+        return createScreenPolicy({
           moveEnabled: true,
           onEscape,
           clearPlaySession: false,
         });
       case UiScreen.GAME_OVER:
-        return this.policy({ onEscape, clearPlaySession: false });
+        return createScreenPolicy({ onEscape, clearPlaySession: false });
       case UiScreen.LEADERBOARD:
-        return this.policy({ onEscape });
+        return createScreenPolicy({ onEscape });
       case UiScreen.HINT:
-        return this.policy({
+        return createScreenPolicy({
           onEscape: this.closeHintAction,
           clearPlaySession: false,
         });
@@ -389,27 +394,15 @@ class WallsAndTailsApp implements GameApp {
   /** Checks first-run tutorial eligibility on `New Game` before starting. */
   private async handleNewGame(): Promise<void> {
     await this.runTransition(async () => {
-      const dismissed = await this.storage.queryBus.execute({
-        type: QueryType.GET_TUTORIAL_DISMISSED,
+      const shouldShow = await this.storage.queryBus.execute({
+        type: QueryType.SHOULD_SHOW_TUTORIAL,
       });
       if (this.destroyed) {
         return;
       }
-      if (!dismissed) {
-        const shouldShow = await this.storage.queryBus.execute({
-          type: QueryType.SHOULD_SHOW_TUTORIAL,
-        });
-        if (this.destroyed) {
-          return;
-        }
-        if (shouldShow) {
-          this.tutorial.start(TutorialOrigin.FIRST_RUN_NEW_GAME);
-          return;
-        }
-        await this.dismissTutorialBestEffort();
-        if (this.destroyed) {
-          return;
-        }
+      if (shouldShow) {
+        this.tutorial.start(TutorialOrigin.FIRST_RUN_NEW_GAME);
+        return;
       }
       await this.playSession.startFreshRun();
     });
@@ -448,12 +441,27 @@ class WallsAndTailsApp implements GameApp {
     }
     const origin = this.tutorial.getOrigin();
     if (origin !== null) {
-      void this.exitTutorial(origin);
+      void this.exitTutorial(origin, /* completed= */ false);
+    }
+  }
+
+  /** Starts the first live run, returning to menu if another tab saved one. */
+  private async startFirstRunAfterTutorial(): Promise<(() => void) | void> {
+    try {
+      await this.playSession.startFreshRun({ requireEmptyActiveSlot: true });
+    } catch (error) {
+      if (error instanceof RunConflictError) {
+        return this.destroyed ? undefined : this.loadMainMenu();
+      }
+      throw error;
     }
   }
 
   /** Completes or skips the tutorial per origin in a serialized transition. */
-  private async exitTutorial(origin: TutorialOrigin): Promise<void> {
+  private async exitTutorial(
+    origin: TutorialOrigin,
+    completed: boolean,
+  ): Promise<void> {
     await this.runTransition(async () => {
       if (this.destroyed || this.screen !== UiScreen.TUTORIAL) {
         return;
@@ -464,9 +472,14 @@ class WallsAndTailsApp implements GameApp {
           if (this.destroyed) {
             return;
           }
-          await this.playSession.startFreshRun();
-          return;
+          return this.startFirstRunAfterTutorial();
         case TutorialOrigin.MENU_REPLAY:
+          if (completed) {
+            await this.dismissTutorialBestEffort();
+            if (this.destroyed) {
+              return;
+            }
+          }
           return this.loadMainMenu();
         default: {
           const unexpected: never = origin;

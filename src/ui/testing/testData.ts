@@ -102,7 +102,6 @@ export const UI_TUTORIAL_AWAITING_STATE: TutorialViewState = {
   feedbackTone: null,
   canProceed: false,
   proceedLabel: 'Next',
-  skipLabel: 'Skip',
 };
 
 /** Tutorial chrome fixture showing a blocked 3-lock bump feedback cue. */
@@ -132,5 +131,4 @@ export const UI_TUTORIAL_COMPLETE_STATE: TutorialViewState = {
   feedbackTone: null,
   canProceed: true,
   proceedLabel: 'Start Playing',
-  skipLabel: 'Skip',
 };

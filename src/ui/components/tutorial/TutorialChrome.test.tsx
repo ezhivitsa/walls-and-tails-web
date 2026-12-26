@@ -84,11 +84,17 @@ describe('TutorialChrome', () => {
     const prompt = getRequiredElement(container, TUTORIAL_PROMPT_ELEMENT_ID);
 
     expect(progress.textContent).toBe('1 / 3');
+    expect(progress.getAttribute('role')).toBe('img');
     expect(progress.getAttribute('aria-label')).toBe('Board 1 of 3');
     expect(title.textContent).toBe(UI_TUTORIAL_AWAITING_STATE.title);
+    expect(title.tabIndex).toBe(-1);
     expect(prompt.textContent).toBe(UI_TUTORIAL_AWAITING_STATE.prompt);
     expect(prompt.getAttribute('aria-live')).toBe('polite');
     expect(prompt.getAttribute('aria-atomic')).toBe('true');
+
+    // Status live region stays mounted before the first feedback arrives.
+    const statusRegion = container.querySelector('[role="status"]');
+    expect(statusRegion).not.toBeNull();
     expect(
       container.querySelector(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`),
     ).toBeNull();
@@ -100,11 +106,10 @@ describe('TutorialChrome', () => {
       container,
       TUTORIAL_FEEDBACK_ELEMENT_ID,
     );
+    expect(statusRegion?.contains(blockedFeedback)).toBe(true);
     expect(blockedFeedback.textContent).toBe(
       UI_TUTORIAL_BLOCKED_STATE.feedbackMessage ?? '',
     );
-    expect(blockedFeedback.getAttribute('role')).toBe('status');
-    expect(blockedFeedback.getAttribute('aria-live')).toBe('polite');
     expect(
       blockedFeedback.classList.contains(styles['tutorial__feedback--blocked']),
     ).toBe(true);
@@ -116,6 +121,7 @@ describe('TutorialChrome', () => {
       container,
       TUTORIAL_FEEDBACK_ELEMENT_ID,
     );
+    expect(statusRegion?.contains(hintFeedback)).toBe(true);
     expect(hintFeedback.textContent).toBe(
       UI_TUTORIAL_OFF_PATH_STATE.feedbackMessage ?? '',
     );
@@ -124,14 +130,16 @@ describe('TutorialChrome', () => {
     ).toBe(true);
   });
 
-  it('disables Next while awaiting a move, dispatches Skip and Proceed, and focuses CTA on completion', () => {
+  it('focuses heading on entry and board advance without stealing feedback focus, and hides Skip on final completion', () => {
     const { container, ui, calls } = renderWithUiStore(<TutorialChrome />);
 
     act(() => {
+      ui.setBusy(true);
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
       ui.setScreen(UiScreen.TUTORIAL);
     });
 
+    const title = getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID);
     const skipBtn = getRequiredElement<HTMLButtonElement>(
       container,
       TUTORIAL_SKIP_BUTTON_ID,
@@ -140,6 +148,13 @@ describe('TutorialChrome', () => {
       container,
       TUTORIAL_NEXT_BUTTON_ID,
     );
+    expect(document.activeElement).not.toBe(title);
+
+    // Clearing busy focuses the lesson heading on tutorial entry.
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(document.activeElement).toBe(title);
     expect(skipBtn.textContent).toBe('Skip');
     expect(nextBtn.textContent).toBe('Next');
     expect(nextBtn.disabled).toBe(true);
@@ -148,15 +163,33 @@ describe('TutorialChrome', () => {
     fireEvent.click(nextBtn);
     expect(calls).toEqual([]);
 
+    // Feedback updates do not steal focus from the user's current control.
+    skipBtn.focus();
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_BLOCKED_STATE);
+    });
+    expect(document.activeElement).toBe(skipBtn);
+
     fireEvent.click(skipBtn);
     expect(calls).toEqual(['tutorial-skip']);
 
-    // Completing Board 3 enables primary CTA and focuses it once non-busy.
+    // Advancing to Board 2 relocates focus to the new lesson heading.
+    act(() => {
+      ui.tutorial.setState({
+        ...UI_TUTORIAL_AWAITING_STATE,
+        boardNumber: 2,
+        title: '0-step reset',
+      });
+    });
+    expect(document.activeElement).toBe(title);
+
+    // Completing Board 3 hides Skip and focuses primary CTA once non-busy.
     act(() => {
       ui.setBusy(true);
       ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
       ui.tutorial.focusProceed();
     });
+    expect(container.querySelector(`#${TUTORIAL_SKIP_BUTTON_ID}`)).toBeNull();
     expect(nextBtn.disabled).toBe(false);
     expect(nextBtn.textContent).toBe('Start Playing');
     expect(document.activeElement).not.toBe(nextBtn);
@@ -169,5 +202,17 @@ describe('TutorialChrome', () => {
 
     fireEvent.click(nextBtn);
     expect(calls).toEqual(['tutorial-skip', 'tutorial-proceed']);
+
+    // Re-opening the tutorial after hiding focuses Board 1's heading again.
+    act(() => {
+      ui.setScreen(UiScreen.MAIN_MENU);
+    });
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.setScreen(UiScreen.TUTORIAL);
+    });
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID),
+    );
   });
 });

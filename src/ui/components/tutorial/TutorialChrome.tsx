@@ -28,6 +28,13 @@ import { TutorialFeedbackTone, type TutorialViewState } from 'src/ui/types';
 import { SketchButton, SketchButtonVariant } from '../button';
 import styles from './TutorialChrome.module.css';
 
+interface TutorialHeadingFocusOptions {
+  readonly visible: boolean;
+  readonly busy: boolean;
+  readonly boardNumber: number | null;
+  readonly headingRef: RefObject<HTMLHeadingElement | null>;
+}
+
 interface TutorialFocusOptions {
   readonly visible: boolean;
   readonly busy: boolean;
@@ -36,11 +43,34 @@ interface TutorialFocusOptions {
   readonly proceedRef: RefObject<HTMLButtonElement | null>;
 }
 
+const SKIP_BUTTON_LABEL = 'Skip';
 const FEEDBACK_BASE_CLASS = styles.tutorial__feedback;
 const FEEDBACK_TONE_CLASS: Readonly<Record<TutorialFeedbackTone, string>> = {
   [TutorialFeedbackTone.BLOCKED]: styles['tutorial__feedback--blocked'],
   [TutorialFeedbackTone.HINT]: styles['tutorial__feedback--hint'],
 };
+
+/** Focuses the board heading once per board when visible and non-inert. */
+function useTutorialHeadingFocus(options: TutorialHeadingFocusOptions): void {
+  const { visible, busy, boardNumber, headingRef } = options;
+  const lastFocusedBoardRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!visible) {
+      lastFocusedBoardRef.current = null;
+      return;
+    }
+    if (
+      busy ||
+      boardNumber === null ||
+      lastFocusedBoardRef.current === boardNumber
+    ) {
+      return;
+    }
+    lastFocusedBoardRef.current = boardNumber;
+    headingRef.current?.focus();
+  }, [visible, busy, boardNumber, headingRef]);
+}
 
 /** Focuses the primary Next/Start Playing CTA once enabled and non-inert. */
 function useTutorialProceedFocus(options: TutorialFocusOptions): void {
@@ -61,6 +91,33 @@ function useTutorialProceedFocus(options: TutorialFocusOptions): void {
   }, [focusToken, visible, busy, canProceed, proceedRef]);
 }
 
+interface TutorialChromeFocusOptions {
+  readonly visible: boolean;
+  readonly busy: boolean;
+  readonly state: TutorialViewState | null;
+  readonly focusToken: number;
+  readonly headingRef: RefObject<HTMLHeadingElement | null>;
+  readonly proceedRef: RefObject<HTMLButtonElement | null>;
+}
+
+/** Coordinates heading focus on entry/advance and primary CTA focus on done. */
+function useTutorialFocus(options: TutorialChromeFocusOptions): void {
+  const { visible, busy, state, focusToken, headingRef, proceedRef } = options;
+  useTutorialHeadingFocus({
+    visible,
+    busy,
+    boardNumber: state?.boardNumber ?? null,
+    headingRef,
+  });
+  useTutorialProceedFocus({
+    visible,
+    busy,
+    canProceed: state?.canProceed ?? false,
+    focusToken,
+    proceedRef,
+  });
+}
+
 /** Resolves BEM class names for the inline tutorial feedback callout. */
 function buildFeedbackClassName(tone: TutorialFeedbackTone | null): string {
   if (tone === null) {
@@ -69,8 +126,13 @@ function buildFeedbackClassName(tone: TutorialFeedbackTone | null): string {
   return `${FEEDBACK_BASE_CLASS} ${FEEDBACK_TONE_CLASS[tone]}`;
 }
 
+interface TutorialHeaderProps {
+  readonly state: TutorialViewState;
+  readonly headingRef: RefObject<HTMLHeadingElement | null>;
+}
+
 /** Renders the board progress badge (`1 / 3`) and active lesson title. */
-function TutorialHeader({ state }: { readonly state: TutorialViewState }) {
+function TutorialHeader({ state, headingRef }: TutorialHeaderProps) {
   const progressText = `${state.boardNumber} / ${state.totalBoards}`;
   const progressLabel = `Board ${state.boardNumber} of ${state.totalBoards}`;
   return (
@@ -78,18 +140,24 @@ function TutorialHeader({ state }: { readonly state: TutorialViewState }) {
       <span
         id={TUTORIAL_PROGRESS_ELEMENT_ID}
         className={styles.tutorial__progress}
+        role="img"
         aria-label={progressLabel}
       >
         {progressText}
       </span>
-      <h2 id={TUTORIAL_TITLE_ELEMENT_ID} className={styles.tutorial__title}>
+      <h2
+        id={TUTORIAL_TITLE_ELEMENT_ID}
+        ref={headingRef}
+        className={styles.tutorial__title}
+        tabIndex={-1}
+      >
         {state.title}
       </h2>
     </div>
   );
 }
 
-/** Renders the live step prompt and optional inline blocked/off-path cue. */
+/** Renders the live step prompt and persistent inline status feedback slot. */
 function TutorialCopy({ state }: { readonly state: TutorialViewState }) {
   return (
     <div className={styles.tutorial__copy}>
@@ -101,17 +169,16 @@ function TutorialCopy({ state }: { readonly state: TutorialViewState }) {
       >
         {state.prompt}
       </p>
-      {state.feedbackMessage !== null && (
-        <p
-          id={TUTORIAL_FEEDBACK_ELEMENT_ID}
-          className={buildFeedbackClassName(state.feedbackTone)}
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          {state.feedbackMessage}
-        </p>
-      )}
+      <div className={styles['tutorial__feedback-slot']} role="status">
+        {state.feedbackMessage !== null && (
+          <p
+            id={TUTORIAL_FEEDBACK_ELEMENT_ID}
+            className={buildFeedbackClassName(state.feedbackTone)}
+          >
+            {state.feedbackMessage}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -124,22 +191,25 @@ interface TutorialActionsProps {
 /** Renders the subtle `Skip` and primary `Next` / completion CTA buttons. */
 function TutorialActions({ state, proceedRef }: TutorialActionsProps) {
   const dispatch = useDispatch<UiDispatch>();
+  const isComplete = state.boardNumber >= state.totalBoards && state.canProceed;
   const proceedVariant = state.canProceed
     ? SketchButtonVariant.PRIMARY
     : SketchButtonVariant.DEFAULT;
 
   return (
     <div className={styles.tutorial__actions}>
-      <SketchButton
-        id={TUTORIAL_SKIP_BUTTON_ID}
-        variant={SketchButtonVariant.SUBTLE}
-        className={styles.tutorial__skip}
-        onClick={() => {
-          dispatch(uiIntentActions.tutorialSkipRequested());
-        }}
-      >
-        {state.skipLabel}
-      </SketchButton>
+      {!isComplete && (
+        <SketchButton
+          id={TUTORIAL_SKIP_BUTTON_ID}
+          variant={SketchButtonVariant.SUBTLE}
+          className={styles.tutorial__skip}
+          onClick={() => {
+            dispatch(uiIntentActions.tutorialSkipRequested());
+          }}
+        >
+          {SKIP_BUTTON_LABEL}
+        </SketchButton>
+      )}
       <SketchButton
         id={TUTORIAL_NEXT_BUTTON_ID}
         ref={proceedRef}
@@ -167,14 +237,16 @@ export function TutorialChrome(): ReactElement {
   const state = useSelector(selectTutorialState);
   const busy = useSelector(selectBusy);
   const focusToken = useSelector(selectTutorialFocusToken);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const proceedRef = useRef<HTMLButtonElement>(null);
   const shown = visible && state !== null;
 
-  useTutorialProceedFocus({
+  useTutorialFocus({
     visible: shown,
     busy,
-    canProceed: state?.canProceed ?? false,
+    state,
     focusToken,
+    headingRef,
     proceedRef,
   });
 
@@ -193,7 +265,7 @@ export function TutorialChrome(): ReactElement {
     >
       {state !== null && (
         <>
-          <TutorialHeader state={state} />
+          <TutorialHeader state={state} headingRef={headingRef} />
           <TutorialCopy state={state} />
           <TutorialActions state={state} proceedRef={proceedRef} />
         </>

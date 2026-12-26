@@ -55,8 +55,6 @@ export interface TutorialViewState {
   readonly canProceed: boolean;
   /** Label for the primary CTA (`Next`, `Start Playing`, `Back to Menu`). */
   readonly proceedLabel: string;
-  /** Label for the secondary skip control (`Skip`). */
-  readonly skipLabel: string;
 }
 
 /** Callbacks triggered by user interactions across all UI screens. */

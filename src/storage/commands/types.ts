@@ -70,6 +70,11 @@ export interface StartNewRunCommand {
   readonly nextState: GameState;
   /** Optional unique identity stored on the new active run. */
   readonly runId?: string;
+  /**
+   * When true, rejects with `RunConflictError` if a valid active run already
+   * exists instead of overwriting and archiving it.
+   */
+  readonly requireEmptyActiveSlot?: boolean;
 }
 
 /** Marks the interactive tutorial as permanently dismissed (idempotent). */

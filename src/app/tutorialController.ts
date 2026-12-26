@@ -36,7 +36,6 @@ import {
 const NEXT_BOARD_LABEL = 'Next';
 const START_PLAYING_LABEL = 'Start Playing';
 const BACK_TO_MENU_LABEL = 'Back to Menu';
-const SKIP_TUTORIAL_LABEL = 'Skip';
 
 /** Entry context governing tutorial completion CTA copy and exit routing. */
 export enum TutorialOrigin {
@@ -139,7 +138,7 @@ function resolveProceedLabel(
 function toTutorialViewState(
   session: TutorialSession,
   origin: TutorialOrigin,
-  feedback: TutorialFeedback | null,
+  feedback: TutorialFeedback | null = null,
 ): TutorialViewState {
   return {
     boardNumber: session.boardIndex + 1,
@@ -150,7 +149,6 @@ function toTutorialViewState(
     feedbackTone: feedback ? toFeedbackTone(feedback.code) : null,
     canProceed: session.phase !== TutorialPhase.AWAITING_MOVE,
     proceedLabel: resolveProceedLabel(session, origin),
-    skipLabel: SKIP_TUTORIAL_LABEL,
   };
 }
 
@@ -163,7 +161,6 @@ export class TutorialSessionController {
   private readonly onCompleteTutorial: (origin: TutorialOrigin) => void;
   private session: TutorialSession | null = null;
   private origin: TutorialOrigin | null = null;
-  private feedback: TutorialFeedback | null = null;
   private destroyed = false;
 
   /** Constructs a storage-blind tutorial session bound to canvas and view. */
@@ -188,11 +185,8 @@ export class TutorialSessionController {
     const nextSession = createTutorialSession();
     this.session = nextSession;
     this.origin = origin;
-    this.feedback = null;
     this.resetInput();
-    this.view.setState(
-      toTutorialViewState(nextSession, origin, /* feedback= */ null),
-    );
+    this.view.setState(toTutorialViewState(nextSession, origin));
     this.onEnterTutorial();
     this.board.render(toTutorialRenderState(nextSession));
   }
@@ -204,17 +198,13 @@ export class TutorialSessionController {
     }
     const result = applyTutorialMove(this.session, direction);
     if (result.outcome !== TutorialMoveOutcome.ADVANCED) {
-      this.feedback = result.feedback;
       this.view.setState(
-        toTutorialViewState(this.session, this.origin, this.feedback),
+        toTutorialViewState(this.session, this.origin, result.feedback),
       );
       return;
     }
     this.session = result.session;
-    this.feedback = null;
-    this.view.setState(
-      toTutorialViewState(this.session, this.origin, /* feedback= */ null),
-    );
+    this.view.setState(toTutorialViewState(this.session, this.origin));
     this.board.render(toTutorialRenderState(this.session));
     if (this.session.phase !== TutorialPhase.AWAITING_MOVE) {
       this.resetInput();
@@ -230,11 +220,8 @@ export class TutorialSessionController {
     if (canAdvanceTutorialBoard(this.session)) {
       const nextSession = advanceTutorialBoard(this.session);
       this.session = nextSession;
-      this.feedback = null;
       this.resetInput();
-      this.view.setState(
-        toTutorialViewState(nextSession, this.origin, /* feedback= */ null),
-      );
+      this.view.setState(toTutorialViewState(nextSession, this.origin));
       this.board.render(toTutorialRenderState(nextSession));
       return;
     }
@@ -247,7 +234,6 @@ export class TutorialSessionController {
   clear(): void {
     this.session = null;
     this.origin = null;
-    this.feedback = null;
   }
 
   /** Marks the controller destroyed and clears active state permanently. */

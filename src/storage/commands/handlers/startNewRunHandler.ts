@@ -2,6 +2,7 @@
  * Command handler for `StartNewRunCommand` (`src/storage/commands/handlers/`).
  */
 import { ALL_OBJECT_STORES, DbTransactionMode } from 'src/storage/db';
+import { RunConflictError } from 'src/storage/gameState';
 
 import type { CommandHandler, StartNewRunCommand } from '../types';
 import type { CommandHandlersDeps } from './types';
@@ -20,7 +21,9 @@ export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
 
   /**
    * Validates nextState and runId up front, then atomically archives old run,
-   * saves nextState, and stamps tutorial dismissed.
+   * saves nextState, and stamps tutorial dismissed. Rejects with
+   * `RunConflictError` without mutating storage when `requireEmptyActiveSlot`
+   * is set and a valid active run already exists.
    */
   async handle(command: StartNewRunCommand): Promise<void> {
     this.deps.gameStateRepo.assertPlayable(command.nextState, command.runId);
@@ -28,6 +31,9 @@ export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
       async (tx) => {
         const saved = await this.deps.gameStateRepo.findActiveInTransaction(tx);
+        if (command.requireEmptyActiveSlot && saved !== null) {
+          throw new RunConflictError();
+        }
         await this.deps.gameStateRepo.saveInTransaction(
           tx,
           command.nextState,

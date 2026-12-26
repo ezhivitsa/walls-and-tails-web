@@ -22,6 +22,7 @@ import {
 } from 'src/domIds';
 import {
   UI_HINT_CONTEXT_CAPTURE,
+  UI_TUTORIAL_AWAITING_STATE,
   UI_TUTORIAL_COMPLETE_STATE,
 } from 'src/ui/testing/testData';
 import {
@@ -164,7 +165,7 @@ describe('GameUiShell', () => {
     );
 
     act(() => {
-      ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
       ui.setScreen(UiScreen.TUTORIAL);
     });
 
@@ -176,6 +177,10 @@ describe('GameUiShell', () => {
     expect(gameOverDialog.open).toBe(false);
 
     fireEvent.click(getRequiredElement(container, TUTORIAL_SKIP_BUTTON_ID));
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
+    });
+    expect(container.querySelector(`#${TUTORIAL_SKIP_BUTTON_ID}`)).toBeNull();
     fireEvent.click(getRequiredElement(container, TUTORIAL_NEXT_BUTTON_ID));
     expect(calls).toEqual(['tutorial-skip', 'tutorial-proceed']);
   });

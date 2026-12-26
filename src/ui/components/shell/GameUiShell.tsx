@@ -1,7 +1,8 @@
 /**
- * Root React UI shell rendering all non-game screens (`GameHud`, `MainMenu`,
- * `BoardGuideDialog`, `GameOverDialog`, `LeaderboardScreen`) around the stable
- * Canvas2D stage (`src/ui/components/shell/`).
+ * Root React UI shell rendering all non-game screens (`GameHud`,
+ * `TutorialChrome`, `MainMenu`, `BoardGuideDialog`, `GameOverDialog`,
+ * `LeaderboardScreen`) around the stable Canvas2D stage
+ * (`src/ui/components/shell/`).
  */
 import { memo, type RefObject, useRef } from 'react';
 import { useSelector } from 'react-redux';

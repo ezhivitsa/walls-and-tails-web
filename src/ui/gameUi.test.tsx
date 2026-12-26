@@ -27,7 +27,10 @@ import {
 } from 'src/domIds';
 
 import { mountReactGameUi } from './gameUi';
-import { UI_TUTORIAL_COMPLETE_STATE } from './testing/testData';
+import {
+  UI_TUTORIAL_AWAITING_STATE,
+  UI_TUTORIAL_COMPLETE_STATE,
+} from './testing/testData';
 import {
   createRecordingCallbacks,
   getRequiredElement,
@@ -122,10 +125,13 @@ describe('mountReactGameUi and GameUiShell', () => {
         getRequiredElement(mountNode, MENU_HOW_TO_PLAY_BUTTON_ID),
       );
       act(() => {
-        ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
+        ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
         ui.setScreen(UiScreen.TUTORIAL);
       });
       fireEvent.click(getRequiredElement(mountNode, TUTORIAL_SKIP_BUTTON_ID));
+      act(() => {
+        ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
+      });
       fireEvent.click(getRequiredElement(mountNode, TUTORIAL_NEXT_BUTTON_ID));
       fireEvent.click(getRequiredElement(mountNode, HUD_HINT_BUTTON_ID));
       fireEvent.click(

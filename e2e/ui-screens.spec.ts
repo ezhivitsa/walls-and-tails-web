@@ -3,7 +3,7 @@
  * Menu, live Game HUD, modal `<dialog>` Game Over overlay, and Top-10
  * Leaderboard across mobile-portrait, mobile-landscape, and laptop viewports.
  */
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import { AppTestAction } from 'src/dev';
 import {
@@ -59,10 +59,12 @@ const ARROW_DOWN_KEY = 'ArrowDown';
 const ARROW_LEFT_KEY = 'ArrowLeft';
 const ARROW_RIGHT_KEY = 'ArrowRight';
 const ARROW_UP_KEY = 'ArrowUp';
+const ENTER_KEY = 'Enter';
 const ESCAPE_KEY = 'Escape';
 const PAGE_DOWN_KEY = 'PageDown';
 const SHIFT_TAB_KEY = 'Shift+Tab';
 const MIN_TOUCH_TARGET_PX = 44;
+const STAGE_SWIPE_DISTANCE_PX = 80;
 const MAX_UI_DIFF_PIXELS = 40;
 
 interface BoxRect {
@@ -70,6 +72,45 @@ interface BoxRect {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+}
+
+interface StageCanvasMetrics {
+  readonly stageBox: BoxRect;
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+}
+
+/** Captures `#stage` bounds and HiDPI canvas backing dimensions. */
+async function readStageCanvasMetrics(page: Page): Promise<StageCanvasMetrics> {
+  const stageBox = requireValue(
+    await page.locator(`#${STAGE_ELEMENT_ID}`).boundingBox(),
+    'Stage bounding box',
+  );
+  const backing = await page
+    .locator(`#${GAME_CANVAS_ELEMENT_ID}`)
+    .evaluate((el: HTMLCanvasElement) => ({
+      width: el.width,
+      height: el.height,
+    }));
+  return {
+    stageBox,
+    canvasWidth: backing.width,
+    canvasHeight: backing.height,
+  };
+}
+
+/** Dispatches a real pointer drag starting at `#stage` center. */
+async function swipeStage(page: Page, dx: number, dy: number): Promise<void> {
+  const stageBox = requireValue(
+    await page.locator(`#${STAGE_ELEMENT_ID}`).boundingBox(),
+    'Swipe stage box',
+  );
+  const startX = stageBox.x + stageBox.width / 2;
+  const startY = stageBox.y + stageBox.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + dx, startY + dy, { steps: 5 });
+  await page.mouse.up();
 }
 
 /** Returns a Playwright layout measurement or throws loudly when `null`. */
@@ -630,18 +671,31 @@ test('auto-launches Tutorial on first New Game, shows feedback, skips to play, a
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
 
-  // Bumping locked 3 target shows blocked cue; off-path move shows nudge.
-  await page.keyboard.press(ARROW_RIGHT_KEY);
+  // Measure stage geometry and canvas backing store before feedback mounts.
+  const metricsBefore = await readStageCanvasMetrics(page);
+
+  // Real pointer drag right into locked 3 target shows blocked cue with zero board jump.
+  await swipeStage(page, STAGE_SWIPE_DISTANCE_PX, 0);
   const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
   await expect(feedback).toBeVisible();
   await expect(feedback).toContainText('Blocked while your number is 3');
-  await waitForAnimationFrame(page);
+  await waitForCanvasStageMatch(page);
+  expect(await readStageCanvasMetrics(page)).toEqual(metricsBefore);
   await expect(page).toHaveScreenshot('tutorial-feedback.png', {
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
 
   await page.keyboard.press(ARROW_LEFT_KEY);
   await expect(feedback).toContainText('Move up first');
+
+  // Real pointer drag up advances Board 1, clears feedback, and keeps stage stable.
+  await swipeStage(page, 0, -STAGE_SWIPE_DISTANCE_PX);
+  await expect(feedback).toHaveCount(0);
+  await expect(page.locator(`#${TUTORIAL_PROMPT_ELEMENT_ID}`)).toContainText(
+    'Outer edges wrap around',
+  );
+  await waitForCanvasStageMatch(page);
+  expect(await readStageCanvasMetrics(page)).toEqual(metricsBefore);
 
   // Skip enters a fresh live game and permanently remembers dismissal.
   await skipBtn.click();
@@ -656,6 +710,31 @@ test('auto-launches Tutorial on first New Game, shows feedback, skips to play, a
   await expect(chrome).toBeHidden();
 });
 
+test('keeps Tutorial stage stable and overflow-free at narrow 320x568 viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+
+  const chrome = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+  await expect(chrome).toBeVisible();
+  await waitForCanvasStageMatch(page);
+  const metricsBefore = await readStageCanvasMetrics(page);
+
+  await swipeStage(page, STAGE_SWIPE_DISTANCE_PX, 0);
+  const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
+  await expect(feedback).toBeVisible();
+  await waitForCanvasStageMatch(page);
+
+  const overflow = await chrome.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+  expect(await readStageCanvasMetrics(page)).toEqual(metricsBefore);
+});
+
 test('replays all 3 Tutorial boards from Main Menu How to Play without modifying saved Continue Game', async ({
   page,
 }) => {
@@ -667,13 +746,19 @@ test('replays all 3 Tutorial boards from Main Menu How to Play without modifying
   await page.reload();
   await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
 
-  await page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`).click();
+  // Keyboard entry focuses the Board 1 lesson heading cleanly.
+  const howToPlayBtn = page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`);
+  await howToPlayBtn.focus();
+  await page.keyboard.press(ENTER_KEY);
   const chrome = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+  const title = page.locator(`#${TUTORIAL_TITLE_ELEMENT_ID}`);
   const progress = page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`);
   const prompt = page.locator(`#${TUTORIAL_PROMPT_ELEMENT_ID}`);
+  const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
   const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
   await expect(chrome).toBeVisible();
   await expect(progress).toHaveText('1 / 3');
+  await expect(title).toBeFocused();
   await waitForCanvasStageMatch(page);
 
   // Complete Board 1 (UP -> RIGHT wrap -> DOWN capture) and snapshot wall cue.
@@ -689,23 +774,27 @@ test('replays all 3 Tutorial boards from Main Menu How to Play without modifying
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
 
-  // Complete Board 2 (0-step reset).
-  await nextBtn.click();
+  // Advance via keyboard Enter to Board 2 (0-step reset); focus moves to heading.
+  await page.keyboard.press(ENTER_KEY);
   await expect(progress).toHaveText('2 / 3');
   await expect(nextBtn).toBeDisabled();
+  await expect(title).toBeFocused();
   await page.keyboard.press(ARROW_LEFT_KEY);
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await expect(nextBtn).toBeEnabled();
   await expect(nextBtn).toBeFocused();
 
-  // Complete Board 3 (trapped at 1) without opening Game Over dialog.
-  await nextBtn.click();
+  // Advance via keyboard Enter to Board 3 (trapped at 1); focus moves to heading.
+  await page.keyboard.press(ENTER_KEY);
   await expect(progress).toHaveText('3 / 3');
   await expect(nextBtn).toHaveText('Back to Menu');
   await expect(nextBtn).toBeDisabled();
+  await expect(title).toBeFocused();
+  await expect(skipBtn).toBeVisible();
   await page.keyboard.press(ARROW_LEFT_KEY);
   await expect(nextBtn).toBeEnabled();
   await expect(nextBtn).toBeFocused();
+  await expect(skipBtn).toHaveCount(0);
   await expect(prompt).toContainText('Trapped at 1 — Game Over!');
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeHidden();
 

@@ -95,7 +95,6 @@ describe('TutorialSessionController', () => {
       feedbackTone: null,
       canProceed: false,
       proceedLabel: 'Next',
-      skipLabel: 'Skip',
     });
 
     expect(harness.board.renders).toHaveLength(1);
@@ -159,6 +158,7 @@ describe('TutorialSessionController', () => {
     expect(board1Done.canProceed).toBe(true);
     expect(board1Done.proceedLabel).toBe('Next');
     expect(harness.getFocusProceedCount()).toBe(1);
+    expect(harness.getResetInputCount()).toBe(2);
     const latestBoard1Render =
       harness.board.renders[harness.board.renders.length - 1];
     expect(latestBoard1Render?.target).toBeNull();
@@ -182,6 +182,7 @@ describe('TutorialSessionController', () => {
     expect(harness.getLatestView().boardNumber).toBe(2);
     expect(harness.getLatestView().canProceed).toBe(false);
     expect(harness.getLatestView().feedbackMessage).toBeNull();
+    expect(harness.getResetInputCount()).toBe(3);
 
     harness.controller.handleMove(Direction.LEFT);
     harness.controller.handleMove(Direction.UP);

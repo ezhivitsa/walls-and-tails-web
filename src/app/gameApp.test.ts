@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { Direction, type GameState, TargetType } from '../game';
 import {
   CommandType,
+  createGameStateRepository,
   createGameStorage,
   type Database,
   type GameStorage,
@@ -935,7 +936,7 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('bypasses tutorial and self-stamps dismissal for returning players with leaderboard history', async () => {
+  it('bypasses tutorial via a single eligibility query and self-stamps dismissal for returning players', async () => {
     const db = new MemoryDatabase();
     const seedStorage = createGameStorage({ database: db });
     await seedStorage.commandBus.dispatch({
@@ -943,18 +944,36 @@ describe('createGameApp', () => {
       score: 11,
     });
 
-    const { app, storage, getUi } = mountTestApp(db);
+    const queries: QueryType[] = [];
+    const commands: CommandType[] = [];
+    const realStorage = createGameStorage({ database: db });
+    const spyStorage: GameStorage = {
+      queryBus: {
+        execute(query) {
+          queries.push(query.type);
+          return realStorage.queryBus.execute(query);
+        },
+      },
+      commandBus: {
+        dispatch(command) {
+          commands.push(command.type);
+          return realStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+
+    const { app, storage, getUi } = mountTestApp(db, spyStorage);
     await app.init();
-    expect(
-      await storage.queryBus.execute({
-        type: QueryType.GET_TUTORIAL_DISMISSED,
-      }),
-    ).toBe(false);
+    queries.length = 0;
+    commands.length = 0;
 
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
 
     expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(queries).toEqual([QueryType.SHOULD_SHOW_TUTORIAL]);
+    expect(commands).toEqual([CommandType.START_NEW_RUN]);
     expect(
       await storage.queryBus.execute({
         type: QueryType.GET_TUTORIAL_DISMISSED,
@@ -976,7 +995,7 @@ describe('createGameApp', () => {
     await app.init();
     expect(getUi().state.canContinue).toBe(true);
 
-    // Full replay ending via Back to Menu preserves saved run and dismissal state.
+    // Full replay ending via Back to Menu preserves saved run and leaderboard.
     getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(UiScreen.TUTORIAL);
@@ -1010,26 +1029,115 @@ describe('createGameApp', () => {
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([]);
     app.destroy();
+  });
 
-    // On a clean profile, MENU_REPLAY completion must not stamp dismissal.
-    const cleanDb = new MemoryDatabase();
-    const clean = mountTestApp(cleanDb);
-    await clean.app.init();
-    clean.getUi().callbacks.onOpenTutorial();
+  it('dismisses tutorial on clean-profile MENU_REPLAY completion but not on Skip or Escape', async () => {
+    const db = new MemoryDatabase();
+    const { app, storage, getUi, getInput } = mountTestApp(db);
+    await app.init();
+
+    // Skip on MENU_REPLAY leaves tutorial undismissed.
+    getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
-    completeAllTutorialBoards(clean.getInput(), clean.getUi());
-    clean.getUi().callbacks.onTutorialProceed();
+    getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(clean.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
     expect(
-      await clean.storage.queryBus.execute({
+      await storage.queryBus.execute({
         type: QueryType.GET_TUTORIAL_DISMISSED,
       }),
     ).toBe(false);
-    clean.app.destroy();
+
+    // Escape on MENU_REPLAY also leaves tutorial undismissed.
+    getUi().callbacks.onOpenTutorial();
+    await flushAsyncWork();
+    getInput().triggerEscape();
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(
+      await storage.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(false);
+
+    // Completing all 3 boards via Back to Menu records dismissal so New Game starts directly.
+    getUi().callbacks.onOpenTutorial();
+    await flushAsyncWork();
+    completeAllTutorialBoards(getInput(), getUi());
+    getUi().callbacks.onTutorialProceed();
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(
+      await storage.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(true);
+
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    app.destroy();
   });
 
-  it('decouples Reload and Try Again from tutorial eligibility and stays resilient if DISMISS_TUTORIAL fails', async () => {
+  it('returns stale first-run tutorial tab to Main Menu instead of replacing another tab’s saved run', async () => {
+    const db = new MemoryDatabase();
+    const errorsA: unknown[] = [];
+    const errorsC: unknown[] = [];
+    const tabA = mountTestApp(db, undefined, (err) => errorsA.push(err));
+    const tabB = mountTestApp(db);
+    const tabC = mountTestApp(db, undefined, (err) => errorsC.push(err));
+    await Promise.all([tabA.app.init(), tabB.app.init(), tabC.app.init()]);
+
+    // All three tabs enter FIRST_RUN_NEW_GAME on a clean profile.
+    tabA.getUi().callbacks.onNewGame();
+    tabB.getUi().callbacks.onNewGame();
+    tabC.getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(tabA.app.getScreen()).toBe(UiScreen.TUTORIAL);
+    expect(tabB.app.getScreen()).toBe(UiScreen.TUTORIAL);
+    expect(tabC.app.getScreen()).toBe(UiScreen.TUTORIAL);
+
+    // Tab B skips and starts playing first.
+    tabB.getUi().callbacks.onTutorialSkip();
+    await flushAsyncWork();
+    expect(tabB.app.getScreen()).toBe(UiScreen.PLAYING);
+    const tabBSavedRun = await tabB.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    expect(tabBSavedRun).not.toBeNull();
+
+    // Tab A later skips its stale tutorial: B's run survives and A returns to Main Menu.
+    const focusBeforeA = tabA.getUi().state.menuFocusCount;
+    tabA.getUi().callbacks.onTutorialSkip();
+    await flushAsyncWork();
+    expect(tabA.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabA.getUi().state.canContinue).toBe(true);
+    expect(tabA.getUi().state.menuFocusCount).toBe(focusBeforeA + 1);
+    expect(errorsA).toEqual([]);
+
+    // Tab C later finishes Board 3 and clicks Start Playing: B's run still survives.
+    completeAllTutorialBoards(tabC.getInput(), tabC.getUi());
+    const focusBeforeC = tabC.getUi().state.menuFocusCount;
+    tabC.getUi().callbacks.onTutorialProceed();
+    await flushAsyncWork();
+    expect(tabC.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabC.getUi().state.canContinue).toBe(true);
+    expect(tabC.getUi().state.menuFocusCount).toBe(focusBeforeC + 1);
+    expect(errorsC).toEqual([]);
+
+    expect(
+      await tabB.storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual(tabBSavedRun);
+    expect(
+      await tabB.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+
+    tabA.app.destroy();
+    tabB.app.destroy();
+    tabC.app.destroy();
+  });
+
+  it('stays resilient when DISMISS_TUTORIAL fails during first-run Skip and still starts play', async () => {
     const db = new MemoryDatabase();
     const realStorage = createGameStorage({ database: db });
     const errors: unknown[] = [];
@@ -1051,7 +1159,6 @@ describe('createGameApp', () => {
     });
     await app.init();
 
-    // Even when DISMISS_TUTORIAL throws, Skip reports error and still starts live play.
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(UiScreen.TUTORIAL);
@@ -1060,22 +1167,70 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(app.getScreen()).toBe(UiScreen.PLAYING);
     expect(errors).toHaveLength(1);
+    app.destroy();
+  });
 
-    // Reload and Try Again bypass tutorial even though dismissal wasn't persisted.
+  it('decouples Reload and Try Again from tutorial eligibility even on a clean undismissed profile', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const { app, storage, getUi } = mountTestApp(db);
+    await app.init();
+
+    // Enter play once, then wipe both saved run and dismissal flag so SHOULD_SHOW_TUTORIAL is true.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    getUi().callbacks.onTutorialSkip();
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+
+    await storage.commandBus.dispatch({ type: CommandType.CLEAR_SAVED_GAME });
+    await gameStateRepo.setTutorialDismissed(false);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
+    ).toBe(true);
+
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(UiScreen.PLAYING);
 
+    // Wipe again before Try Again to confirm it also bypasses tutorial eligibility.
+    await storage.commandBus.dispatch({ type: CommandType.CLEAR_SAVED_GAME });
+    await gameStateRepo.setTutorialDismissed(false);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
+    ).toBe(true);
+
     getUi().callbacks.onTryAgain();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    app.destroy();
+  });
 
-    // Tutorial actions outside TUTORIAL and after destroy are safely ignored.
-    getUi().callbacks.onOpenTutorial();
+  it('ignores tutorial actions outside TUTORIAL screen with no pending transition and after destroy', async () => {
+    const db = new MemoryDatabase();
+    const { app, getUi } = mountTestApp(db);
+    await app.init();
+
+    // Enter PLAYING cleanly.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    getUi().callbacks.onTutorialSkip();
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    const activeBefore = app.getActiveState();
+
+    // Proceed and Skip while settled in PLAYING (transitionPending === false) must no-op.
     getUi().callbacks.onTutorialProceed();
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getActiveState()).toEqual(activeBefore);
+
+    // Opening replay outside MAIN_MENU must also no-op.
+    getUi().callbacks.onOpenTutorial();
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getActiveState()).toEqual(activeBefore);
 
     app.destroy();
     getUi().callbacks.onOpenTutorial();
