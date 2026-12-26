@@ -101,7 +101,7 @@ describe('TutorialChrome', () => {
       TUTORIAL_FEEDBACK_ELEMENT_ID,
     );
     expect(blockedFeedback.textContent).toBe(
-      UI_TUTORIAL_BLOCKED_STATE.feedbackMessage,
+      UI_TUTORIAL_BLOCKED_STATE.feedbackMessage ?? '',
     );
     expect(blockedFeedback.getAttribute('role')).toBe('status');
     expect(blockedFeedback.getAttribute('aria-live')).toBe('polite');
@@ -117,7 +117,7 @@ describe('TutorialChrome', () => {
       TUTORIAL_FEEDBACK_ELEMENT_ID,
     );
     expect(hintFeedback.textContent).toBe(
-      UI_TUTORIAL_OFF_PATH_STATE.feedbackMessage,
+      UI_TUTORIAL_OFF_PATH_STATE.feedbackMessage ?? '',
     );
     expect(
       hintFeedback.classList.contains(styles['tutorial__feedback--hint']),

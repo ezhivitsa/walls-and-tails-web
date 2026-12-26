@@ -990,11 +990,6 @@ describe('createGameApp', () => {
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
     ).toEqual({ state: APP_ONE_MOVE_FROM_CAPTURE, runId: 'run-preserved' });
-    expect(
-      await storage.queryBus.execute({
-        type: QueryType.GET_TUTORIAL_DISMISSED,
-      }),
-    ).toBe(false);
 
     // Skip on MENU_REPLAY also returns to Main Menu with Continue intact.
     getUi().callbacks.onOpenTutorial();
@@ -1015,6 +1010,23 @@ describe('createGameApp', () => {
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([]);
     app.destroy();
+
+    // On a clean profile, MENU_REPLAY completion must not stamp dismissal.
+    const cleanDb = new MemoryDatabase();
+    const clean = mountTestApp(cleanDb);
+    await clean.app.init();
+    clean.getUi().callbacks.onOpenTutorial();
+    await flushAsyncWork();
+    completeAllTutorialBoards(clean.getInput(), clean.getUi());
+    clean.getUi().callbacks.onTutorialProceed();
+    await flushAsyncWork();
+    expect(clean.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(
+      await clean.storage.queryBus.execute({
+        type: QueryType.GET_TUTORIAL_DISMISSED,
+      }),
+    ).toBe(false);
+    clean.app.destroy();
   });
 
   it('decouples Reload and Try Again from tutorial eligibility and stays resilient if DISMISS_TUTORIAL fails', async () => {
