@@ -9,14 +9,22 @@ import { createRef } from 'react';
 import {
   BOARD_GUIDE_CLOSE_BUTTON_ID,
   BOARD_GUIDE_ELEMENT_ID,
+  GAME_OVER_ELEMENT_ID,
   GAME_ROOT_ELEMENT_ID,
   HUD_ELEMENT_ID,
   HUD_HINT_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  TUTORIAL_CHROME_ELEMENT_ID,
+  TUTORIAL_NEXT_BUTTON_ID,
+  TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
-import { UI_HINT_CONTEXT_CAPTURE } from 'src/ui/testing/testData';
+import {
+  UI_HINT_CONTEXT_CAPTURE,
+  UI_TUTORIAL_AWAITING_STATE,
+  UI_TUTORIAL_COMPLETE_STATE,
+} from 'src/ui/testing/testData';
 import {
   getRequiredElement,
   renderWithUiStore,
@@ -136,5 +144,44 @@ describe('GameUiShell', () => {
     expect(document.activeElement).toBe(
       getRequiredElement(container, MENU_CONTINUE_BUTTON_ID),
     );
+  });
+
+  it('substitutes TutorialChrome for GameHud in playing layout without covering stage or opening Game Over', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui, calls } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const root = getRequiredElement(container, GAME_ROOT_ELEMENT_ID);
+    const hud = getRequiredElement(container, HUD_ELEMENT_ID);
+    const tutorialChrome = getRequiredElement(
+      container,
+      TUTORIAL_CHROME_ELEMENT_ID,
+    );
+    const gameOverDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.setScreen(UiScreen.TUTORIAL);
+    });
+
+    expect(root.classList.contains(styles['game--playing'])).toBe(true);
+    expect(hud.hidden).toBe(true);
+    expect(tutorialChrome.hidden).toBe(false);
+    expect(tutorialChrome.nextElementSibling).toBe(stageRef.current);
+    expect(stageRef.current?.inert).toBe(false);
+    expect(gameOverDialog.open).toBe(false);
+
+    fireEvent.click(getRequiredElement(container, TUTORIAL_SKIP_BUTTON_ID));
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
+    });
+    expect(container.querySelector(`#${TUTORIAL_SKIP_BUTTON_ID}`)).toBeNull();
+    fireEvent.click(getRequiredElement(container, TUTORIAL_NEXT_BUTTON_ID));
+    expect(calls).toEqual(['tutorial-skip', 'tutorial-proceed']);
   });
 });

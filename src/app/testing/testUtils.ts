@@ -10,6 +10,7 @@ import {
   type BoardHintContext,
   type GameUi,
   type GameUiCallbacks,
+  type TutorialViewState,
   UiScreen,
 } from 'src/ui';
 
@@ -28,6 +29,9 @@ export interface MockUiHarness {
     menuFocusCount: number;
     hintContext: BoardHintContext | null;
     hintSetContextCount: number;
+    tutorialState: TutorialViewState | null;
+    tutorialSetStateCount: number;
+    tutorialFocusCount: number;
     gameOverScore: number;
     leaderboardEntries: readonly LeaderboardEntry[];
     leaderboardFocusCount: number;
@@ -82,6 +86,9 @@ function createInitialMockUiState(): MockUiHarness['state'] {
     menuFocusCount: 0,
     hintContext: null,
     hintSetContextCount: 0,
+    tutorialState: null,
+    tutorialSetStateCount: 0,
+    tutorialFocusCount: 0,
     gameOverScore: 0,
     leaderboardEntries: [],
     leaderboardFocusCount: 0,
@@ -112,15 +119,26 @@ function createMockPrimaryViews(
   };
 }
 
-/** Builds mock Board Guide, Game Over, and Leaderboard views. */
+/** Builds mock Board Guide, Tutorial, Game Over, and Leaderboard views. */
 function createMockSecondaryViews(
   state: MockUiHarness['state'],
-): Pick<GameUi, 'hint' | 'gameOver' | 'leaderboard'> {
+): Pick<GameUi, 'hint' | 'tutorial' | 'gameOver' | 'leaderboard'> {
   return {
     hint: {
       setContext: (context) => {
         state.hintContext = context;
         state.hintSetContextCount += 1;
+      },
+    },
+    tutorial: {
+      setState: (tutorialState) => {
+        state.tutorialState = tutorialState;
+        state.tutorialSetStateCount += 1;
+      },
+      focusProceed: () => {
+        if (!state.busy) {
+          state.tutorialFocusCount += 1;
+        }
       },
     },
     gameOver: {
@@ -152,6 +170,9 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
       // Mirrors uiSlice.setScreen clearing verified in uiStore.test.ts.
       if (screen !== UiScreen.HINT) {
         state.hintContext = null;
+      }
+      if (screen !== UiScreen.TUTORIAL) {
+        state.tutorialState = null;
       }
     },
     setBusy: (busy) => {

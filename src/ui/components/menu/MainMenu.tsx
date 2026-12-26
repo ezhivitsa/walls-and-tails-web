@@ -1,6 +1,6 @@
 /**
- * React Main Menu screen (`New Game`, `Continue Game`, `Leaderboard`)
- * (`src/ui/components/menu/`).
+ * React Main Menu screen (`New Game`, `Continue Game`, `Leaderboard`, and
+ * compact `How to Play` tutorial replay entry) (`src/ui/components/menu/`).
  */
 import { type RefObject, useEffect, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
@@ -8,6 +8,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
+  MENU_HOW_TO_PLAY_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
@@ -83,6 +84,23 @@ function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
   );
 }
 
+/** Renders the subtle `How to Play` tutorial replay button. */
+function HowToPlayButton() {
+  const dispatch = useDispatch<UiDispatch>();
+  return (
+    <SketchButton
+      id={MENU_HOW_TO_PLAY_BUTTON_ID}
+      variant={SketchButtonVariant.SUBTLE}
+      className={styles['menu__subtle-button']}
+      onClick={() => {
+        dispatch(uiIntentActions.openTutorialRequested());
+      }}
+    >
+      How to Play
+    </SketchButton>
+  );
+}
+
 /** Renders the primary navigation buttons inside the Main Menu panel. */
 function MenuActions({
   canContinue,
@@ -113,6 +131,7 @@ function MenuActions({
       >
         Leaderboard
       </SketchButton>
+      <HowToPlayButton />
     </nav>
   );
 }

@@ -16,6 +16,9 @@ export {
   type LeaderboardView,
   type MainMenuView,
   type MountedGameUiHost,
+  TutorialFeedbackTone,
+  type TutorialView,
+  type TutorialViewState,
   UiScreen,
 } from './types';
 export {

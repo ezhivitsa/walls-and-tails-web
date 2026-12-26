@@ -18,6 +18,15 @@ export const MAIN_MENU_ELEMENT_ID = 'main-menu';
 export const MENU_NEW_GAME_BUTTON_ID = 'menu-new-game';
 export const MENU_CONTINUE_BUTTON_ID = 'menu-continue';
 export const MENU_LEADERBOARD_BUTTON_ID = 'menu-leaderboard';
+export const MENU_HOW_TO_PLAY_BUTTON_ID = 'menu-how-to-play';
+
+export const TUTORIAL_CHROME_ELEMENT_ID = 'tutorial-chrome';
+export const TUTORIAL_PROGRESS_ELEMENT_ID = 'tutorial-progress';
+export const TUTORIAL_TITLE_ELEMENT_ID = 'tutorial-title';
+export const TUTORIAL_PROMPT_ELEMENT_ID = 'tutorial-prompt';
+export const TUTORIAL_FEEDBACK_ELEMENT_ID = 'tutorial-feedback';
+export const TUTORIAL_NEXT_BUTTON_ID = 'tutorial-next';
+export const TUTORIAL_SKIP_BUTTON_ID = 'tutorial-skip';
 
 export const GAME_OVER_ELEMENT_ID = 'game-over';
 export const GAME_OVER_HEADING_ID = 'game-over-heading';

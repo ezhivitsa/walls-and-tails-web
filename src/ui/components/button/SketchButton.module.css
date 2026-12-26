@@ -58,6 +58,21 @@
   background-color: var(--color-primary-tint-hover);
 }
 
+.sketch-button--subtle {
+  border-width: 1.5px;
+  border-color: var(--color-subtle-border);
+  background-color: transparent;
+  color: var(--color-ui-ink-deep);
+  box-shadow: none;
+}
+
+.sketch-button--subtle:hover:not(:disabled) {
+  border-color: var(--color-ui-ink-deep);
+  background-color: var(--color-hover-tint);
+  color: var(--color-ink-strong);
+  box-shadow: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sketch-button {
     transition: none;

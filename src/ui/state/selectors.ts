@@ -4,7 +4,12 @@
  */
 import type { LeaderboardEntry } from 'src/storage';
 
-import { type BoardHintContext, type GameUiState, UiScreen } from '../types';
+import {
+  type BoardHintContext,
+  type GameUiState,
+  type TutorialViewState,
+  UiScreen,
+} from '../types';
 import type { UiRootState } from './uiStore';
 
 interface UiScreenLayout {
@@ -159,7 +164,19 @@ export function selectHintContext(state: UiRootState): BoardHintContext | null {
   return state.ui.hintContext;
 }
 
-/** Selects whether the interactive `TUTORIAL` overlay is visible. */
+/** Selects whether the interactive `TUTORIAL` chrome is visible. */
 export function selectTutorialVisible(state: UiRootState): boolean {
   return state.ui.screen === UiScreen.TUTORIAL;
+}
+
+/** Selects the active UI-owned snapshot rendered by `TutorialChrome`. */
+export function selectTutorialState(
+  state: UiRootState,
+): TutorialViewState | null {
+  return state.ui.tutorialState;
+}
+
+/** Selects the monotonic focus-request counter for `TutorialChrome` CTA. */
+export function selectTutorialFocusToken(state: UiRootState): number {
+  return state.ui.tutorialFocusToken;
 }

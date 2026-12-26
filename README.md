@@ -120,10 +120,11 @@ visible from either side.
 | `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
 | `src/ui/components/dialog/`          | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
 | `src/ui/components/hud/`             | React Game HUD (`Score`, Guide `?`, Menu, Reload) + scoped CSS Module.  |
-| `src/ui/components/menu/`            | React Main Menu (`New Game`, `Continue`, `Leaderboard`) + CSS Module.   |
+| `src/ui/components/menu/`            | React Main Menu (`New Game`, `Continue`, `Leaderboard`, `How to Play`). |
 | `src/ui/components/menuEmblem/`      | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
 | `src/ui/components/gameOver/`        | React modal `<dialog>` Game Over overlay and colocated CSS Module.      |
 | `src/ui/components/leaderboard/`     | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
+| `src/ui/components/tutorial/`        | Slot-substituted `TutorialChrome` banner/sidebar and scoped CSS Module. |
 | `src/ui/components/shell/`           | Root `GameUiShell` + CSS Module rendering overlays around the canvas.   |
 | `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
 | `src/ui/components/*Icon/`           | Folders for `BackArrowIcon`, `HintIcon`, `MenuIcon`, and `ReloadIcon`.  |
@@ -131,6 +132,7 @@ visible from either side.
 | `src/ui/utils/`                      | Pure date, leaderboard, `Continue`, and `BoardHintContext` projections. |
 | `src/app/index.ts`                   | Public `createGameApp` screen/transition router and app types.          |
 | `src/app/playSession.ts`             | Live run controller owning active state, CAS `runId`, & persist queue.  |
+| `src/app/tutorialController.ts`      | Storage-blind 3-board tutorial controller & overlay projection.         |
 | `src/styles/main.css`                | Global paper palette tokens (`:root`) and viewport resets only.         |
 | `src/dev/index.ts`                   | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
 | `src/dev/boardTestHook.ts`           | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |

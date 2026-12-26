@@ -4,8 +4,15 @@
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
-import { MemoryDatabase } from 'src/storage/db';
-import { createGameStateRepository } from 'src/storage/gameState';
+import {
+  DbTransactionMode,
+  MemoryDatabase,
+  ObjectStoreName,
+} from 'src/storage/db';
+import {
+  createGameStateRepository,
+  RunConflictError,
+} from 'src/storage/gameState';
 import { createLeaderboardRepository } from 'src/storage/leaderboard';
 import {
   SAMPLE_TIMESTAMPS,
@@ -14,6 +21,7 @@ import {
   VALID_ZERO_SCORE_STATE,
 } from 'src/storage/testing/testData';
 import { createClockPinner } from 'src/storage/testing/testUtils';
+import { GameStateRecordKey } from 'src/storage/types';
 
 import { CommandType } from '../types';
 import { StartNewRunHandler } from './startNewRunHandler';
@@ -116,6 +124,71 @@ describe('StartNewRunHandler', () => {
     txSpy.mockRestore();
     expect(await gameStateRepo.findActive()).toEqual(VALID_MIDGAME_STATE);
     expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
+    expect(await leaderboardRepo.findTop()).toEqual([]);
+  });
+
+  it('rejects requireEmptyActiveSlot with RunConflictError when an active run exists', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    await gameStateRepo.save(VALID_MIDGAME_STATE, 'run-other-tab');
+    await gameStateRepo.setTutorialDismissed(false);
+
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+    await expect(
+      handler.handle({
+        type: CommandType.START_NEW_RUN,
+        nextState: VALID_ZERO_SCORE_STATE,
+        runId: 'run-stale-tab',
+        requireEmptyActiveSlot: true,
+      }),
+    ).rejects.toThrow(RunConflictError);
+
+    expect(await gameStateRepo.findActiveRun()).toEqual({
+      state: VALID_MIDGAME_STATE,
+      runId: 'run-other-tab',
+    });
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
+    expect(await leaderboardRepo.findTop()).toEqual([]);
+  });
+
+  it('allows requireEmptyActiveSlot when the active slot is empty or corrupt', async () => {
+    const db = new MemoryDatabase();
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ corrupted: true }, GameStateRecordKey.ACTIVE);
+      },
+    );
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+    await handler.handle({
+      type: CommandType.START_NEW_RUN,
+      nextState: VALID_ZERO_SCORE_STATE,
+      runId: 'run-first',
+      requireEmptyActiveSlot: true,
+    });
+
+    expect(await gameStateRepo.findActiveRun()).toEqual({
+      state: VALID_ZERO_SCORE_STATE,
+      runId: 'run-first',
+    });
+    expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
     expect(await leaderboardRepo.findTop()).toEqual([]);
   });
 });

@@ -8,6 +8,7 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
+  MENU_HOW_TO_PLAY_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
 import {
@@ -65,13 +66,23 @@ describe('MainMenu', () => {
     expect(calls).toEqual(['continue']);
   });
 
-  it('dispatches New Game and Leaderboard intents on click', () => {
-    const { calls } = renderWithUiStore(<MainMenu />);
+  it('dispatches New Game, Leaderboard, and subtle How to Play intents on click', () => {
+    const { container, calls } = renderWithUiStore(<MainMenu />);
+
+    const howToPlayBtn = getRequiredElement(
+      container,
+      MENU_HOW_TO_PLAY_BUTTON_ID,
+    );
+    expect(howToPlayBtn.textContent).toBe('How to Play');
+    expect(howToPlayBtn.classList.contains(styles['menu__subtle-button'])).toBe(
+      true,
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'New Game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Leaderboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'How to Play' }));
 
-    expect(calls).toEqual(['new', 'leaderboard']);
+    expect(calls).toEqual(['new', 'leaderboard', 'open-tutorial']);
   });
 
   it('focuses New Game or Continue once visible and no longer busy', () => {

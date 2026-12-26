@@ -832,9 +832,7 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
     );
 
     expect(feedback.code).toBe(TutorialFeedbackCode.BOARD_ALREADY_COMPLETE);
-    expect(feedback.message).toBe(
-      'Tutorial complete — start playing or return to the menu.',
-    );
+    expect(feedback.message).toBe('Tutorial complete — no more moves needed.');
     expect(advanceTutorialBoard(b3Done)).toBe(b3Done);
   });
 

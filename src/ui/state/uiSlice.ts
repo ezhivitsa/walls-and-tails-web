@@ -6,7 +6,12 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
 import type { LeaderboardEntry } from 'src/storage';
 
-import { type BoardHintContext, type GameUiState, UiScreen } from '../types';
+import {
+  type BoardHintContext,
+  type GameUiState,
+  type TutorialViewState,
+  UiScreen,
+} from '../types';
 
 /** Initial Main Menu state rendered synchronously on mount before `init()`. */
 export const INITIAL_GAME_UI_STATE: GameUiState = {
@@ -16,6 +21,8 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   canContinue: false,
   menuFocusToken: 0,
   hintContext: null,
+  tutorialState: null,
+  tutorialFocusToken: 0,
   gameOverScore: 0,
   leaderboardEntries: [],
   leaderboardFocusToken: 0,
@@ -29,6 +36,9 @@ const uiSlice = createSlice({
       state.screen = action.payload;
       if (action.payload !== UiScreen.HINT) {
         state.hintContext = null;
+      }
+      if (action.payload !== UiScreen.TUTORIAL) {
+        state.tutorialState = null;
       }
     },
     setBusy(state, action: PayloadAction<boolean>) {
@@ -45,6 +55,12 @@ const uiSlice = createSlice({
     },
     setHintContext(state, action: PayloadAction<BoardHintContext>) {
       state.hintContext = { ...action.payload };
+    },
+    setTutorialState(state, action: PayloadAction<TutorialViewState>) {
+      state.tutorialState = { ...action.payload };
+    },
+    requestTutorialFocus(state) {
+      state.tutorialFocusToken += 1;
     },
     setGameOverScore(state, action: PayloadAction<number>) {
       state.gameOverScore = action.payload;

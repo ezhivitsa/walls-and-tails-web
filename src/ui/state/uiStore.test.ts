@@ -8,6 +8,7 @@ import { createRecordingCallbacks } from '../testing/recordingCallbacks';
 import {
   UI_HINT_CONTEXT_CAPTURE,
   UI_LEADERBOARD_ENTRIES,
+  UI_TUTORIAL_AWAITING_STATE,
 } from '../testing/testData';
 import { UiScreen } from '../types';
 import {
@@ -29,6 +30,8 @@ import {
   selectPlayingLayout,
   selectScreen,
   selectStageCovered,
+  selectTutorialFocusToken,
+  selectTutorialState,
   selectTutorialVisible,
   selectUiState,
 } from './selectors';
@@ -237,6 +240,20 @@ describe('Redux Toolkit UI store', () => {
     ui.setScreen(UiScreen.MAIN_MENU);
     expect(selectHintContext(store.getState())).toBeNull();
 
+    // Setting tutorial state before entering TUTORIAL preserves it until exit.
+    ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+    ui.tutorial.focusProceed();
+    ui.setScreen(UiScreen.TUTORIAL);
+    expect(selectTutorialState(store.getState())).toEqual(
+      UI_TUTORIAL_AWAITING_STATE,
+    );
+    expect(selectTutorialState(store.getState())).not.toBe(
+      UI_TUTORIAL_AWAITING_STATE,
+    );
+    expect(selectTutorialFocusToken(store.getState())).toBe(1);
+    ui.setScreen(UiScreen.PLAYING);
+    expect(selectTutorialState(store.getState())).toBeNull();
+
     ui.destroy();
     expect(destroyed).toBe(true);
   });
@@ -250,6 +267,9 @@ describe('Redux Toolkit UI store', () => {
     store.dispatch(uiIntentActions.newGameRequested());
     store.dispatch(uiIntentActions.continueGameRequested());
     store.dispatch(uiIntentActions.openLeaderboardRequested());
+    store.dispatch(uiIntentActions.openTutorialRequested());
+    store.dispatch(uiIntentActions.tutorialProceedRequested());
+    store.dispatch(uiIntentActions.tutorialSkipRequested());
     store.dispatch(uiIntentActions.openHintRequested());
     store.dispatch(uiIntentActions.closeHintRequested());
     store.dispatch(uiIntentActions.reloadGameRequested());
@@ -261,6 +281,9 @@ describe('Redux Toolkit UI store', () => {
       'new',
       'continue',
       'leaderboard',
+      'open-tutorial',
+      'tutorial-proceed',
+      'tutorial-skip',
       'open-hint',
       'close-hint',
       'reload',
@@ -271,7 +294,7 @@ describe('Redux Toolkit UI store', () => {
 
     bindIntentCallbacks(second.callbacks);
     store.dispatch(uiIntentActions.newGameRequested());
-    expect(first.calls).toHaveLength(9);
+    expect(first.calls).toHaveLength(12);
     expect(second.calls).toEqual(['new']);
 
     clearIntentCallbacks();

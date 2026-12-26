@@ -19,11 +19,18 @@ import {
   HUD_SCORE_ELEMENT_ID,
   LEADERBOARD_BACK_BUTTON_ID,
   MENU_CONTINUE_BUTTON_ID,
+  MENU_HOW_TO_PLAY_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  TUTORIAL_NEXT_BUTTON_ID,
+  TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
 
 import { mountReactGameUi } from './gameUi';
+import {
+  UI_TUTORIAL_AWAITING_STATE,
+  UI_TUTORIAL_COMPLETE_STATE,
+} from './testing/testData';
 import {
   createRecordingCallbacks,
   getRequiredElement,
@@ -114,6 +121,18 @@ describe('mountReactGameUi and GameUiShell', () => {
       fireEvent.click(
         getRequiredElement(mountNode, MENU_LEADERBOARD_BUTTON_ID),
       );
+      fireEvent.click(
+        getRequiredElement(mountNode, MENU_HOW_TO_PLAY_BUTTON_ID),
+      );
+      act(() => {
+        ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+        ui.setScreen(UiScreen.TUTORIAL);
+      });
+      fireEvent.click(getRequiredElement(mountNode, TUTORIAL_SKIP_BUTTON_ID));
+      act(() => {
+        ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
+      });
+      fireEvent.click(getRequiredElement(mountNode, TUTORIAL_NEXT_BUTTON_ID));
       fireEvent.click(getRequiredElement(mountNode, HUD_HINT_BUTTON_ID));
       fireEvent.click(
         getRequiredElement(mountNode, BOARD_GUIDE_CLOSE_BUTTON_ID),
@@ -132,6 +151,9 @@ describe('mountReactGameUi and GameUiShell', () => {
         'new',
         'continue',
         'leaderboard',
+        'open-tutorial',
+        'tutorial-skip',
+        'tutorial-proceed',
         'open-hint',
         'close-hint',
         'reload',

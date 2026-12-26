@@ -177,6 +177,35 @@ describe('PlaySessionController', () => {
     ).toEqual(active);
   });
 
+  it('rejects startFreshRun with requireEmptyActiveSlot when another run is saved', async () => {
+    const harness = createPlaySessionHarness();
+    await harness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-other-tab',
+    });
+
+    await expect(
+      harness.session.startFreshRun({ requireEmptyActiveSlot: true }),
+    ).rejects.toThrow(RunConflictError);
+
+    expect(harness.session.getActiveState()).toBeNull();
+    expect(harness.getPlayingTransitions()).toBe(0);
+    expect(harness.board.renders).toHaveLength(0);
+    expect(harness.hudScores).toEqual([]);
+    expect(
+      await harness.storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual({
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-other-tab',
+    });
+    expect(
+      await harness.storage.queryBus.execute({
+        type: QueryType.GET_LEADERBOARD,
+      }),
+    ).toEqual([]);
+  });
+
   it('returns false from continueSavedRun when no saved run exists', async () => {
     const harness = createPlaySessionHarness();
 
