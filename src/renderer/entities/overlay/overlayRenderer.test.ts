@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
+  type CellCoord,
   Direction,
   DIRECTIONS,
   FIELD_COLS,
@@ -25,6 +26,7 @@ import {
   type BoardOverlay,
   BoardOverlayKind,
   drawOverlays,
+  drawOverlayUnderlays,
   TEST_ONLY,
 } from './overlayRenderer';
 
@@ -115,18 +117,21 @@ describe('overlay seed determinism and uniqueness', () => {
 });
 
 describe('wall spotlight overlay', () => {
-  it('paints a highlighter halo and six flanking rays for an interior wall', () => {
-    const pen = new RecordingSketchPen();
+  it('paints a highlighter halo underlay and six flanking foreground rays', () => {
+    const underlayPen = new RecordingSketchPen();
+    const foregroundPen = new RecordingSketchPen();
     const wall: WallEdge = { row: 2, col: 1, side: WallSide.RIGHT };
-
-    drawOverlays(pen, TEST_LAYOUT, [
+    const overlays: readonly BoardOverlay[] = [
       { kind: BoardOverlayKind.WALL_SPOTLIGHT, wall },
-    ]);
+    ];
 
-    // 1 translucent golden halo + 6 flanking shine ticks (3 per side)
-    expect(pen.lineCalls).toHaveLength(7);
-    const halo = requireItem(pen.lineCalls, /* index= */ 0);
-    const ticks = pen.lineCalls.slice(/* start= */ 1);
+    drawOverlayUnderlays(underlayPen, TEST_LAYOUT, overlays);
+    drawOverlays(foregroundPen, TEST_LAYOUT, overlays);
+
+    expect(underlayPen.lineCalls).toHaveLength(1);
+    expect(foregroundPen.lineCalls).toHaveLength(6);
+    const halo = requireItem(underlayPen.lineCalls, /* index= */ 0);
+    const ticks = foregroundPen.lineCalls;
 
     expect(halo.color).toBe(BOARD_THEME.overlayWallHalo);
     expect(
@@ -149,18 +154,21 @@ describe('wall spotlight overlay', () => {
     ).toBe(true);
   });
 
-  it('mirrors halo and flanking rays onto both borders for wrap walls', () => {
-    const pen = new RecordingSketchPen();
+  it('mirrors halo underlays and flanking rays onto both wrap wall borders', () => {
+    const underlayPen = new RecordingSketchPen();
+    const foregroundPen = new RecordingSketchPen();
     const wrapWall: WallEdge = { row: 0, col: 4, side: WallSide.TOP };
-
-    drawOverlays(pen, TEST_LAYOUT, [
+    const overlays: readonly BoardOverlay[] = [
       { kind: BoardOverlayKind.WALL_SPOTLIGHT, wall: wrapWall },
-    ]);
+    ];
 
-    // 2 mirrored segments * (1 halo + 6 flanking rays) = 14 lines
-    expect(pen.lineCalls).toHaveLength(14);
-    const topHalo = requireItem(pen.lineCalls, /* index= */ 0);
-    const bottomHalo = requireItem(pen.lineCalls, /* index= */ 7);
+    drawOverlayUnderlays(underlayPen, TEST_LAYOUT, overlays);
+    drawOverlays(foregroundPen, TEST_LAYOUT, overlays);
+
+    expect(underlayPen.lineCalls).toHaveLength(2);
+    expect(foregroundPen.lineCalls).toHaveLength(12);
+    const topHalo = requireItem(underlayPen.lineCalls, /* index= */ 0);
+    const bottomHalo = requireItem(underlayPen.lineCalls, /* index= */ 1);
     expect(topHalo.color).toBe(BOARD_THEME.overlayWallHalo);
     expect(bottomHalo.color).toBe(BOARD_THEME.overlayWallHalo);
     expect(topHalo.segment.from.y).toBe(TEST_LAYOUT.fieldY);
@@ -170,6 +178,45 @@ describe('wall spotlight overlay', () => {
     expect(topHalo.options.seed).not.toBe(bottomHalo.options.seed);
   });
 });
+
+enum CanvasAxis {
+  X = 'x',
+  Y = 'y',
+}
+
+interface WrapArrowCase {
+  readonly direction: Direction;
+  readonly from: CellCoord;
+  readonly axis: CanvasAxis;
+  readonly sign: 1 | -1;
+}
+
+const WRAP_ARROW_CASES: readonly WrapArrowCase[] = [
+  {
+    direction: Direction.UP,
+    from: { row: 0, col: 4 },
+    axis: CanvasAxis.Y,
+    sign: -1,
+  },
+  {
+    direction: Direction.DOWN,
+    from: { row: 5, col: 2 },
+    axis: CanvasAxis.Y,
+    sign: 1,
+  },
+  {
+    direction: Direction.LEFT,
+    from: { row: 3, col: 0 },
+    axis: CanvasAxis.X,
+    sign: -1,
+  },
+  {
+    direction: Direction.RIGHT,
+    from: { row: 1, col: 5 },
+    axis: CanvasAxis.X,
+    sign: 1,
+  },
+];
 
 describe('path arrow overlay', () => {
   it('classifies outer-edge steps as wrap moves across all 4 directions', () => {
@@ -183,7 +230,7 @@ describe('path arrow overlay', () => {
     expect(isWrapStep({ row: 1, col: 4 }, Direction.RIGHT)).toBe(false);
   });
 
-  it('draws a single dashed interior arrow from source toward destination cell', () => {
+  it('draws a dashed interior arrow stopping outside destination rings', () => {
     const pen = new RecordingSketchPen();
 
     drawOverlays(pen, TEST_LAYOUT, [
@@ -210,79 +257,158 @@ describe('path arrow overlay', () => {
     expect(firstDash.segment.from.y).toBeLessThan(fromRect.cy);
     expect(leftWing.segment.to).toEqual(rightWing.segment.to);
     expect(leftWing.segment.to.x).toBe(toRect.cx);
-    expect(leftWing.segment.to.y).toBeGreaterThan(toRect.cy);
+    // Tip clears target (0.35) and tail (0.34) rings while entering the cell.
+    expect(leftWing.segment.to.y - toRect.cy).toBeGreaterThan(
+      TEST_LAYOUT.cellSize * 0.35,
+    );
     expect(leftWing.segment.to.y).toBeLessThan(fromRect.y);
   });
 
-  it('draws paired exit and entry dashed arrows across opposite outer edges', () => {
-    const pen = new RecordingSketchPen();
+  for (const wrapCase of WRAP_ARROW_CASES) {
+    it(`draws paired exit and entry wrap arrows for ${wrapCase.direction}`, () => {
+      const pen = new RecordingSketchPen();
+      drawOverlays(pen, TEST_LAYOUT, [
+        {
+          kind: BoardOverlayKind.PATH_ARROW,
+          from: wrapCase.from,
+          direction: wrapCase.direction,
+        },
+      ]);
 
+      expect(pen.lineCalls).toHaveLength(8);
+      const minBorder =
+        wrapCase.axis === CanvasAxis.X
+          ? TEST_LAYOUT.fieldX
+          : TEST_LAYOUT.fieldY;
+      const maxBorder = minBorder + TEST_LAYOUT.fieldSize;
+      const canvasMax =
+        wrapCase.axis === CanvasAxis.X ? TEST_LAYOUT.width : TEST_LAYOUT.height;
+      const exitTip = requireItem(pen.lineCalls, /* index= */ 2).segment.to[
+        wrapCase.axis
+      ];
+      const entryStart = requireItem(pen.lineCalls, /* index= */ 4).segment
+        .from[wrapCase.axis];
+      const entryTip = requireItem(pen.lineCalls, /* index= */ 6).segment.to[
+        wrapCase.axis
+      ];
+
+      if (wrapCase.sign === 1) {
+        expect(exitTip).toBeGreaterThan(maxBorder);
+        expect(exitTip).toBeLessThan(canvasMax);
+        expect(entryStart).toBeLessThan(minBorder);
+        expect(entryStart).toBeGreaterThan(0);
+        expect(entryTip).toBeGreaterThan(minBorder);
+        expect(entryTip).toBeLessThan(minBorder + TEST_LAYOUT.cellSize * 0.15);
+      } else {
+        expect(exitTip).toBeLessThan(minBorder);
+        expect(exitTip).toBeGreaterThan(0);
+        expect(entryStart).toBeGreaterThan(maxBorder);
+        expect(entryStart).toBeLessThan(canvasMax);
+        expect(entryTip).toBeLessThan(maxBorder);
+        expect(entryTip).toBeGreaterThan(
+          maxBorder - TEST_LAYOUT.cellSize * 0.15,
+        );
+      }
+    });
+  }
+
+  it('draws two distinct diverging arrows from the same source cell', () => {
+    const pen = new RecordingSketchPen();
     drawOverlays(pen, TEST_LAYOUT, [
       {
         kind: BoardOverlayKind.PATH_ARROW,
-        from: { row: 1, col: 5 },
+        from: { row: 3, col: 2 },
+        direction: Direction.RIGHT,
+      },
+      {
+        kind: BoardOverlayKind.PATH_ARROW,
+        from: { row: 3, col: 2 },
+        direction: Direction.DOWN,
+      },
+    ]);
+
+    expect(pen.lineCalls).toHaveLength(8);
+    const seeds = new Set(pen.lineCalls.map((call) => call.options.seed));
+    expect(seeds.size).toBe(8);
+    const rightStart = requireItem(pen.lineCalls, /* index= */ 0).segment.from;
+    const downStart = requireItem(pen.lineCalls, /* index= */ 4).segment.from;
+    expect(rightStart).not.toEqual(downStart);
+  });
+
+  it('clamps arrowhead wings so short shafts never overshoot segment start', () => {
+    const pen = new RecordingSketchPen();
+    const tinyLayout = calculateViewportLayout(
+      /* rawWidth= */ 96,
+      /* rawHeight= */ 96,
+      /* rawDpr= */ 1,
+    );
+
+    drawOverlays(pen, tinyLayout, [
+      {
+        kind: BoardOverlayKind.PATH_ARROW,
+        from: { row: 2, col: 2 },
         direction: Direction.RIGHT,
       },
     ]);
 
-    // Exit arrow (4 lines) + entry arrow (4 lines) = 8 lines
-    expect(pen.lineCalls).toHaveLength(8);
-    const rightBorder = TEST_LAYOUT.fieldX + TEST_LAYOUT.fieldSize;
-    const leftBorder = TEST_LAYOUT.fieldX;
-    const row1CenterY = cellToCanvas(
-      TEST_LAYOUT,
-      /* row= */ 1,
-      /* col= */ 0,
-    ).cy;
-
-    const exitTip = requireItem(pen.lineCalls, /* index= */ 2).segment.to;
-    const entryStart = requireItem(pen.lineCalls, /* index= */ 4).segment.from;
-    const entryTip = requireItem(pen.lineCalls, /* index= */ 6).segment.to;
-
-    expect(exitTip.y).toBe(row1CenterY);
-    expect(exitTip.x).toBeGreaterThan(rightBorder);
-    expect(exitTip.x).toBeLessThan(TEST_LAYOUT.width);
-
-    expect(entryStart.y).toBe(row1CenterY);
-    expect(entryStart.x).toBeLessThan(leftBorder);
-    expect(entryStart.x).toBeGreaterThan(0);
-
-    expect(entryTip.y).toBe(row1CenterY);
-    expect(entryTip.x).toBeGreaterThan(leftBorder);
-    expect(entryTip.x).toBeLessThan(leftBorder + TEST_LAYOUT.cellSize / 2);
+    const shaftStartX = requireItem(pen.lineCalls, /* index= */ 0).segment.from
+      .x;
+    const wingTailX = requireItem(pen.lineCalls, /* index= */ 2).segment.from.x;
+    expect(wingTailX).toBeGreaterThan(shaftStartX);
   });
 
-  it('clamps wrap arrow protrusion safely within narrow viewport margins', () => {
-    const tightLayout = calculateViewportLayout(
-      /* rawWidth= */ 120,
-      /* rawHeight= */ 120,
+  it('clamps wrap arrow protrusion on constrained horizontal, vertical, and zero margins', () => {
+    const narrowWidth = calculateViewportLayout(
+      /* rawWidth= */ 20,
+      /* rawHeight= */ 100,
       /* rawDpr= */ 1,
     );
-    const reach = computeWrapReach(tightLayout, Direction.RIGHT);
+    const narrowHeight = calculateViewportLayout(
+      /* rawWidth= */ 100,
+      /* rawHeight= */ 20,
+      /* rawDpr= */ 1,
+    );
+    const cramped = calculateViewportLayout(
+      /* rawWidth= */ 10,
+      /* rawHeight= */ 10,
+      /* rawDpr= */ 1,
+    );
 
-    expect(reach).toBeGreaterThan(0);
-    expect(reach).toBeLessThanOrEqual(tightLayout.fieldX);
+    // 20px narrow axis gives margin 7 -> maxSafe = 7 - 3 = 4 (< ideal 8).
+    expect(computeWrapReach(narrowWidth, Direction.RIGHT)).toBe(4);
+    expect(computeWrapReach(narrowWidth, Direction.LEFT)).toBe(4);
+    expect(computeWrapReach(narrowWidth, Direction.UP)).toBe(8);
+
+    expect(computeWrapReach(narrowHeight, Direction.UP)).toBe(4);
+    expect(computeWrapReach(narrowHeight, Direction.DOWN)).toBe(4);
+    expect(computeWrapReach(narrowHeight, Direction.RIGHT)).toBe(8);
+
+    // 10px gives margin 2 <= 3px edge padding -> floors cleanly at 0.
+    expect(computeWrapReach(cramped, Direction.RIGHT)).toBe(0);
+    expect(computeWrapReach(cramped, Direction.DOWN)).toBe(0);
   });
 });
 
-describe('cell focus overlay and deduplication', () => {
-  it('paints a warm tint wash and dashed focus ring around the normalized cell', () => {
-    const pen = new RecordingSketchPen();
+describe('cell focus overlay, canonical ordering, and error handling', () => {
+  it('paints a warm tint underlay and solid focus ring around an aliased cell', () => {
+    const underlayPen = new RecordingSketchPen();
+    const foregroundPen = new RecordingSketchPen();
+    const overlays: readonly BoardOverlay[] = [
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: -4, col: 6 } },
+    ];
 
-    drawOverlays(pen, TEST_LAYOUT, [
-      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 2, col: 0 } },
-    ]);
+    drawOverlayUnderlays(underlayPen, TEST_LAYOUT, overlays);
+    drawOverlays(foregroundPen, TEST_LAYOUT, overlays);
 
-    expect(pen.drawOrder).toEqual([
-      DrawCallKind.TINT,
-      DrawCallKind.DASHED_CIRCLE,
-    ]);
+    expect(underlayPen.drawOrder).toEqual([DrawCallKind.TINT]);
+    expect(foregroundPen.drawOrder).toEqual([DrawCallKind.CIRCLE]);
     const rect = cellToCanvas(TEST_LAYOUT, /* row= */ 2, /* col= */ 0);
-    const tint = requireItem(pen.tintCalls, /* index= */ 0);
-    const ring = requireItem(pen.dashedCircleCalls, /* index= */ 0);
+    const tint = requireItem(underlayPen.tintCalls, /* index= */ 0);
+    const ring = requireItem(foregroundPen.circleCalls, /* index= */ 0);
 
     expect(tint.color).toBe(BOARD_THEME.overlayCellTint);
     expect(ring.color).toBe(BOARD_THEME.overlayFocusInk);
+    expect(ring.options.retraceCount).toBe(0);
     expect(tint.circle).toEqual({
       cx: rect.cx,
       cy: rect.cy,
@@ -292,48 +418,75 @@ describe('cell focus overlay and deduplication', () => {
     expect(ring.options.seed).toBe(cellFocusSeed({ row: 2, col: 0 }));
   });
 
-  it('deduplicates aliased duplicate overlays while preserving caller order', () => {
-    const canonicalPen = new RecordingSketchPen();
-    const duplicatedPen = new RecordingSketchPen();
+  it('is a no-op when passed an empty overlay array', () => {
+    const pen = new RecordingSketchPen();
+    drawOverlayUnderlays(pen, TEST_LAYOUT, []);
+    drawOverlays(pen, TEST_LAYOUT, []);
+
+    expect(pen.drawOrder).toEqual([]);
+  });
+
+  it('deduplicates aliases and sorts permuted overlays into canonical layer order', () => {
+    const canonicalUnderlay = new RecordingSketchPen();
+    const canonicalForeground = new RecordingSketchPen();
+    const permutedUnderlay = new RecordingSketchPen();
+    const permutedForeground = new RecordingSketchPen();
+
     const canonical: readonly BoardOverlay[] = [
+      {
+        kind: BoardOverlayKind.WALL_SPOTLIGHT,
+        wall: { row: 0, col: 4, side: WallSide.TOP },
+      },
       { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 1, col: 0 } },
       {
         kind: BoardOverlayKind.PATH_ARROW,
         from: { row: 1, col: 5 },
         direction: Direction.RIGHT,
       },
-      {
-        kind: BoardOverlayKind.WALL_SPOTLIGHT,
-        wall: { row: 0, col: 4, side: WallSide.TOP },
-      },
     ];
-    const withAliases: readonly BoardOverlay[] = [
-      ...canonical,
-      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
+    const permutedWithAliases: readonly BoardOverlay[] = [
       {
         kind: BoardOverlayKind.PATH_ARROW,
         from: { row: -5, col: 11 },
         direction: Direction.RIGHT,
       },
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
       {
         kind: BoardOverlayKind.WALL_SPOTLIGHT,
         wall: { row: 6, col: -2, side: WallSide.TOP },
       },
+      ...canonical,
     ];
 
-    drawOverlays(canonicalPen, TEST_LAYOUT, canonical);
-    drawOverlays(duplicatedPen, TEST_LAYOUT, withAliases);
+    drawOverlayUnderlays(canonicalUnderlay, TEST_LAYOUT, canonical);
+    drawOverlays(canonicalForeground, TEST_LAYOUT, canonical);
+    drawOverlayUnderlays(permutedUnderlay, TEST_LAYOUT, permutedWithAliases);
+    drawOverlays(permutedForeground, TEST_LAYOUT, permutedWithAliases);
 
-    expect(duplicatedPen.drawOrder).toEqual(canonicalPen.drawOrder);
-    expect(duplicatedPen.lineCalls).toEqual(canonicalPen.lineCalls);
-    expect(duplicatedPen.dashedCircleCalls).toEqual(
-      canonicalPen.dashedCircleCalls,
+    expect(permutedUnderlay.drawOrder).toEqual(canonicalUnderlay.drawOrder);
+    expect(permutedUnderlay.lineCalls).toEqual(canonicalUnderlay.lineCalls);
+    expect(permutedUnderlay.tintCalls).toEqual(canonicalUnderlay.tintCalls);
+
+    expect(permutedForeground.drawOrder).toEqual(canonicalForeground.drawOrder);
+    expect(permutedForeground.lineCalls).toEqual(canonicalForeground.lineCalls);
+    expect(permutedForeground.circleCalls).toEqual(
+      canonicalForeground.circleCalls,
     );
-    expect(duplicatedPen.tintCalls).toEqual(canonicalPen.tintCalls);
+
+    // Canonical foreground order: 12 wall rays -> 1 focus ring -> 8 arrow lines
+    expect(permutedForeground.drawOrder).toEqual([
+      ...Array.from({ length: 12 }, () => DrawCallKind.LINE),
+      DrawCallKind.CIRCLE,
+      ...Array.from({ length: 8 }, () => DrawCallKind.LINE),
+    ]);
   });
 
-  it('rejects invalid runtime enum values with RangeError', () => {
+  it('validates all entries eagerly and formats invalid kind errors clearly', () => {
     const pen = new RecordingSketchPen();
+    const validFocus: BoardOverlay = {
+      kind: BoardOverlayKind.CELL_FOCUS,
+      cell: { row: 1, col: 1 },
+    };
     const badKind = {
       kind: 'unknown',
     } as unknown as BoardOverlay;
@@ -342,10 +495,31 @@ describe('cell focus overlay and deduplication', () => {
       from: { row: 1, col: 1 },
       direction: 'diagonal' as unknown as Direction,
     };
+    const badWallSide: BoardOverlay = {
+      kind: BoardOverlayKind.WALL_SPOTLIGHT,
+      wall: { row: 1, col: 1, side: 'left' as unknown as WallSide },
+    };
+    const nonIntCell: BoardOverlay = {
+      kind: BoardOverlayKind.CELL_FOCUS,
+      cell: { row: 1.5, col: 0 },
+    };
 
-    expect(() => drawOverlays(pen, TEST_LAYOUT, [badKind])).toThrow(RangeError);
+    expect(() =>
+      drawOverlayUnderlays(pen, TEST_LAYOUT, [validFocus, badKind]),
+    ).toThrow(/unknown/);
+    expect(() => drawOverlays(pen, TEST_LAYOUT, [validFocus, badKind])).toThrow(
+      /unknown/,
+    );
     expect(() => drawOverlays(pen, TEST_LAYOUT, [badDirection])).toThrow(
       RangeError,
     );
+    expect(() => drawOverlays(pen, TEST_LAYOUT, [badWallSide])).toThrow(
+      RangeError,
+    );
+    expect(() => drawOverlays(pen, TEST_LAYOUT, [nonIntCell])).toThrow(
+      RangeError,
+    );
+    // Validation runs before drawing, so no partial strokes were emitted.
+    expect(pen.drawOrder).toEqual([]);
   });
 });

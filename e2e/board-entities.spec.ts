@@ -15,6 +15,7 @@ import {
   MIDGAME_BOARD_STATE,
   OPENING_BOARD_STATE,
   OVERLAY_BOARD_STATE,
+  OVERLAY_EDGE_CASES_BOARD_STATE,
   WRAP_CORNER_BOARD_STATE,
 } from 'src/renderer/testing/testData';
 
@@ -74,6 +75,11 @@ const BOARD_SCENARIOS: readonly BoardSnapshotScenario[] = [
     label: 'static overlays with wrap arrow, wall spotlights, and focus rings',
     snapshot: 'overlay-board.png',
     state: OVERLAY_BOARD_STATE,
+  },
+  {
+    label: 'overlay edge cases with vertical wrap, locked focus, & dual arrows',
+    snapshot: 'overlay-edge-cases-board.png',
+    state: OVERLAY_EDGE_CASES_BOARD_STATE,
   },
 ];
 
@@ -245,9 +251,11 @@ test('renders aliased and duplicate walls identically to canonical', async ({
 
 /**
  * Verifies omitting `overlays` matches `overlays: []` pixel-for-pixel, and
- * aliased/duplicated overlays render identically to canonical overlays.
+ * permuted/aliased/duplicated overlays match canonical overlays identically.
+ * Alternates distinct states before each equality check so silently ignored
+ * events cannot produce false passes.
  */
-test('renders empty and aliased overlays deterministically', async ({
+test('renders empty, permuted, and aliased overlays deterministically', async ({
   page,
 }) => {
   await page.goto(APP_URL);
@@ -256,16 +264,27 @@ test('renders empty and aliased overlays deterministically', async ({
   await renderStateOnPage(page, MIDGAME_BOARD_STATE);
   const omittedOverlaysPng = await readCanvasDataUrl(page);
 
+  await renderStateOnPage(page, OVERLAY_BOARD_STATE);
+  const canonicalOverlayPng = await readCanvasDataUrl(page);
+  expect(canonicalOverlayPng).not.toBe(omittedOverlaysPng);
+
+  // Overwrite the overlay frame with explicit empty overlays.
   await renderStateOnPage(page, { ...MIDGAME_BOARD_STATE, overlays: [] });
   expect(await readCanvasDataUrl(page)).toBe(omittedOverlaysPng);
 
-  await renderStateOnPage(page, OVERLAY_BOARD_STATE);
-  const canonicalOverlayPng = await readCanvasDataUrl(page);
-
-  const aliasedOverlayState: BoardRenderState = {
+  // Overwrite the mid-game frame with reversed, aliased, duplicated overlays.
+  const aliasedPermutedState: BoardRenderState = {
     ...OVERLAY_BOARD_STATE,
     overlays: [
-      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
+      {
+        kind: BoardOverlayKind.WALL_SPOTLIGHT,
+        wall: { row: 6, col: -2, side: WallSide.TOP },
+      },
+      {
+        kind: BoardOverlayKind.PATH_ARROW,
+        from: { row: 7, col: 0 },
+        direction: Direction.DOWN,
+      },
       { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: -4, col: 6 } },
       {
         kind: BoardOverlayKind.PATH_ARROW,
@@ -273,24 +292,15 @@ test('renders empty and aliased overlays deterministically', async ({
         direction: Direction.RIGHT,
       },
       {
-        kind: BoardOverlayKind.PATH_ARROW,
-        from: { row: 7, col: 0 },
-        direction: Direction.DOWN,
-      },
-      {
         kind: BoardOverlayKind.WALL_SPOTLIGHT,
         wall: { row: 8, col: -5, side: WallSide.RIGHT },
       },
-      {
-        kind: BoardOverlayKind.WALL_SPOTLIGHT,
-        wall: { row: 6, col: -2, side: WallSide.TOP },
-      },
-      // Duplicate canonical entries should be deduplicated cleanly.
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
       ...(OVERLAY_BOARD_STATE.overlays ?? []),
     ],
   };
 
-  await renderStateOnPage(page, aliasedOverlayState);
+  await renderStateOnPage(page, aliasedPermutedState);
   expect(await readCanvasDataUrl(page)).toBe(canonicalOverlayPng);
 });
 
@@ -334,32 +344,42 @@ test('renders empty, single-head, zero-head, and two-digit states', async ({
   expect(twoDigitPng).not.toBe(zeroHeadPng);
 });
 
-/**
- * Verifies the active board state persists across viewport resizes rather than
- * reverting to the empty grid.
- */
-test('preserves rendered board state across viewport resizes', async ({
-  page,
-}) => {
-  await page.goto(APP_URL);
-  await waitForReadyCanvas(page);
-  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
+const RESIZE_SCENARIOS: readonly {
+  readonly label: string;
+  readonly state: BoardRenderState;
+}[] = [
+  { label: 'mid-game board state', state: MIDGAME_BOARD_STATE },
+  { label: 'board state with static overlays', state: OVERLAY_BOARD_STATE },
+];
 
-  const resizedWidth = 520;
-  const resizedHeight = 640;
-  await page.setViewportSize({ width: resizedWidth, height: resizedHeight });
-  await waitForCanvasSize(page, resizedWidth);
-  const afterResizePng = await readCanvasDataUrl(page);
+for (const scenario of RESIZE_SCENARIOS) {
+  /**
+   * Verifies the active board state persists across viewport resizes rather
+   * than reverting to the empty grid.
+   */
+  test(`preserves rendered ${scenario.label} across viewport resizes`, async ({
+    page,
+  }) => {
+    await page.goto(APP_URL);
+    await waitForReadyCanvas(page);
+    await renderStateOnPage(page, scenario.state);
 
-  await page.goto(APP_URL);
-  await waitForReadyCanvas(page);
-  const emptyResizedPng = await readCanvasDataUrl(page);
-  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
-  const freshResizedPng = await readCanvasDataUrl(page);
+    const resizedWidth = 520;
+    const resizedHeight = 640;
+    await page.setViewportSize({ width: resizedWidth, height: resizedHeight });
+    await waitForCanvasSize(page, resizedWidth);
+    const afterResizePng = await readCanvasDataUrl(page);
 
-  expect(afterResizePng).not.toBe(emptyResizedPng);
-  expect(afterResizePng).toBe(freshResizedPng);
-});
+    await page.goto(APP_URL);
+    await waitForReadyCanvas(page);
+    const emptyResizedPng = await readCanvasDataUrl(page);
+    await renderStateOnPage(page, scenario.state);
+    const freshResizedPng = await readCanvasDataUrl(page);
+
+    expect(afterResizePng).not.toBe(emptyResizedPng);
+    expect(afterResizePng).toBe(freshResizedPng);
+  });
+}
 
 /**
  * Verifies malformed board:render payloads are rejected without throwing or

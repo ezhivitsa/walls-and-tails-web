@@ -2,13 +2,14 @@
  * Static hand-drawn board overlay renderer for Walls and Tails
  * (`src/renderer/entities/overlay/`).
  *
- * Renders generic, declarative visual cues on top of grid, walls, target, and
- * tail layers with deterministic stroke seeds and zero animation loops:
- * - `WALL_SPOTLIGHT`: highlighter halo and accent lines around a wall (and its
- *   mirrored outer wrap twin via shared `buildWallSegments`).
- * - `PATH_ARROW`: dashed guide arrow for interior steps, or paired exit/entry
- *   arrows across opposite outer edges for torus wrap-around moves.
- * - `CELL_FOCUS`: warm tint wash and dashed emphasis ring around a board cell.
+ * Renders generic, declarative visual cues with deterministic stroke seeds and
+ * zero animation loops across two coordinated passes:
+ * - `drawOverlayUnderlays()` (before walls/target/tail): translucent golden
+ *   wall spotlight halos and warm cell focus washes so primary board ink stays
+ *   un-tinted.
+ * - `drawOverlays()` (after tail): wall emphasis rays, thin solid cell focus
+ *   rings, and dashed directional path/wrap arrows in canonical kind order
+ *   (`WALL_SPOTLIGHT -> CELL_FOCUS -> PATH_ARROW`).
  */
 import {
   type CellCoord,
@@ -32,19 +33,12 @@ import { BOARD_THEME, SEED_NAMESPACE } from 'src/renderer/theme';
 import { cellToCanvas, type ViewportLayout } from 'src/renderer/viewport';
 import { buildWallSegments } from 'src/renderer/wallGeometry';
 
-/** Renderer-owned static visual overlay categories drawn above board layers. */
+/** Renderer-owned static visual overlay categories drawn on the board. */
 export enum BoardOverlayKind {
   WALL_SPOTLIGHT = 'wall_spotlight',
   PATH_ARROW = 'path_arrow',
   CELL_FOCUS = 'cell_focus',
 }
-
-/** Ordered list of all supported board overlay kinds. */
-export const BOARD_OVERLAY_KINDS: readonly BoardOverlayKind[] = [
-  BoardOverlayKind.WALL_SPOTLIGHT,
-  BoardOverlayKind.PATH_ARROW,
-  BoardOverlayKind.CELL_FOCUS,
-];
 
 /** Highlights a canonical wall edge (and its mirrored outer wrap twin). */
 export interface WallSpotlightOverlay {
@@ -65,7 +59,7 @@ export interface CellFocusOverlay {
   readonly cell: CellCoord;
 }
 
-/** Declarative static visual cue painted on top of the board entities. */
+/** Declarative static visual cue painted on the board. */
 export type BoardOverlay =
   WallSpotlightOverlay | PathArrowOverlay | CellFocusOverlay;
 
@@ -103,13 +97,22 @@ interface DashedArrowSpec {
   readonly seedBase: number;
 }
 
+interface NormalizedOverlayEntry {
+  readonly overlay: BoardOverlay;
+  readonly rank: number;
+  readonly key: string;
+}
+
 const ARROW_DASH_SPANS: readonly (readonly [start: number, end: number])[] = [
   [0, 0.4],
   [0.56, 0.96],
 ];
 const ARROW_START_RATIO = 0.36;
-const ARROW_END_CLEARANCE_RATIO = 0.2;
+// Stops arrow tips outside target (0.35) and tail/head (0.34) rings so arrows
+// never cross destination borders or crowd interior glyphs/numerals.
+const ARROW_END_CLEARANCE_RATIO = 0.38;
 const ARROW_HEAD_ANGLE_RAD = Math.PI / 5;
+const ARROW_HEAD_MAX_LENGTH_RATIO = 0.55;
 const WALL_TICK_POSITIONS: readonly (readonly [
   t: number,
   splaySign: number,
@@ -119,13 +122,23 @@ const WALL_TICK_POSITIONS: readonly (readonly [
   [0.76, 1],
 ];
 const CELL_FOCUS_RADIUS_RATIO = 0.425;
-const CELL_FOCUS_DASH_COUNT = 12;
-const CELL_FOCUS_DASH_DUTY = 0.54;
 const WRAP_EDGE_PADDING_PX = 3;
 const WALL_SEED_STRIDE = 16;
 const ARROW_SEED_STRIDE = 16;
 const CELL_SEED_STRIDE = 17;
-const ARROW_STROKES_PER_SEGMENT = 4;
+const ARROW_HEAD_WING_COUNT = 2;
+const ARROW_STROKES_PER_SEGMENT =
+  ARROW_DASH_SPANS.length + ARROW_HEAD_WING_COUNT;
+
+/** Formats an invalid runtime overlay object safely for error diagnostics. */
+function formatUnexpectedOverlay(unexpected: never): string {
+  try {
+    const serialized = JSON.stringify(unexpected);
+    return serialized ?? String(unexpected);
+  } catch {
+    return String(unexpected);
+  }
+}
 
 /** Computes scale-dependent stroke widths and clearances for overlays. */
 function computeOverlayMetrics(cellSize: number): OverlayMetrics {
@@ -203,6 +216,22 @@ function directionVector(direction: Direction): DirectionVector {
   }
 }
 
+/** Maps overlay kinds to canonical z-order rank (spotlights, focus, arrows). */
+function overlayLayerRank(kind: BoardOverlayKind): number {
+  switch (kind) {
+    case BoardOverlayKind.WALL_SPOTLIGHT:
+      return 0;
+    case BoardOverlayKind.CELL_FOCUS:
+      return 1;
+    case BoardOverlayKind.PATH_ARROW:
+      return 2;
+    default: {
+      const unexpected: never = kind;
+      throw new RangeError(`Unexpected overlay kind: ${String(unexpected)}`);
+    }
+  }
+}
+
 /** Computes a deterministic, collision-free seed for a wall spotlight pass. */
 function wallSpotlightSeed(
   wall: WallEdge,
@@ -271,9 +300,35 @@ function overlayKey(overlay: BoardOverlay): string {
     }
     default: {
       const unexpected: never = overlay;
-      throw new RangeError(`Unexpected overlay kind: ${String(unexpected)}`);
+      throw new RangeError(
+        `Unexpected overlay kind: ${formatUnexpectedOverlay(unexpected)}`,
+      );
     }
   }
+}
+
+/**
+ * Validates, deduplicates, and sorts overlays into deterministic canonical
+ * layer order (`WALL_SPOTLIGHT -> CELL_FOCUS -> PATH_ARROW`, then canonical
+ * key) before any stroke is drawn.
+ */
+function normalizeOverlays(
+  overlays: readonly BoardOverlay[],
+): readonly BoardOverlay[] {
+  const unique = new Map<string, NormalizedOverlayEntry>();
+  for (const overlay of overlays) {
+    const key = overlayKey(overlay);
+    if (!unique.has(key)) {
+      unique.set(key, {
+        overlay,
+        rank: overlayLayerRank(overlay.kind),
+        key,
+      });
+    }
+  }
+  return [...unique.values()]
+    .sort((a, b) => a.rank - b.rank || a.key.localeCompare(b.key))
+    .map((entry) => entry.overlay);
 }
 
 /** Extends both endpoints of a non-degenerate segment outward by `amount`. */
@@ -397,8 +452,27 @@ function computeWrapReach(
   return Math.min(ideal, maxSafe);
 }
 
-/** Draws a soft golden highlighter glow and emphasis rays around a wall. */
-function drawWallSpotlight(context: OverlayDrawContext, wall: WallEdge): void {
+/** Computes the logical canvas center point of a canonical board cell. */
+function cellCenter(layout: ViewportLayout, cell: CellCoord): Point {
+  const rect = cellToCanvas(layout, cell.row, cell.col);
+  return { x: rect.cx, y: rect.cy };
+}
+
+/** Builds the focus ring circle centered on a normalized board cell. */
+function buildCellFocusCircle(
+  layout: ViewportLayout,
+  metrics: OverlayMetrics,
+  cell: CellCoord,
+): Circle {
+  const center = cellCenter(layout, normalizeCoord(cell));
+  return { cx: center.x, cy: center.y, radius: metrics.focusRadius };
+}
+
+/** Draws soft golden highlighter halos behind a wall and its wrap twin. */
+function drawWallSpotlightHalo(
+  context: OverlayDrawContext,
+  wall: WallEdge,
+): void {
   const { pen, layout, metrics } = context;
   const segments = buildWallSegments(layout, wall);
 
@@ -411,7 +485,18 @@ function drawWallSpotlight(context: OverlayDrawContext, wall: WallEdge): void {
       segments: 14,
       retraceCount: 0,
     });
+  }
+}
 
+/** Draws outward hand-drawn emphasis rays flanking a wall and its wrap twin. */
+function drawWallSpotlightTicks(
+  context: OverlayDrawContext,
+  wall: WallEdge,
+): void {
+  const { pen, layout, metrics } = context;
+  const segments = buildWallSegments(layout, wall);
+
+  for (const [segmentIndex, segment] of segments.entries()) {
     const ticks = buildWallSpotlightTicks(segment, metrics);
     for (const [tickIdx, tick] of ticks.entries()) {
       pen.drawLine(tick, BOARD_THEME.overlayWallAccentInk, {
@@ -425,18 +510,22 @@ function drawWallSpotlight(context: OverlayDrawContext, wall: WallEdge): void {
   }
 }
 
-/** Draws one hand-drawn dashed shaft and its V-shaped directional arrowhead. */
+/** Draws one hand-drawn dashed shaft and clamped V-shaped arrowhead. */
 function drawDashedArrow(
   context: OverlayDrawContext,
   spec: DashedArrowSpec,
 ): void {
   const { pen, metrics } = context;
   const dashes = buildArrowDashes(spec.segment);
-  const wings = buildArrowHeadWings(
-    spec.segment.to,
-    spec.dir,
-    metrics.arrowHeadLength,
+  const segmentLength = Math.hypot(
+    spec.segment.to.x - spec.segment.from.x,
+    spec.segment.to.y - spec.segment.from.y,
   );
+  const headLength = Math.min(
+    metrics.arrowHeadLength,
+    segmentLength * ARROW_HEAD_MAX_LENGTH_RATIO,
+  );
+  const wings = buildArrowHeadWings(spec.segment.to, spec.dir, headLength);
 
   for (const [i, dash] of dashes.entries()) {
     pen.drawLine(dash, BOARD_THEME.overlayArrowInk, {
@@ -459,127 +548,142 @@ function drawDashedArrow(
   }
 }
 
-/** Draws a single interior dashed guide arrow between adjacent board cells. */
-function drawInteriorPathArrow(
-  context: OverlayDrawContext,
-  from: CellCoord,
-  direction: Direction,
-): void {
-  const { layout } = context;
-  const dir = directionVector(direction);
-  const fromRect = cellToCanvas(layout, from.row, from.col);
-  const to = stepCell(from, direction);
-  const toRect = cellToCanvas(layout, to.row, to.col);
-  const fromCenter: Point = { x: fromRect.cx, y: fromRect.cy };
-  const toCenter: Point = { x: toRect.cx, y: toRect.cy };
-  const startOffset = layout.cellSize * ARROW_START_RATIO;
-  const endClearance = layout.cellSize * ARROW_END_CLEARANCE_RATIO;
-
-  drawDashedArrow(context, {
-    segment: {
-      from: translatePoint(fromCenter, dir, startOffset),
-      to: translatePoint(toCenter, dir, -endClearance),
-    },
-    dir,
-    seedBase: pathArrowSeed(from, direction, /* partIndex= */ 0),
-  });
-}
-
-/** Draws paired exit/entry dashed arrows across opposite outer borders. */
-function drawWrapPathArrow(
-  context: OverlayDrawContext,
-  from: CellCoord,
-  direction: Direction,
-): void {
-  const { layout } = context;
-  const dir = directionVector(direction);
-  const fromRect = cellToCanvas(layout, from.row, from.col);
-  const to = stepCell(from, direction);
-  const toRect = cellToCanvas(layout, to.row, to.col);
-  const fromCenter: Point = { x: fromRect.cx, y: fromRect.cy };
-  const toCenter: Point = { x: toRect.cx, y: toRect.cy };
-  const borderReach = layout.cellSize / 2 + computeWrapReach(layout, direction);
-  const startOffset = layout.cellSize * ARROW_START_RATIO;
-  const endClearance = layout.cellSize * ARROW_END_CLEARANCE_RATIO;
-
-  drawDashedArrow(context, {
-    segment: {
-      from: translatePoint(fromCenter, dir, startOffset),
-      to: translatePoint(fromCenter, dir, borderReach),
-    },
-    dir,
-    seedBase: pathArrowSeed(from, direction, /* partIndex= */ 0),
-  });
-  drawDashedArrow(context, {
-    segment: {
-      from: translatePoint(toCenter, dir, -borderReach),
-      to: translatePoint(toCenter, dir, -endClearance),
-    },
-    dir,
-    seedBase: pathArrowSeed(from, direction, ARROW_STROKES_PER_SEGMENT),
-  });
-}
-
-/** Draws either an interior or outer-edge wrap guide arrow for `overlay`. */
+/** Draws an interior or paired wrap-edge guide arrow for `overlay`. */
 function drawPathArrow(
   context: OverlayDrawContext,
   overlay: PathArrowOverlay,
 ): void {
+  const { layout } = context;
   const from = normalizeCoord(overlay.from);
-  if (isWrapStep(from, overlay.direction)) {
-    drawWrapPathArrow(context, from, overlay.direction);
+  const dir = directionVector(overlay.direction);
+  const fromCenter = cellCenter(layout, from);
+  const toCenter = cellCenter(layout, stepCell(from, overlay.direction));
+  const start = translatePoint(
+    fromCenter,
+    dir,
+    layout.cellSize * ARROW_START_RATIO,
+  );
+  const end = translatePoint(
+    toCenter,
+    dir,
+    -layout.cellSize * ARROW_END_CLEARANCE_RATIO,
+  );
+  const seedBase = pathArrowSeed(from, overlay.direction, /* partIndex= */ 0);
+
+  if (!isWrapStep(from, overlay.direction)) {
+    drawDashedArrow(context, {
+      segment: { from: start, to: end },
+      dir,
+      seedBase,
+    });
     return;
   }
-  drawInteriorPathArrow(context, from, overlay.direction);
-}
 
-/** Draws a subtle translucent wash and dashed emphasis ring around one cell. */
-function drawCellFocus(context: OverlayDrawContext, cell: CellCoord): void {
-  const { pen, layout, metrics } = context;
-  const { row, col } = normalizeCoord(cell);
-  const rect = cellToCanvas(layout, row, col);
-  const circle: Circle = {
-    cx: rect.cx,
-    cy: rect.cy,
-    radius: metrics.focusRadius,
-  };
-
-  pen.fillTintCircle(circle, BOARD_THEME.overlayCellTint);
-  pen.drawDashedCircle(circle, BOARD_THEME.overlayFocusInk, {
-    baseWidth: metrics.focusWidth,
-    wobble: metrics.focusWobble,
-    seed: cellFocusSeed(cell),
-    dashCount: CELL_FOCUS_DASH_COUNT,
-    dashDuty: CELL_FOCUS_DASH_DUTY,
-    overtraceCount: 0,
+  const borderReach =
+    layout.cellSize / 2 + computeWrapReach(layout, overlay.direction);
+  drawDashedArrow(context, {
+    segment: { from: start, to: translatePoint(fromCenter, dir, borderReach) },
+    dir,
+    seedBase,
+  });
+  drawDashedArrow(context, {
+    segment: { from: translatePoint(toCenter, dir, -borderReach), to: end },
+    dir,
+    seedBase: seedBase + ARROW_STROKES_PER_SEGMENT,
   });
 }
 
-/** Dispatches a single validated board overlay to its primitive draw helper. */
+/** Draws a thin solid translucent hand-drawn focus ring around one cell. */
+function drawCellFocusRing(context: OverlayDrawContext, cell: CellCoord): void {
+  const { pen, layout, metrics } = context;
+  const circle = buildCellFocusCircle(layout, metrics, cell);
+  pen.drawCircle(circle, BOARD_THEME.overlayFocusInk, {
+    baseWidth: metrics.focusWidth,
+    wobble: metrics.focusWobble,
+    seed: cellFocusSeed(cell),
+    retraceCount: 0,
+  });
+}
+
+/** Dispatches a single validated underlay primitive before walls and entities. */
+function drawSingleUnderlay(
+  context: OverlayDrawContext,
+  overlay: BoardOverlay,
+): void {
+  switch (overlay.kind) {
+    case BoardOverlayKind.WALL_SPOTLIGHT:
+      drawWallSpotlightHalo(context, overlay.wall);
+      return;
+    case BoardOverlayKind.CELL_FOCUS:
+      context.pen.fillTintCircle(
+        buildCellFocusCircle(context.layout, context.metrics, overlay.cell),
+        BOARD_THEME.overlayCellTint,
+      );
+      return;
+    case BoardOverlayKind.PATH_ARROW:
+      return;
+    default: {
+      const unexpected: never = overlay;
+      throw new RangeError(
+        `Unexpected overlay kind: ${formatUnexpectedOverlay(unexpected)}`,
+      );
+    }
+  }
+}
+
+/** Dispatches a single validated foreground cue after tail and active head. */
 function drawSingleOverlay(
   context: OverlayDrawContext,
   overlay: BoardOverlay,
 ): void {
   switch (overlay.kind) {
     case BoardOverlayKind.WALL_SPOTLIGHT:
-      drawWallSpotlight(context, overlay.wall);
+      drawWallSpotlightTicks(context, overlay.wall);
+      return;
+    case BoardOverlayKind.CELL_FOCUS:
+      drawCellFocusRing(context, overlay.cell);
       return;
     case BoardOverlayKind.PATH_ARROW:
       drawPathArrow(context, overlay);
       return;
-    case BoardOverlayKind.CELL_FOCUS:
-      drawCellFocus(context, overlay.cell);
-      return;
     default: {
       const unexpected: never = overlay;
-      throw new RangeError(`Unexpected overlay kind: ${String(unexpected)}`);
+      throw new RangeError(
+        `Unexpected overlay kind: ${formatUnexpectedOverlay(unexpected)}`,
+      );
     }
   }
 }
 
 /**
- * Draws unique declarative board overlays in caller order, deduplicating
- * aliased entries so translucent highlights never double-darken.
+ * Draws translucent overlay underlays (wall spotlight halos and cell focus
+ * washes) in canonical order before walls, target, and tail so primary board
+ * ink keeps its exact hue.
+ */
+export function drawOverlayUnderlays(
+  pen: SketchPen,
+  layout: ViewportLayout,
+  overlays: readonly BoardOverlay[],
+): void {
+  if (overlays.length === 0) {
+    return;
+  }
+  const ordered = normalizeOverlays(overlays);
+  const context: OverlayDrawContext = {
+    pen,
+    layout,
+    metrics: computeOverlayMetrics(layout.cellSize),
+  };
+
+  for (const overlay of ordered) {
+    drawSingleUnderlay(context, overlay);
+  }
+}
+
+/**
+ * Draws unique foreground board overlays (wall spotlight rays, solid cell
+ * focus rings, and dashed path arrows) in deterministic canonical layer order
+ * (`WALL_SPOTLIGHT -> CELL_FOCUS -> PATH_ARROW`).
  */
 export function drawOverlays(
   pen: SketchPen,
@@ -589,19 +693,14 @@ export function drawOverlays(
   if (overlays.length === 0) {
     return;
   }
+  const ordered = normalizeOverlays(overlays);
   const context: OverlayDrawContext = {
     pen,
     layout,
     metrics: computeOverlayMetrics(layout.cellSize),
   };
-  const drawn = new Set<string>();
 
-  for (const overlay of overlays) {
-    const key = overlayKey(overlay);
-    if (drawn.has(key)) {
-      continue;
-    }
-    drawn.add(key);
+  for (const overlay of ordered) {
     drawSingleOverlay(context, overlay);
   }
 }
@@ -613,7 +712,5 @@ export const TEST_ONLY = {
   pathArrowSeed,
   cellFocusSeed,
   isWrapStep,
-  buildArrowDashes,
-  buildArrowHeadWings,
   computeWrapReach,
 };

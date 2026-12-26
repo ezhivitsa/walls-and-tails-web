@@ -11,7 +11,6 @@ import { CanvasViewport, type ViewportLayout } from './viewport';
 
 export type { BoardRenderState } from './boardRenderer';
 export {
-  BOARD_OVERLAY_KINDS,
   type BoardOverlay,
   BoardOverlayKind,
   type CellFocusOverlay,

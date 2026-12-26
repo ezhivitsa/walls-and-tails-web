@@ -108,17 +108,31 @@ function isBoardOverlay(value: unknown): value is BoardOverlay {
   }
 }
 
+/** Checks whether a value is a dense array whose every entry passes `guard`. */
+function isDenseArrayOf<T>(
+  value: unknown,
+  guard: (item: unknown) => item is T,
+): value is readonly T[] {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    if (!(i in value) || !guard(value[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Checks whether an untrusted event payload is a valid BoardRenderState. */
 function isBoardRenderState(value: unknown): value is BoardRenderState {
   return (
     isRecord(value) &&
-    Array.isArray(value.activeWalls) &&
-    value.activeWalls.every(isWallEdge) &&
-    Array.isArray(value.steps) &&
-    value.steps.every(isTailStep) &&
+    isDenseArrayOf(value.activeWalls, isWallEdge) &&
+    isDenseArrayOf(value.steps, isTailStep) &&
     (value.target === null || isTarget(value.target)) &&
     (value.overlays === undefined ||
-      (Array.isArray(value.overlays) && value.overlays.every(isBoardOverlay)))
+      isDenseArrayOf(value.overlays, isBoardOverlay))
   );
 }
 

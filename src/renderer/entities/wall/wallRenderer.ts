@@ -2,8 +2,9 @@
  * Hand-drawn red wall renderer for Walls and Tails.
  *
  * Owns everything responsible for displaying walls on the board: canonical wall
- * deduplication, torus outer-border mirroring via `isWrapWall`, deterministic
- * wall stroke seeds, scale-dependent wall ink metrics, and `drawWalls()`.
+ * deduplication, deterministic wall stroke seeds, scale-dependent wall ink
+ * metrics, and `drawWalls()`. Shared `src/renderer/wallGeometry.ts` provides
+ * interior and mirrored torus wrap-edge segment geometry.
  */
 import { normalizeCoord, type WallEdge, wallKey, WallSide } from 'src/game';
 import { clamp } from 'src/renderer/sketch/noise';

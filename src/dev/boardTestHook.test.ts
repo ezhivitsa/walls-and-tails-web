@@ -159,6 +159,28 @@ describe('attachBoardTestHook', () => {
           },
         ],
       },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: {},
+      },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: new Array<unknown>(1),
+      },
+      {
+        activeWalls: new Array<unknown>(1),
+        steps: [],
+        target: null,
+      },
+      {
+        activeWalls: [],
+        steps: new Array<unknown>(1),
+        target: null,
+      },
     ];
 
     target.dispatchEvent(new Event(BOARD_RENDER_EVENT));

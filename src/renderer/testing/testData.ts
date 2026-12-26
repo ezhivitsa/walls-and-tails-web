@@ -191,3 +191,44 @@ export const OVERLAY_BOARD_STATE: BoardRenderState = {
     },
   ],
 };
+
+/**
+ * Curated tutorial edge-case overlay board exercising a vertical `UP` wrap
+ * arrow (stressing tight top/bottom landscape margins), a solid focus ring
+ * framing a locked (head 3) dashed green target, and dual diverging arrows
+ * leaving a single focused walled-corner cell into occupied tail circles.
+ */
+export const OVERLAY_EDGE_CASES_BOARD_STATE: BoardRenderState = {
+  activeWalls: [
+    { row: 3, col: 2, side: WallSide.TOP },
+    { row: 3, col: 1, side: WallSide.RIGHT },
+  ],
+  steps: [
+    { cell: { row: 4, col: 2 }, number: 5 },
+    { cell: { row: 3, col: 3 }, number: 4 },
+    { cell: { row: 3, col: 2 }, number: 3 },
+  ],
+  target: {
+    cell: { row: 2, col: 0 },
+    type: TargetType.ADD_WALL,
+  },
+  overlays: [
+    { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 2, col: 0 } },
+    { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
+    {
+      kind: BoardOverlayKind.PATH_ARROW,
+      from: { row: 3, col: 2 },
+      direction: Direction.RIGHT,
+    },
+    {
+      kind: BoardOverlayKind.PATH_ARROW,
+      from: { row: 3, col: 2 },
+      direction: Direction.DOWN,
+    },
+    {
+      kind: BoardOverlayKind.PATH_ARROW,
+      from: { row: 0, col: 4 },
+      direction: Direction.UP,
+    },
+  ],
+};

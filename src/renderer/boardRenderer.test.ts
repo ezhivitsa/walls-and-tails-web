@@ -270,37 +270,46 @@ describe('BoardRenderer', () => {
       expect(emptyPen.textCalls).toEqual(omittedPen.textCalls);
     });
 
-    it('paints overlays strictly after tail and active head in z-order', () => {
-      const basePen = new RecordingSketchPen();
-      const overlayPen = new RecordingSketchPen();
-      const baseState: BoardRenderState = {
-        activeWalls: OVERLAY_BOARD_STATE.activeWalls,
-        steps: OVERLAY_BOARD_STATE.steps,
-        target: OVERLAY_BOARD_STATE.target,
-      };
+    it('paints overlay underlays before walls and foreground cues after tail', () => {
+      const pen = new RecordingSketchPen();
 
-      new BoardRenderer(basePen).render(TEST_LAYOUT, baseState);
-      new BoardRenderer(overlayPen).render(TEST_LAYOUT, OVERLAY_BOARD_STATE);
+      new BoardRenderer(pen).render(TEST_LAYOUT, OVERLAY_BOARD_STATE);
 
-      const baseCount = basePen.drawOrder.length;
-      expect(overlayPen.drawOrder.slice(/* start= */ 0, baseCount)).toEqual(
-        basePen.drawOrder,
-      );
-
-      // Overlays in OVERLAY_BOARD_STATE:
-      // 2 cell focus rings (2 * [TINT, DASHED_CIRCLE])
-      // + 1 wrap path arrow (8 LINE) + 1 interior path arrow (4 LINE)
-      // + 1 interior wall spotlight (7 LINE) + 1 wrap wall spotlight (14 LINE)
-      expect(overlayPen.drawOrder.slice(baseCount)).toEqual([
+      // Expected z-order for OVERLAY_BOARD_STATE:
+      // 1. Paper grain (1) + interior grid (10 LINE)
+      // 2. Overlay underlays: 3 wall halos (1 interior + 2 wrap LINE)
+      //    + 2 cell focus washes (2 TINT)
+      // 3. Red walls: 4 wall segments (1 interior + 2 wrap + 1 normal LINE)
+      // 4. Target: 1 CIRCLE + 2 '+' glyph LINE
+      // 5. Tail + active head: 1 tail (CIRCLE, TEXT) + 1 head (TINT, CIRCLE, TEXT)
+      // 6. Foreground overlays (WALL_SPOTLIGHT -> CELL_FOCUS -> PATH_ARROW):
+      //    18 wall rays (6 + 12 LINE) + 2 focus rings (2 CIRCLE)
+      //    + 12 path arrow lines (8 wrap + 4 interior LINE)
+      expect(pen.drawOrder).toEqual([
+        DrawCallKind.PAPER_GRAIN,
+        ...Array.from({ length: INTERIOR_GRID_LINES }, () => DrawCallKind.LINE),
+        DrawCallKind.LINE,
+        DrawCallKind.LINE,
+        DrawCallKind.LINE,
         DrawCallKind.TINT,
-        DrawCallKind.DASHED_CIRCLE,
         DrawCallKind.TINT,
-        DrawCallKind.DASHED_CIRCLE,
-        ...Array.from({ length: 8 + 4 + 7 + 14 }, () => DrawCallKind.LINE),
+        ...Array.from({ length: 4 }, () => DrawCallKind.LINE),
+        DrawCallKind.CIRCLE,
+        DrawCallKind.LINE,
+        DrawCallKind.LINE,
+        DrawCallKind.CIRCLE,
+        DrawCallKind.TEXT,
+        DrawCallKind.TINT,
+        DrawCallKind.CIRCLE,
+        DrawCallKind.TEXT,
+        ...Array.from({ length: 18 }, () => DrawCallKind.LINE),
+        DrawCallKind.CIRCLE,
+        DrawCallKind.CIRCLE,
+        ...Array.from({ length: 12 }, () => DrawCallKind.LINE),
       ]);
     });
 
-    it('normalizes aliased overlay coordinates identically to canonical ones', () => {
+    it('normalizes aliased and permuted overlays identically to canonical ones', () => {
       const canonicalPen = new RecordingSketchPen();
       const aliasedPen = new RecordingSketchPen();
       const base: BoardRenderState = {
@@ -312,27 +321,27 @@ describe('BoardRenderer', () => {
       new BoardRenderer(canonicalPen).render(TEST_LAYOUT, {
         ...base,
         overlays: [
+          {
+            kind: BoardOverlayKind.WALL_SPOTLIGHT,
+            wall: { row: 0, col: 4, side: WallSide.TOP },
+          },
           { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 1, col: 0 } },
           {
             kind: BoardOverlayKind.PATH_ARROW,
             from: { row: 1, col: 5 },
             direction: Direction.RIGHT,
           },
-          {
-            kind: BoardOverlayKind.WALL_SPOTLIGHT,
-            wall: { row: 0, col: 4, side: WallSide.TOP },
-          },
         ],
       });
       new BoardRenderer(aliasedPen).render(TEST_LAYOUT, {
         ...base,
         overlays: [
-          { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
           {
             kind: BoardOverlayKind.PATH_ARROW,
             from: { row: -5, col: 11 },
             direction: Direction.RIGHT,
           },
+          { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
           {
             kind: BoardOverlayKind.WALL_SPOTLIGHT,
             wall: { row: 6, col: -2, side: WallSide.TOP },
@@ -342,6 +351,7 @@ describe('BoardRenderer', () => {
 
       expect(aliasedPen.drawOrder).toEqual(canonicalPen.drawOrder);
       expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
+      expect(aliasedPen.circleCalls).toEqual(canonicalPen.circleCalls);
       expect(aliasedPen.dashedCircleCalls).toEqual(
         canonicalPen.dashedCircleCalls,
       );

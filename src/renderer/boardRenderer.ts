@@ -3,10 +3,13 @@
  *
  * Paints layers in fixed back-to-front z-order on every frame:
  * 1. Notebook paper grain and 6x6 blue interior grid (`entities/grid`)
- * 2. Active red walls with torus wrap mirroring (`entities/wall`)
- * 3. Green target circle and interior glyph (`entities/target`)
- * 4. Numbered tail circles and emphasized active head (`entities/tail`)
- * 5. Optional static board overlays (`entities/overlay`)
+ * 2. Optional translucent overlay underlays — wall halos & cell focus washes
+ *    (`entities/overlay`)
+ * 3. Active red walls with torus wrap mirroring (`entities/wall`)
+ * 4. Green target circle and interior glyph (`entities/target`)
+ * 5. Numbered tail circles and emphasized active head (`entities/tail`)
+ * 6. Optional foreground static overlays — wall rays, focus rings, & arrows
+ *    (`entities/overlay`)
  */
 import {
   getHeadStep,
@@ -17,7 +20,11 @@ import {
   type WallEdge,
 } from '../game';
 import { drawPaperAndGrid } from './entities/grid';
-import { type BoardOverlay, drawOverlays } from './entities/overlay';
+import {
+  type BoardOverlay,
+  drawOverlays,
+  drawOverlayUnderlays,
+} from './entities/overlay';
 import { drawTail } from './entities/tail';
 import { drawTarget, TargetVisualState } from './entities/target';
 import { drawWalls } from './entities/wall';
@@ -29,6 +36,14 @@ export interface BoardRenderState {
   readonly activeWalls: readonly WallEdge[];
   readonly steps: readonly TailStep[];
   readonly target: Target | null;
+  /**
+   * Optional static visual cues painted across an underlay pass (wall halos
+   * and cell focus washes behind walls/entities) and a foreground pass (wall
+   * emphasis rays, focus rings, and path arrows above the tail). Aliased
+   * duplicates are deduplicated and rendered in deterministic canonical layer
+   * order (`WALL_SPOTLIGHT -> CELL_FOCUS -> PATH_ARROW`), independent of
+   * input array order.
+   */
   readonly overlays?: readonly BoardOverlay[];
 }
 
@@ -80,6 +95,11 @@ export class BoardRenderer {
       if (!state) {
         return;
       }
+      const hasOverlays =
+        state.overlays !== undefined && state.overlays.length > 0;
+      if (hasOverlays) {
+        drawOverlayUnderlays(this.pen, layout, state.overlays);
+      }
       drawWalls(this.pen, layout, state.activeWalls);
       if (state.target) {
         drawTarget(this.pen, layout, {
@@ -88,7 +108,7 @@ export class BoardRenderer {
         });
       }
       drawTail(this.pen, layout, state.steps);
-      if (state.overlays && state.overlays.length > 0) {
+      if (hasOverlays) {
         drawOverlays(this.pen, layout, state.overlays);
       }
     });
