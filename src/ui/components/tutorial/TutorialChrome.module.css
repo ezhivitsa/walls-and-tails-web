@@ -6,7 +6,7 @@
 
 .tutorial {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 13.75rem;
   grid-template-rows: auto auto;
   align-items: center;
   gap: 0.35rem 1rem;
@@ -17,13 +17,14 @@
 }
 
 .tutorial__top {
-  grid-column: 1;
+  grid-column: 1 / -1;
   grid-row: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
+  min-height: 1.55rem;
 }
 
 .tutorial__progress {
@@ -66,6 +67,9 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  height: 7.35rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .tutorial__prompt {
@@ -78,7 +82,6 @@
 .tutorial__feedback-slot {
   display: flex;
   align-items: flex-start;
-  min-height: 3.15rem;
   margin-top: 0.35rem;
 }
 
@@ -108,9 +111,10 @@
 
 .tutorial__actions {
   grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-row: 2;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
   flex-shrink: 0;
 }
@@ -124,13 +128,13 @@
 
 .tutorial__next {
   min-height: 2.75rem;
-  min-width: 6.25rem;
+  min-width: 8.75rem;
   padding: 0.45rem 1.05rem;
   font-size: 0.92rem;
   white-space: nowrap;
 }
 
-@media (width <= 520px) {
+@media (width <= 580px) {
   .tutorial {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto;
@@ -148,12 +152,17 @@
 
   .tutorial__next {
     flex: 1;
+    min-width: 0;
   }
 }
 
 @media (width <= 360px) {
-  .tutorial__feedback-slot {
-    min-height: 4.2rem;
+  .tutorial__title {
+    font-size: 0.88rem;
+  }
+
+  .tutorial__copy {
+    height: 8.5rem;
   }
 }
 
@@ -177,10 +186,16 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 0.3rem;
+    min-height: 0;
   }
 
   .tutorial__title {
     font-size: 0.95rem;
+  }
+
+  .tutorial__copy {
+    height: auto;
+    overflow-y: visible;
   }
 
   .tutorial__prompt {
@@ -189,7 +204,6 @@
   }
 
   .tutorial__feedback-slot {
-    min-height: 0;
     margin-top: 0;
   }
 
@@ -203,6 +217,7 @@
   .tutorial__actions {
     flex-direction: column;
     align-items: stretch;
+    justify-content: flex-start;
     gap: 0.45rem;
     margin-top: auto;
     padding-top: 0.35rem;
@@ -212,6 +227,7 @@
   .tutorial__next {
     flex: none;
     width: 100%;
+    min-width: 0;
   }
 }
 
