@@ -1364,6 +1364,7 @@ interface ScaledBoard3Case {
 }
 
 interface ScaledBoard3Measurements {
+  readonly chromeBefore: BoxRect;
   readonly skipBefore: BoxRect;
   readonly nextBefore: BoxRect;
   readonly nextAfter: BoxRect;
@@ -1373,7 +1374,7 @@ interface ScaledBoard3Measurements {
 }
 
 /** Runs Board 1 through Board 3 completion and verifies stage/chrome stability. */
-async function assertScaledBoard3Steady(
+async function verifyScaledBoard3Stability(
   page: Page,
   { width, height, fontSizePx, minNextHeightPx }: ScaledBoard3Case,
 ): Promise<ScaledBoard3Measurements> {
@@ -1436,6 +1437,7 @@ async function assertScaledBoard3Steady(
     TUTORIAL_CHROME_ELEMENT_ID,
   );
   return {
+    chromeBefore,
     skipBefore,
     nextBefore,
     nextAfter,
@@ -1450,7 +1452,7 @@ async function assertScaledBoard3Steady(
 test('keeps stage, chrome, and CTA steady through Board 3 completion at 320x844 with 24px root text', async ({
   page,
 }) => {
-  const result = await assertScaledBoard3Steady(page, {
+  const result = await verifyScaledBoard3Stability(page, {
     width: 320,
     height: 844,
     fontSizePx: 24,
@@ -1468,7 +1470,7 @@ test('keeps stage, chrome, and CTA steady through Board 3 completion at 320x844 
 test('collapses stacked spacer fully when Board 3 completes at clamped 412x915 with 32px root text', async ({
   page,
 }) => {
-  const result = await assertScaledBoard3Steady(page, {
+  const result = await verifyScaledBoard3Stability(page, {
     width: 412,
     height: 915,
     fontSizePx: 32,
@@ -1481,15 +1483,18 @@ test('collapses stacked spacer fully when Board 3 completes at clamped 412x915 w
   expect(result.chromeOverflowAfter.scrollHeight).toBeGreaterThan(
     result.chromeOverflowAfter.clientHeight,
   );
+  // Allow 2px of rounding slack across two integer scrollHeight reads and
+  // the fractional skipSlotHeight delta.
+  const maxRoundingPx = 2;
   expect(result.chromeOverflowAfter.scrollHeight).toBeLessThanOrEqual(
-    result.chromeOverflowBefore.scrollHeight - skipSlotHeight + 2,
+    result.chromeOverflowBefore.scrollHeight - skipSlotHeight + maxRoundingPx,
   );
 });
 
 test('shrinks stacked spacer without overflow when wrapped CTA completes at 280x960 with 32px root text', async ({
   page,
 }) => {
-  const result = await assertScaledBoard3Steady(page, {
+  const result = await verifyScaledBoard3Stability(page, {
     width: 280,
     height: 960,
     fontSizePx: 32,
@@ -1508,7 +1513,7 @@ test('shrinks stacked spacer without overflow when wrapped CTA completes at 280x
 test('keeps stage, chrome, and wrapped CTA steady through Board 3 completion at 280x1200 with 32px root text', async ({
   page,
 }) => {
-  const result = await assertScaledBoard3Steady(page, {
+  const result = await verifyScaledBoard3Stability(page, {
     width: 280,
     height: 1200,
     fontSizePx: 32,
@@ -1530,13 +1535,15 @@ test.describe('1x DPR border snapping', () => {
   test('keeps stage and chrome steady through Board 3 completion at 280x961 with 32px root text', async ({
     page,
   }) => {
-    const result = await assertScaledBoard3Steady(page, {
+    const result = await verifyScaledBoard3Stability(page, {
       width: 280,
       height: 961,
       fontSizePx: 32,
       minNextHeightPx: 112,
     });
     expect(result.nextLineCount).toBeGreaterThanOrEqual(2);
+    // 55dvh at 961px (528.55px), including the snapped 1px bottom border.
+    expect(result.chromeBefore.height).toBeCloseTo(961 * 0.55, 1);
     expect(result.nextAfter.y).toBeGreaterThan(result.skipBefore.y);
     expect(result.chromeOverflowBefore.scrollHeight).toBeGreaterThan(
       result.chromeOverflowBefore.clientHeight,
