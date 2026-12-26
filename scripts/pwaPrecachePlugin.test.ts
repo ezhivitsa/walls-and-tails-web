@@ -121,6 +121,7 @@ function runPlugin(
     } as never,
     {} as never,
     bundle as never,
+    /* isWrite= */ true,
   );
   return emitted;
 }
