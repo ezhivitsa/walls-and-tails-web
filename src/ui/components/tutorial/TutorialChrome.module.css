@@ -180,21 +180,17 @@
   }
 }
 
-/* Reserve both button rows so removing Skip cannot resize the chrome. */
+/* Reserve action space up to 55dvh so removing Skip avoids shrinking chrome. */
 @container (width <= 17rem) {
   .tutorial__actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(2.75rem, auto) auto;
+    flex-flow: column nowrap;
     align-items: stretch;
-  }
-
-  .tutorial__skip {
-    grid-row: 1;
+    justify-content: flex-end;
+    min-height: min(6.1rem, max(0px, 55dvh - 3.8rem - min(8.5rem, 30dvh)));
   }
 
   .tutorial__next {
-    grid-row: 2;
+    flex: none;
     min-width: 0;
   }
 }
@@ -204,9 +200,10 @@
     display: flex;
     flex-direction: column;
     width: clamp(14.5rem, 32vw, 17.5rem);
+
+    /* Matches MIN_SCALED_STAGE_SIZE_PX in e2e/ui-screens.spec.ts. */
     max-width: calc(100% - 180px);
     max-height: none;
-    padding-bottom: 0.7rem;
     border-bottom: none;
     border-right: 1.5px solid var(--color-rule);
   }
@@ -259,13 +256,13 @@
   }
 
   .tutorial__actions {
-    display: flex;
     flex-flow: column nowrap;
     align-items: stretch;
     justify-content: flex-start;
     gap: 0.45rem;
     width: 100%;
-    padding-top: 0.35rem;
+    min-height: 0;
+    padding: 0.35rem 0 0.7rem;
   }
 
   .tutorial__skip,
@@ -277,10 +274,6 @@
 }
 
 @media (orientation: landscape) and (height <= 370px) {
-  .tutorial {
-    padding-bottom: 0.5rem;
-  }
-
   .tutorial__inner {
     gap: 0.4rem;
     padding: 0.5rem 0.8rem 0;
@@ -288,7 +281,35 @@
 
   .tutorial__actions {
     gap: 0.35rem;
-    padding-top: 0.15rem;
+    padding: 0.15rem 0 0.5rem;
+  }
+}
+
+@container (width <= 8rem) {
+  .tutorial__inner {
+    padding-inline: 0.35rem;
+  }
+
+  .tutorial__progress,
+  .tutorial__skip {
+    white-space: normal;
+  }
+
+  .tutorial__title,
+  .tutorial__prompt,
+  .tutorial__feedback,
+  .tutorial__skip,
+  .tutorial__next {
+    overflow-wrap: anywhere;
+  }
+
+  .tutorial__feedback {
+    padding: 0.2rem 0.3rem;
+  }
+
+  .tutorial__skip,
+  .tutorial__next {
+    padding: 0.3rem 0.25rem;
   }
 }
 

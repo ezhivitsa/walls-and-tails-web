@@ -194,6 +194,17 @@ function readElementOverflow(page: Page, id: string): Promise<ElementOverflow> {
   }));
 }
 
+/** Asserts an element has no horizontal overflow beyond its client box. */
+async function assertNoHorizontalOverflow(
+  page: Page,
+  id: string,
+): Promise<void> {
+  const overflow = await readElementOverflow(page, id);
+  expect(overflow.scrollWidth, `#${id} overflow-x`).toBeLessThanOrEqual(
+    overflow.clientWidth,
+  );
+}
+
 /** Captures `#stage` and `#game-canvas` bounds plus HiDPI backing size. */
 async function readStageCanvasMetrics(page: Page): Promise<StageCanvasMetrics> {
   const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
@@ -394,6 +405,23 @@ async function verifyFirstRunTutorialStability(
   await page.keyboard.press(ARROW_LEFT_KEY);
   await expect(feedback).toContainText('Tutorial complete');
   await assertTutorialStable(page, baseline, `${prefix} B3 ignored`);
+}
+
+/** Completes Boards 1 and 2 via keyboard until Board 3 is shown. */
+async function advanceToTutorialBoard3(page: Page): Promise<void> {
+  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  const progress = page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`);
+  await page.keyboard.press(ARROW_UP_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(nextBtn).toBeFocused();
+  await page.keyboard.press(ENTER_KEY);
+  await expect(progress).toHaveText('2 / 3');
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(nextBtn).toBeFocused();
+  await page.keyboard.press(ENTER_KEY);
+  await expect(progress).toHaveText('3 / 3');
 }
 
 /** Asserts every Leaderboard row separates rank, score, and date cleanly. */
@@ -1223,14 +1251,15 @@ for (const viewport of SCALED_TUTORIAL_VIEWPORTS) {
 
 for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
   const sizeLabel = `${viewport.width}x${viewport.height}`;
-  test(`keeps landscape Tutorial copy readable and stage playable at ${sizeLabel} under 200% text scaling`, async ({
+  test(`keeps landscape Tutorial copy readable, scroll-chained, and stage playable at ${sizeLabel} under 200% text scaling`, async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize(viewport);
     await page.goto(APP_URL);
     await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
-    await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+    const chromeRegion = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+    await expect(chromeRegion).toBeVisible();
 
     await page.evaluate(() => {
       document.documentElement.style.fontSize = '32px';
@@ -1248,6 +1277,9 @@ for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
     expect(copyOverflow.scrollWidth).toBeLessThanOrEqual(
       copyOverflow.clientWidth,
     );
+    expect(copyOverflow.scrollHeight).toBeGreaterThan(
+      copyOverflow.clientHeight,
+    );
     const chromeOverflow = await readElementOverflow(
       page,
       TUTORIAL_CHROME_ELEMENT_ID,
@@ -1255,12 +1287,75 @@ for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
     expect(chromeOverflow.scrollWidth).toBeLessThanOrEqual(
       chromeOverflow.clientWidth,
     );
-    const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
-    expect(Math.min(stageBox.width, stageBox.height)).toBeGreaterThanOrEqual(
-      MIN_SCALED_STAGE_SIZE_PX,
+    expect(chromeOverflow.scrollHeight).toBeGreaterThan(
+      chromeOverflow.clientHeight,
     );
+    const chromeBox = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
+    const nextBox = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+    const actionsBottomPad = await page
+      .locator(`#${TUTORIAL_NEXT_BUTTON_ID}`)
+      .evaluate((el: HTMLElement) =>
+        Number.parseFloat(
+          getComputedStyle(el.parentElement ?? el).paddingBottom,
+        ),
+      );
+    expect(
+      chromeOverflow.scrollHeight - (nextBox.y + nextBox.height - chromeBox.y),
+    ).toBeGreaterThanOrEqual(actionsBottomPad - 1);
+
+    const stageBefore = await readStageCanvasMetrics(page);
+    expect(
+      Math.min(stageBefore.stageBox.width, stageBefore.stageBox.height),
+    ).toBeGreaterThanOrEqual(MIN_SCALED_STAGE_SIZE_PX);
+
+    // Scrolling past the end of #tutorial-copy chains into #tutorial-chrome.
+    const copyRegion = page.locator(`#${TUTORIAL_COPY_ELEMENT_ID}`);
+    expect(
+      await chromeRegion.evaluate((el: HTMLElement) => el.scrollTop),
+    ).toBe(0);
+    await copyRegion.evaluate((el: HTMLElement) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await waitForAnimationFrame(page);
+    await page.mouse.move(
+      copyBox.x + copyBox.width / 2,
+      copyBox.y + copyBox.height / 2,
+    );
+    await page.mouse.wheel(/* deltaX= */ 0, /* deltaY= */ 300);
+    await expect
+      .poll(() => chromeRegion.evaluate((el: HTMLElement) => el.scrollTop))
+      .toBeGreaterThan(0);
+    expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
   });
 }
+
+test('keeps compact 320x280 landscape Tutorial free of horizontal overflow under 200% text scaling', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 280 });
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`)).toContainText(
+    'Blocked while your number is 3',
+  );
+  await waitForCanvasStageMatch(page);
+
+  const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
+  expect(Math.min(stageBox.width, stageBox.height)).toBeGreaterThanOrEqual(
+    MIN_SCALED_STAGE_SIZE_PX,
+  );
+  await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_COPY_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_SKIP_BUTTON_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_NEXT_BUTTON_ID);
+});
 
 for (const { width, height, fontSizePx } of SCALED_BOARD3_COMPLETE_CASES) {
   test(`keeps stage and chrome steady when finishing Board 3 at ${width}x${height} with ${fontSizePx}px root text`, async ({
@@ -1278,26 +1373,22 @@ for (const { width, height, fontSizePx } of SCALED_BOARD3_COMPLETE_CASES) {
     const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
     const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
 
-    await page.keyboard.press(ARROW_UP_KEY);
-    await page.keyboard.press(ARROW_RIGHT_KEY);
-    await page.keyboard.press(ARROW_DOWN_KEY);
-    await expect(nextBtn).toBeFocused();
-    await page.keyboard.press(ENTER_KEY);
-    await expect(page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`)).toHaveText(
-      '2 / 3',
-    );
-    await page.keyboard.press(ARROW_LEFT_KEY);
-    await page.keyboard.press(ARROW_RIGHT_KEY);
-    await expect(nextBtn).toBeFocused();
-    await page.keyboard.press(ENTER_KEY);
-    await expect(page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`)).toHaveText(
-      '3 / 3',
-    );
+    await advanceToTutorialBoard3(page);
     await expect(skipBtn).toBeVisible();
     await waitForCanvasStageMatch(page);
 
     const stageBefore = await readStageCanvasMetrics(page);
     const chromeBefore = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
+    const skipBefore = await readElementBox(page, TUTORIAL_SKIP_BUTTON_ID);
+    const nextBefore = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+    expect(skipBefore.y + skipBefore.height).toBeLessThanOrEqual(nextBefore.y);
+    const overflowBefore = await readElementOverflow(
+      page,
+      TUTORIAL_CHROME_ELEMENT_ID,
+    );
+    expect(overflowBefore.scrollWidth).toBeLessThanOrEqual(
+      overflowBefore.clientWidth,
+    );
 
     await page.keyboard.press(ARROW_LEFT_KEY);
     await expect(skipBtn).toHaveCount(0);
@@ -1307,6 +1398,16 @@ for (const { width, height, fontSizePx } of SCALED_BOARD3_COMPLETE_CASES) {
     expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
     expect(await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID)).toEqual(
       chromeBefore,
+    );
+    const overflowAfter = await readElementOverflow(
+      page,
+      TUTORIAL_CHROME_ELEMENT_ID,
+    );
+    expect(overflowAfter.scrollWidth).toBeLessThanOrEqual(
+      overflowAfter.clientWidth,
+    );
+    expect(overflowAfter.scrollHeight).toBeGreaterThanOrEqual(
+      Math.floor(chromeBefore.height),
     );
   });
 }
@@ -1409,6 +1510,25 @@ test('keeps 320x568 Tutorial keyboard-scrollable, resets scroll, and keeps Board
   expect(chromeOverflow.scrollWidth).toBeLessThanOrEqual(
     chromeOverflow.clientWidth,
   );
+
+  // Completing Board 3 keeps the completion prompt visible alongside focused CTA.
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(nextBtn).toBeFocused();
+  await expect(nextBtn).toBeInViewport();
+  expect(await readElementBox(page, STAGE_ELEMENT_ID)).toEqual(
+    stageBeforeBoards,
+  );
+  const chromeAfterComplete = await readElementBox(
+    page,
+    TUTORIAL_CHROME_ELEMENT_ID,
+  );
+  const promptAfterComplete = await readElementBox(
+    page,
+    TUTORIAL_PROMPT_ELEMENT_ID,
+  );
+  expect(promptAfterComplete.y).toBeGreaterThanOrEqual(
+    chromeAfterComplete.y - 1,
+  );
 });
 
 test('keeps heading and Next CTA pinned when ultra-short landscape copy scrolls', async ({
@@ -1419,24 +1539,9 @@ test('keeps heading and Next CTA pinned when ultra-short landscape copy scrolls'
   await page.goto(APP_URL);
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
   await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
-  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
   const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
 
-  await page.keyboard.press(ARROW_UP_KEY);
-  await page.keyboard.press(ARROW_RIGHT_KEY);
-  await page.keyboard.press(ARROW_DOWN_KEY);
-  await expect(nextBtn).toBeFocused();
-  await page.keyboard.press(ENTER_KEY);
-  await expect(page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`)).toHaveText(
-    '2 / 3',
-  );
-  await page.keyboard.press(ARROW_LEFT_KEY);
-  await page.keyboard.press(ARROW_RIGHT_KEY);
-  await expect(nextBtn).toBeFocused();
-  await page.keyboard.press(ENTER_KEY);
-  await expect(page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`)).toHaveText(
-    '3 / 3',
-  );
+  await advanceToTutorialBoard3(page);
   await waitForCanvasStageMatch(page);
 
   const stageBefore = await readStageCanvasMetrics(page);
