@@ -92,46 +92,6 @@ const SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS = [
   { width: 844, height: 390 },
   { width: 480, height: 360 },
 ] as const;
-// Stacked portrait .tutorial__next reserves 3.5rem for 2-line CTA labels
-// (84px at 24px, 112px at 32px); 280px widths also assert actual wrapping.
-const SCALED_BOARD3_COMPLETE_CASES = [
-  {
-    width: 320,
-    height: 844,
-    fontSizePx: 24,
-    minNextHeightPx: 84,
-    expectWrappedCta: false,
-    expectClampedBefore: false,
-    expectFitsChromeAfter: true,
-  },
-  {
-    width: 412,
-    height: 915,
-    fontSizePx: 32,
-    minNextHeightPx: 112,
-    expectWrappedCta: false,
-    expectClampedBefore: true,
-    expectFitsChromeAfter: false,
-  },
-  {
-    width: 280,
-    height: 960,
-    fontSizePx: 32,
-    minNextHeightPx: 112,
-    expectWrappedCta: true,
-    expectClampedBefore: true,
-    expectFitsChromeAfter: true,
-  },
-  {
-    width: 280,
-    height: 1200,
-    fontSizePx: 32,
-    minNextHeightPx: 112,
-    expectWrappedCta: true,
-    expectClampedBefore: false,
-    expectFitsChromeAfter: true,
-  },
-] as const;
 
 interface BoxRect {
   readonly x: number;
@@ -1396,93 +1356,196 @@ test('keeps compact 320x280 landscape Tutorial free of horizontal overflow under
   await assertNoHorizontalOverflow(page, TUTORIAL_NEXT_BUTTON_ID);
 });
 
-for (const {
-  width,
-  height,
-  fontSizePx,
-  minNextHeightPx,
-  expectWrappedCta,
-  expectClampedBefore,
-  expectFitsChromeAfter,
-} of SCALED_BOARD3_COMPLETE_CASES) {
-  test(`keeps stage and chrome steady through Board 3 completion at ${width}x${height} with ${fontSizePx}px root text`, async ({
+interface ScaledBoard3Case {
+  readonly width: number;
+  readonly height: number;
+  readonly fontSizePx: number;
+  readonly minNextHeightPx: number;
+}
+
+interface ScaledBoard3Measurements {
+  readonly skipBefore: BoxRect;
+  readonly nextBefore: BoxRect;
+  readonly nextAfter: BoxRect;
+  readonly nextLineCount: number;
+  readonly chromeOverflowBefore: ElementOverflow;
+  readonly chromeOverflowAfter: ElementOverflow;
+}
+
+/** Runs Board 1 through Board 3 completion and verifies stage/chrome stability. */
+async function assertScaledBoard3Steady(
+  page: Page,
+  { width, height, fontSizePx, minNextHeightPx }: ScaledBoard3Case,
+): Promise<ScaledBoard3Measurements> {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width, height });
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+
+  await page.evaluate((size) => {
+    document.documentElement.style.fontSize = `${size}px`;
+  }, fontSizePx);
+  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
+  await waitForCanvasStageMatch(page);
+
+  const stageBefore = await readStageCanvasMetrics(page);
+  const chromeBefore = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
+  const nextBoard1 = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+  expect(nextBoard1.height).toBeGreaterThanOrEqual(minNextHeightPx);
+
+  await advanceToTutorialBoard3(page);
+  await expect(skipBtn).toBeVisible();
+  await waitForCanvasStageMatch(page);
+
+  expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
+  expect(await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID)).toEqual(
+    chromeBefore,
+  );
+  const skipBefore = await readElementBox(page, TUTORIAL_SKIP_BUTTON_ID);
+  const nextBefore = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+  expect(skipBefore.y + skipBefore.height).toBeLessThanOrEqual(nextBefore.y);
+  expect(nextBefore.height).toBe(nextBoard1.height);
+  const nextLineCount = await nextBtn.evaluate((el: HTMLElement) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length;
+  });
+  const chromeOverflowBefore = await readElementOverflow(
+    page,
+    TUTORIAL_CHROME_ELEMENT_ID,
+  );
+  await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_NEXT_BUTTON_ID);
+
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(skipBtn).toHaveCount(0);
+  await expect(nextBtn).toBeEnabled();
+  await expect(nextBtn).toBeInViewport();
+  await waitForCanvasStageMatch(page);
+
+  expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
+  expect(await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID)).toEqual(
+    chromeBefore,
+  );
+  await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
+  const nextAfter = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+  const chromeOverflowAfter = await readElementOverflow(
+    page,
+    TUTORIAL_CHROME_ELEMENT_ID,
+  );
+  return {
+    skipBefore,
+    nextBefore,
+    nextAfter,
+    nextLineCount,
+    chromeOverflowBefore,
+    chromeOverflowAfter,
+  };
+}
+
+// Stacked portrait .tutorial__next reserves 3.5rem for 2-line CTA labels
+// (84px at 24px, 112px at 32px).
+test('keeps stage, chrome, and CTA steady through Board 3 completion at 320x844 with 24px root text', async ({
+  page,
+}) => {
+  const result = await assertScaledBoard3Steady(page, {
+    width: 320,
+    height: 844,
+    fontSizePx: 24,
+    minNextHeightPx: 84,
+  });
+  expect(roundBox(result.nextAfter)).toEqual(roundBox(result.nextBefore));
+  expect(result.chromeOverflowBefore.scrollHeight).toBeLessThanOrEqual(
+    result.chromeOverflowBefore.clientHeight + 1,
+  );
+  expect(result.chromeOverflowAfter.scrollHeight).toBeLessThanOrEqual(
+    result.chromeOverflowAfter.clientHeight + 1,
+  );
+});
+
+test('collapses stacked spacer fully when Board 3 completes at clamped 412x915 with 32px root text', async ({
+  page,
+}) => {
+  const result = await assertScaledBoard3Steady(page, {
+    width: 412,
+    height: 915,
+    fontSizePx: 32,
+    minNextHeightPx: 112,
+  });
+  const skipSlotHeight = result.nextBefore.y - result.skipBefore.y;
+  expect(result.chromeOverflowBefore.scrollHeight).toBeGreaterThan(
+    result.chromeOverflowBefore.clientHeight,
+  );
+  expect(result.chromeOverflowAfter.scrollHeight).toBeGreaterThan(
+    result.chromeOverflowAfter.clientHeight,
+  );
+  expect(result.chromeOverflowAfter.scrollHeight).toBeLessThanOrEqual(
+    result.chromeOverflowBefore.scrollHeight - skipSlotHeight + 2,
+  );
+});
+
+test('shrinks stacked spacer without overflow when wrapped CTA completes at 280x960 with 32px root text', async ({
+  page,
+}) => {
+  const result = await assertScaledBoard3Steady(page, {
+    width: 280,
+    height: 960,
+    fontSizePx: 32,
+    minNextHeightPx: 112,
+  });
+  expect(result.nextLineCount).toBeGreaterThanOrEqual(2);
+  expect(result.nextAfter.y).toBeGreaterThan(result.skipBefore.y);
+  expect(result.chromeOverflowBefore.scrollHeight).toBeGreaterThan(
+    result.chromeOverflowBefore.clientHeight,
+  );
+  expect(result.chromeOverflowAfter.scrollHeight).toBeLessThanOrEqual(
+    result.chromeOverflowAfter.clientHeight + 1,
+  );
+});
+
+test('keeps stage, chrome, and wrapped CTA steady through Board 3 completion at 280x1200 with 32px root text', async ({
+  page,
+}) => {
+  const result = await assertScaledBoard3Steady(page, {
+    width: 280,
+    height: 1200,
+    fontSizePx: 32,
+    minNextHeightPx: 112,
+  });
+  expect(result.nextLineCount).toBeGreaterThanOrEqual(2);
+  expect(roundBox(result.nextAfter)).toEqual(roundBox(result.nextBefore));
+  expect(result.chromeOverflowBefore.scrollHeight).toBeLessThanOrEqual(
+    result.chromeOverflowBefore.clientHeight + 1,
+  );
+  expect(result.chromeOverflowAfter.scrollHeight).toBeLessThanOrEqual(
+    result.chromeOverflowAfter.clientHeight + 1,
+  );
+});
+
+test.describe('1x DPR border snapping', () => {
+  test.use({ deviceScaleFactor: 1 });
+
+  test('keeps stage and chrome steady through Board 3 completion at 280x961 with 32px root text', async ({
     page,
   }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width, height });
-    await page.goto(APP_URL);
-    await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
-    await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
-
-    await page.evaluate((size) => {
-      document.documentElement.style.fontSize = `${size}px`;
-    }, fontSizePx);
-    const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
-    const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
-    await waitForCanvasStageMatch(page);
-
-    const stageBefore = await readStageCanvasMetrics(page);
-    const chromeBefore = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
-    const nextBoard1 = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
-    expect(nextBoard1.height).toBeGreaterThanOrEqual(minNextHeightPx);
-
-    await advanceToTutorialBoard3(page);
-    await expect(skipBtn).toBeVisible();
-    await waitForCanvasStageMatch(page);
-
-    expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
-    expect(await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID)).toEqual(
-      chromeBefore,
+    const result = await assertScaledBoard3Steady(page, {
+      width: 280,
+      height: 961,
+      fontSizePx: 32,
+      minNextHeightPx: 112,
+    });
+    expect(result.nextLineCount).toBeGreaterThanOrEqual(2);
+    expect(result.nextAfter.y).toBeGreaterThan(result.skipBefore.y);
+    expect(result.chromeOverflowBefore.scrollHeight).toBeGreaterThan(
+      result.chromeOverflowBefore.clientHeight,
     );
-    const skipBefore = await readElementBox(page, TUTORIAL_SKIP_BUTTON_ID);
-    const nextBefore = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
-    expect(skipBefore.y + skipBefore.height).toBeLessThanOrEqual(nextBefore.y);
-    expect(nextBefore.height).toBe(nextBoard1.height);
-    if (expectWrappedCta) {
-      const nextLineCount = await nextBtn.evaluate((el: HTMLElement) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        return range.getClientRects().length;
-      });
-      expect(nextLineCount).toBeGreaterThanOrEqual(2);
-    }
-    const chromeOverflowBefore = await readElementOverflow(
-      page,
-      TUTORIAL_CHROME_ELEMENT_ID,
+    expect(result.chromeOverflowAfter.scrollHeight).toBeLessThanOrEqual(
+      result.chromeOverflowAfter.clientHeight + 1,
     );
-    if (expectClampedBefore) {
-      expect(chromeOverflowBefore.scrollHeight).toBeGreaterThan(
-        chromeOverflowBefore.clientHeight,
-      );
-    } else {
-      expect(chromeOverflowBefore.scrollHeight).toBeLessThanOrEqual(
-        chromeOverflowBefore.clientHeight + 1,
-      );
-    }
-    await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
-    await assertNoHorizontalOverflow(page, TUTORIAL_NEXT_BUTTON_ID);
-
-    await page.keyboard.press(ARROW_LEFT_KEY);
-    await expect(skipBtn).toHaveCount(0);
-    await expect(nextBtn).toBeEnabled();
-    await waitForCanvasStageMatch(page);
-
-    expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
-    expect(await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID)).toEqual(
-      chromeBefore,
-    );
-    await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
-    if (expectFitsChromeAfter) {
-      const chromeOverflowAfter = await readElementOverflow(
-        page,
-        TUTORIAL_CHROME_ELEMENT_ID,
-      );
-      expect(chromeOverflowAfter.scrollHeight).toBeLessThanOrEqual(
-        chromeOverflowAfter.clientHeight + 1,
-      );
-    }
   });
-}
+});
 
 test('keeps 320x568 Tutorial keyboard-scrollable, resets scroll, and keeps Board 3 unclipped under 200% text scaling', async ({
   page,

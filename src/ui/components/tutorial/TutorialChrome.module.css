@@ -6,6 +6,8 @@
 
 .tutorial {
   container-type: inline-size;
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
   width: 100%;
   max-width: var(--board-max-width);
@@ -17,6 +19,7 @@
 
 .tutorial__inner {
   display: grid;
+  flex-shrink: 0;
   grid-template-columns: minmax(0, 1fr) minmax(14.5rem, auto);
   grid-template-rows: auto auto;
   align-items: center;
@@ -185,17 +188,19 @@
  * - `.tutorial__next` reserves 3.5rem for 2-line wrapped CTA labels (2 lines
  *   at 0.92rem * 1.2 + 0.9rem vertical padding + 4px border) so Board 2 -> 3
  *   ("Next" -> "Start Playing") does not shift `#stage`.
- * - `.tutorial__inner` caps at `55dvh - 1.5px` (excluding `.tutorial`'s bottom
- *   border) with a shrinkable 3.25rem spacer (2.75rem Skip + 0.5rem gap) so
- *   removing Skip keeps height steady without overshooting 55dvh.
+ * - `.tutorial__inner` flex-shrinks against `.tutorial`'s actual 55dvh content
+ *   box (independent of DPR border snapping) with a shrinkable 3.25rem spacer
+ *   (2.75rem Skip + 0.5rem gap) so removing Skip holds height steady without
+ *   overshooting 55dvh.
  */
 @container (width <= 17rem) {
   .tutorial__inner {
     display: flex;
+    flex: 0 1 auto;
     flex-direction: column;
     align-items: stretch;
     gap: 0;
-    max-height: calc(55dvh - 1.5px);
+    min-height: 0;
     padding: 0.6rem 0.9rem 0;
   }
 
@@ -231,8 +236,6 @@
 
 @media (orientation: landscape) and (height <= 500px) {
   .tutorial {
-    display: flex;
-    flex-direction: column;
     width: clamp(14.5rem, 32vw, 17.5rem);
 
     /* Matches MIN_SCALED_STAGE_SIZE_PX in e2e/ui-screens.spec.ts. */
@@ -249,7 +252,6 @@
     align-items: stretch;
     gap: 0.55rem;
     min-height: 0;
-    max-height: none;
     padding: 0.7rem 0.9rem 0;
   }
 
