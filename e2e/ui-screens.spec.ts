@@ -27,9 +27,17 @@ import {
   LEADERBOARD_SCORE_TEST_ID,
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
+  MENU_HOW_TO_PLAY_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
   STAGE_ELEMENT_ID,
+  TUTORIAL_CHROME_ELEMENT_ID,
+  TUTORIAL_FEEDBACK_ELEMENT_ID,
+  TUTORIAL_NEXT_BUTTON_ID,
+  TUTORIAL_PROGRESS_ELEMENT_ID,
+  TUTORIAL_PROMPT_ELEMENT_ID,
+  TUTORIAL_SKIP_BUTTON_ID,
+  TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
 import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
 
@@ -47,7 +55,10 @@ import {
 } from './testing/testUtils';
 
 const APP_URL = '/';
+const ARROW_DOWN_KEY = 'ArrowDown';
+const ARROW_LEFT_KEY = 'ArrowLeft';
 const ARROW_RIGHT_KEY = 'ArrowRight';
+const ARROW_UP_KEY = 'ArrowUp';
 const ESCAPE_KEY = 'Escape';
 const PAGE_DOWN_KEY = 'PageDown';
 const SHIFT_TAB_KEY = 'Shift+Tab';
@@ -99,6 +110,10 @@ test('renders Main Menu with Continue disabled when no run exists', async ({
   await page.goto(APP_URL);
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeDisabled();
+  await expect(page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`)).toBeVisible();
+  await expect(page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`)).toHaveText(
+    'How to Play',
+  );
   await waitForAnimationFrame(page);
 
   await expect(page).toHaveScreenshot('main-menu.png', {
@@ -315,6 +330,10 @@ test('supports full New Game, reload persistence, Continue, and Reload flow', as
 }) => {
   await page.goto(APP_URL);
   await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeDisabled();
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SET_TUTORIAL_DISMISSED,
+    dismissed: true,
+  });
 
   // Start a new game and wait for post-HUD canvas resize before capturing PNG.
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
@@ -543,4 +562,165 @@ test('keeps Board Guide legend free of horizontal overflow on 480x360 narrow lan
     '480x360 second column top',
   );
   expect(secondColumnTop).toBeGreaterThan(firstColumnTop);
+});
+
+test('auto-launches Tutorial on first New Game, shows feedback, skips to play, and remembers dismissal', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+
+  const chrome = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+  const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
+  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  await expect(chrome).toBeVisible();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeHidden();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeHidden();
+  await expect(page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`)).toHaveText(
+    '1 / 3',
+  );
+  await expect(page.locator(`#${TUTORIAL_TITLE_ELEMENT_ID}`)).toHaveText(
+    'Wrap edges & capture',
+  );
+  await expect(nextBtn).toBeDisabled();
+  await waitForCanvasStageMatch(page);
+
+  // Verify zero overflow, 44px touch targets, and landscape sidebar slot.
+  const stageInert = await page
+    .locator(`#${STAGE_ELEMENT_ID}`)
+    .evaluate((el: HTMLElement) => el.inert);
+  expect(stageInert).toBe(false);
+  const chromeOverflow = await chrome.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(chromeOverflow.scrollWidth).toBeLessThanOrEqual(
+    chromeOverflow.clientWidth,
+  );
+  const skipBox = requireValue(
+    await skipBtn.boundingBox(),
+    'Tutorial Skip button box',
+  );
+  const nextBox = requireValue(
+    await nextBtn.boundingBox(),
+    'Tutorial Next button box',
+  );
+  expect(skipBox.height).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  expect(nextBox.height).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+
+  const viewport = requireValue(page.viewportSize(), 'viewport size');
+  const chromeBox = requireValue(
+    await chrome.boundingBox(),
+    'Tutorial chrome box',
+  );
+  const stageBox = requireValue(
+    await page.locator(`#${STAGE_ELEMENT_ID}`).boundingBox(),
+    'Tutorial stage box',
+  );
+  if (viewport.height <= 500 && viewport.width > viewport.height) {
+    expect(chromeBox.x + chromeBox.width).toBeLessThanOrEqual(stageBox.x + 1);
+    expect(stageBox.height).toBeGreaterThanOrEqual(viewport.height - 2);
+    expect(stageBox.width).toBeGreaterThanOrEqual(viewport.height);
+  } else {
+    expect(chromeBox.y + chromeBox.height).toBeLessThanOrEqual(stageBox.y + 1);
+  }
+
+  await expect(page).toHaveScreenshot('tutorial-board-1.png', {
+    maxDiffPixels: MAX_UI_DIFF_PIXELS,
+  });
+
+  // Bumping locked 3 target shows blocked cue; off-path move shows nudge.
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
+  await expect(feedback).toBeVisible();
+  await expect(feedback).toContainText('Blocked while your number is 3');
+  await waitForAnimationFrame(page);
+  await expect(page).toHaveScreenshot('tutorial-feedback.png', {
+    maxDiffPixels: MAX_UI_DIFF_PIXELS,
+  });
+
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(feedback).toContainText('Move up first');
+
+  // Skip enters a fresh live game and permanently remembers dismissal.
+  await skipBtn.click();
+  await expect(chrome).toBeHidden();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
+
+  await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await expect(chrome).toBeHidden();
+});
+
+test('replays all 3 Tutorial boards from Main Menu How to Play without modifying saved Continue Game', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_SAVED_GAME,
+    state: E2E_MIDGAME_STATE,
+  });
+  await page.reload();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
+
+  await page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`).click();
+  const chrome = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+  const progress = page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`);
+  const prompt = page.locator(`#${TUTORIAL_PROMPT_ELEMENT_ID}`);
+  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  await expect(chrome).toBeVisible();
+  await expect(progress).toHaveText('1 / 3');
+  await waitForCanvasStageMatch(page);
+
+  // Complete Board 1 (UP -> RIGHT wrap -> DOWN capture) and snapshot wall cue.
+  await page.keyboard.press(ARROW_UP_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(nextBtn).toBeEnabled();
+  await expect(nextBtn).toBeFocused();
+  await expect(nextBtn).toHaveText('Next');
+  await expect(prompt).toContainText('+1 point');
+  await waitForAnimationFrame(page);
+  await expect(page).toHaveScreenshot('tutorial-board-1-complete.png', {
+    maxDiffPixels: MAX_UI_DIFF_PIXELS,
+  });
+
+  // Complete Board 2 (0-step reset).
+  await nextBtn.click();
+  await expect(progress).toHaveText('2 / 3');
+  await expect(nextBtn).toBeDisabled();
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(nextBtn).toBeEnabled();
+  await expect(nextBtn).toBeFocused();
+
+  // Complete Board 3 (trapped at 1) without opening Game Over dialog.
+  await nextBtn.click();
+  await expect(progress).toHaveText('3 / 3');
+  await expect(nextBtn).toHaveText('Back to Menu');
+  await expect(nextBtn).toBeDisabled();
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(nextBtn).toBeEnabled();
+  await expect(nextBtn).toBeFocused();
+  await expect(prompt).toContainText('Trapped at 1 — Game Over!');
+  await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeHidden();
+
+  // Back to Menu returns with saved Continue Game intact.
+  await nextBtn.click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
+
+  // Escape during replay also returns cleanly without touching saved run.
+  await page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`).click();
+  await expect(chrome).toBeVisible();
+  await page.keyboard.press(ESCAPE_KEY);
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
+
+  await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('7');
 });

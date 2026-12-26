@@ -21,6 +21,8 @@ export {
   selectPlayingLayout,
   selectScreen,
   selectStageCovered,
+  selectTutorialFocusToken,
+  selectTutorialState,
   selectTutorialVisible,
   selectUiState,
 } from './selectors';

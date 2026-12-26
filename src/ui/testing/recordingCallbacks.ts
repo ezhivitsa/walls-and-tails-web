@@ -32,6 +32,21 @@ export function createRecordingCallbacks(
       'leaderboard',
       overrides?.onOpenLeaderboard,
     ),
+    onOpenTutorial: bindCallback(
+      calls,
+      'open-tutorial',
+      overrides?.onOpenTutorial,
+    ),
+    onTutorialProceed: bindCallback(
+      calls,
+      'tutorial-proceed',
+      overrides?.onTutorialProceed,
+    ),
+    onTutorialSkip: bindCallback(
+      calls,
+      'tutorial-skip',
+      overrides?.onTutorialSkip,
+    ),
     onOpenHint: bindCallback(calls, 'open-hint', overrides?.onOpenHint),
     onCloseHint: bindCallback(calls, 'close-hint', overrides?.onCloseHint),
     onReloadGame: bindCallback(calls, 'reload', overrides?.onReloadGame),

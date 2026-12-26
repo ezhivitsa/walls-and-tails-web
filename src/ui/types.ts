@@ -29,11 +29,44 @@ export interface BoardHintContext {
   readonly hasWrapWalls: boolean;
 }
 
+/** Presentation tone for inline tutorial feedback messages. */
+export enum TutorialFeedbackTone {
+  /** Move blocked by a core game rule (locked 3+ target, wall, or tail). */
+  BLOCKED = 'blocked',
+  /** Legal move outside the active guided arrow(s) or after completion. */
+  HINT = 'hint',
+}
+
+/** UI-owned snapshot rendered inside `TutorialChrome`. */
+export interface TutorialViewState {
+  /** 1-based active board number (`1..totalBoards`). */
+  readonly boardNumber: number;
+  /** Total number of tutorial boards (`3`). */
+  readonly totalBoards: number;
+  /** Concise title for the active lesson board. */
+  readonly title: string;
+  /** Plain-English instruction prompt or completion explanation. */
+  readonly prompt: string;
+  /** Optional inline feedback cue after a blocked or off-path swipe. */
+  readonly feedbackMessage: string | null;
+  /** Visual tone styling for `feedbackMessage`, or `null` when absent. */
+  readonly feedbackTone: TutorialFeedbackTone | null;
+  /** Whether the active board is complete and the primary CTA is enabled. */
+  readonly canProceed: boolean;
+  /** Label for the primary CTA (`Next`, `Start Playing`, `Back to Menu`). */
+  readonly proceedLabel: string;
+  /** Label for the secondary skip control (`Skip`). */
+  readonly skipLabel: string;
+}
+
 /** Callbacks triggered by user interactions across all UI screens. */
 export interface GameUiCallbacks {
   readonly onNewGame: () => void;
   readonly onContinueGame: () => void;
   readonly onOpenLeaderboard: () => void;
+  readonly onOpenTutorial: () => void;
+  readonly onTutorialProceed: () => void;
+  readonly onTutorialSkip: () => void;
   readonly onOpenHint: () => void;
   readonly onCloseHint: () => void;
   readonly onReloadGame: () => void;
@@ -58,6 +91,12 @@ export interface BoardGuideView {
   setContext(context: BoardHintContext): void;
 }
 
+/** Mounted interactive Tutorial chrome view controller. */
+export interface TutorialView {
+  setState(state: TutorialViewState): void;
+  focusProceed(): void;
+}
+
 /** Mounted Game Over overlay view controller. */
 export interface GameOverOverlayView {
   setFinalScore(score: number): void;
@@ -74,6 +113,7 @@ export interface GameUi {
   readonly hud: GameHudView;
   readonly menu: MainMenuView;
   readonly hint: BoardGuideView;
+  readonly tutorial: TutorialView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
   setScreen(screen: UiScreen): void;
@@ -89,6 +129,8 @@ export interface GameUiState {
   readonly canContinue: boolean;
   readonly menuFocusToken: number;
   readonly hintContext: BoardHintContext | null;
+  readonly tutorialState: TutorialViewState | null;
+  readonly tutorialFocusToken: number;
   readonly gameOverScore: number;
   readonly leaderboardEntries: readonly LeaderboardEntry[];
   readonly leaderboardFocusToken: number;

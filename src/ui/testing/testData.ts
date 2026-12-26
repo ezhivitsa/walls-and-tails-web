@@ -4,7 +4,11 @@
 import { type GameState, GameStatus, TargetType, WallSide } from 'src/game';
 import type { LeaderboardEntry } from 'src/storage';
 
-import type { BoardHintContext } from '../types';
+import {
+  type BoardHintContext,
+  TutorialFeedbackTone,
+  type TutorialViewState,
+} from '../types';
 
 /** Valid opening run at score 0 with one active step (Continue enabled). */
 export const UI_ZERO_SCORE_STATE: GameState = {
@@ -85,4 +89,48 @@ export const UI_HINT_CONTEXT_NO_TARGET: BoardHintContext = {
   targetType: null,
   activeWallCount: 0,
   hasWrapWalls: false,
+};
+
+/** Tutorial chrome fixture awaiting the first guided swipe on Board 1. */
+export const UI_TUTORIAL_AWAITING_STATE: TutorialViewState = {
+  boardNumber: 1,
+  totalBoards: 3,
+  title: 'Wrap edges & capture',
+  prompt:
+    'Count down to 2 or 1 before capturing the green target. Move up first.',
+  feedbackMessage: null,
+  feedbackTone: null,
+  canProceed: false,
+  proceedLabel: 'Next',
+  skipLabel: 'Skip',
+};
+
+/** Tutorial chrome fixture showing a blocked 3-lock bump feedback cue. */
+export const UI_TUTORIAL_BLOCKED_STATE: TutorialViewState = {
+  ...UI_TUTORIAL_AWAITING_STATE,
+  feedbackMessage:
+    'Blocked while your number is 3 — count down to 2 or 1 first.',
+  feedbackTone: TutorialFeedbackTone.BLOCKED,
+};
+
+/** Tutorial chrome fixture showing a gentle off-path directional nudge. */
+export const UI_TUTORIAL_OFF_PATH_STATE: TutorialViewState = {
+  ...UI_TUTORIAL_AWAITING_STATE,
+  feedbackMessage: 'Move up first to count down toward the wrap edge.',
+  feedbackTone: TutorialFeedbackTone.HINT,
+};
+
+/** Tutorial chrome fixture on Board 3 completion ready to start a live run. */
+export const UI_TUTORIAL_COMPLETE_STATE: TutorialViewState = {
+  boardNumber: 3,
+  totalBoards: 3,
+  title: 'Trapped at 1+ = Game Over',
+  prompt:
+    'Trapped at 1 — Game Over! Unlike 0, numbers 1 and higher cannot pass ' +
+    'through your own tail. You are ready to play.',
+  feedbackMessage: null,
+  feedbackTone: null,
+  canProceed: true,
+  proceedLabel: 'Start Playing',
+  skipLabel: 'Skip',
 };

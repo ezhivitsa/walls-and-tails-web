@@ -32,7 +32,7 @@ describe('SketchButton', () => {
     expect(clicks).toBe(1);
   });
 
-  it('applies primary and icon scoped variant modifiers and attaches ref', () => {
+  it('applies primary, icon, and subtle scoped variant modifiers and attaches ref', () => {
     const primaryRef = createRef<HTMLButtonElement>();
     render(
       <>
@@ -48,6 +48,12 @@ describe('SketchButton', () => {
           className="caller-icon"
           aria-label="Restart game"
         />
+        <SketchButton
+          variant={SketchButtonVariant.SUBTLE}
+          className="caller-subtle"
+        >
+          How to Play
+        </SketchButton>
       </>,
     );
 
@@ -55,6 +61,7 @@ describe('SketchButton', () => {
       name: 'New Game',
     });
     const icon = screen.getByRole('button', { name: 'Restart game' });
+    const subtle = screen.getByRole('button', { name: 'How to Play' });
     expect(primaryRef.current).toBe(primary);
     expect(primary.classList.contains(styles['sketch-button'])).toBe(true);
     expect(primary.classList.contains(styles['sketch-button--primary'])).toBe(
@@ -64,6 +71,11 @@ describe('SketchButton', () => {
     expect(icon.classList.contains(styles['sketch-button'])).toBe(true);
     expect(icon.classList.contains(styles['sketch-button--icon'])).toBe(true);
     expect(icon.classList.contains('caller-icon')).toBe(true);
+    expect(subtle.classList.contains(styles['sketch-button'])).toBe(true);
+    expect(subtle.classList.contains(styles['sketch-button--subtle'])).toBe(
+      true,
+    );
+    expect(subtle.classList.contains('caller-subtle')).toBe(true);
   });
 
   for (const variant of Object.values(SketchButtonVariant)) {

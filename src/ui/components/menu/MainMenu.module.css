@@ -1,6 +1,6 @@
 /*
  * Scoped BEM styles for the hand-drawn notebook `MainMenu` component
- * (`New Game`, `Continue Game`, `Leaderboard`)
+ * (`New Game`, `Continue Game`, `Leaderboard`, and subtle `How to Play`)
  * (`src/ui/components/menu/MainMenu.tsx`).
  */
 
@@ -82,6 +82,14 @@
   padding: 0.7rem 1.25rem;
   font-size: 1rem;
   letter-spacing: 0.04em;
+}
+
+.menu__subtle-button {
+  align-self: center;
+  min-height: 2.75rem;
+  padding: 0.45rem 1.15rem;
+  font-size: 0.92rem;
+  letter-spacing: 0.03em;
 }
 
 @media (orientation: landscape) and (height <= 500px) {

@@ -16,6 +16,7 @@ import type {
   GameUiCallbacks,
   LeaderboardView,
   MainMenuView,
+  TutorialView,
 } from '../types';
 import { uiIntentActions } from './uiIntents';
 import { uiActions, uiReducer } from './uiSlice';
@@ -59,6 +60,12 @@ function registerIntentListeners(
       uiIntentActions.openLeaderboardRequested.type,
       callbacks.onOpenLeaderboard,
     ],
+    [uiIntentActions.openTutorialRequested.type, callbacks.onOpenTutorial],
+    [
+      uiIntentActions.tutorialProceedRequested.type,
+      callbacks.onTutorialProceed,
+    ],
+    [uiIntentActions.tutorialSkipRequested.type, callbacks.onTutorialSkip],
     [uiIntentActions.openHintRequested.type, callbacks.onOpenHint],
     [uiIntentActions.closeHintRequested.type, callbacks.onCloseHint],
     [uiIntentActions.reloadGameRequested.type, callbacks.onReloadGame],
@@ -106,6 +113,7 @@ interface PrimaryControllers {
 
 interface SecondaryControllers {
   readonly hint: BoardGuideView;
+  readonly tutorial: TutorialView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
 }
@@ -129,7 +137,7 @@ function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
   };
 }
 
-/** Builds Board Guide, Game Over, and Leaderboard controllers. */
+/** Builds Board Guide, Tutorial, Game Over, and Leaderboard controllers. */
 function createSecondaryControllers(
   dispatch: UiDispatch,
 ): SecondaryControllers {
@@ -137,6 +145,14 @@ function createSecondaryControllers(
     hint: {
       setContext: (context) => {
         dispatch(uiActions.setHintContext(context));
+      },
+    },
+    tutorial: {
+      setState: (state) => {
+        dispatch(uiActions.setTutorialState(state));
+      },
+      focusProceed: () => {
+        dispatch(uiActions.requestTutorialFocus());
       },
     },
     gameOver: {

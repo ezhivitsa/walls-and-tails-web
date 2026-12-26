@@ -22,6 +22,7 @@ import { GameOverDialog } from '../gameOver';
 import { GameHud } from '../hud';
 import { LeaderboardScreen } from '../leaderboard';
 import { MainMenu } from '../menu';
+import { TutorialChrome } from '../tutorial';
 import styles from './GameUiShell.module.css';
 
 /** Props connecting `GameUiShell` to the stable `#stage` and canvas refs. */
@@ -78,6 +79,7 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
       aria-busy={busy || undefined}
     >
       <GameHud hintButtonRef={hintButtonRef} />
+      <TutorialChrome />
       <GameCanvasStage
         stageCovered={stageCovered}
         stageRef={stageRef}

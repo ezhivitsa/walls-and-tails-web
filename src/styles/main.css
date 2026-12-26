@@ -26,6 +26,7 @@
   --color-hover-tint: rgb(107 119 176 / 9%);
   --color-primary-tint: rgb(45 138 86 / 10%);
   --color-primary-tint-hover: rgb(45 138 86 / 18%);
+  --color-danger-tint: rgb(201 59 59 / 8%);
   --sketch-shadow: 2px 3px 0 rgb(104 116 173 / 24%);
   --sketch-shadow-hover: 3px 4px 0 rgb(85 97 153 / 32%);
   --panel-shadow: 4px 5px 0 rgb(104 116 173 / 22%);

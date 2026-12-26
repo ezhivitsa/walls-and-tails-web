@@ -3,4 +3,5 @@
  * (`src/app/`).
  */
 export { createGameApp } from './gameApp';
+export { TutorialOrigin } from './tutorialController';
 export type { AppInputCallbacks, GameApp, GameAppOptions } from './types';

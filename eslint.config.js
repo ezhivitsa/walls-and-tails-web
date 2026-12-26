@@ -254,6 +254,11 @@ const APP_FORBIDDEN_SLICES_PATTERN = {
   message: 'src/app cannot import src/dev, src/main, src/domIds, or styles.',
 };
 
+const STORAGE_SLICE_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)storage(?:/|$)',
+  message: 'tutorialController must stay storage-blind without src/storage.',
+};
+
 const DEV_DEEP_PATTERN = {
   regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev/',
   message: 'Import from the src/dev barrel instead of deep internals.',
@@ -1278,6 +1283,7 @@ export default defineConfig([
       'src/ui/components/menu/**/*.{ts,tsx}',
       'src/ui/components/gameOver/**/*.{ts,tsx}',
       'src/ui/components/leaderboard/**/*.{ts,tsx}',
+      'src/ui/components/tutorial/**/*.{ts,tsx}',
     ],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
@@ -1290,8 +1296,8 @@ export default defineConfig([
             {
               regex:
                 '^(?:\\./)*\\.\\./' +
-                '(?:boardGuide|hud|menu|gameOver|leaderboard|shell|index)' +
-                '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+                '(?:boardGuide|hud|menu|gameOver|leaderboard|tutorial|' +
+                'shell|index)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
               message: 'UI screens cannot import sibling screens or shell.',
             },
             {
@@ -1352,6 +1358,7 @@ export default defineConfig([
       'src/ui/components/targetGlyphIcon/**/*.{ts,tsx}',
       'src/ui/components/gameOver/**/*.{ts,tsx}',
       'src/ui/components/leaderboard/**/*.{ts,tsx}',
+      'src/ui/components/tutorial/**/*.{ts,tsx}',
       'src/ui/components/shell/**/*.{ts,tsx}',
       'src/ui/testing/**/*.{ts,tsx}',
     ],
@@ -1443,8 +1450,22 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/app/tutorialController.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...APP_PROD_PATTERNS, STORAGE_SLICE_PATTERN] },
+      ],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
     files: ['src/app/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}', 'src/app/testing/**/*.{ts,tsx}'],
+    ignores: [
+      '**/*.test.{ts,tsx}',
+      'src/app/tutorialController.ts',
+      'src/app/testing/**/*.{ts,tsx}',
+    ],
     rules: {
       'no-restricted-imports': ['error', { patterns: APP_PROD_PATTERNS }],
       'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
