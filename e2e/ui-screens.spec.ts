@@ -1264,6 +1264,9 @@ for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
     await page.evaluate(() => {
       document.documentElement.style.fontSize = '32px';
     });
+    const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
+    await page.keyboard.press(ARROW_RIGHT_KEY);
+    await expect(feedback).toContainText('Blocked while your number is 3');
     await waitForCanvasStageMatch(page);
 
     const copyBox = await readElementBox(page, TUTORIAL_COPY_ELEMENT_ID);
