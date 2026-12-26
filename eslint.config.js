@@ -42,7 +42,7 @@ const TUTORIAL_SELF_PATTERN = {
 const TUTORIAL_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|input|storage|ui|app|dev|main|domIds|styles)' +
+    '(?:renderer|input|storage|ui|app|dev|pwa|main|domIds|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/tutorial may only import src/game and its own internals.',
 };
@@ -85,7 +85,7 @@ const INPUT_SUBMODULE_DEEP_PATTERN = {
 const INPUT_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|tutorial|dev|main|domIds|storage|ui|app|styles)' +
+    '(?:renderer|tutorial|dev|pwa|main|domIds|storage|ui|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/input may only import src/game and its own internals.',
 };
@@ -165,7 +165,7 @@ const REDUX_FORBIDDEN_PATTERN = {
 const STORAGE_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|input|tutorial|dev|main|domIds|ui|app|styles)' +
+    '(?:renderer|input|tutorial|dev|pwa|main|domIds|ui|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/storage may only import src/game and its own internals.',
 };
@@ -232,17 +232,19 @@ const UI_STATE_CROSS_SUBMODULE_PATTERN = {
 const UI_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|input|tutorial|dev|main|app|styles)' +
+    '(?:renderer|input|tutorial|dev|pwa|main|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-  message: 'src/ui cannot import renderer, input, tutorial, app, dev, or main.',
+  message:
+    'src/ui cannot import renderer, input, tutorial, app, dev, pwa, or main.',
 };
 
 const UI_COMPONENT_FORBIDDEN_SLICES_PATTERN = {
   regex:
-    '^(?:src/(?:renderer|input|tutorial|dev|main|app|styles)|' +
-    '\\.{1,2}/(?:renderer|input|dev|main|app|styles))' +
+    '^(?:src/(?:renderer|input|tutorial|dev|pwa|main|app|styles)|' +
+    '\\.{1,2}/(?:renderer|input|dev|pwa|main|app|styles))' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-  message: 'src/ui cannot import renderer, input, tutorial, app, dev, or main.',
+  message:
+    'src/ui cannot import renderer, input, tutorial, app, dev, pwa, or main.',
 };
 
 const APP_DEEP_PATTERN = {
@@ -258,8 +260,8 @@ const APP_SELF_PATTERN = {
 const APP_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:dev|main|domIds|styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-  message: 'src/app cannot import src/dev, src/main, src/domIds, or styles.',
+    '(?:dev|pwa|main|domIds|styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+  message: 'src/app cannot import dev, pwa, main, domIds, or styles.',
 };
 
 const STORAGE_SLICE_PATTERN = {
@@ -285,9 +287,40 @@ const DEV_SELF_PATTERN = {
 const DEV_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:input|tutorial|ui|app|main|styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+    '(?:input|tutorial|ui|app|pwa|main|styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message:
     'src/dev may only import game, renderer, storage, domIds, and itself.',
+};
+
+const PWA_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|(?:\\.{1,2}/)?src/)pwa/',
+  message: 'Import from the src/pwa barrel instead of deep internals.',
+};
+
+const PWA_ROOT_PARENT_PATTERN = {
+  regex: '^\\.\\.(?:/|$)',
+  message: 'Root files in src/pwa cannot import parent directories.',
+};
+
+const PWA_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)pwa(?:/|$)',
+  message: 'Use direct relative imports inside src/pwa instead of /pwa.',
+};
+
+const PWA_PROD_FORBIDDEN_SLICES_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:game|renderer|input|storage|tutorial|ui|app|dev|main|domIds|styles|' +
+    'testing)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+  message: 'src/pwa must stay pure with zero sibling slice or DOM imports.',
+};
+
+const PWA_TEST_FORBIDDEN_SLICES_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:game|renderer|input|storage|tutorial|ui|app|dev|main|domIds|styles)' +
+    '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+  message: 'src/pwa tests must stay pure with zero sibling slice imports.',
 };
 
 const DEV_PATTERN = {
@@ -298,7 +331,7 @@ const DEV_PATTERN = {
 const UPPER_LAYERS_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:main|domIds|input|storage|tutorial|ui|app)' +
+    '(?:main|domIds|input|storage|tutorial|ui|app|pwa)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'Lower layers cannot import bootstrap, DOM IDs, or upper slices.',
 };
@@ -316,7 +349,7 @@ const EXTERNAL_TESTING_PATTERN = {
 const GAME_PROD_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|dev|main|domIds|input|storage|tutorial|ui|app|styles|' +
+    '(?:renderer|dev|pwa|main|domIds|input|storage|tutorial|ui|app|styles|' +
     'testing)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/game must stay pure with zero renderer, DOM, or test imports.',
 };
@@ -324,7 +357,7 @@ const GAME_PROD_PATTERN = {
 const GAME_TEST_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|dev|main|domIds|input|storage|tutorial|ui|app|styles)' +
+    '(?:renderer|dev|pwa|main|domIds|input|storage|tutorial|ui|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/game tests must stay pure with zero renderer or DOM imports.',
 };
@@ -514,6 +547,32 @@ const DEV_TEST_PATTERNS = [
   ...DEV_BASE_PATTERNS,
   {
     regex: '^src/(?!dev/)(?:[^/]+/)*testing(?:/|$)',
+    message: 'Tests cannot import external testing folders.',
+  },
+];
+
+const PWA_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  {
+    regex: '^(?!\\.{1,2}/)',
+    message: 'src/pwa production code may only import local relative modules.',
+  },
+  PWA_SELF_PATTERN,
+  PWA_PROD_FORBIDDEN_SLICES_PATTERN,
+  TESTING_PATTERN,
+];
+
+const PWA_TEST_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  {
+    regex: '^(?!\\.{1,2}/|bun:test$)',
+    message:
+      'src/pwa tests may only import bun:test and local relative modules.',
+  },
+  PWA_SELF_PATTERN,
+  PWA_TEST_FORBIDDEN_SLICES_PATTERN,
+  {
+    regex: '^src/(?!pwa/)(?:[^/]+/)*testing(?:/|$)',
     message: 'Tests cannot import external testing folders.',
   },
 ];
@@ -1539,6 +1598,7 @@ export default defineConfig([
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
             DEV_DEEP_PATTERN,
+            PWA_DEEP_PATTERN,
             TESTING_PATTERN,
           ],
         },
@@ -1560,6 +1620,56 @@ export default defineConfig([
     },
   },
   {
+    files: ['vite.config.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [DEEP_RELATIVE_PATTERN, PWA_DEEP_PATTERN] },
+      ],
+    },
+  },
+  {
+    files: ['src/pwa/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...PWA_PROD_PATTERNS, PWA_ROOT_PARENT_PATTERN] },
+      ],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/pwa/**/*.{ts,tsx}'],
+    ignores: [
+      'src/pwa/*.{ts,tsx}',
+      '**/*.test.{ts,tsx}',
+      'src/pwa/testing/**/*.{ts,tsx}',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: PWA_PROD_PATTERNS }],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/pwa/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...PWA_TEST_PATTERNS, PWA_ROOT_PARENT_PATTERN] },
+      ],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/pwa/**/*.test.{ts,tsx}', 'src/pwa/testing/**/*.{ts,tsx}'],
+    ignores: ['src/pwa/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: PWA_TEST_PATTERNS }],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
     files: ['src/**/*.{ts,tsx}'],
     ignores: [
       'src/game/**/*.{ts,tsx}',
@@ -1570,6 +1680,7 @@ export default defineConfig([
       'src/ui/**/*.{ts,tsx}',
       'src/app/**/*.{ts,tsx}',
       'src/dev/**/*.{ts,tsx}',
+      'src/pwa/**/*.{ts,tsx}',
       'src/main.ts',
       '**/*.test.{ts,tsx}',
       'src/**/testing/**/*.{ts,tsx}',
@@ -1588,6 +1699,7 @@ export default defineConfig([
             TUTORIAL_DEEP_PATTERN,
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
+            PWA_DEEP_PATTERN,
             DEV_PATTERN,
             TESTING_PATTERN,
           ],
@@ -1606,6 +1718,7 @@ export default defineConfig([
       'src/ui/**/*.{ts,tsx}',
       'src/app/**/*.{ts,tsx}',
       'src/dev/**/*.{ts,tsx}',
+      'src/pwa/**/*.{ts,tsx}',
     ],
     rules: {
       'no-restricted-imports': [
@@ -1621,6 +1734,7 @@ export default defineConfig([
             TUTORIAL_DEEP_PATTERN,
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
+            PWA_DEEP_PATTERN,
             DEV_PATTERN,
             EXTERNAL_TESTING_PATTERN,
           ],
@@ -1678,6 +1792,7 @@ export default defineConfig([
               message:
                 'Import from the src/dev barrel instead of deep internals.',
             },
+            PWA_DEEP_PATTERN,
             {
               regex: '^(?:\\.\\./src/|src/)main(?:\\.[cm]?[jt]sx?)?$',
               message: 'E2E tests cannot import browser bootstrap src/main.',
