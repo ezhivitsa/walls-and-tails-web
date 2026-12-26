@@ -128,20 +128,23 @@ function isPlainObject(value) {
 /** Decodes basic HTML entities inside attribute values. */
 function decodeHtmlEntities(value) {
   return value
-    .replaceAll('&amp;', '&')
     .replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'")
     .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>');
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
 }
 
-/** Parses HTML/XML tag attributes into a lowercased name-to-value map. */
-function parseTagAttributes(attrSource) {
+/** Parses HTML/XML tag attributes, rejecting duplicate attribute names. */
+function parseTagAttributes(attrSource, lowercase = true) {
   const attrs = new Map();
   const attrRe =
     /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
   for (const match of attrSource.matchAll(attrRe)) {
-    const name = match[1].toLowerCase();
+    const name = lowercase ? match[1].toLowerCase() : match[1];
+    if (attrs.has(name)) {
+      fail(`duplicate attribute "${name}"`);
+    }
     const rawValue = match[2] ?? match[3] ?? match[4] ?? '';
     attrs.set(name, decodeHtmlEntities(rawValue));
   }
@@ -447,7 +450,7 @@ function verifyFaviconSvg(distDir) {
   const cleaned = readFileSync(svgPath, 'utf8')
     .replace(/<!--[\s\S]*?-->/g, '')
     .trim();
-  if (!/^<svg\b[^>]*>[\s\S]*<\/svg>$/i.test(cleaned)) {
+  if (!/^<svg\b[^>]*>[\s\S]*<\/svg>$/.test(cleaned)) {
     fail(`${svgPath} must be a standalone <svg> document`);
   }
   const lowerSvg = cleaned.toLowerCase();
@@ -458,8 +461,8 @@ function verifyFaviconSvg(distDir) {
   }
   const tagRe = /<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)\/?>/g;
   const tags = Array.from(cleaned.matchAll(tagRe), (match) => ({
-    name: match[1].toLowerCase(),
-    attrs: parseTagAttributes(match[2]),
+    name: match[1],
+    attrs: parseTagAttributes(match[2], false),
   }));
   const svgTags = tags.filter((tag) => tag.name === 'svg');
   if (svgTags.length !== 1 || svgTags[0].attrs.get('xmlns') !== SVG_NAMESPACE) {

@@ -939,6 +939,14 @@ test('keeps Menu, Leaderboard, Play HUD/stage, and Board Guide inside simulated 
   expect(guideOverflow.scrollWidth).toBeLessThanOrEqual(
     guideOverflow.clientWidth,
   );
+  const guideBody = guideDialog.getByRole('region', { name: 'Board rules' });
+  const guideBodyOverflow = await guideBody.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(guideBodyOverflow.scrollWidth).toBeLessThanOrEqual(
+    guideBodyOverflow.clientWidth,
+  );
   await guideCloseBtn.click();
   await expect(guideDialog).toBeHidden();
 });

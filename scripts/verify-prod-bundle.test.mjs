@@ -412,7 +412,27 @@ describe('verify-prod-bundle', () => {
       {
         content:
           '<svg xmlns="http://www.w3.org/2000/svg"><TEXT x="1" y="1">2</TEXT></svg>',
-        pattern: /unsupported SVG element <text>/,
+        pattern: /unsupported SVG element <TEXT>/,
+      },
+      {
+        content:
+          '<SVG xmlns="http://www.w3.org/2000/svg"><rect fill="#faf9f5" /></SVG>',
+        pattern: /standalone <svg> document/,
+      },
+      {
+        content:
+          '<svg XMLNS="http://www.w3.org/2000/svg"><rect fill="#faf9f5" /></svg>',
+        pattern: /must declare xmlns=/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><Rect fill="#faf9f5" /></svg>',
+        pattern: /unsupported SVG element <Rect>/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="currentColor" fill="#faf9f5" /></svg>',
+        pattern: /duplicate attribute "fill"/,
       },
       {
         content:
@@ -490,6 +510,20 @@ describe('verify-prod-bundle', () => {
       {
         replace: [', viewport-fit=cover', ''],
         pattern: /viewport-fit=cover/,
+      },
+      {
+        replace: [
+          '<link rel="manifest" href="./manifest.webmanifest" />',
+          '<link rel="alternate" rel="manifest" href="./manifest.webmanifest" />',
+        ],
+        pattern: /duplicate attribute "rel"/,
+      },
+      {
+        replace: [
+          'name="apple-mobile-web-app-capable" content="yes"',
+          'name="apple-mobile-web-app-capable" content="no" content="yes"',
+        ],
+        pattern: /duplicate attribute "content"/,
       },
       {
         replace: [

@@ -125,6 +125,12 @@ rasterize_svg() {
       ;;
     google-chrome|chromium|chromium-browser)
       local html_path="${TMP_DIR}/render_${size}.html"
+      local input_svg="${TMP_DIR}/render_input.svg"
+      local full_png="${raw_png%.png}-full.png"
+      local chrome_log="${TMP_DIR}/chrome.log"
+      local win_w=$(( size > 600 ? size : 600 ))
+      local win_h=$(( size + 200 ))
+      cp "${svg_path}" "${input_svg}"
       cat > "${html_path}" <<EOF
 <!doctype html>
 <html>
@@ -147,19 +153,27 @@ rasterize_svg() {
     </style>
   </head>
   <body>
-    <img src="file://${svg_path}" alt="" />
+    <img src="./render_input.svg" alt="" />
   </body>
 </html>
 EOF
-      "${RASTERIZER}" \
+      local html_uri
+      html_uri="$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "${html_path}")"
+      if ! "${RASTERIZER}" \
         --headless=new \
+        --user-data-dir="${TMP_DIR}/chrome-profile" \
         --disable-gpu \
         --hide-scrollbars \
         --force-device-scale-factor=1 \
         --default-background-color=00000000 \
-        --window-size="${size},${size}" \
-        --screenshot="${raw_png}" \
-        "file://${html_path}" >/dev/null 2>&1
+        --window-size="${win_w},${win_h}" \
+        --screenshot="${full_png}" \
+        "${html_uri}" >"${chrome_log}" 2>&1 || [[ ! -s "${full_png}" ]]; then
+        echo "ERROR: ${RASTERIZER} failed to rasterize ${svg_path} (${size}x${size}):" >&2
+        cat "${chrome_log}" >&2 || true
+        exit 1
+      fi
+      magick "${full_png}" -crop "${size}x${size}+0+0" +repage "${raw_png}"
       ;;
   esac
 }
