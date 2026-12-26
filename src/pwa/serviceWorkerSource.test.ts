@@ -180,13 +180,15 @@ interface FakeSwScope {
   addEventListener(type: string, listener: (event: unknown) => void): void;
 }
 
-type SwScriptRunner = (
-  self: FakeSwScope,
-  caches: FakeCacheStorage,
-  fetch: FakeFetch,
-  RequestCtor: typeof FakeRequest,
-  UrlCtor: typeof URL,
-) => void;
+interface SwScriptGlobals {
+  readonly self: FakeSwScope;
+  readonly caches: FakeCacheStorage;
+  readonly fetch: FakeFetch;
+  readonly Request: typeof FakeRequest;
+  readonly URL: typeof URL;
+}
+
+type SwScriptRunner = (env: SwScriptGlobals) => void;
 
 interface SwHarnessOptions {
   readonly cacheName?: string;
@@ -247,14 +249,16 @@ function mountServiceWorker(options: SwHarnessOptions = {}) {
   };
 
   const runner = new Function(
-    'self',
-    'caches',
-    'fetch',
-    'Request',
-    'URL',
+    '{ self, caches, fetch, Request, URL }',
     source,
   ) as SwScriptRunner;
-  runner(fakeSelf, caches, fakeFetch, FakeRequest, URL);
+  runner({
+    self: fakeSelf,
+    caches,
+    fetch: fakeFetch,
+    Request: FakeRequest,
+    URL,
+  });
 
   const dispatchLifecycle = async (type: 'install' | 'activate') => {
     const handlers = listeners.get(type) ?? [];
