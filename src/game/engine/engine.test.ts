@@ -325,7 +325,11 @@ describe('normal steps and move blocking rules', () => {
       nextWalls: [addedWall],
       nextTarget: null,
     });
-    const resetNull = applyZeroResetOutcome(stepped, resetMove, null);
+    const resetNull = applyZeroResetOutcome(
+      stepped,
+      resetMove,
+      /* nextTarget= */ null,
+    );
 
     expect(stepped.steps).toEqual([
       { cell: { row: 2, col: 2 }, number: 1 },
@@ -528,7 +532,11 @@ describe('normal steps and move blocking rules', () => {
         }),
       ).toThrow(RangeError);
       expect(() =>
-        applyZeroResetOutcome({ ...playingAtZero, status }, validReset, null),
+        applyZeroResetOutcome(
+          { ...playingAtZero, status },
+          validReset,
+          /* nextTarget= */ null,
+        ),
       ).toThrow(RangeError);
     }
 
@@ -546,7 +554,7 @@ describe('normal steps and move blocking rules', () => {
       applyZeroResetOutcome(
         { ...playingAtZero, startSteps: 0 },
         validReset,
-        null,
+        /* nextTarget= */ null,
       ),
     ).toThrow(RangeError);
 
@@ -564,15 +572,21 @@ describe('normal steps and move blocking rules', () => {
       applyZeroResetOutcome(
         playingAtZero,
         validNormal as unknown as ZeroResetMove,
-        null,
+        /* nextTarget= */ null,
       ),
     ).toThrow(RangeError);
     expect(() => applyNormalStep(playingAtZero, validNormal)).toThrow(
       RangeError,
     );
-    expect(() => applyZeroResetOutcome(playingAtOne, validReset, null)).toThrow(
-      RangeError,
-    );
+    expect(() =>
+      applyZeroResetOutcome(playingAtOne, validReset, /* nextTarget= */ null),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyCaptureOutcome(playingAtZero, validCapture, {
+        nextWalls: [],
+        nextTarget: null,
+      }),
+    ).toThrow(RangeError);
     expect(() =>
       applyCaptureOutcome(
         createTestGameState({
@@ -599,7 +613,7 @@ describe('normal steps and move blocking rules', () => {
         applyZeroResetOutcome(
           playingAtZero,
           { kind: MoveKind.ZERO_RESET, nextCell: badCell },
-          null,
+          /* nextTarget= */ null,
         ),
       ).toThrow(RangeError);
       expect(() =>
@@ -623,7 +637,7 @@ describe('normal steps and move blocking rules', () => {
       applyZeroResetOutcome(
         { ...playingAtZero, activeWalls: [walledUp] },
         validReset,
-        null,
+        /* nextTarget= */ null,
       ),
     ).toThrow(RangeError);
     expect(() =>
@@ -661,6 +675,17 @@ describe('normal steps and move blocking rules', () => {
           kind: MoveKind.CAPTURE,
           nextCell: target.cell,
           target: { cell: target.cell, type: TargetType.REMOVE_WALL },
+        },
+        { nextWalls: [], nextTarget: null },
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyCaptureOutcome(
+        playingAtOne,
+        {
+          kind: MoveKind.CAPTURE,
+          nextCell: target.cell,
+          target: { cell: { row: 0, col: 0 }, type: target.type },
         },
         { nextWalls: [], nextTarget: null },
       ),

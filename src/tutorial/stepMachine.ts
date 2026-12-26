@@ -147,7 +147,11 @@ function applyGuidedBoardStep(
 ): TutorialBoardState {
   switch (classified.kind) {
     case MoveKind.ZERO_RESET:
-      return applyZeroResetOutcome(gameState, classified, null);
+      return applyZeroResetOutcome(
+        gameState,
+        classified,
+        /* nextTarget= */ null,
+      );
     case MoveKind.CAPTURE: {
       const nextWalls = resolveTutorialCaptureWalls(
         gameState,
