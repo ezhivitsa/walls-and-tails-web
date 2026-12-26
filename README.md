@@ -94,9 +94,9 @@ visible from either side.
 | `src/renderer/sketch/line/`          | Multi-pass crooked line stroke generator.                               |
 | `src/renderer/sketch/circle/`        | Multi-pass wobbly circle stroke generator.                              |
 | `src/renderer/sketch/pen/`           | Canvas2D variable-width ribbon filler, tint fill, and text.             |
-| `src/input/index.ts`                 | Public `createInputController` facade and `InputScreen` enum.           |
-| `src/input/types.ts`                 | Input screen/event enums and narrow pointer/keyboard interfaces.        |
-| `src/input/inputController.ts`       | DOM listener lifecycle (`attach`/`detach`) and screen-state gating.     |
+| `src/input/index.ts`                 | Public `createInputController` facade and capability-gated contracts.   |
+| `src/input/types.ts`                 | Input event enum and narrow pointer, keyboard, and capability types.    |
+| `src/input/inputController.ts`       | DOM listener lifecycle (`attach`/`detach`) and capability gating.       |
 | `src/input/swipe/`                   | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
 | `src/input/keyboard/`                | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
 | `src/storage/index.ts`               | Public CQRS `createGameStorage`, databases, repositories, and types.    |
@@ -126,7 +126,8 @@ visible from either side.
 | `src/ui/components/*Icon/`           | Dedicated folders for `BackArrowIcon`, `MenuIcon`, and `ReloadIcon`.    |
 | `src/ui/state/`                      | Redux Toolkit UI slice, intent middleware, selectors, and `GameUi` API. |
 | `src/ui/utils/`                      | Pure date, leaderboard, `Continue`, and `BoardHintContext` projections. |
-| `src/app/index.ts`                   | Public `createGameApp` orchestrator connecting all game slices.         |
+| `src/app/index.ts`                   | Public `createGameApp` screen/transition router and app types.          |
+| `src/app/playSession.ts`             | Live run controller owning active state, CAS `runId`, & persist queue.  |
 | `src/styles/main.css`                | Global paper palette tokens (`:root`) and viewport resets only.         |
 | `src/dev/index.ts`                   | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
 | `src/dev/boardTestHook.ts`           | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |

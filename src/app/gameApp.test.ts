@@ -5,7 +5,6 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { Direction, type GameState } from '../game';
-import { InputScreen } from '../input';
 import {
   CommandType,
   createGameStorage,
@@ -116,13 +115,15 @@ describe('createGameApp', () => {
 
     const initPromise = app.init();
     // Main Menu is already visible synchronously before storage resolves.
-    expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
     expect(getUi().state.screen).toBe(UiScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(false);
     expect(board.renders).toHaveLength(0);
 
     await initPromise;
     expect(getInput().isAttached()).toBe(true);
+    expect(getInput().isMoveEnabled()).toBe(false);
+    expect(getInput().isEscapeEnabled()).toBe(false);
     expect(getUi().state.screen).toBe(UiScreen.MAIN_MENU);
     expect(app.getActiveState()).toBeNull();
     app.destroy();
@@ -143,7 +144,7 @@ describe('createGameApp', () => {
     getUi().callbacks.onContinueGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
     expect(app.getActiveState()).toEqual(APP_ZERO_SCORE_STATE);
     expect(getUi().state.screen).toBe(UiScreen.PLAYING);
     expect(getUi().state.hudScore).toBe(0);
@@ -165,7 +166,7 @@ describe('createGameApp', () => {
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
     expect(app.getActiveState()?.score).toBe(0);
     expect(getUi().state.hudScore).toBe(0);
     expect(
@@ -193,7 +194,7 @@ describe('createGameApp', () => {
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
     expect(app.getActiveState()?.score).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
@@ -220,7 +221,7 @@ describe('createGameApp', () => {
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
     expect(app.getActiveState()?.score).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
@@ -243,7 +244,9 @@ describe('createGameApp', () => {
     getInput().triggerMove(Direction.RIGHT);
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(InputScreen.GAME_OVER);
+    expect(app.getScreen()).toBe(UiScreen.GAME_OVER);
+    expect(getInput().isMoveEnabled()).toBe(false);
+    expect(getInput().isEscapeEnabled()).toBe(true);
     expect(getUi().state.screen).toBe(UiScreen.GAME_OVER);
     expect(getUi().state.gameOverScore).toBe(6);
     expect(board.renders.length).toBeGreaterThan(rendersBeforeMove);
@@ -257,11 +260,39 @@ describe('createGameApp', () => {
     // Try Again starts a new run without double-logging score 6.
     getUi().callbacks.onTryAgain();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
     expect(getUi().state.screen).toBe(UiScreen.PLAYING);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toHaveLength(1);
+    app.destroy();
+  });
+
+  it('routes Escape on Game Over back to Main Menu without double-logging', async () => {
+    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
+      Date.parse(APP_SAMPLE_TIMESTAMP),
+    );
+    const db = new MemoryDatabase();
+    const { app, storage, getUi, getInput } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_GAME_OVER,
+      'run-go-escape',
+    );
+
+    getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(UiScreen.GAME_OVER);
+
+    getInput().triggerEscape();
+    await flushAsyncWork();
+
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getActiveState()).toBeNull();
+    expect(getUi().state.canContinue).toBe(false);
+    expect(getUi().state.menuFocusCount).toBe(1);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
     app.destroy();
   });
 
@@ -294,7 +325,7 @@ describe('createGameApp', () => {
     expect(
       await tabB.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
-    expect(tabA.app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(tabA.app.getScreen()).toBe(UiScreen.MAIN_MENU);
     expect(tabA.getUi().state.canContinue).toBe(true);
 
     tabA.app.destroy();
@@ -320,7 +351,7 @@ describe('createGameApp', () => {
     expect(
       await tabA.storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
     ).toEqual(tabAState);
-    expect(tabB.app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
     expect(tabB.getUi().state.menuFocusCount).toBe(1);
     tabA.app.destroy();
     tabB.app.destroy();
@@ -352,9 +383,48 @@ describe('createGameApp', () => {
         type: QueryType.GET_LEADERBOARD,
       }),
     ).toEqual([]);
-    expect(stale.app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(stale.app.getScreen()).toBe(UiScreen.MAIN_MENU);
     runner.app.destroy();
     stale.app.destroy();
+  });
+
+  it('redirects Reload to Main Menu instead of overwriting another tab on queued write conflict', async () => {
+    const sharedDb = new MemoryDatabase();
+    const tabA = await seedAndContinue(
+      sharedDb,
+      APP_ONE_MOVE_FROM_CAPTURE,
+      'run-shared-reload',
+    );
+    const tabB = mountTestApp(sharedDb);
+    await tabB.app.init();
+    tabB.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    const tabASavedRun = await tabA.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    expect(tabASavedRun?.state.score).toBe(5);
+
+    // Tab B queues a stale move and clicks Reload before the conflict settles.
+    tabB.getInput().triggerMove(Direction.LEFT);
+    tabB.getUi().callbacks.onReloadGame();
+    await flushAsyncWork();
+
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual(tabASavedRun);
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.app.getActiveState()).toBeNull();
+    expect(tabB.getUi().state.canContinue).toBe(true);
+    expect(tabB.getUi().state.menuFocusCount).toBe(1);
+    expect(tabB.getUi().state.busy).toBe(false);
+    tabA.app.destroy();
+    tabB.app.destroy();
   });
 
   it('clears activeState outside runs, routes Escape/Leaderboard, and guards init after destroy', async () => {
@@ -372,18 +442,22 @@ describe('createGameApp', () => {
       score: 18,
     });
 
+    expect(getInput().isMoveEnabled()).toBe(true);
+    expect(getInput().isEscapeEnabled()).toBe(true);
     expect(getInput().getResetCount()).toBe(1);
 
     // Ordinary moves inside PLAYING must not reset the input controller.
     getInput().triggerMove(Direction.UP);
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
     expect(app.getActiveState()?.steps).toHaveLength(4);
     expect(getInput().getResetCount()).toBe(1);
 
-    getInput().triggerBack();
+    getInput().triggerEscape();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(getInput().isMoveEnabled()).toBe(false);
+    expect(getInput().isEscapeEnabled()).toBe(false);
     expect(app.getActiveState()).toBeNull();
     expect(getUi().state.canContinue).toBe(true);
     expect(getUi().state.menuFocusCount).toBe(1);
@@ -391,7 +465,9 @@ describe('createGameApp', () => {
 
     getUi().callbacks.onOpenLeaderboard();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(InputScreen.LEADERBOARD);
+    expect(app.getScreen()).toBe(UiScreen.LEADERBOARD);
+    expect(getInput().isMoveEnabled()).toBe(false);
+    expect(getInput().isEscapeEnabled()).toBe(true);
     expect(app.getActiveState()).toBeNull();
     expect(getUi().state.leaderboardFocusCount).toBe(1);
     expect(getInput().getResetCount()).toBe(3);
@@ -399,9 +475,9 @@ describe('createGameApp', () => {
       { score: 18, endedAt: APP_SAMPLE_TIMESTAMP },
     ]);
 
-    getInput().triggerBack();
+    getInput().triggerEscape();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
     expect(getInput().getResetCount()).toBe(4);
 
     app.destroy();
@@ -440,7 +516,7 @@ describe('createGameApp', () => {
     await app.init();
 
     // Failed startup read still leaves Main Menu usable with Continue disabled.
-    expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
     expect(getUi().state.screen).toBe(UiScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(false);
     expect(errors).toHaveLength(1);
@@ -448,7 +524,7 @@ describe('createGameApp', () => {
     // Continue when storage has no saved run disables Continue & refocuses.
     getUi().callbacks.onContinueGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(InputScreen.MAIN_MENU);
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(false);
     expect(getUi().state.menuFocusCount).toBe(1);
     expect(getUi().state.busyHistory).toEqual([true, false]);
@@ -457,7 +533,7 @@ describe('createGameApp', () => {
     // Subsequent New Game still works cleanly after startup error recovery.
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(InputScreen.PLAYING);
+    expect(app.getScreen()).toBe(UiScreen.PLAYING);
     app.destroy();
   });
 

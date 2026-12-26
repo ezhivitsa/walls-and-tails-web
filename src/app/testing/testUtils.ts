@@ -3,7 +3,7 @@
  * in pure Bun without DOM or canvas dependencies (`src/app/testing/`).
  */
 import type { Direction } from 'src/game';
-import { type InputController, InputScreen, isMoveScreen } from 'src/input';
+import type { InputController } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
 import type { LeaderboardEntry } from 'src/storage';
 import { type GameUi, type GameUiCallbacks, UiScreen } from 'src/ui';
@@ -38,11 +38,12 @@ export interface MockBoardHarness {
 /** Captured state of the mock InputController with synthetic triggers. */
 export interface MockInputHarness {
   readonly controller: InputController;
-  readonly getScreen: () => InputScreen;
+  readonly isMoveEnabled: () => boolean;
+  readonly isEscapeEnabled: () => boolean;
   readonly getResetCount: () => number;
   readonly isAttached: () => boolean;
   triggerMove(direction: Direction): void;
-  triggerBack(): void;
+  triggerEscape(): void;
 }
 
 /** Creates a mock BoardCanvas recording every rendered BoardRenderState. */
@@ -146,19 +147,7 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
   return { ui, callbacks, state };
 }
 
-/** Routes a synthetic Escape/Back press to the matching screen callback. */
-function dispatchMockBack(callbacks: AppInputCallbacks): void {
-  const screen = callbacks.getScreen();
-  if (screen === InputScreen.HINT) {
-    callbacks.onDismissOverlay?.();
-  } else if (screen === InputScreen.TUTORIAL) {
-    callbacks.onExitTutorial?.();
-  } else if (screen !== InputScreen.MAIN_MENU) {
-    callbacks.onBackToMenu();
-  }
-}
-
-/** Creates a mock InputController honoring screen gating for move & back. */
+/** Creates a mock InputController honoring capability gates for move/Escape. */
 export function createMockInput(
   callbacks: AppInputCallbacks,
 ): MockInputHarness {
@@ -166,17 +155,18 @@ export function createMockInput(
   let resetCount = 0;
 
   return {
-    getScreen: callbacks.getScreen,
+    isMoveEnabled: callbacks.isMoveEnabled,
+    isEscapeEnabled: callbacks.isEscapeEnabled,
     getResetCount: () => resetCount,
     isAttached: () => attached,
     triggerMove: (direction) => {
-      if (attached && isMoveScreen(callbacks.getScreen())) {
+      if (attached && callbacks.isMoveEnabled()) {
         callbacks.onMove(direction);
       }
     },
-    triggerBack: () => {
-      if (attached) {
-        dispatchMockBack(callbacks);
+    triggerEscape: () => {
+      if (attached && callbacks.isEscapeEnabled()) {
+        callbacks.onEscape();
       }
     },
     controller: {

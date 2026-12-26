@@ -3,10 +3,7 @@ import { describe, expect, it } from 'bun:test';
 import { Direction } from '../game';
 import {
   CARDINAL_SWIPE_CASES,
-  ESCAPE_ENABLED_SCREENS,
-  MOVE_ENABLED_SCREENS,
   MOVEMENT_KEY_CASES,
-  NON_MOVE_SCREENS,
   SAFE_SWIPE_ORIGIN,
 } from './testing/testData';
 import {
@@ -15,7 +12,7 @@ import {
   createKeyboardEvent,
   createPointerEvent,
 } from './testing/testUtils';
-import { InputEventType, InputScreen } from './types';
+import { InputEventType } from './types';
 
 describe('createInputController', () => {
   it('stays inactive before attach(), is idempotent, and cleans up', () => {
@@ -51,60 +48,54 @@ describe('createInputController', () => {
     expect(harness.moves).toEqual([Direction.UP]);
   });
 
-  for (const screen of MOVE_ENABLED_SCREENS) {
-    for (const { end, expected } of CARDINAL_SWIPE_CASES) {
-      it(`dispatches a ${expected} swipe while on ${screen}`, () => {
-        const harness = createInputTestHarness({ initialScreen: screen });
-
-        harness.swipe(
-          createPointerEvent({
-            pointerId: 1,
-            clientX: SAFE_SWIPE_ORIGIN.x,
-            clientY: SAFE_SWIPE_ORIGIN.y,
-          }),
-          createPointerEvent({ pointerId: 1, clientX: end.x, clientY: end.y }),
-        );
-
-        expect(harness.moves).toEqual([expected]);
-      });
-    }
-  }
-
-  for (const screen of NON_MOVE_SCREENS) {
-    it(`suppresses swipes on ${screen}`, () => {
-      const harness = createInputTestHarness({ initialScreen: screen });
+  for (const { end, expected } of CARDINAL_SWIPE_CASES) {
+    it(`dispatches a ${expected} swipe while movement is enabled`, () => {
+      const harness = createInputTestHarness();
 
       harness.swipe(
-        createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
-        createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
+        createPointerEvent({
+          pointerId: 1,
+          clientX: SAFE_SWIPE_ORIGIN.x,
+          clientY: SAFE_SWIPE_ORIGIN.y,
+        }),
+        createPointerEvent({ pointerId: 1, clientX: end.x, clientY: end.y }),
       );
 
-      expect(harness.moves).toEqual([]);
+      expect(harness.moves).toEqual([expected]);
     });
-
-    for (const { code } of MOVEMENT_KEY_CASES) {
-      it(`suppresses ${code} on ${screen}`, () => {
-        const harness = createInputTestHarness({ initialScreen: screen });
-        const keyEvent = createKeyboardEvent({ code });
-
-        harness.pressKey(keyEvent);
-
-        expect(keyEvent.defaultPrevented).toBe(false);
-        expect(harness.moves).toEqual([]);
-      });
-    }
   }
 
-  it('ignores pointerdown on non-playing screen even if PLAYING on up', () => {
-    const harness = createInputTestHarness({
-      initialScreen: InputScreen.MAIN_MENU,
+  it('suppresses swipes while movement is disabled', () => {
+    const harness = createInputTestHarness({ initialMoveEnabled: false });
+
+    harness.swipe(
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+      createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
+    );
+
+    expect(harness.moves).toEqual([]);
+  });
+
+  for (const { code } of MOVEMENT_KEY_CASES) {
+    it(`suppresses ${code} while movement is disabled`, () => {
+      const harness = createInputTestHarness({ initialMoveEnabled: false });
+      const keyEvent = createKeyboardEvent({ code });
+
+      harness.pressKey(keyEvent);
+
+      expect(keyEvent.defaultPrevented).toBe(false);
+      expect(harness.moves).toEqual([]);
     });
+  }
+
+  it('ignores pointerdown while disabled even if movement enables before up', () => {
+    const harness = createInputTestHarness({ initialMoveEnabled: false });
 
     harness.stage.dispatch(
       InputEventType.POINTER_DOWN,
       createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
     );
-    harness.setScreen(InputScreen.PLAYING);
+    harness.setMoveEnabled(true);
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
       createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
@@ -113,14 +104,14 @@ describe('createInputController', () => {
     expect(harness.moves).toEqual([]);
   });
 
-  it('discards an in-flight swipe if screen leaves PLAYING early', () => {
+  it('discards an in-flight swipe if movement disables mid-gesture', () => {
     const harness = createInputTestHarness();
 
     harness.stage.dispatch(
       InputEventType.POINTER_DOWN,
       createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
     );
-    harness.setScreen(InputScreen.MAIN_MENU);
+    harness.setMoveEnabled(false);
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
       createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
@@ -128,7 +119,7 @@ describe('createInputController', () => {
     expect(harness.moves).toEqual([]);
 
     // Active pointer state must be cleared so subsequent swipes work normally.
-    harness.setScreen(InputScreen.PLAYING);
+    harness.setMoveEnabled(true);
     harness.swipe(
       createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
       createPointerEvent({ pointerId: 2, clientX: 100, clientY: 400 }),
@@ -136,29 +127,7 @@ describe('createInputController', () => {
     expect(harness.moves).toEqual([Direction.LEFT]);
   });
 
-  it('discards an in-flight swipe if screen enters HINT mid-gesture', () => {
-    const harness = createInputTestHarness();
-
-    harness.stage.dispatch(
-      InputEventType.POINTER_DOWN,
-      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
-    );
-    harness.setScreen(InputScreen.HINT);
-    harness.windowTarget.dispatch(
-      InputEventType.POINTER_UP,
-      createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
-    );
-    expect(harness.moves).toEqual([]);
-
-    harness.setScreen(InputScreen.PLAYING);
-    harness.swipe(
-      createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
-      createPointerEvent({ pointerId: 2, clientX: 100, clientY: 400 }),
-    );
-    expect(harness.moves).toEqual([Direction.LEFT]);
-  });
-
-  it('resets an in-flight swipe when Escape leaves and play resumes', () => {
+  it('resets an in-flight swipe when Escape fires and play resumes', () => {
     const harness = createInputTestHarness();
 
     harness.stage.dispatch(
@@ -166,14 +135,14 @@ describe('createInputController', () => {
       createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
     );
     harness.pressKey(createKeyboardEvent({ code: 'Escape' }));
-    harness.setScreen(InputScreen.MAIN_MENU);
-    harness.setScreen(InputScreen.PLAYING);
+    harness.setMoveEnabled(false);
+    harness.setMoveEnabled(true);
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
       createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
     );
 
-    expect(harness.getBackToMenuCount()).toBe(1);
+    expect(harness.getEscapeCount()).toBe(1);
     expect(harness.moves).toEqual([]);
 
     harness.swipe(
@@ -251,18 +220,16 @@ describe('createInputController', () => {
     expect(harness.moves).toEqual([]);
   });
 
-  for (const screen of MOVE_ENABLED_SCREENS) {
-    for (const { code, expected } of MOVEMENT_KEY_CASES) {
-      it(`dispatches ${expected} and prevents default for ${code} on ${screen}`, () => {
-        const harness = createInputTestHarness({ initialScreen: screen });
-        const event = createKeyboardEvent({ code });
+  for (const { code, expected } of MOVEMENT_KEY_CASES) {
+    it(`dispatches ${expected} and prevents default for ${code} when movement is enabled`, () => {
+      const harness = createInputTestHarness();
+      const event = createKeyboardEvent({ code });
 
-        harness.pressKey(event);
+      harness.pressKey(event);
 
-        expect(event.defaultPrevented).toBe(true);
-        expect(harness.moves).toEqual([expected]);
-      });
-    }
+      expect(event.defaultPrevented).toBe(true);
+      expect(harness.moves).toEqual([expected]);
+    });
   }
 
   it('blocks repeated, modified, defaultPrevented, and composing keys', () => {
@@ -290,106 +257,56 @@ describe('createInputController', () => {
     expect(composing.defaultPrevented).toBe(false);
 
     expect(harness.moves).toEqual([]);
-    expect(harness.getBackToMenuCount()).toBe(0);
+    expect(harness.getEscapeCount()).toBe(0);
   });
 
-  for (const screen of ESCAPE_ENABLED_SCREENS) {
-    it(`routes Escape to onBackToMenu on ${screen}`, () => {
-      const harness = createInputTestHarness({ initialScreen: screen });
-      const escapeEvent = createKeyboardEvent({ code: 'Escape' });
-
-      harness.pressKey(escapeEvent);
-
-      expect(escapeEvent.defaultPrevented).toBe(true);
-      expect(harness.getBackToMenuCount()).toBe(1);
-      expect(harness.getDismissOverlayCount()).toBe(0);
-      expect(harness.getExitTutorialCount()).toBe(0);
-    });
-  }
-
-  it('routes Escape on HINT to onDismissOverlay without booting to menu', () => {
-    const harness = createInputTestHarness({ initialScreen: InputScreen.HINT });
-    const escapeEvent = createKeyboardEvent({ code: 'Escape' });
-
-    harness.pressKey(escapeEvent);
-
-    expect(escapeEvent.defaultPrevented).toBe(true);
-    expect(harness.getDismissOverlayCount()).toBe(1);
-    expect(harness.getBackToMenuCount()).toBe(0);
-    expect(harness.getExitTutorialCount()).toBe(0);
-  });
-
-  it('routes Escape on TUTORIAL to onExitTutorial and resets in-flight swipes', () => {
+  it('routes Escape when enabled and leaves it unhandled when disabled', () => {
     const harness = createInputTestHarness({
-      initialScreen: InputScreen.TUTORIAL,
+      initialMoveEnabled: false,
+      initialEscapeEnabled: true,
     });
+    const enabledEscape = createKeyboardEvent({ code: 'Escape' });
+
+    harness.pressKey(enabledEscape);
+
+    expect(enabledEscape.defaultPrevented).toBe(true);
+    expect(harness.getEscapeCount()).toBe(1);
+
+    harness.setEscapeEnabled(false);
+    const disabledEscape = createKeyboardEvent({ code: 'Escape' });
+    const repeatedDisabledEscape = createKeyboardEvent({
+      code: 'Escape',
+      repeat: true,
+    });
+
+    harness.pressKey(disabledEscape);
+    harness.pressKey(repeatedDisabledEscape);
+
+    expect(disabledEscape.defaultPrevented).toBe(false);
+    expect(repeatedDisabledEscape.defaultPrevented).toBe(false);
+    expect(harness.getEscapeCount()).toBe(1);
+  });
+
+  it('preserves an in-flight swipe when Escape is disabled', () => {
+    const harness = createInputTestHarness({
+      initialMoveEnabled: true,
+      initialEscapeEnabled: false,
+    });
+
     harness.stage.dispatch(
       InputEventType.POINTER_DOWN,
       createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
     );
-    const escapeEvent = createKeyboardEvent({ code: 'Escape' });
-
-    harness.pressKey(escapeEvent);
+    const disabledEscape = createKeyboardEvent({ code: 'Escape' });
+    harness.pressKey(disabledEscape);
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
       createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
     );
 
-    expect(escapeEvent.defaultPrevented).toBe(true);
-    expect(harness.getExitTutorialCount()).toBe(1);
-    expect(harness.getBackToMenuCount()).toBe(0);
-    expect(harness.getDismissOverlayCount()).toBe(0);
-    expect(harness.moves).toEqual([]);
-  });
-
-  it('leaves Escape unhandled on HINT when onDismissOverlay is omitted', () => {
-    const harness = createInputTestHarness({
-      initialScreen: InputScreen.HINT,
-      omitOverlayCallbacks: true,
-    });
-    const escapeEvent = createKeyboardEvent({ code: 'Escape' });
-    const repeatedEscape = createKeyboardEvent({
-      code: 'Escape',
-      repeat: true,
-    });
-
-    harness.pressKey(escapeEvent);
-    harness.pressKey(repeatedEscape);
-
-    expect(escapeEvent.defaultPrevented).toBe(false);
-    expect(repeatedEscape.defaultPrevented).toBe(false);
-    expect(harness.getBackToMenuCount()).toBe(0);
-  });
-
-  it('leaves Escape unhandled on TUTORIAL when onExitTutorial is omitted', () => {
-    const harness = createInputTestHarness({
-      initialScreen: InputScreen.TUTORIAL,
-      omitOverlayCallbacks: true,
-    });
-    const escapeEvent = createKeyboardEvent({ code: 'Escape' });
-    const repeatedEscape = createKeyboardEvent({
-      code: 'Escape',
-      repeat: true,
-    });
-
-    harness.pressKey(escapeEvent);
-    harness.pressKey(repeatedEscape);
-
-    expect(escapeEvent.defaultPrevented).toBe(false);
-    expect(repeatedEscape.defaultPrevented).toBe(false);
-    expect(harness.getBackToMenuCount()).toBe(0);
-  });
-
-  it('ignores Escape on MAIN_MENU without preventing default', () => {
-    const harness = createInputTestHarness({
-      initialScreen: InputScreen.MAIN_MENU,
-    });
-    const menuEscape = createKeyboardEvent({ code: 'Escape' });
-
-    harness.pressKey(menuEscape);
-
-    expect(menuEscape.defaultPrevented).toBe(false);
-    expect(harness.getBackToMenuCount()).toBe(0);
+    expect(disabledEscape.defaultPrevented).toBe(false);
+    expect(harness.getEscapeCount()).toBe(0);
+    expect(harness.moves).toEqual([Direction.RIGHT]);
   });
 
   for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT']) {

@@ -3,11 +3,10 @@
  *
  * Bridges mobile touch/pointer swipes (`pointerdown` on `#stage`, `pointerup`
  * and `pointercancel` on `window`) and desktop keyboard navigation (`keydown`
- * on `window`) with strict screen-state gating and explicit `attach()` /
+ * on `window`) with boolean capability gating and explicit `attach()` /
  * `detach()` / `reset()` lifecycle management.
  */
 import {
-  ESCAPE_KEY_CODE,
   type KeyboardAction,
   KeyboardActionType,
   resolveKeyboardEvent,
@@ -17,9 +16,7 @@ import {
   type InputController,
   type InputControllerOptions,
   InputEventType,
-  InputScreen,
   type InputWindowTarget,
-  isMoveScreen,
   type KeyboardEventLike,
   type PointerEventLike,
 } from './types';
@@ -43,29 +40,6 @@ function isEditableTarget(target: unknown): boolean {
     typeof target.tagName === 'string' &&
     EDITABLE_TAG_NAMES.has(target.tagName.toUpperCase())
   );
-}
-
-/** Exhaustively checks whether an Escape callback is wired for `screen`. */
-function hasEscapeHandler(
-  screen: InputScreen,
-  options: InputControllerOptions,
-): boolean {
-  switch (screen) {
-    case InputScreen.PLAYING:
-    case InputScreen.GAME_OVER:
-    case InputScreen.LEADERBOARD:
-      return true;
-    case InputScreen.MAIN_MENU:
-      return false;
-    case InputScreen.HINT:
-      return options.onDismissOverlay !== undefined;
-    case InputScreen.TUTORIAL:
-      return options.onExitTutorial !== undefined;
-    default: {
-      const unexpected: never = screen;
-      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
-    }
-  }
 }
 
 /** DOM-backed controller wiring stage pointer swipes and window key events. */
@@ -140,20 +114,20 @@ class DomInputController implements InputController {
     this.swipeTracker.reset();
   }
 
-  /** Starts tracking a swipe on #stage only on move-enabled screens. */
+  /** Starts tracking a swipe on #stage only while movement is enabled. */
   private readonly onPointerDown = (event: PointerEventLike): void => {
-    if (!isMoveScreen(this.options.getScreen())) {
+    if (!this.options.isMoveEnabled()) {
       return;
     }
     this.swipeTracker.handlePointerDown(event, this.windowTarget.innerHeight);
   };
 
-  /** Finalizes the tracked swipe and emits a move if still on a move screen. */
+  /** Finalizes the tracked swipe and emits a move if movement is enabled. */
   private readonly onPointerUp = (event: PointerEventLike): void => {
-    // Always complete/clear the tracked pointer even if screen left a move
-    // screen mid-gesture so no stale pointerId remains locked.
+    // Always complete/clear the tracked pointer even if movement was disabled
+    // mid-gesture so no stale pointerId remains locked.
     const direction = this.swipeTracker.handlePointerUp(event);
-    if (!direction || !isMoveScreen(this.options.getScreen())) {
+    if (!direction || !this.options.isMoveEnabled()) {
       return;
     }
     this.options.onMove(direction);
@@ -169,20 +143,16 @@ class DomInputController implements InputController {
     this.swipeTracker.reset();
   };
 
-  /** Routes Arrow/WASD movement and Escape navigation with screen gating. */
+  /** Routes Arrow/WASD movement and Escape via boolean capability gates. */
   private readonly onKeyDown = (event: KeyboardEventLike): void => {
     if (isEditableTarget(event.target)) {
       return;
     }
 
-    const screen = this.options.getScreen();
-    const decision = resolveKeyboardEvent(event, screen);
-    if (
-      event.code === ESCAPE_KEY_CODE &&
-      !hasEscapeHandler(screen, this.options)
-    ) {
-      return;
-    }
+    const decision = resolveKeyboardEvent(event, {
+      moveEnabled: this.options.isMoveEnabled(),
+      escapeEnabled: this.options.isEscapeEnabled(),
+    });
     if (decision.preventDefault) {
       event.preventDefault();
     }
@@ -199,19 +169,11 @@ class DomInputController implements InputController {
       case KeyboardActionType.MOVE:
         this.options.onMove(action.direction);
         return;
-      case KeyboardActionType.BACK_TO_MENU:
-        // Discard any in-flight swipe before navigating so returning to
-        // PLAYING before pointerup cannot emit a move from the prior game.
+      case KeyboardActionType.ESCAPE:
+        // Discard any in-flight swipe before invoking the Escape handler so
+        // returning to play before pointerup cannot emit a stale move.
         this.swipeTracker.reset();
-        this.options.onBackToMenu();
-        return;
-      case KeyboardActionType.DISMISS_OVERLAY:
-        this.swipeTracker.reset();
-        this.options.onDismissOverlay?.();
-        return;
-      case KeyboardActionType.EXIT_TUTORIAL:
-        this.swipeTracker.reset();
-        this.options.onExitTutorial?.();
+        this.options.onEscape();
         return;
       default: {
         const unexpected: never = action;

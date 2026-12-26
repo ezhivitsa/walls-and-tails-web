@@ -1,14 +1,32 @@
 import { describe, expect, it } from 'bun:test';
 
-import {
-  ESCAPE_ENABLED_SCREENS,
-  MOVE_ENABLED_SCREENS,
-  MOVEMENT_KEY_CASES,
-  NON_MOVE_SCREENS,
-} from '../testing/testData';
+import { MOVEMENT_KEY_CASES } from '../testing/testData';
 import { createKeyboardEvent } from '../testing/testUtils';
-import { InputScreen, isMoveScreen } from '../types';
-import { KeyboardActionType, resolveKeyboardEvent } from './keyboardMapper';
+import {
+  KeyboardActionType,
+  type KeyboardCapabilities,
+  resolveKeyboardEvent,
+} from './keyboardMapper';
+
+const BOTH_ENABLED: KeyboardCapabilities = {
+  moveEnabled: true,
+  escapeEnabled: true,
+};
+
+const MOVE_ONLY: KeyboardCapabilities = {
+  moveEnabled: true,
+  escapeEnabled: false,
+};
+
+const ESCAPE_ONLY: KeyboardCapabilities = {
+  moveEnabled: false,
+  escapeEnabled: true,
+};
+
+const BOTH_DISABLED: KeyboardCapabilities = {
+  moveEnabled: false,
+  escapeEnabled: false,
+};
 
 const UNMAPPED_KEY_CODES = [
   'Space',
@@ -20,31 +38,13 @@ const UNMAPPED_KEY_CODES = [
   'valueOf',
 ] as const;
 
-describe('isMoveScreen', () => {
-  for (const screen of MOVE_ENABLED_SCREENS) {
-    it(`returns true for ${screen}`, () => {
-      expect(isMoveScreen(screen)).toBe(true);
-    });
-  }
-
-  for (const screen of NON_MOVE_SCREENS) {
-    it(`returns false for ${screen}`, () => {
-      expect(isMoveScreen(screen)).toBe(false);
-    });
-  }
-
-  it('throws RangeError for an unknown InputScreen', () => {
-    expect(() => isMoveScreen('unknown' as InputScreen)).toThrow(RangeError);
-  });
-});
-
 describe('resolveKeyboardEvent', () => {
-  for (const screen of MOVE_ENABLED_SCREENS) {
+  for (const capabilities of [BOTH_ENABLED, MOVE_ONLY]) {
     for (const { code, expected } of MOVEMENT_KEY_CASES) {
-      it(`maps ${code} to ${expected} on ${screen}`, () => {
+      it(`maps ${code} to ${expected} when moveEnabled is true (escape=${capabilities.escapeEnabled})`, () => {
         const decision = resolveKeyboardEvent(
           createKeyboardEvent({ code }),
-          screen,
+          capabilities,
         );
 
         expect(decision).toEqual({
@@ -55,27 +55,66 @@ describe('resolveKeyboardEvent', () => {
     }
   }
 
+  for (const capabilities of [ESCAPE_ONLY, BOTH_DISABLED]) {
+    for (const { code } of MOVEMENT_KEY_CASES) {
+      it(`suppresses ${code} when moveEnabled is false (escape=${capabilities.escapeEnabled})`, () => {
+        expect(
+          resolveKeyboardEvent(createKeyboardEvent({ code }), capabilities),
+        ).toEqual({ preventDefault: false, action: null });
+      });
+    }
+  }
+
   it('suppresses repeated movement keys while still preventing default scroll', () => {
     const moveRepeat = resolveKeyboardEvent(
       createKeyboardEvent({ code: 'ArrowDown', repeat: true }),
-      InputScreen.PLAYING,
+      BOTH_ENABLED,
+    );
+    const disabledRepeat = resolveKeyboardEvent(
+      createKeyboardEvent({ code: 'ArrowDown', repeat: true }),
+      ESCAPE_ONLY,
     );
 
     expect(moveRepeat).toEqual({ preventDefault: true, action: null });
+    expect(disabledRepeat).toEqual({ preventDefault: false, action: null });
   });
 
-  for (const screen of [
-    ...ESCAPE_ENABLED_SCREENS,
-    InputScreen.HINT,
-    InputScreen.TUTORIAL,
-  ]) {
-    it(`suppresses repeated Escape on ${screen}`, () => {
-      const escapeRepeat = resolveKeyboardEvent(
-        createKeyboardEvent({ code: 'Escape', repeat: true }),
-        screen,
-      );
+  for (const capabilities of [BOTH_ENABLED, ESCAPE_ONLY]) {
+    it(`routes Escape and suppresses repeated Escape when escapeEnabled is true (move=${capabilities.moveEnabled})`, () => {
+      expect(
+        resolveKeyboardEvent(
+          createKeyboardEvent({ code: 'Escape' }),
+          capabilities,
+        ),
+      ).toEqual({
+        preventDefault: true,
+        action: { type: KeyboardActionType.ESCAPE },
+      });
 
-      expect(escapeRepeat).toEqual({ preventDefault: true, action: null });
+      expect(
+        resolveKeyboardEvent(
+          createKeyboardEvent({ code: 'Escape', repeat: true }),
+          capabilities,
+        ),
+      ).toEqual({ preventDefault: true, action: null });
+    });
+  }
+
+  for (const capabilities of [MOVE_ONLY, BOTH_DISABLED]) {
+    it(`ignores Escape and repeated Escape when escapeEnabled is false (move=${capabilities.moveEnabled})`, () => {
+      expect(
+        resolveKeyboardEvent(
+          createKeyboardEvent({ code: 'Escape' }),
+          capabilities,
+        ),
+      ).toEqual({ preventDefault: false, action: null });
+
+      expect(
+        resolveKeyboardEvent(
+          createKeyboardEvent({ code: 'Escape', repeat: true }),
+          capabilities,
+        ),
+      ).toEqual({ preventDefault: false, action: null });
     });
   }
 
@@ -84,14 +123,14 @@ describe('resolveKeyboardEvent', () => {
       expect(
         resolveKeyboardEvent(
           createKeyboardEvent({ code: 'KeyW', [modifier]: true }),
-          InputScreen.PLAYING,
+          BOTH_ENABLED,
         ),
       ).toEqual({ preventDefault: false, action: null });
 
       expect(
         resolveKeyboardEvent(
           createKeyboardEvent({ code: 'Escape', [modifier]: true }),
-          InputScreen.PLAYING,
+          BOTH_ENABLED,
         ),
       ).toEqual({ preventDefault: false, action: null });
     });
@@ -101,100 +140,23 @@ describe('resolveKeyboardEvent', () => {
     expect(
       resolveKeyboardEvent(
         createKeyboardEvent({ code: 'Escape', defaultPrevented: true }),
-        InputScreen.PLAYING,
+        BOTH_ENABLED,
       ),
     ).toEqual({ preventDefault: false, action: null });
 
     expect(
       resolveKeyboardEvent(
         createKeyboardEvent({ code: 'ArrowUp', isComposing: true }),
-        InputScreen.PLAYING,
+        BOTH_ENABLED,
       ),
     ).toEqual({ preventDefault: false, action: null });
   });
-
-  for (const screen of ESCAPE_ENABLED_SCREENS) {
-    it(`routes Escape to BACK_TO_MENU on ${screen}`, () => {
-      const decision = resolveKeyboardEvent(
-        createKeyboardEvent({ code: 'Escape' }),
-        screen,
-      );
-
-      expect(decision).toEqual({
-        preventDefault: true,
-        action: { type: KeyboardActionType.BACK_TO_MENU },
-      });
-    });
-  }
-
-  it('routes Escape to DISMISS_OVERLAY on HINT', () => {
-    expect(
-      resolveKeyboardEvent(
-        createKeyboardEvent({ code: 'Escape' }),
-        InputScreen.HINT,
-      ),
-    ).toEqual({
-      preventDefault: true,
-      action: { type: KeyboardActionType.DISMISS_OVERLAY },
-    });
-  });
-
-  it('routes Escape to EXIT_TUTORIAL on TUTORIAL', () => {
-    expect(
-      resolveKeyboardEvent(
-        createKeyboardEvent({ code: 'Escape' }),
-        InputScreen.TUTORIAL,
-      ),
-    ).toEqual({
-      preventDefault: true,
-      action: { type: KeyboardActionType.EXIT_TUTORIAL },
-    });
-  });
-
-  it('ignores Escape when already on MAIN_MENU', () => {
-    expect(
-      resolveKeyboardEvent(
-        createKeyboardEvent({ code: 'Escape' }),
-        InputScreen.MAIN_MENU,
-      ),
-    ).toEqual({ preventDefault: false, action: null });
-  });
-
-  for (const screen of NON_MOVE_SCREENS) {
-    for (const { code } of MOVEMENT_KEY_CASES) {
-      it(`suppresses ${code} on ${screen}`, () => {
-        expect(
-          resolveKeyboardEvent(createKeyboardEvent({ code }), screen),
-        ).toEqual({ preventDefault: false, action: null });
-      });
-    }
-  }
 
   for (const code of UNMAPPED_KEY_CODES) {
     it(`ignores unmapped or prototype key code ${code}`, () => {
       expect(
-        resolveKeyboardEvent(
-          createKeyboardEvent({ code }),
-          InputScreen.PLAYING,
-        ),
+        resolveKeyboardEvent(createKeyboardEvent({ code }), BOTH_ENABLED),
       ).toEqual({ preventDefault: false, action: null });
     });
   }
-
-  it('rejects unknown runtime InputScreen for both move and Escape keys', () => {
-    const unknownScreen = 'unknown' as InputScreen;
-
-    expect(() =>
-      resolveKeyboardEvent(
-        createKeyboardEvent({ code: 'ArrowRight' }),
-        unknownScreen,
-      ),
-    ).toThrow(RangeError);
-    expect(() =>
-      resolveKeyboardEvent(
-        createKeyboardEvent({ code: 'Escape' }),
-        unknownScreen,
-      ),
-    ).toThrow(RangeError);
-  });
 });
