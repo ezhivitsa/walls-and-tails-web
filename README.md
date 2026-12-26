@@ -133,6 +133,9 @@ visible from either side.
 | `src/app/index.ts`                   | Public `createGameApp` screen/transition router and app types.          |
 | `src/app/playSession.ts`             | Live run controller owning active state, CAS `runId`, & persist queue.  |
 | `src/app/tutorialController.ts`      | Storage-blind 3-board tutorial controller & overlay projection.         |
+| `src/pwa/index.ts`                   | Public barrel for SW registration and `sw.js` source generation.        |
+| `src/pwa/registerServiceWorker.ts`   | Pure, DOM-free Service Worker registration helper (`updateViaCache`).   |
+| `src/pwa/serviceWorkerSource.ts`     | Deterministic precaching `sw.js` generator with repo-scoped caches.     |
 | `src/styles/main.css`                | Global paper palette tokens (`:root`) and viewport resets only.         |
 | `src/dev/index.ts`                   | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
 | `src/dev/boardTestHook.ts`           | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
@@ -142,8 +145,44 @@ visible from either side.
 | `tests/`                             | Bun test preloads registering Happy DOM and Testing Library cleanup.    |
 | `public/`                            | Static PWA manifest, SVG favicon, and deterministic PNG icons.          |
 | `scripts/generate-pwa-icons.sh`      | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
-| `scripts/verify-prod-bundle.mjs`     | Verifies E2E markers and static PWA manifest, icon, and HTML checks.    |
-| `e2e/`                               | Playwright visual regression and behavior tests across viewports.       |
+| `scripts/pwaPrecachePlugin.ts`       | Vite build-time plugin hashing assets & emitting versioned `sw.js`.     |
+| `scripts/verify-prod-bundle.mjs`     | Verifies `dist/sw.js`, E2E markers, and static PWA manifest/icon tags.  |
+| `e2e/`                               | Playwright visual, UI, and offline PWA E2E tests across viewports.      |
+
+## Offline & PWA Support
+
+Walls and Tails ships as a standalone, offline-first Progressive Web App
+compatible with both root hosting and GitHub Pages subpaths
+(`/walls-and-tails-web/`):
+
+- **Installability & icons:** `public/manifest.webmanifest`,
+  `public/favicon.svg`, and PNG icons (rounded RGBA `any`, plus opaque `#faf9f5`
+  maskable and Apple touch) under `public/icons/` (regenerated deterministically
+  via `./scripts/generate-pwa-icons.sh`) pair with `viewport-fit=cover` and iOS
+  standalone meta tags in `index.html`.
+- **Build-time precaching (`scripts/pwaPrecachePlugin.ts` + `src/pwa/`):**
+  Wired into `vite.config.ts`, `pwaPrecachePlugin()` runs during `vite build` to
+  collect emitted bundle entries and copied `public/` files (excluding `sw.js`,
+  `.map` sourcemaps, dotfiles, and `Thumbs.db`, while failing fast on symlinks),
+  enforces the single-bundle invariant (rejecting dynamic entry chunks and
+  missing `index.html`), hashes all asset bytes and the generated SW template
+  into a repo-scoped `walls-and-tails-cache-<hash>` cache name, and emits
+  `dist/sw.js`.
+- **Update & scope safety:** `src/main.ts` registers `./sw.js` with
+  `updateViaCache: 'none'` after page `load` inside full app sessions only
+  (skipped in `vite dev` and, in test-hook builds only, `?e2e=board`, and
+  tolerant of blocked `navigator.serviceWorker` getters in sandboxed frames).
+  Updates precache atomically, evict only older `walls-and-tails-cache-*` caches
+  so sibling GitHub Pages apps on the same origin remain untouched, and serve
+  offline reloads for both `/` and `/?source=pwa` while IndexedDB/`localStorage`
+  keep game saves intact.
+- **Verification:** `bun run verify:prod-bundle` requires `dist/sw.js` alongside
+  an application JS bundle, checks manifest/icon/HTML invariants, and ensures
+  zero leaked E2E markers across `dist/` (including `dist/sw.js`);
+  `scripts/pwaPrecachePlugin.test.ts` unit-tests build guards, exclusions, and
+  hash rotation; and `e2e/pwa-offline.spec.ts` verifies manifest/icon HTTP 200,
+  SW activation and `CacheStorage`, offline reloads, offline gameplay
+  persistence, and `?e2e=board` isolation across all three Playwright viewports.
 
 ## Development Commands
 

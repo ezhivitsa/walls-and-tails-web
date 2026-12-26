@@ -600,7 +600,7 @@ const NODE_FILES = [
   'eslint.config.js',
   'vite.config.ts',
   'playwright.config.ts',
-  'scripts/**/*.mjs',
+  'scripts/**/*.{mjs,ts}',
   'tests/**/*.ts',
 ];
 
@@ -1620,7 +1620,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['vite.config.ts'],
+    files: ['vite.config.ts', 'scripts/**/*.{mjs,ts}'],
     rules: {
       'no-restricted-imports': [
         'error',

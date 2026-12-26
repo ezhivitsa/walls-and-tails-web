@@ -17,6 +17,7 @@ import {
 } from './dev';
 import { APP_ROOT_ELEMENT_ID } from './domIds';
 import { createInputController } from './input';
+import { registerServiceWorker } from './pwa';
 import { createBoardCanvas } from './renderer';
 import { createDatabase, createGameStorage } from './storage';
 import { mountReactGameUi } from './ui';
@@ -26,6 +27,32 @@ const TEST_HOOK_ENABLED = import.meta.env.VITE_ENABLE_TEST_HOOK === 'true';
 /** Logs unexpected startup or persistence failures without crashing. */
 function reportRuntimeError(error: unknown): void {
   console.error('Walls and Tails runtime error:', error);
+}
+
+/** Safely reads `navigator.serviceWorker`, returning `null` if blocked. */
+function resolveServiceWorkerContainer(): ServiceWorkerContainer | null {
+  try {
+    return navigator.serviceWorker ?? null;
+  } catch {
+    // Sandboxed frames without allow-same-origin throw SecurityError.
+    return null;
+  }
+}
+
+/** Registers the precaching Service Worker for full app sessions only. */
+function registerAppServiceWorker(): void {
+  try {
+    registerServiceWorker({
+      serviceWorker: resolveServiceWorkerContainer(),
+      windowTarget: window,
+      documentReadyState: document.readyState,
+      isOnline: () => navigator.onLine,
+      isDev: import.meta.env.DEV,
+      onError: reportRuntimeError,
+    });
+  } catch (error) {
+    reportRuntimeError(error);
+  }
 }
 
 /** Mounts the React UI host, Canvas2D renderer, CQRS store, and GameApp. */
@@ -58,6 +85,7 @@ function mountFullApp(appRoot: HTMLElement): void {
     attachAppTestHook(window, database);
   }
 
+  registerAppServiceWorker();
   void app.init().catch(reportRuntimeError);
 }
 

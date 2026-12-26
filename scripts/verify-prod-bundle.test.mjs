@@ -66,6 +66,11 @@ function createFixture(options = {}) {
     ? `export const markers = ${JSON.stringify(E2E_MARKERS)};\n`
     : 'export const app = "walls-and-tails";\n';
   writeFileSync(join(distDir, 'assets', 'index.js'), jsBody, 'utf8');
+  writeFileSync(
+    join(distDir, 'sw.js'),
+    "'use strict';\nconst CACHE_NAME = 'walls-and-tails-cache-test';\n",
+    'utf8',
+  );
   return { root, distDir };
 }
 
@@ -137,6 +142,36 @@ describe('verify-prod-bundle', () => {
     expect(() =>
       verifyProdBundle(missingMarker.distDir, { expectPresent: true }),
     ).toThrow(/expected E2E marker/);
+  });
+
+  it('rejects missing sw.js, sw.js-only JS, and leaked markers inside sw.js', () => {
+    const missingSw = createFixture();
+    rmSync(join(missingSw.distDir, 'sw.js'));
+    expect(() => verifyProdBundle(missingSw.distDir)).toThrow(
+      /missing .*sw\.js/,
+    );
+
+    const missingSwE2e = createFixture({ instrumented: true });
+    rmSync(join(missingSwE2e.distDir, 'sw.js'));
+    expect(() =>
+      verifyProdBundle(missingSwE2e.distDir, { expectPresent: true }),
+    ).toThrow(/missing .*sw\.js/);
+
+    const swOnly = createFixture();
+    rmSync(join(swOnly.distDir, 'assets', 'index.js'));
+    expect(() => verifyProdBundle(swOnly.distDir)).toThrow(
+      /no production JS bundles/,
+    );
+
+    const leakedSw = createFixture();
+    writeFileSync(
+      join(leakedSw.distDir, 'sw.js'),
+      "const leak = 'board:render';\n",
+      'utf8',
+    );
+    expect(() => verifyProdBundle(leakedSw.distDir)).toThrow(
+      /board:render leaked into production output/,
+    );
   });
 
   it('still validates PWA assets in --expect-present mode', () => {
