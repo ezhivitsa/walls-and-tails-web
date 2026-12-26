@@ -31,7 +31,18 @@ interface HarnessOptions {
   readonly online?: boolean;
 }
 
-/** Creates an injectable test harness for `registerServiceWorker`. */
+const DEV_SKIP_STATES: readonly DocumentReadyStateLike[] = [
+  'loading',
+  'complete',
+];
+const DEFERRED_STATES: readonly DocumentReadyStateLike[] = [
+  'loading',
+  'interactive',
+];
+const MISSING_CONTAINERS: readonly (null | undefined)[] = [undefined, null];
+const BLANK_SW_URLS: readonly string[] = ['', '   ', '\t\n'];
+
+/** Creates an injectable test harness that enforces browser receiver binding. */
 function createHarness(options: HarnessOptions = {}) {
   const registerCalls: RegisterCall[] = [];
   const loadListeners: LoadListenerRecord[] = [];
@@ -40,6 +51,9 @@ function createHarness(options: HarnessOptions = {}) {
 
   const serviceWorker: ServiceWorkerContainerLike = {
     register(scriptURL, registerOptions) {
+      if (this !== serviceWorker) {
+        throw new TypeError('Invalid ServiceWorkerContainer receiver');
+      }
       registerCalls.push({ scriptURL, options: registerOptions });
       if (options.registerImpl) {
         return options.registerImpl(scriptURL, registerOptions);
@@ -50,6 +64,9 @@ function createHarness(options: HarnessOptions = {}) {
 
   const windowTarget: ServiceWorkerLoadTarget = {
     addEventListener(type, listener, listenerOptions) {
+      if (this !== windowTarget) {
+        throw new TypeError('Invalid load target receiver');
+      }
       if (type === 'load') {
         loadListeners.push({ listener, options: listenerOptions });
       }
@@ -93,202 +110,249 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 describe('registerServiceWorker', () => {
-  it('no-ops in dev mode without registering or attaching load listeners', () => {
-    for (const readyState of ['loading', 'complete'] as const) {
-      const harness = createHarness();
-      registerServiceWorker({
-        serviceWorker: harness.serviceWorker,
-        windowTarget: harness.windowTarget,
-        documentReadyState: readyState,
-        isOnline: harness.isOnline,
-        isDev: true,
-        onError: harness.onError,
+  describe('dev and capability guards', () => {
+    it('exports the subpath-safe ./sw.js default URL', () => {
+      expect(DEFAULT_SERVICE_WORKER_URL).toBe('./sw.js');
+    });
+
+    for (const readyState of DEV_SKIP_STATES) {
+      it(`no-ops in dev mode when readyState is ${readyState}`, () => {
+        const harness = createHarness();
+
+        registerServiceWorker({
+          serviceWorker: harness.serviceWorker,
+          windowTarget: harness.windowTarget,
+          documentReadyState: readyState,
+          isOnline: harness.isOnline,
+          isDev: true,
+          onError: harness.onError,
+        });
+
+        expect(harness.registerCalls).toEqual([]);
+        expect(harness.loadListeners).toEqual([]);
+        expect(harness.errors).toEqual([]);
       });
-      expect(harness.registerCalls).toEqual([]);
-      expect(harness.loadListeners).toEqual([]);
-      expect(harness.errors).toEqual([]);
+    }
+
+    for (const missing of MISSING_CONTAINERS) {
+      it(`no-ops cleanly when serviceWorker is ${String(missing)}`, () => {
+        const harness = createHarness();
+
+        registerServiceWorker({
+          serviceWorker: missing,
+          windowTarget: harness.windowTarget,
+          documentReadyState: 'loading',
+          isOnline: harness.isOnline,
+          isDev: false,
+          onError: harness.onError,
+        });
+
+        expect(harness.loadListeners).toEqual([]);
+        expect(harness.errors).toEqual([]);
+      });
+    }
+
+    for (const blankUrl of BLANK_SW_URLS) {
+      it(`throws when explicit swUrl is blank (${JSON.stringify(blankUrl)})`, () => {
+        const harness = createHarness();
+
+        expect(() =>
+          registerServiceWorker({
+            serviceWorker: harness.serviceWorker,
+            windowTarget: harness.windowTarget,
+            documentReadyState: 'complete',
+            isOnline: harness.isOnline,
+            isDev: false,
+            swUrl: blankUrl,
+            onError: harness.onError,
+          }),
+        ).toThrow(/swUrl/);
+        expect(harness.registerCalls).toEqual([]);
+      });
     }
   });
 
-  it('no-ops cleanly when serviceWorker API is unavailable', () => {
-    for (const missing of [undefined, null] as const) {
+  describe('registration scheduling', () => {
+    it('registers ./sw.js immediately with updateViaCache: none when complete', async () => {
       const harness = createHarness();
+
       registerServiceWorker({
-        serviceWorker: missing,
+        serviceWorker: harness.serviceWorker,
+        windowTarget: harness.windowTarget,
+        documentReadyState: 'complete',
+        isOnline: harness.isOnline,
+        isDev: false,
+        onError: harness.onError,
+      });
+      await flushMicrotasks();
+
+      expect(harness.loadListeners).toEqual([]);
+      expect(harness.registerCalls).toEqual([
+        {
+          scriptURL: './sw.js',
+          options: { updateViaCache: 'none' },
+        },
+      ]);
+      expect(harness.errors).toEqual([]);
+    });
+
+    for (const readyState of DEFERRED_STATES) {
+      it(`defers registration to once load event when readyState is ${readyState}`, async () => {
+        const harness = createHarness();
+
+        registerServiceWorker({
+          serviceWorker: harness.serviceWorker,
+          windowTarget: harness.windowTarget,
+          documentReadyState: readyState,
+          isOnline: harness.isOnline,
+          isDev: false,
+          swUrl: './custom-sw.js',
+          onError: harness.onError,
+        });
+
+        expect(harness.registerCalls).toEqual([]);
+        expect(harness.loadListeners).toHaveLength(1);
+        expect(harness.loadListeners[0]?.options).toEqual({ once: true });
+
+        harness.fireLoad();
+        harness.fireLoad();
+        await flushMicrotasks();
+
+        expect(harness.registerCalls).toEqual([
+          {
+            scriptURL: './custom-sw.js',
+            options: { updateViaCache: 'none' },
+          },
+        ]);
+        expect(harness.errors).toEqual([]);
+      });
+    }
+  });
+
+  describe('error handling', () => {
+    it('suppresses TypeError rejections while offline', async () => {
+      const harness = createHarness({
+        online: false,
+        registerImpl: () => Promise.reject(new TypeError('Failed to fetch')),
+      });
+
+      registerServiceWorker({
+        serviceWorker: harness.serviceWorker,
+        windowTarget: harness.windowTarget,
+        documentReadyState: 'complete',
+        isOnline: harness.isOnline,
+        isDev: false,
+        onError: harness.onError,
+      });
+      await flushMicrotasks();
+
+      expect(harness.registerCalls).toHaveLength(1);
+      expect(harness.errors).toEqual([]);
+    });
+
+    it('forwards TypeError rejections to onError while online', async () => {
+      const onlineTypeError = new TypeError('Script load failed');
+      const harness = createHarness({
+        online: true,
+        registerImpl: () => Promise.reject(onlineTypeError),
+      });
+
+      registerServiceWorker({
+        serviceWorker: harness.serviceWorker,
+        windowTarget: harness.windowTarget,
+        documentReadyState: 'complete',
+        isOnline: harness.isOnline,
+        isDev: false,
+        onError: harness.onError,
+      });
+      await flushMicrotasks();
+
+      expect(harness.errors).toEqual([onlineTypeError]);
+    });
+
+    it('forwards non-TypeError rejections to onError even while offline', async () => {
+      const securityError = new Error('SecurityError: insecure context');
+      const harness = createHarness({
+        online: false,
+        registerImpl: () => Promise.reject(securityError),
+      });
+
+      registerServiceWorker({
+        serviceWorker: harness.serviceWorker,
+        windowTarget: harness.windowTarget,
+        documentReadyState: 'complete',
+        isOnline: harness.isOnline,
+        isDev: false,
+        onError: harness.onError,
+      });
+      await flushMicrotasks();
+
+      expect(harness.errors).toEqual([securityError]);
+    });
+
+    it('catches synchronous throws from register and forwards them to onError', () => {
+      const syncError = new Error('Blocked by sandbox');
+      const harness = createHarness({
+        online: true,
+        registerImpl: () => {
+          throw syncError;
+        },
+      });
+
+      expect(() =>
+        registerServiceWorker({
+          serviceWorker: harness.serviceWorker,
+          windowTarget: harness.windowTarget,
+          documentReadyState: 'complete',
+          isOnline: harness.isOnline,
+          isDev: false,
+          onError: harness.onError,
+        }),
+      ).not.toThrow();
+
+      expect(harness.errors).toEqual([syncError]);
+    });
+
+    it('samples isOnline at rejection time rather than at register invocation time', async () => {
+      const harness = createHarness({
+        online: true,
+        registerImpl: () => Promise.reject(new TypeError('Dropped mid-fetch')),
+      });
+
+      registerServiceWorker({
+        serviceWorker: harness.serviceWorker,
         windowTarget: harness.windowTarget,
         documentReadyState: 'loading',
         isOnline: harness.isOnline,
         isDev: false,
         onError: harness.onError,
       });
-      expect(harness.loadListeners).toEqual([]);
-      expect(harness.errors).toEqual([]);
-    }
-  });
-
-  it('registers immediately with updateViaCache: none when readyState is complete', async () => {
-    const harness = createHarness();
-    registerServiceWorker({
-      serviceWorker: harness.serviceWorker,
-      windowTarget: harness.windowTarget,
-      documentReadyState: 'complete',
-      isOnline: harness.isOnline,
-      isDev: false,
-      onError: harness.onError,
-    });
-    await flushMicrotasks();
-
-    expect(harness.loadListeners).toEqual([]);
-    expect(harness.registerCalls).toEqual([
-      {
-        scriptURL: DEFAULT_SERVICE_WORKER_URL,
-        options: { updateViaCache: 'none' },
-      },
-    ]);
-    expect(harness.errors).toEqual([]);
-  });
-
-  it('defers registration until a once load event for loading and interactive states', async () => {
-    const deferredStates: readonly DocumentReadyStateLike[] = [
-      'loading',
-      'interactive',
-    ];
-    for (const readyState of deferredStates) {
-      const harness = createHarness();
-      registerServiceWorker({
-        serviceWorker: harness.serviceWorker,
-        windowTarget: harness.windowTarget,
-        documentReadyState: readyState,
-        isOnline: harness.isOnline,
-        isDev: false,
-        swUrl: './custom-sw.js',
-        onError: harness.onError,
-      });
-
-      expect(harness.registerCalls).toEqual([]);
-      expect(harness.loadListeners).toHaveLength(1);
-      expect(harness.loadListeners[0]?.options).toEqual({ once: true });
-
       harness.fireLoad();
-      harness.fireLoad();
+      harness.setOnline(false);
       await flushMicrotasks();
 
-      expect(harness.registerCalls).toEqual([
-        {
-          scriptURL: './custom-sw.js',
-          options: { updateViaCache: 'none' },
-        },
-      ]);
+      expect(harness.registerCalls).toHaveLength(1);
       expect(harness.errors).toEqual([]);
-    }
-  });
+    });
 
-  it('suppresses TypeError rejections while offline', async () => {
-    const harness = createHarness({
-      online: false,
-      registerImpl: () => Promise.reject(new TypeError('Failed to fetch')),
-    });
-    registerServiceWorker({
-      serviceWorker: harness.serviceWorker,
-      windowTarget: harness.windowTarget,
-      documentReadyState: 'complete',
-      isOnline: harness.isOnline,
-      isDev: false,
-      onError: harness.onError,
-    });
-    await flushMicrotasks();
+    it('ignores rejections without throwing when onError is omitted', async () => {
+      const harness = createHarness({
+        online: true,
+        registerImpl: () => Promise.reject(new Error('No onError callback')),
+      });
 
-    expect(harness.registerCalls).toHaveLength(1);
-    expect(harness.errors).toEqual([]);
-  });
+      expect(() =>
+        registerServiceWorker({
+          serviceWorker: harness.serviceWorker,
+          windowTarget: harness.windowTarget,
+          documentReadyState: 'complete',
+          isOnline: harness.isOnline,
+          isDev: false,
+        }),
+      ).not.toThrow();
+      await flushMicrotasks();
 
-  it('forwards TypeError rejections when online and non-TypeError rejections when offline', async () => {
-    const onlineTypeError = new TypeError('Script load failed');
-    const onlineHarness = createHarness({
-      online: true,
-      registerImpl: () => Promise.reject(onlineTypeError),
+      expect(harness.registerCalls).toHaveLength(1);
     });
-    registerServiceWorker({
-      serviceWorker: onlineHarness.serviceWorker,
-      windowTarget: onlineHarness.windowTarget,
-      documentReadyState: 'complete',
-      isOnline: onlineHarness.isOnline,
-      isDev: false,
-      onError: onlineHarness.onError,
-    });
-    await flushMicrotasks();
-    expect(onlineHarness.errors).toEqual([onlineTypeError]);
-
-    const securityError = new Error('SecurityError: insecure context');
-    const offlineHarness = createHarness({
-      online: false,
-      registerImpl: () => Promise.reject(securityError),
-    });
-    registerServiceWorker({
-      serviceWorker: offlineHarness.serviceWorker,
-      windowTarget: offlineHarness.windowTarget,
-      documentReadyState: 'complete',
-      isOnline: offlineHarness.isOnline,
-      isDev: false,
-      onError: offlineHarness.onError,
-    });
-    await flushMicrotasks();
-    expect(offlineHarness.errors).toEqual([securityError]);
-  });
-
-  it('evaluates isOnline at failure time and handles synchronous throws safely', async () => {
-    const syncError = new Error('Blocked by sandbox');
-    const syncHarness = createHarness({
-      online: true,
-      registerImpl: () => {
-        throw syncError;
-      },
-    });
-    expect(() =>
-      registerServiceWorker({
-        serviceWorker: syncHarness.serviceWorker,
-        windowTarget: syncHarness.windowTarget,
-        documentReadyState: 'complete',
-        isOnline: syncHarness.isOnline,
-        isDev: false,
-        onError: syncHarness.onError,
-      }),
-    ).not.toThrow();
-    expect(syncHarness.errors).toEqual([syncError]);
-
-    // Drops offline between scheduling and load failure.
-    const lateOfflineHarness = createHarness({
-      online: true,
-      registerImpl: () => Promise.reject(new TypeError('Offline at load')),
-    });
-    registerServiceWorker({
-      serviceWorker: lateOfflineHarness.serviceWorker,
-      windowTarget: lateOfflineHarness.windowTarget,
-      documentReadyState: 'loading',
-      isOnline: lateOfflineHarness.isOnline,
-      isDev: false,
-      onError: lateOfflineHarness.onError,
-    });
-    lateOfflineHarness.setOnline(false);
-    lateOfflineHarness.fireLoad();
-    await flushMicrotasks();
-    expect(lateOfflineHarness.errors).toEqual([]);
-
-    // Omitting onError does not throw or trigger unhandled rejections.
-    const noHandlerHarness = createHarness({
-      online: true,
-      registerImpl: () => Promise.reject(new Error('No onError callback')),
-    });
-    expect(() =>
-      registerServiceWorker({
-        serviceWorker: noHandlerHarness.serviceWorker,
-        windowTarget: noHandlerHarness.windowTarget,
-        documentReadyState: 'complete',
-        isOnline: noHandlerHarness.isOnline,
-        isDev: false,
-      }),
-    ).not.toThrow();
-    await flushMicrotasks();
-    expect(noHandlerHarness.registerCalls).toHaveLength(1);
   });
 });

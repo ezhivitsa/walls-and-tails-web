@@ -293,8 +293,13 @@ const DEV_FORBIDDEN_SLICES_PATTERN = {
 };
 
 const PWA_DEEP_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/)pwa/',
+  regex: '^(?:\\.{1,2}/|(?:\\.{1,2}/)?src/)pwa/',
   message: 'Import from the src/pwa barrel instead of deep internals.',
+};
+
+const PWA_ROOT_PARENT_PATTERN = {
+  regex: '^\\.\\.(?:/|$)',
+  message: 'Root files in src/pwa cannot import parent directories.',
 };
 
 const PWA_SELF_PATTERN = {
@@ -552,7 +557,6 @@ const PWA_PROD_PATTERNS = [
     regex: '^(?!\\.{1,2}/)',
     message: 'src/pwa production code may only import local relative modules.',
   },
-  REACT_FORBIDDEN_PATTERN,
   PWA_SELF_PATTERN,
   PWA_PROD_FORBIDDEN_SLICES_PATTERN,
   TESTING_PATTERN,
@@ -560,7 +564,11 @@ const PWA_PROD_PATTERNS = [
 
 const PWA_TEST_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
-  REACT_FORBIDDEN_PATTERN,
+  {
+    regex: '^(?!\\.{1,2}/|bun:test$)',
+    message:
+      'src/pwa tests may only import bun:test and local relative modules.',
+  },
   PWA_SELF_PATTERN,
   PWA_TEST_FORBIDDEN_SLICES_PATTERN,
   {
@@ -1612,15 +1620,50 @@ export default defineConfig([
     },
   },
   {
+    files: ['vite.config.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [DEEP_RELATIVE_PATTERN, PWA_DEEP_PATTERN] },
+      ],
+    },
+  },
+  {
+    files: ['src/pwa/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...PWA_PROD_PATTERNS, PWA_ROOT_PARENT_PATTERN] },
+      ],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
     files: ['src/pwa/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}', 'src/pwa/testing/**/*.{ts,tsx}'],
+    ignores: [
+      'src/pwa/*.{ts,tsx}',
+      '**/*.test.{ts,tsx}',
+      'src/pwa/testing/**/*.{ts,tsx}',
+    ],
     rules: {
       'no-restricted-imports': ['error', { patterns: PWA_PROD_PATTERNS }],
       'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
     },
   },
   {
+    files: ['src/pwa/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...PWA_TEST_PATTERNS, PWA_ROOT_PARENT_PATTERN] },
+      ],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
     files: ['src/pwa/**/*.test.{ts,tsx}', 'src/pwa/testing/**/*.{ts,tsx}'],
+    ignores: ['src/pwa/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', { patterns: PWA_TEST_PATTERNS }],
       'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
@@ -1749,11 +1792,7 @@ export default defineConfig([
               message:
                 'Import from the src/dev barrel instead of deep internals.',
             },
-            {
-              regex: '^(?:\\.\\./src/|src/)pwa/',
-              message:
-                'Import from the src/pwa barrel instead of deep internals.',
-            },
+            PWA_DEEP_PATTERN,
             {
               regex: '^(?:\\.\\./src/|src/)main(?:\\.[cm]?[jt]sx?)?$',
               message: 'E2E tests cannot import browser bootstrap src/main.',

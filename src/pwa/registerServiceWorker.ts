@@ -42,6 +42,18 @@ export interface RegisterServiceWorkerOptions {
   readonly onError?: (error: unknown) => void;
 }
 
+/** Validates an explicit `swUrl` or falls back to `./sw.js` when omitted. */
+function resolveServiceWorkerUrl(swUrl: string | undefined): string {
+  if (swUrl === undefined) {
+    return DEFAULT_SERVICE_WORKER_URL;
+  }
+  const trimmed = swUrl.trim();
+  if (trimmed.length === 0) {
+    throw new Error('Service Worker swUrl must be a non-empty URL');
+  }
+  return trimmed;
+}
+
 /** Suppresses expected offline `TypeError` failures and forwards all others. */
 function handleRegistrationError(
   error: unknown,
@@ -55,41 +67,44 @@ function handleRegistrationError(
 }
 
 /** Invokes `serviceWorker.register` with `updateViaCache: 'none'`. */
-function invokeRegistration(
+async function invokeRegistration(
   serviceWorker: ServiceWorkerContainerLike,
   swUrl: string,
   onFailure: (error: unknown) => void,
-): void {
+): Promise<void> {
   try {
-    void Promise.resolve(
-      serviceWorker.register(swUrl, { updateViaCache: 'none' }),
-    ).catch(onFailure);
+    await serviceWorker.register(swUrl, { updateViaCache: 'none' });
   } catch (error: unknown) {
     onFailure(error);
   }
 }
 
 /**
- * Registers the precaching Service Worker outside dev builds, deferring until
- * the window `'load'` event unless the document is already `'complete'`.
+ * Registers the precaching Service Worker with `updateViaCache: 'none'`
+ * outside dev builds (no-oping when `serviceWorker` is absent), deferring
+ * until the window `'load'` event unless the document is already `'complete'`.
+ *
+ * Throws synchronously if an explicit `swUrl` is empty or blank. Otherwise
+ * never throws: suppresses `TypeError` failures when `!isOnline()` at failure
+ * time and forwards all other synchronous or rejected errors to `onError`.
  */
 export function registerServiceWorker(
   options: RegisterServiceWorkerOptions,
 ): void {
+  const swUrl = resolveServiceWorkerUrl(options.swUrl);
   if (options.isDev) {
     return;
   }
   const { serviceWorker } = options;
-  if (!serviceWorker || typeof serviceWorker.register !== 'function') {
+  if (!serviceWorker) {
     return;
   }
 
-  const swUrl = options.swUrl ?? DEFAULT_SERVICE_WORKER_URL;
   const onFailure = (error: unknown): void => {
     handleRegistrationError(error, options.isOnline, options.onError);
   };
   const registerNow = (): void => {
-    invokeRegistration(serviceWorker, swUrl, onFailure);
+    void invokeRegistration(serviceWorker, swUrl, onFailure);
   };
 
   if (options.documentReadyState === 'complete') {
