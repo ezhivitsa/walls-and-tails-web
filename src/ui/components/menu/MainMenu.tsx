@@ -84,6 +84,23 @@ function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
   );
 }
 
+/** Renders the subtle `How to Play` tutorial replay button. */
+function HowToPlayButton() {
+  const dispatch = useDispatch<UiDispatch>();
+  return (
+    <SketchButton
+      id={MENU_HOW_TO_PLAY_BUTTON_ID}
+      variant={SketchButtonVariant.SUBTLE}
+      className={styles['menu__subtle-button']}
+      onClick={() => {
+        dispatch(uiIntentActions.openTutorialRequested());
+      }}
+    >
+      How to Play
+    </SketchButton>
+  );
+}
+
 /** Renders the primary navigation buttons inside the Main Menu panel. */
 function MenuActions({
   canContinue,
@@ -114,16 +131,7 @@ function MenuActions({
       >
         Leaderboard
       </SketchButton>
-      <SketchButton
-        id={MENU_HOW_TO_PLAY_BUTTON_ID}
-        variant={SketchButtonVariant.SUBTLE}
-        className={styles['menu__subtle-button']}
-        onClick={() => {
-          dispatch(uiIntentActions.openTutorialRequested());
-        }}
-      >
-        How to Play
-      </SketchButton>
+      <HowToPlayButton />
     </nav>
   );
 }
