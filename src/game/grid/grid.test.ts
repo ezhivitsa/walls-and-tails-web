@@ -11,6 +11,7 @@ import {
   cellIndex,
   cellKey,
   cellsEqual,
+  doesStepWrap,
   normalizeCoord,
   pickRandomIndex,
   stepCell,
@@ -136,5 +137,35 @@ describe('torusManhattanDistance', () => {
     expect(counts.get(4)).toBe(8);
     expect(counts.get(5)).toBe(4);
     expect(counts.get(6)).toBe(1);
+  });
+});
+
+describe('doesStepWrap', () => {
+  it('detects outer torus border crossings on all four edges', () => {
+    expect(doesStepWrap({ row: 0, col: 3 }, Direction.UP)).toBe(true);
+    expect(doesStepWrap({ row: 5, col: 3 }, Direction.DOWN)).toBe(true);
+    expect(doesStepWrap({ row: 3, col: 0 }, Direction.LEFT)).toBe(true);
+    expect(doesStepWrap({ row: 3, col: 5 }, Direction.RIGHT)).toBe(true);
+
+    // Interior steps and non-wrapping steps from border cells return false.
+    expect(doesStepWrap({ row: 2, col: 2 }, Direction.UP)).toBe(false);
+    expect(doesStepWrap({ row: 2, col: 2 }, Direction.DOWN)).toBe(false);
+    expect(doesStepWrap({ row: 2, col: 2 }, Direction.LEFT)).toBe(false);
+    expect(doesStepWrap({ row: 2, col: 2 }, Direction.RIGHT)).toBe(false);
+    expect(doesStepWrap({ row: 0, col: 3 }, Direction.DOWN)).toBe(false);
+    expect(doesStepWrap({ row: 5, col: 3 }, Direction.UP)).toBe(false);
+    expect(doesStepWrap({ row: 3, col: 0 }, Direction.RIGHT)).toBe(false);
+    expect(doesStepWrap({ row: 3, col: 5 }, Direction.LEFT)).toBe(false);
+
+    // Unnormalized coordinates wrap before border evaluation.
+    expect(doesStepWrap({ row: 6, col: -1 }, Direction.UP)).toBe(true);
+    expect(doesStepWrap({ row: 6, col: -1 }, Direction.RIGHT)).toBe(true);
+    expect(doesStepWrap({ row: 6, col: -1 }, Direction.DOWN)).toBe(false);
+  });
+
+  it('rejects invalid runtime direction values', () => {
+    expect(() =>
+      doesStepWrap({ row: 2, col: 2 }, 'DIAGONAL' as Direction),
+    ).toThrow(RangeError);
   });
 });

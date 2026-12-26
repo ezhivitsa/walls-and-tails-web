@@ -16,6 +16,7 @@ import { TARGET_TYPES, TargetType, type WallEdge, WallSide } from '../types';
 import { isBoardBiconnected } from '../walls';
 import {
   applyTargetEffect,
+  applyTargetEffectWithDelta,
   createInitialTarget,
   getInitialTargetCandidateCells,
   getNextStartSteps,
@@ -239,6 +240,37 @@ describe('target effects and startSteps floor clamping', () => {
     expect(normal.startSteps).toBe(3);
     expect(onSaturated.walls).toBe(saturated);
     expect(onSaturated.startSteps).toBe(3);
+  });
+
+  it('returns exact addedWalls and removedWalls from applyTargetEffectWithDelta', () => {
+    const saturated = buildSaturatedConnectedWalls();
+    spyOn(Math, 'random').mockReturnValue(0);
+
+    const added = applyTargetEffectWithDelta(
+      { walls: [], startSteps: 3 },
+      TargetType.ADD_WALL,
+    );
+    expect(added.addedWalls).toHaveLength(1);
+    expect(added.walls).toEqual(added.addedWalls);
+    expect(added.removedWalls).toEqual([]);
+
+    const noOp = applyTargetEffectWithDelta(
+      { walls: saturated, startSteps: 4 },
+      TargetType.REMOVE_TAIL_ADD_WALL,
+    );
+    expect(noOp.walls).toBe(saturated);
+    expect(noOp.addedWalls).toEqual([]);
+    expect(noOp.removedWalls).toEqual([]);
+    expect(noOp.startSteps).toBe(3);
+
+    const clamped = applyTargetEffectWithDelta(
+      { walls: [FOUR_WALLS[0]], startSteps: 3 },
+      TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+    );
+    expect(clamped.walls).toEqual([]);
+    expect(clamped.addedWalls).toEqual([]);
+    expect(clamped.removedWalls).toEqual([FOUR_WALLS[0]]);
+    expect(clamped.startSteps).toBe(4);
   });
 });
 

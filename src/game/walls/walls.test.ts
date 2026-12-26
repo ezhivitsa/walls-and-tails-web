@@ -16,6 +16,7 @@ import {
 import { Direction, DIRECTIONS, type WallEdge, WallSide } from '../types';
 import {
   addRandomWall,
+  addRandomWallWithDelta,
   ALL_WALLS,
   canPlaceWall,
   countUniqueWalls,
@@ -33,6 +34,7 @@ import {
   MAX_ACTIVE_WALLS,
   MAX_WALLS_PER_CELL,
   removeRandomWalls,
+  removeRandomWallsWithDelta,
   TOTAL_WALL_COUNT,
   wallForStep,
   wallKey,
@@ -525,5 +527,43 @@ describe('safe random wall removal and graph restoration', () => {
     const openedTwo = walls.filter((_, idx) => idx !== 0 && idx !== 3);
     expect(isBoardBiconnected(openedTwo)).toBe(true);
     expect(canPlaceWall(openedTwo, bridge)).toBe(true);
+  });
+
+  it('reports exact canonical added and removed walls via delta helpers', () => {
+    const randomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const added = addRandomWallWithDelta([]);
+    expect(added.addedWalls).toEqual([ALL_WALLS[0]]);
+    expect(added.removedWalls).toEqual([]);
+    expect(added.walls).toEqual([ALL_WALLS[0]]);
+
+    const saturated = buildSaturatedConnectedWalls();
+    const noOp = addRandomWallWithDelta(saturated);
+    expect(noOp.walls).toBe(saturated);
+    expect(noOp.addedWalls).toEqual([]);
+    expect(noOp.removedWalls).toEqual([]);
+
+    const removedTwo = removeRandomWallsWithDelta(FOUR_WALLS, /* count= */ 2);
+    expect(removedTwo.addedWalls).toEqual([]);
+    expect(removedTwo.removedWalls).toEqual([FOUR_WALLS[0], FOUR_WALLS[1]]);
+    expect(removedTwo.walls).toEqual([FOUR_WALLS[2], FOUR_WALLS[3]]);
+
+    const clamped = removeRandomWallsWithDelta([FOUR_WALLS[0]], /* count= */ 2);
+    expect(clamped.removedWalls).toEqual([FOUR_WALLS[0]]);
+    expect(clamped.walls).toEqual([]);
+
+    const zeroRemoval = removeRandomWallsWithDelta(FOUR_WALLS, /* count= */ 0);
+    expect(zeroRemoval.walls).toBe(FOUR_WALLS);
+    expect(zeroRemoval.removedWalls).toEqual([]);
+
+    const alias: WallEdge = { row: 6, col: 0, side: WallSide.TOP };
+    const deduped = removeRandomWallsWithDelta(
+      [alias, FOUR_WALLS[0], FOUR_WALLS[1]],
+      /* count= */ 1,
+    );
+    expect(deduped.removedWalls).toEqual([
+      { row: 0, col: 0, side: WallSide.TOP },
+    ]);
+    expect(deduped.walls).toEqual([FOUR_WALLS[1]]);
+    expect(randomSpy).toHaveBeenCalled();
   });
 });

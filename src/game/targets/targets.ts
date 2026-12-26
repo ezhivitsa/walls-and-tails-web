@@ -19,7 +19,11 @@ import {
   TargetType,
   type WallEdge,
 } from '../types';
-import { addRandomWall, MAX_ACTIVE_WALLS, removeRandomWalls } from '../walls';
+import {
+  addRandomWallWithDelta,
+  MAX_ACTIVE_WALLS,
+  removeRandomWallsWithDelta,
+} from '../walls';
 
 /** Minimum structural startSteps accepted for restored legacy states. */
 export const MIN_VALID_START_STEPS = 1;
@@ -61,6 +65,12 @@ export interface TargetEffect {
 export interface TargetEffectState {
   readonly walls: readonly WallEdge[];
   readonly startSteps: number;
+}
+
+/** Post-effect board state plus exact canonical walls added or removed. */
+export interface TargetEffectOutcome extends TargetEffectState {
+  readonly addedWalls: readonly WallEdge[];
+  readonly removedWalls: readonly WallEdge[];
 }
 
 /** Inputs controlling target-type probability weights for the next round. */
@@ -275,6 +285,33 @@ export function getNextStartSteps(
 }
 
 /**
+ * Applies a captured target's wall mutations and clamped `startSteps` change,
+ * returning the updated wall list, next round's `startSteps`, and the exact
+ * canonical walls added or removed.
+ */
+export function applyTargetEffectWithDelta(
+  state: TargetEffectState,
+  targetType: TargetType,
+): TargetEffectOutcome {
+  const effect = getTargetEffect(targetType);
+  const startSteps = applyStartStepsDelta(
+    state.startSteps,
+    effect.startStepsDelta,
+  );
+  const wallResult =
+    effect.wallDelta > 0
+      ? addRandomWallWithDelta(state.walls)
+      : removeRandomWallsWithDelta(state.walls, -effect.wallDelta);
+
+  return {
+    walls: wallResult.walls,
+    startSteps,
+    addedWalls: wallResult.addedWalls,
+    removedWalls: wallResult.removedWalls,
+  };
+}
+
+/**
  * Applies a captured target's wall mutations and clamped startSteps change,
  * returning the updated wall list and next round's displayed startSteps.
  * Callers should apply this effect before calling spawnTarget with the
@@ -284,17 +321,7 @@ export function applyTargetEffect(
   state: TargetEffectState,
   targetType: TargetType,
 ): TargetEffectState {
-  const effect = getTargetEffect(targetType);
-  const startSteps = applyStartStepsDelta(
-    state.startSteps,
-    effect.startStepsDelta,
-  );
-
-  const walls =
-    effect.wallDelta > 0
-      ? addRandomWall(state.walls)
-      : removeRandomWalls(state.walls, -effect.wallDelta);
-
+  const { walls, startSteps } = applyTargetEffectWithDelta(state, targetType);
   return { walls, startSteps };
 }
 

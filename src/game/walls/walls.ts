@@ -48,6 +48,13 @@ export interface WallSpawnSummary {
   readonly canAddWall: boolean;
 }
 
+/** Result of mutating active walls with exact canonical added/removed edges. */
+export interface WallMutationResult {
+  readonly walls: readonly WallEdge[];
+  readonly addedWalls: readonly WallEdge[];
+  readonly removedWalls: readonly WallEdge[];
+}
+
 interface DfsTraversal {
   readonly blocked: Uint8Array;
   readonly visited: Uint8Array;
@@ -457,17 +464,62 @@ export function getWallSpawnSummary(
 }
 
 /**
+ * Adds one uniformly chosen valid wall edge and returns both the updated wall
+ * list and the exact added edge (or empty delta when capped or saturated).
+ */
+export function addRandomWallWithDelta(
+  walls: readonly WallEdge[],
+): WallMutationResult {
+  const candidates = getCandidateWalls(walls);
+  if (candidates.length === 0) {
+    return { walls, addedWalls: [], removedWalls: [] };
+  }
+
+  const chosen = candidates[pickRandomIndex(candidates.length)];
+  if (!chosen) {
+    return { walls, addedWalls: [], removedWalls: [] };
+  }
+  return {
+    walls: [...walls, chosen],
+    addedWalls: [chosen],
+    removedWalls: [],
+  };
+}
+
+/**
  * Adds one uniformly chosen valid wall edge and returns the updated wall list,
  * or returns the existing wall list unchanged when capped or saturated.
  */
 export function addRandomWall(walls: readonly WallEdge[]): readonly WallEdge[] {
-  const candidates = getCandidateWalls(walls);
-  if (candidates.length === 0) {
-    return walls;
+  return addRandomWallWithDelta(walls).walls;
+}
+
+/**
+ * Removes up to `count` distinct active walls uniformly at random, returning
+ * both the remaining walls and the exact removed canonical edges in removal
+ * order (fractional counts are floored; non-positive or NaN counts are no-ops).
+ */
+export function removeRandomWallsWithDelta(
+  walls: readonly WallEdge[],
+  count: number,
+): WallMutationResult {
+  const requested = Math.max(0, Math.floor(count));
+  if (!(requested > 0) || walls.length === 0) {
+    return { walls, addedWalls: [], removedWalls: [] };
   }
 
-  const chosen = candidates[pickRandomIndex(candidates.length)];
-  return chosen ? [...walls, chosen] : walls;
+  // Deduplicate first so aliased duplicates cannot consume two removal slots.
+  const remaining = dedupeCanonicalWalls(walls);
+  const removals = Math.min(requested, remaining.length);
+  const removedWalls: WallEdge[] = [];
+  for (let i = 0; i < removals; i += 1) {
+    const idx = pickRandomIndex(remaining.length);
+    const [removed] = remaining.splice(idx, /* deleteCount= */ 1);
+    if (removed) {
+      removedWalls.push(removed);
+    }
+  }
+  return { walls: remaining, addedWalls: [], removedWalls };
 }
 
 /**
@@ -479,17 +531,5 @@ export function removeRandomWalls(
   walls: readonly WallEdge[],
   count: number,
 ): readonly WallEdge[] {
-  const requested = Math.max(0, Math.floor(count));
-  if (!(requested > 0) || walls.length === 0) {
-    return walls;
-  }
-
-  // Deduplicate first so aliased duplicates cannot consume two removal slots.
-  const remaining = dedupeCanonicalWalls(walls);
-  const removals = Math.min(requested, remaining.length);
-  for (let i = 0; i < removals; i += 1) {
-    const idx = pickRandomIndex(remaining.length);
-    remaining.splice(idx, /* deleteCount= */ 1);
-  }
-  return remaining;
+  return removeRandomWallsWithDelta(walls, count).walls;
 }

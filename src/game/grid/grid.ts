@@ -73,6 +73,28 @@ export function stepCell(cell: CellCoord, direction: Direction): CellCoord {
   };
 }
 
+/**
+ * Reports whether moving one cell from `cell` in `direction` crosses the 6x6
+ * torus outer border (wrapping row `0 <-> 5` or column `0 <-> 5`).
+ */
+export function doesStepWrap(cell: CellCoord, direction: Direction): boolean {
+  const origin = normalizeCoord(cell);
+  switch (direction) {
+    case Direction.UP:
+      return origin.row === 0;
+    case Direction.DOWN:
+      return origin.row === FIELD_ROWS - 1;
+    case Direction.LEFT:
+      return origin.col === 0;
+    case Direction.RIGHT:
+      return origin.col === FIELD_COLS - 1;
+    default: {
+      const unexpected: never = direction;
+      throw new RangeError(`Unexpected direction: ${String(unexpected)}`);
+    }
+  }
+}
+
 /** Computes the shortest orthogonal torus distance between two board cells. */
 export function torusManhattanDistance(a: CellCoord, b: CellCoord): number {
   const normA = normalizeCoord(a);

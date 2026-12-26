@@ -8,6 +8,7 @@ export {
   cellIndex,
   cellKey,
   cellsEqual,
+  doesStepWrap,
   normalizeCoord,
   pickRandomIndex,
   stepCell,

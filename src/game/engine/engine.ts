@@ -12,32 +12,44 @@
 import {
   ALL_CELLS,
   cellsEqual,
+  doesStepWrap,
   normalizeCoord,
   pickRandomIndex,
   stepCell,
 } from '../grid';
 import {
-  applyTargetEffect,
+  applyTargetEffectWithDelta,
   createInitialTarget,
   getNextStartSteps,
   getTargetEffect,
   MIN_VALID_START_STEPS,
   spawnTarget,
+  type TargetEffectOutcome,
 } from '../targets';
 import {
+  type BlockedMoveOutcome,
+  type CaptureMoveOutcome,
   type CellCoord,
   Direction,
   DIRECTIONS,
   type GameState,
   GameStatus,
+  type MoveBlocker,
+  MoveBlockReason,
+  type MoveOutcome,
+  MoveOutcomeStatus,
+  MoveTransitionKind,
+  type StepMoveOutcome,
   type TailStep,
   type Target,
   type WallEdge,
+  type ZeroStepResetMoveOutcome,
 } from '../types';
 import {
   countUniqueWalls,
   getWallSpawnSummary,
   isMoveBlockedByWall,
+  wallForStep,
 } from '../walls';
 
 const INITIAL_SCORE = 0;
@@ -77,13 +89,6 @@ export function getStepPhase(headNumber: number): StepPhase {
     return StepPhase.CAPTURE;
   }
   return StepPhase.COUNTDOWN;
-}
-
-/** Reason why a cardinal move from the active head is blocked by game rules. */
-export enum MoveBlockReason {
-  WALL = 'wall',
-  TAIL = 'tail',
-  LOCKED_TARGET = 'locked_target',
 }
 
 /** Deterministic transition category resolved before any random spawns. */
@@ -144,6 +149,17 @@ interface NextRoundStateInput {
   readonly headCell: CellCoord;
   readonly activeWalls: readonly WallEdge[];
   readonly nextTarget: Target | null;
+}
+
+interface MoveGeometry {
+  readonly fromCell: CellCoord;
+  readonly direction: Direction;
+  readonly wrapped: boolean;
+}
+
+interface TargetCaptureResolution {
+  readonly effect: TargetEffectOutcome;
+  readonly nextTarget: Target;
 }
 
 /**
@@ -497,11 +513,65 @@ export function applyNormalStep(
   return nextNumber >= 1 ? withEvaluatedStatus(nextState) : nextState;
 }
 
-/** Executes an atomic 0-step reset transition with a random next target. */
-function applyZeroStepReset(
+/** Returns canonical copies of the steps cleared on a round transition. */
+function normalizeClearedTail(steps: readonly TailStep[]): readonly TailStep[] {
+  return steps.map((step) => ({
+    cell: normalizeCoord(step.cell),
+    number: step.number,
+  }));
+}
+
+/** Maps a `MoveBlockReason` to the exact canonical wall or cell blocker. */
+function buildMoveBlocker(
+  fromCell: CellCoord,
+  direction: Direction,
+  reason: MoveBlockReason,
+): MoveBlocker {
+  switch (reason) {
+    case MoveBlockReason.WALL:
+      return {
+        kind: MoveBlockReason.WALL,
+        wall: wallForStep(fromCell, direction),
+      };
+    case MoveBlockReason.TAIL:
+      return {
+        kind: MoveBlockReason.TAIL,
+        cell: stepCell(fromCell, direction),
+      };
+    case MoveBlockReason.LOCKED_TARGET:
+      return {
+        kind: MoveBlockReason.LOCKED_TARGET,
+        cell: stepCell(fromCell, direction),
+      };
+    default: {
+      const unexpected: never = reason;
+      throw new RangeError(`Unexpected block reason: ${String(unexpected)}`);
+    }
+  }
+}
+
+/** Builds a blocked-move outcome keeping the exact input `GameState`. */
+function buildBlockedMoveOutcome(
+  state: GameState,
+  reason: MoveBlockReason,
+  geometry: MoveGeometry,
+): BlockedMoveOutcome {
+  return {
+    status: MoveOutcomeStatus.BLOCKED,
+    nextState: state,
+    fromCell: geometry.fromCell,
+    direction: geometry.direction,
+    wrapped: geometry.wrapped,
+    blocker: buildMoveBlocker(geometry.fromCell, geometry.direction, reason),
+  };
+}
+
+/** Executes an atomic 0-step reset transition and returns its `MoveOutcome`. */
+function resolveZeroStepReset(
   state: GameState,
   resetMove: ZeroResetMove,
-): GameState {
+  geometry: MoveGeometry,
+): ZeroStepResetMoveOutcome {
   const nextStartSteps = getResetStartSteps(state.startSteps);
   const wallSummary = getWallSpawnSummary(state.activeWalls);
   const nextTarget = spawnTarget({
@@ -510,23 +580,38 @@ function applyZeroStepReset(
     startSteps: nextStartSteps,
     canAddWall: wallSummary.canAddWall,
   });
-  return applyZeroResetOutcome(state, resetMove, nextTarget);
+  const nextState = applyZeroResetOutcome(state, resetMove, nextTarget);
+  return {
+    status: MoveOutcomeStatus.MOVED,
+    kind: MoveTransitionKind.ZERO_STEP_RESET,
+    nextState,
+    fromCell: geometry.fromCell,
+    toCell: resetMove.nextCell,
+    direction: geometry.direction,
+    wrapped: geometry.wrapped,
+    capturedTarget: null,
+    spawnedTarget: nextState.target,
+    addedWalls: [],
+    removedWalls: [],
+    clearedTail: normalizeClearedTail(state.steps),
+    becameGameOver: nextState.status === GameStatus.GAME_OVER,
+  };
 }
 
-/** Executes an atomic target capture: walls and startSteps before next roll. */
-function applyTargetCapture(
+/** Applies capture wall/startSteps mutations and rolls the next target. */
+function computeTargetCapture(
   state: GameState,
-  captureMove: CaptureMove,
-): GameState {
+  nextCell: CellCoord,
+): TargetCaptureResolution {
   // Apply wall mutations first so spawnTarget uses the updated board state.
-  const effect = applyTargetEffect(
+  const effect = applyTargetEffectWithDelta(
     { walls: state.activeWalls, startSteps: state.startSteps },
     state.target.type,
   );
-  // If a wall-adding capture returned the input unchanged, 0 candidates exist.
+  // If a wall-adding capture added 0 walls, no legal wall candidates exist.
   const wallAddNoOp =
     getTargetEffect(state.target.type).wallDelta > 0 &&
-    effect.walls === state.activeWalls;
+    effect.addedWalls.length === 0;
   const wallSummary = wallAddNoOp
     ? {
         activeWallCount: countUniqueWalls(effect.walls),
@@ -534,15 +619,70 @@ function applyTargetCapture(
       }
     : getWallSpawnSummary(effect.walls);
   const nextTarget = spawnTarget({
-    headCell: captureMove.nextCell,
+    headCell: nextCell,
     activeWallCount: wallSummary.activeWallCount,
     startSteps: effect.startSteps,
     canAddWall: wallSummary.canAddWall,
   });
-  return applyCaptureOutcome(state, captureMove, {
+  return { effect, nextTarget };
+}
+
+/** Executes an atomic target capture and returns its rich `MoveOutcome`. */
+function resolveTargetCapture(
+  state: GameState,
+  captureMove: CaptureMove,
+  geometry: MoveGeometry,
+): CaptureMoveOutcome {
+  const { effect, nextTarget } = computeTargetCapture(
+    state,
+    captureMove.nextCell,
+  );
+  const nextState = applyCaptureOutcome(state, captureMove, {
     nextWalls: effect.walls,
     nextTarget,
   });
+  return {
+    status: MoveOutcomeStatus.MOVED,
+    kind: MoveTransitionKind.CAPTURE,
+    nextState,
+    fromCell: geometry.fromCell,
+    toCell: captureMove.nextCell,
+    direction: geometry.direction,
+    wrapped: geometry.wrapped,
+    capturedTarget: {
+      cell: normalizeCoord(state.target.cell),
+      type: state.target.type,
+    },
+    spawnedTarget: nextState.target,
+    addedWalls: effect.addedWalls,
+    removedWalls: effect.removedWalls,
+    clearedTail: normalizeClearedTail(state.steps),
+    becameGameOver: nextState.status === GameStatus.GAME_OVER,
+  };
+}
+
+/** Applies a normal countdown step and returns its `MoveOutcome`. */
+function resolveNormalStep(
+  state: GameState,
+  normalStep: NormalStepMove,
+  geometry: MoveGeometry,
+): StepMoveOutcome {
+  const nextState = applyNormalStep(state, normalStep);
+  return {
+    status: MoveOutcomeStatus.MOVED,
+    kind: MoveTransitionKind.STEP,
+    nextState,
+    fromCell: geometry.fromCell,
+    toCell: normalStep.nextCell,
+    direction: geometry.direction,
+    wrapped: geometry.wrapped,
+    capturedTarget: null,
+    spawnedTarget: null,
+    addedWalls: [],
+    removedWalls: [],
+    clearedTail: [],
+    becameGameOver: nextState.status === GameStatus.GAME_OVER,
+  };
 }
 
 /**
@@ -609,31 +749,46 @@ export function isGameOver(state: GameState): boolean {
 }
 
 /**
- * Resolves one player move in strict atomic order: wall check first, then
- * 0-step reset, target capture (at 1 or 2), or normal step. Returns the
- * original state reference unchanged if the move is ignored.
+ * Resolves one player move in strict atomic order and returns a discriminated
+ * `MoveOutcome` carrying exact blocker identity, torus wrap status, target
+ * spawns, cleared tail steps, and canonical wall deltas.
  */
-export function move(state: GameState, direction: Direction): GameState {
-  // Validate steps before the status early return so malformed GAME_OVER
-  // states still throw, matching canMove().
-  getHeadStep(state);
+export function resolveMove(
+  state: GameState,
+  direction: Direction,
+): MoveOutcome {
+  // Validate head and direction before the status early return so malformed
+  // GAME_OVER states or invalid directions still throw.
+  const head = getHeadStep(state);
+  const fromCell = normalizeCoord(head.cell);
+  const wrapped = doesStepWrap(fromCell, direction);
   if (!isPlayingStatus(state.status)) {
-    return state;
+    return { status: MoveOutcomeStatus.IGNORED, nextState: state };
   }
   assertValidRoundCounters(state);
+  const geometry: MoveGeometry = { fromCell, direction, wrapped };
   const classified = classifyMove(state, direction);
   switch (classified.kind) {
     case MoveKind.BLOCKED:
-      return state;
+      return buildBlockedMoveOutcome(state, classified.reason, geometry);
     case MoveKind.ZERO_RESET:
-      return applyZeroStepReset(state, classified);
+      return resolveZeroStepReset(state, classified, geometry);
     case MoveKind.CAPTURE:
-      return applyTargetCapture(state, classified);
+      return resolveTargetCapture(state, classified, geometry);
     case MoveKind.NORMAL_STEP:
-      return applyNormalStep(state, classified);
+      return resolveNormalStep(state, classified, geometry);
     default: {
       const unexpected: never = classified;
       throw new RangeError(`Unexpected move kind: ${String(unexpected)}`);
     }
   }
+}
+
+/**
+ * Resolves one player move in strict atomic order: wall check first, then
+ * 0-step reset, target capture (at 1 or 2), or normal step. Returns the
+ * original state reference unchanged if the move is ignored or blocked.
+ */
+export function move(state: GameState, direction: Direction): GameState {
+  return resolveMove(state, direction).nextState;
 }
