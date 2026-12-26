@@ -5,6 +5,7 @@
 export {
   addRandomWall,
   ALL_WALLS,
+  canPlaceWall,
   countUniqueWalls,
   getIncidentWalls,
   getWallSpawnSummary,

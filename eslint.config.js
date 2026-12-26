@@ -24,9 +24,8 @@ const GAME_SELF_PATTERN = {
 };
 
 const GAME_SUBMODULE_DEEP_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/game/)(?:grid|walls|targets|engine)/',
-  message:
-    'Import game submodules through their grid/walls/targets/engine barrel.',
+  regex: '^(?:\\.{1,2}/|src/game/)(?:grid|walls|targets|engine|tutorial)/',
+  message: 'Import game submodules through their folder barrel.',
 };
 
 const GAME_PARENT_BARREL_PATTERN = {
@@ -551,9 +550,11 @@ export default defineConfig([
             GAME_PARENT_BARREL_PATTERN,
             {
               regex:
-                '^(?:\\./)*\\.\\./(?:walls|targets|engine)' +
+                '^(?:\\./)*\\.\\./(?:walls|targets|engine|tutorial)' +
                 '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'src/game/grid cannot import walls, targets, or engine.',
+              message:
+                'src/game/grid cannot import walls, targets, engine, or ' +
+                'tutorial.',
             },
           ],
         },
@@ -573,9 +574,10 @@ export default defineConfig([
             GAME_PARENT_BARREL_PATTERN,
             {
               regex:
-                '^(?:\\./)*\\.\\./(?:targets|engine)' +
+                '^(?:\\./)*\\.\\./(?:targets|engine|tutorial)' +
                 '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'src/game/walls cannot import targets or engine.',
+              message:
+                'src/game/walls cannot import targets, engine, or tutorial.',
             },
           ],
         },
@@ -594,8 +596,10 @@ export default defineConfig([
             ...GAME_PROD_PATTERNS,
             GAME_PARENT_BARREL_PATTERN,
             {
-              regex: '^(?:\\./)*\\.\\./engine(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'src/game/targets cannot import engine.',
+              regex:
+                '^(?:\\./)*\\.\\./(?:engine|tutorial)' +
+                '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'src/game/targets cannot import engine or tutorial.',
             },
           ],
         },
@@ -605,6 +609,26 @@ export default defineConfig([
   },
   {
     files: ['src/game/engine/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...GAME_PROD_PATTERNS,
+            GAME_PARENT_BARREL_PATTERN,
+            {
+              regex: '^(?:\\./)*\\.\\./tutorial(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'src/game/engine cannot import tutorial.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/game/tutorial/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
@@ -624,6 +648,7 @@ export default defineConfig([
       'src/game/walls/**/*.{ts,tsx}',
       'src/game/targets/**/*.{ts,tsx}',
       'src/game/engine/**/*.{ts,tsx}',
+      'src/game/tutorial/**/*.{ts,tsx}',
       'src/game/testing/**/*.{ts,tsx}',
     ],
     rules: {

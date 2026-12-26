@@ -28,9 +28,11 @@ import {
   CAPTURE_SCORE_DELTA,
   createInitialGameState,
   getHeadStep,
+  getMoveBlockReason,
   getResetStartSteps,
   isGameOver,
   move,
+  MoveBlockReason,
 } from './engine';
 
 afterEach(() => {
@@ -192,6 +194,75 @@ describe('normal steps and move blocking rules', () => {
     expect(move(over, Direction.UP)).toBe(over);
     expect(move(over, Direction.RIGHT)).toBe(over);
     expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('classifies block reasons with wall -> tail -> locked target precedence', () => {
+    const wallOverTailAndTarget = createTestGameState({
+      startSteps: 4,
+      steps: [
+        { cell: { row: 2, col: 3 }, number: 4 },
+        { cell: { row: 2, col: 2 }, number: 3 },
+      ],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+      activeWalls: [wallForStep({ row: 2, col: 2 }, Direction.RIGHT)],
+    });
+    const wallAtZero = createTestGameState({
+      startSteps: 3,
+      steps: [
+        { cell: { row: 1, col: 2 }, number: 3 },
+        { cell: { row: 1, col: 3 }, number: 2 },
+        { cell: { row: 2, col: 3 }, number: 1 },
+        { cell: { row: 2, col: 2 }, number: 0 },
+      ],
+      target: { cell: { row: 2, col: 1 }, type: TargetType.ADD_WALL },
+      activeWalls: [wallForStep({ row: 2, col: 2 }, Direction.RIGHT)],
+    });
+    const tailAndLockedTarget = createTestGameState({
+      startSteps: 4,
+      steps: [
+        { cell: { row: 2, col: 1 }, number: 4 },
+        { cell: { row: 2, col: 2 }, number: 3 },
+      ],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
+    const tailOverLockedTarget = createTestGameState({
+      startSteps: 4,
+      steps: [
+        { cell: { row: 2, col: 1 }, number: 4 },
+        { cell: { row: 2, col: 2 }, number: 3 },
+      ],
+      target: { cell: { row: 2, col: 1 }, type: TargetType.ADD_WALL },
+    });
+    const gameOverOpen = createTestGameState({
+      status: GameStatus.GAME_OVER,
+      steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
+
+    // Wall takes precedence over both tail and locked target, and blocks at 0.
+    expect(getMoveBlockReason(wallOverTailAndTarget, Direction.RIGHT)).toBe(
+      MoveBlockReason.WALL,
+    );
+    expect(getMoveBlockReason(wallAtZero, Direction.RIGHT)).toBe(
+      MoveBlockReason.WALL,
+    );
+    // At 0, both unblocked tail (UP) and target (LEFT) are legal.
+    expect(getMoveBlockReason(wallAtZero, Direction.UP)).toBeNull();
+    expect(getMoveBlockReason(wallAtZero, Direction.LEFT)).toBeNull();
+    // Tail takes precedence over locked target; open sides return null.
+    expect(getMoveBlockReason(tailAndLockedTarget, Direction.LEFT)).toBe(
+      MoveBlockReason.TAIL,
+    );
+    expect(getMoveBlockReason(tailAndLockedTarget, Direction.RIGHT)).toBe(
+      MoveBlockReason.LOCKED_TARGET,
+    );
+    expect(getMoveBlockReason(tailAndLockedTarget, Direction.UP)).toBeNull();
+    expect(getMoveBlockReason(tailOverLockedTarget, Direction.LEFT)).toBe(
+      MoveBlockReason.TAIL,
+    );
+    // Geometry helper ignores status while canMove still enforces GAME_OVER.
+    expect(getMoveBlockReason(gameOverOpen, Direction.RIGHT)).toBeNull();
+    expect(canMove(gameOverOpen, Direction.RIGHT)).toBe(false);
   });
 });
 
