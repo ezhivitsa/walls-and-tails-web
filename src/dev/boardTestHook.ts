@@ -12,13 +12,20 @@ import {
 } from '../domIds';
 import {
   type CellCoord,
+  type Direction,
+  DIRECTIONS,
   type TailStep,
   type Target,
   TARGET_TYPES,
   type WallEdge,
   WallSide,
 } from '../game';
-import type { BoardCanvas, BoardRenderState } from '../renderer';
+import {
+  type BoardCanvas,
+  type BoardOverlay,
+  BoardOverlayKind,
+  type BoardRenderState,
+} from '../renderer';
 
 /** Query parameter enabling bare canvas-only mode for board entity tests. */
 export const BOARD_ONLY_QUERY_PARAM = 'e2e=board';
@@ -79,15 +86,53 @@ function isTarget(value: unknown): value is Target {
   );
 }
 
+/** Checks whether a value is a valid Direction enum member. */
+function isDirection(value: unknown): value is Direction {
+  return DIRECTIONS.some((direction) => direction === value);
+}
+
+/** Checks whether a value is a valid declarative BoardOverlay descriptor. */
+function isBoardOverlay(value: unknown): value is BoardOverlay {
+  if (!isRecord(value)) {
+    return false;
+  }
+  switch (value.kind) {
+    case BoardOverlayKind.WALL_SPOTLIGHT:
+      return isWallEdge(value.wall);
+    case BoardOverlayKind.PATH_ARROW:
+      return isCellCoord(value.from) && isDirection(value.direction);
+    case BoardOverlayKind.CELL_FOCUS:
+      return isCellCoord(value.cell);
+    default:
+      return false;
+  }
+}
+
+/** Checks whether a value is a dense array whose every entry passes `guard`. */
+function isDenseArrayOf<T>(
+  value: unknown,
+  guard: (item: unknown) => item is T,
+): value is readonly T[] {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    if (!(i in value) || !guard(value[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Checks whether an untrusted event payload is a valid BoardRenderState. */
 function isBoardRenderState(value: unknown): value is BoardRenderState {
   return (
     isRecord(value) &&
-    Array.isArray(value.activeWalls) &&
-    value.activeWalls.every(isWallEdge) &&
-    Array.isArray(value.steps) &&
-    value.steps.every(isTailStep) &&
-    (value.target === null || isTarget(value.target))
+    isDenseArrayOf(value.activeWalls, isWallEdge) &&
+    isDenseArrayOf(value.steps, isTailStep) &&
+    (value.target === null || isTarget(value.target)) &&
+    (value.overlays === undefined ||
+      isDenseArrayOf(value.overlays, isBoardOverlay))
   );
 }
 

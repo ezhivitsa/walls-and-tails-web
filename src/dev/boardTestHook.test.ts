@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
-import { TargetType, WallSide } from '../game';
-import type { BoardRenderState } from '../renderer';
+import { Direction, TargetType, WallSide } from '../game';
+import { BoardOverlayKind, type BoardRenderState } from '../renderer';
 import {
   attachBoardTestHook,
   BOARD_ONLY_QUERY_PARAM,
@@ -31,6 +31,23 @@ describe('attachBoardTestHook', () => {
       steps: [],
       target: null,
     };
+    const overlayState: BoardRenderState = {
+      activeWalls: [{ row: 2, col: 1, side: WallSide.RIGHT }],
+      steps: [{ cell: { row: 1, col: 5 }, number: 2 }],
+      target: null,
+      overlays: [
+        { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 1, col: 0 } },
+        {
+          kind: BoardOverlayKind.PATH_ARROW,
+          from: { row: 1, col: 5 },
+          direction: Direction.RIGHT,
+        },
+        {
+          kind: BoardOverlayKind.WALL_SPOTLIGHT,
+          wall: { row: 2, col: 1, side: WallSide.RIGHT },
+        },
+      ],
+    };
 
     target.dispatchEvent(
       new CustomEvent(BOARD_RENDER_EVENT, { detail: validState }),
@@ -38,9 +55,12 @@ describe('attachBoardTestHook', () => {
     target.dispatchEvent(
       new CustomEvent(BOARD_RENDER_EVENT, { detail: emptyState }),
     );
+    target.dispatchEvent(
+      new CustomEvent(BOARD_RENDER_EVENT, { detail: overlayState }),
+    );
     detach();
 
-    expect(received).toEqual([validState, emptyState]);
+    expect(received).toEqual([validState, emptyState, overlayState]);
   });
 
   it('ignores non-CustomEvents and malformed payloads', () => {
@@ -85,6 +105,80 @@ describe('attachBoardTestHook', () => {
       {
         activeWalls: [],
         steps: [{ cell: { row: 1, col: 2 }, number: 2.5 }],
+        target: null,
+      },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: null,
+      },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: [null],
+      },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: [{ kind: 'unknown', cell: { row: 0, col: 0 } }],
+      },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: [
+          {
+            kind: BoardOverlayKind.WALL_SPOTLIGHT,
+            wall: { row: 0, col: 0, side: 'left' },
+          },
+        ],
+      },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: [
+          {
+            kind: BoardOverlayKind.PATH_ARROW,
+            from: { row: 1, col: 5 },
+            direction: 'diagonal',
+          },
+        ],
+      },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: [
+          {
+            kind: BoardOverlayKind.CELL_FOCUS,
+            cell: { row: 1.5, col: 0 },
+          },
+        ],
+      },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: {},
+      },
+      {
+        activeWalls: [],
+        steps: [],
+        target: null,
+        overlays: new Array<unknown>(1),
+      },
+      {
+        activeWalls: new Array<unknown>(1),
+        steps: [],
+        target: null,
+      },
+      {
+        activeWalls: [],
+        steps: new Array<unknown>(1),
         target: null,
       },
     ];

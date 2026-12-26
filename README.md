@@ -85,11 +85,13 @@ visible from either side.
 | `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade and layout API.        |
 | `src/renderer/theme.ts`              | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
 | `src/renderer/viewport.ts`           | Responsive square 6x6 layout math and HiDPI `ResizeObserver`.           |
-| `src/renderer/boardRenderer.ts`      | Thin z-order orchestrator (`paper -> grid -> walls -> target -> tail`). |
+| `src/renderer/wallGeometry.ts`       | Shared canonical and mirrored torus wrap wall segment geometry.         |
+| `src/renderer/boardRenderer.ts`      | Z-order orchestrator (grid, walls, target, tail, and static overlays).  |
 | `src/renderer/entities/grid/`        | Paper grain backdrop and 5+5 blue interior lines of the 6x6 grid.       |
-| `src/renderer/entities/wall/`        | Red walls, torus wrap mirroring, deduplication, and wall seeds.         |
+| `src/renderer/entities/wall/`        | Red walls, deduplication, and deterministic wall stroke seeds.          |
 | `src/renderer/entities/target/`      | Green target ring (capturable/locked/passive), 4 glyphs, and seeds.     |
 | `src/renderer/entities/tail/`        | Numbered tail circles, emphasized active head, and tail seeds.          |
+| `src/renderer/entities/overlay/`     | Static wall spotlights, interior/wrap path arrows, & cell focus rings.  |
 | `src/renderer/sketch/noise/`         | Mulberry32 PRNG, smooth cosine noise, taper, and ink profile.           |
 | `src/renderer/sketch/line/`          | Multi-pass crooked line stroke generator.                               |
 | `src/renderer/sketch/circle/`        | Multi-pass wobbly solid and dashed circle stroke generators.            |

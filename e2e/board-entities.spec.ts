@@ -6,14 +6,16 @@
 import { expect, test } from '@playwright/test';
 
 import { BOARD_ONLY_QUERY_PARAM } from 'src/dev';
-import { TARGET_TYPES, WallSide } from 'src/game';
-import type { BoardRenderState } from 'src/renderer';
+import { Direction, TARGET_TYPES, WallSide } from 'src/game';
+import { BoardOverlayKind, type BoardRenderState } from 'src/renderer';
 import {
   DENSE_TRAPPED_BOARD_STATE,
   LATE_ROUND_BOARD_STATE,
   LOCKED_TARGET_BOARD_STATE,
   MIDGAME_BOARD_STATE,
   OPENING_BOARD_STATE,
+  OVERLAY_BOARD_STATE,
+  OVERLAY_EDGE_CASES_BOARD_STATE,
   WRAP_CORNER_BOARD_STATE,
 } from 'src/renderer/testing/testData';
 
@@ -68,6 +70,16 @@ const BOARD_SCENARIOS: readonly BoardSnapshotScenario[] = [
     label: 'dense trapped board with 16 walls and RemoveTailAddWall',
     snapshot: 'dense-trapped-board.png',
     state: DENSE_TRAPPED_BOARD_STATE,
+  },
+  {
+    label: 'static overlays with wrap arrow, wall spotlights, and focus rings',
+    snapshot: 'overlay-board.png',
+    state: OVERLAY_BOARD_STATE,
+  },
+  {
+    label: 'overlay edge cases with vertical wrap, locked focus, & dual arrows',
+    snapshot: 'overlay-edge-cases-board.png',
+    state: OVERLAY_EDGE_CASES_BOARD_STATE,
   },
 ];
 
@@ -238,6 +250,61 @@ test('renders aliased and duplicate walls identically to canonical', async ({
 });
 
 /**
+ * Verifies omitting `overlays` matches `overlays: []` pixel-for-pixel, and
+ * permuted/aliased/duplicated overlays match canonical overlays identically.
+ * Alternates distinct states before each equality check so silently ignored
+ * events cannot produce false passes.
+ */
+test('renders empty, permuted, and aliased overlays deterministically', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await waitForReadyCanvas(page);
+
+  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
+  const omittedOverlaysPng = await readCanvasDataUrl(page);
+
+  await renderStateOnPage(page, OVERLAY_BOARD_STATE);
+  const canonicalOverlayPng = await readCanvasDataUrl(page);
+  expect(canonicalOverlayPng).not.toBe(omittedOverlaysPng);
+
+  // Overwrite the overlay frame with explicit empty overlays.
+  await renderStateOnPage(page, { ...MIDGAME_BOARD_STATE, overlays: [] });
+  expect(await readCanvasDataUrl(page)).toBe(omittedOverlaysPng);
+
+  // Overwrite the mid-game frame with reversed, aliased, duplicated overlays.
+  const aliasedPermutedState: BoardRenderState = {
+    ...OVERLAY_BOARD_STATE,
+    overlays: [
+      {
+        kind: BoardOverlayKind.WALL_SPOTLIGHT,
+        wall: { row: 6, col: -2, side: WallSide.TOP },
+      },
+      {
+        kind: BoardOverlayKind.PATH_ARROW,
+        from: { row: 7, col: 0 },
+        direction: Direction.DOWN,
+      },
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: -4, col: 6 } },
+      {
+        kind: BoardOverlayKind.PATH_ARROW,
+        from: { row: -5, col: 11 },
+        direction: Direction.RIGHT,
+      },
+      {
+        kind: BoardOverlayKind.WALL_SPOTLIGHT,
+        wall: { row: 8, col: -5, side: WallSide.RIGHT },
+      },
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
+      ...(OVERLAY_BOARD_STATE.overlays ?? []),
+    ],
+  };
+
+  await renderStateOnPage(page, aliasedPermutedState);
+  expect(await readCanvasDataUrl(page)).toBe(canonicalOverlayPng);
+});
+
+/**
  * Verifies empty states, single-step heads, zero-step heads, and two-digit
  * steps all render cleanly without errors.
  */
@@ -277,32 +344,42 @@ test('renders empty, single-head, zero-head, and two-digit states', async ({
   expect(twoDigitPng).not.toBe(zeroHeadPng);
 });
 
-/**
- * Verifies the active board state persists across viewport resizes rather than
- * reverting to the empty grid.
- */
-test('preserves rendered board state across viewport resizes', async ({
-  page,
-}) => {
-  await page.goto(APP_URL);
-  await waitForReadyCanvas(page);
-  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
+const RESIZE_SCENARIOS: readonly {
+  readonly label: string;
+  readonly state: BoardRenderState;
+}[] = [
+  { label: 'mid-game board state', state: MIDGAME_BOARD_STATE },
+  { label: 'board state with static overlays', state: OVERLAY_BOARD_STATE },
+];
 
-  const resizedWidth = 520;
-  const resizedHeight = 640;
-  await page.setViewportSize({ width: resizedWidth, height: resizedHeight });
-  await waitForCanvasSize(page, resizedWidth);
-  const afterResizePng = await readCanvasDataUrl(page);
+for (const scenario of RESIZE_SCENARIOS) {
+  /**
+   * Verifies the active board state persists across viewport resizes rather
+   * than reverting to the empty grid.
+   */
+  test(`preserves rendered ${scenario.label} across viewport resizes`, async ({
+    page,
+  }) => {
+    await page.goto(APP_URL);
+    await waitForReadyCanvas(page);
+    await renderStateOnPage(page, scenario.state);
 
-  await page.goto(APP_URL);
-  await waitForReadyCanvas(page);
-  const emptyResizedPng = await readCanvasDataUrl(page);
-  await renderStateOnPage(page, MIDGAME_BOARD_STATE);
-  const freshResizedPng = await readCanvasDataUrl(page);
+    const resizedWidth = 520;
+    const resizedHeight = 640;
+    await page.setViewportSize({ width: resizedWidth, height: resizedHeight });
+    await waitForCanvasSize(page, resizedWidth);
+    const afterResizePng = await readCanvasDataUrl(page);
 
-  expect(afterResizePng).not.toBe(emptyResizedPng);
-  expect(afterResizePng).toBe(freshResizedPng);
-});
+    await page.goto(APP_URL);
+    await waitForReadyCanvas(page);
+    const emptyResizedPng = await readCanvasDataUrl(page);
+    await renderStateOnPage(page, scenario.state);
+    const freshResizedPng = await readCanvasDataUrl(page);
+
+    expect(afterResizePng).not.toBe(emptyResizedPng);
+    expect(afterResizePng).toBe(freshResizedPng);
+  });
+}
 
 /**
  * Verifies malformed board:render payloads are rejected without throwing or
@@ -331,6 +408,18 @@ test('ignores malformed board:render payloads without losing state', async ({
     activeWalls: [],
     steps: [{ cell: { row: 1.5, col: 2 }, number: 1 }],
     target: null,
+  });
+  await dispatchRawBoardEvent(page, {
+    activeWalls: [],
+    steps: [],
+    target: null,
+    overlays: [
+      {
+        kind: BoardOverlayKind.PATH_ARROW,
+        from: { row: 1, col: 5 },
+        direction: 'diagonal',
+      },
+    ],
   });
 
   expect(pageErrors).toEqual([]);

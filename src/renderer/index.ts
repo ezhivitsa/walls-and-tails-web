@@ -11,6 +11,13 @@ import { CanvasViewport, type ViewportLayout } from './viewport';
 
 export type { BoardRenderState } from './boardRenderer';
 export {
+  type BoardOverlay,
+  BoardOverlayKind,
+  type CellFocusOverlay,
+  type PathArrowOverlay,
+  type WallSpotlightOverlay,
+} from './entities/overlay';
+export {
   calculateViewportLayout,
   type CellRect,
   cellToCanvas,

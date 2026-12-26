@@ -4,12 +4,14 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { TargetType } from '../game';
+import { Direction, TargetType, WallSide } from '../game';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
+import { BoardOverlayKind } from './entities/overlay';
 import {
   LATE_ROUND_BOARD_STATE,
   LOCKED_TARGET_BOARD_STATE,
   MIDGAME_BOARD_STATE,
+  OVERLAY_BOARD_STATE,
 } from './testing/testData';
 import {
   createTestLayout,
@@ -247,5 +249,113 @@ describe('BoardRenderer', () => {
         ).toThrow(RangeError);
       });
     }
+  });
+
+  describe('static board overlays layer', () => {
+    it('stays draw-call identical when overlays is omitted or empty', () => {
+      const omittedPen = new RecordingSketchPen();
+      const emptyPen = new RecordingSketchPen();
+
+      new BoardRenderer(omittedPen).render(TEST_LAYOUT, MIDGAME_BOARD_STATE);
+      new BoardRenderer(emptyPen).render(TEST_LAYOUT, {
+        ...MIDGAME_BOARD_STATE,
+        overlays: [],
+      });
+
+      expect(emptyPen.drawOrder).toEqual(omittedPen.drawOrder);
+      expect(emptyPen.lineCalls).toEqual(omittedPen.lineCalls);
+      expect(emptyPen.circleCalls).toEqual(omittedPen.circleCalls);
+      expect(emptyPen.dashedCircleCalls).toEqual(omittedPen.dashedCircleCalls);
+      expect(emptyPen.tintCalls).toEqual(omittedPen.tintCalls);
+      expect(emptyPen.textCalls).toEqual(omittedPen.textCalls);
+    });
+
+    it('paints overlay underlays before walls and foreground cues after tail', () => {
+      const pen = new RecordingSketchPen();
+
+      new BoardRenderer(pen).render(TEST_LAYOUT, OVERLAY_BOARD_STATE);
+
+      // Expected z-order for OVERLAY_BOARD_STATE:
+      // 1. Paper grain (1) + interior grid (10 LINE)
+      // 2. Overlay underlays: 3 wall halos (1 interior + 2 wrap LINE)
+      //    + 2 cell focus washes (2 TINT)
+      // 3. Red walls: 4 wall segments (1 interior + 2 wrap + 1 normal LINE)
+      // 4. Target: 1 CIRCLE + 2 '+' glyph LINE
+      // 5. Tail + active head: 1 tail (CIRCLE, TEXT) + 1 head (TINT, CIRCLE, TEXT)
+      // 6. Foreground overlays (WALL_SPOTLIGHT -> CELL_FOCUS -> PATH_ARROW):
+      //    18 wall rays (6 + 12 LINE) + 2 focus rings (2 CIRCLE)
+      //    + 12 path arrow lines (8 wrap + 4 interior LINE)
+      expect(pen.drawOrder).toEqual([
+        DrawCallKind.PAPER_GRAIN,
+        ...Array.from({ length: INTERIOR_GRID_LINES }, () => DrawCallKind.LINE),
+        DrawCallKind.LINE,
+        DrawCallKind.LINE,
+        DrawCallKind.LINE,
+        DrawCallKind.TINT,
+        DrawCallKind.TINT,
+        ...Array.from({ length: 4 }, () => DrawCallKind.LINE),
+        DrawCallKind.CIRCLE,
+        DrawCallKind.LINE,
+        DrawCallKind.LINE,
+        DrawCallKind.CIRCLE,
+        DrawCallKind.TEXT,
+        DrawCallKind.TINT,
+        DrawCallKind.CIRCLE,
+        DrawCallKind.TEXT,
+        ...Array.from({ length: 18 }, () => DrawCallKind.LINE),
+        DrawCallKind.CIRCLE,
+        DrawCallKind.CIRCLE,
+        ...Array.from({ length: 12 }, () => DrawCallKind.LINE),
+      ]);
+    });
+
+    it('normalizes aliased and permuted overlays identically to canonical ones', () => {
+      const canonicalPen = new RecordingSketchPen();
+      const aliasedPen = new RecordingSketchPen();
+      const base: BoardRenderState = {
+        activeWalls: [{ row: 0, col: 4, side: WallSide.TOP }],
+        steps: [{ cell: { row: 1, col: 5 }, number: 2 }],
+        target: null,
+      };
+
+      new BoardRenderer(canonicalPen).render(TEST_LAYOUT, {
+        ...base,
+        overlays: [
+          {
+            kind: BoardOverlayKind.WALL_SPOTLIGHT,
+            wall: { row: 0, col: 4, side: WallSide.TOP },
+          },
+          { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 1, col: 0 } },
+          {
+            kind: BoardOverlayKind.PATH_ARROW,
+            from: { row: 1, col: 5 },
+            direction: Direction.RIGHT,
+          },
+        ],
+      });
+      new BoardRenderer(aliasedPen).render(TEST_LAYOUT, {
+        ...base,
+        overlays: [
+          {
+            kind: BoardOverlayKind.PATH_ARROW,
+            from: { row: -5, col: 11 },
+            direction: Direction.RIGHT,
+          },
+          { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
+          {
+            kind: BoardOverlayKind.WALL_SPOTLIGHT,
+            wall: { row: 6, col: -2, side: WallSide.TOP },
+          },
+        ],
+      });
+
+      expect(aliasedPen.drawOrder).toEqual(canonicalPen.drawOrder);
+      expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
+      expect(aliasedPen.circleCalls).toEqual(canonicalPen.circleCalls);
+      expect(aliasedPen.dashedCircleCalls).toEqual(
+        canonicalPen.dashedCircleCalls,
+      );
+      expect(aliasedPen.tintCalls).toEqual(canonicalPen.tintCalls);
+    });
   });
 });

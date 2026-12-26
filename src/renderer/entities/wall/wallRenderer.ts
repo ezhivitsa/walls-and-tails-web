@@ -2,20 +2,16 @@
  * Hand-drawn red wall renderer for Walls and Tails.
  *
  * Owns everything responsible for displaying walls on the board: canonical wall
- * deduplication, torus outer-border mirroring via `isWrapWall`, deterministic
- * wall stroke seeds, scale-dependent wall ink metrics, and `drawWalls()`.
+ * deduplication, deterministic wall stroke seeds, scale-dependent wall ink
+ * metrics, and `drawWalls()`. Shared `src/renderer/wallGeometry.ts` provides
+ * interior and mirrored torus wrap-edge segment geometry.
  */
-import {
-  isWrapWall,
-  normalizeCoord,
-  type WallEdge,
-  wallKey,
-  WallSide,
-} from 'src/game';
-import { clamp, type Segment } from 'src/renderer/sketch/noise';
+import { normalizeCoord, type WallEdge, wallKey, WallSide } from 'src/game';
+import { clamp } from 'src/renderer/sketch/noise';
 import type { SketchPen } from 'src/renderer/sketch/pen';
 import { BOARD_THEME, SEED_NAMESPACE } from 'src/renderer/theme';
 import type { ViewportLayout } from 'src/renderer/viewport';
+import { buildWallSegments } from 'src/renderer/wallGeometry';
 
 const WALL_SEED_STEPS = {
   row: 131,
@@ -72,55 +68,6 @@ function wallStrokeSeed(wall: WallEdge, segmentIndex: number): number {
   );
 }
 
-/**
- * Builds canvas line segments for an active wall edge. Interior walls produce
- * one segment; torus wrap-around edges produce two segments mirrored across
- * both opposite outer borders of the board.
- */
-function buildWallSegments(
-  layout: ViewportLayout,
-  wall: WallEdge,
-): readonly Segment[] {
-  const { row, col } = normalizeCoord(wall);
-  const { fieldX, fieldY, fieldSize, cellSize } = layout;
-  const x = fieldX + col * cellSize;
-  const y = fieldY + row * cellSize;
-
-  switch (wall.side) {
-    case WallSide.TOP: {
-      const primary: Segment = { from: { x, y }, to: { x: x + cellSize, y } };
-      if (!isWrapWall(wall)) {
-        return [primary];
-      }
-      // Top-row walls wrap to the bottom row, so mirror on the bottom border.
-      const bottomY = fieldY + fieldSize;
-      return [
-        primary,
-        { from: { x, y: bottomY }, to: { x: x + cellSize, y: bottomY } },
-      ];
-    }
-    case WallSide.RIGHT: {
-      const edgeX = x + cellSize;
-      const primary: Segment = {
-        from: { x: edgeX, y },
-        to: { x: edgeX, y: y + cellSize },
-      };
-      if (!isWrapWall(wall)) {
-        return [primary];
-      }
-      // Rightmost walls wrap to column 0, so mirror on the left outer border.
-      return [
-        primary,
-        { from: { x: fieldX, y }, to: { x: fieldX, y: y + cellSize } },
-      ];
-    }
-    default: {
-      const unexpected: never = wall.side;
-      throw new RangeError(`Unexpected wall side: ${String(unexpected)}`);
-    }
-  }
-}
-
 /** Draws the primary segment and optional mirrored border for one wall. */
 function drawSingleWall(context: WallDrawContext, wall: WallEdge): void {
   const { pen, layout, metrics } = context;
@@ -161,8 +108,7 @@ export function drawWalls(
   }
 }
 
-/** Internal wall geometry and seed helpers exposed only for unit tests. */
+/** Internal wall seed helper exposed only for unit tests. */
 export const TEST_ONLY = {
   wallStrokeSeed,
-  buildWallSegments,
 };
