@@ -15,8 +15,7 @@ import {
   canPlaceWall,
   type ClassifiedMove,
   classifyMove,
-  type Direction,
-  DIRECTIONS,
+  Direction,
   type GameState,
   GameStatus,
   getHeadStep,
@@ -52,18 +51,34 @@ const TAIL_BLOCK_MESSAGE =
   'Your own tail blocks you while your number is 1 or higher — follow the ' +
   'arrow.';
 
-/** Validates a cardinal `Direction` at runtime before inspecting phase. */
+/** Validates a cardinal `Direction` exhaustively before inspecting phase. */
 function assertValidDirection(direction: Direction): void {
-  if (!DIRECTIONS.includes(direction)) {
-    throw new RangeError(`Unexpected direction: ${String(direction)}`);
+  switch (direction) {
+    case Direction.UP:
+    case Direction.DOWN:
+    case Direction.LEFT:
+    case Direction.RIGHT:
+      return;
+    default: {
+      const unexpected: never = direction;
+      throw new RangeError(`Unexpected direction: ${String(unexpected)}`);
+    }
   }
 }
 
-/** Narrows a post-step tutorial board with a non-null target into `GameState`. */
+/** Ensures an active tutorial board is still in `GameStatus.PLAYING`. */
+function assertPlayingBoard(board: TutorialBoardState): void {
+  if (board.status !== GameStatus.PLAYING) {
+    throw new RangeError('Expected active tutorial board to be PLAYING');
+  }
+}
+
+/** Narrows a playable post-step tutorial board with a target into `GameState`. */
 function asActiveGameState(board: TutorialBoardState): GameState {
   if (board.target === null) {
     throw new RangeError('Expected active tutorial board to have a target');
   }
+  assertPlayingBoard(board);
   return { ...board, target: board.target };
 }
 
@@ -132,24 +147,20 @@ function applyGuidedBoardStep(
 ): TutorialBoardState {
   switch (classified.kind) {
     case MoveKind.ZERO_RESET:
-      return applyZeroResetOutcome(gameState, {
-        nextCell: classified.nextCell,
-        nextTarget: null,
-      });
+      return applyZeroResetOutcome(gameState, classified, null);
     case MoveKind.CAPTURE: {
       const nextWalls = resolveTutorialCaptureWalls(
         gameState,
         classified.target,
         spec.captureAddedWall,
       );
-      return applyCaptureOutcome(gameState, {
-        nextCell: classified.nextCell,
+      return applyCaptureOutcome(gameState, classified, {
         nextWalls,
         nextTarget: null,
       });
     }
     case MoveKind.NORMAL_STEP:
-      return applyNormalStep(gameState, classified.nextCell);
+      return applyNormalStep(gameState, classified);
     default: {
       const unexpected: never = classified;
       throw new RangeError(`Unexpected move kind: ${String(unexpected)}`);
@@ -292,9 +303,7 @@ export function applyTutorialMove(
   if (session.phase !== TutorialPhase.AWAITING_MOVE) {
     return buildIgnoredResult(session);
   }
-  if (session.board.status !== GameStatus.PLAYING) {
-    throw new RangeError('Expected active tutorial board to be PLAYING');
-  }
+  assertPlayingBoard(session.board);
   const spec = getTutorialBoardSpec(session.boardId);
   const currentStep = spec.steps[session.stepIndex];
   if (!currentStep) {

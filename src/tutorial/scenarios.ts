@@ -92,9 +92,7 @@ function buildTrailSteps(
 }
 
 /** Formats singular/plural capture score delta (`+1 point`, `+2 points`). */
-export function formatCapturePoints(
-  points: number = CAPTURE_SCORE_DELTA,
-): string {
+function formatCapturePoints(points: number = CAPTURE_SCORE_DELTA): string {
   if (!Number.isInteger(points) || points < 1) {
     throw new RangeError(`Expected integer points >= 1, got ${points}`);
   }
@@ -313,3 +311,6 @@ export function getTutorialBoardIndex(boardId: TutorialBoardId): number {
   }
   return index;
 }
+
+/** Internal helpers exported solely for unit tests. */
+export const TEST_ONLY = { formatCapturePoints };

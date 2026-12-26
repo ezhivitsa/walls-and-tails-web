@@ -29,7 +29,6 @@ export {
   type NormalStepMove,
   type ResolvedBoardState,
   type ZeroResetMove,
-  type ZeroResetOutcome,
 } from './engine';
 export { normalizeCoord, stepCell } from './grid';
 export {

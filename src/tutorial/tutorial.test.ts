@@ -51,7 +51,9 @@ import {
   TutorialPhase,
   type TutorialSession,
 } from './index';
-import { formatCapturableRange, formatCapturePoints } from './scenarios';
+import { formatCapturableRange, TEST_ONLY } from './scenarios';
+
+const { formatCapturePoints } = TEST_ONLY;
 
 const EXPECTED_BOARD_1_WALL: WallEdge = {
   row: 2,
@@ -245,7 +247,7 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
     });
   }
 
-  it('rejects unknown TutorialBoardId, Direction, TutorialPhase, and non-PLAYING active boards', () => {
+  it('rejects unknown TutorialBoardId, Direction, TutorialPhase, invalid counters, and non-PLAYING active boards', () => {
     const session = createTutorialSession();
     const badPhaseSession: TutorialSession = {
       ...session,
@@ -255,6 +257,29 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
     const gameOverActiveSession: ActiveTutorialSession = {
       ...session,
       board: { ...session.board, status: GameStatus.GAME_OVER },
+    };
+    const unknownStatusActiveSession: ActiveTutorialSession = {
+      ...session,
+      board: {
+        ...session.board,
+        status: 'paused' as unknown as GameStatus,
+      },
+    };
+    const negativeScoreActiveSession: ActiveTutorialSession = {
+      ...session,
+      board: { ...session.board, score: -1 },
+    };
+    const midStepTrapSession: ActiveTutorialSession = {
+      ...session,
+      board: {
+        ...session.board,
+        // Walls on UP, LEFT, and RIGHT of (1, 5) trap the head after UP.
+        activeWalls: [
+          { row: 1, col: 5, side: WallSide.TOP },
+          { row: 1, col: 5, side: WallSide.RIGHT },
+          { row: 1, col: 4, side: WallSide.RIGHT },
+        ],
+      },
     };
 
     expect(() => createTutorialSession('unknown' as TutorialBoardId)).toThrow(
@@ -269,9 +294,22 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
     expect(() =>
       applyTutorialMove(gameOverActiveSession, Direction.UP),
     ).toThrow(RangeError);
+    // RIGHT is locked on Board 1, verifying the status guard fires before classification.
+    expect(() =>
+      applyTutorialMove(gameOverActiveSession, Direction.RIGHT),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyTutorialMove(unknownStatusActiveSession, Direction.RIGHT),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyTutorialMove(negativeScoreActiveSession, Direction.UP),
+    ).toThrow(RangeError);
+    expect(() => applyTutorialMove(midStepTrapSession, Direction.UP)).toThrow(
+      RangeError,
+    );
   });
 
-  it('fails fast on unsupported or missing capture wall mutations', () => {
+  it('fails fast on unsupported, missing, or duplicate capture wall mutations', () => {
     const b1Step2 = applyExpectedActiveMove(
       applyExpectedActiveMove(createTutorialSession(), Direction.UP),
       Direction.RIGHT,
@@ -281,6 +319,13 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
       board: {
         ...b1Step2.board,
         target: { cell: { row: 2, col: 0 }, type: TargetType.REMOVE_WALL },
+      },
+    };
+    const duplicateWallCapture: ActiveTutorialSession = {
+      ...b1Step2,
+      board: {
+        ...b1Step2.board,
+        activeWalls: [EXPECTED_BOARD_1_WALL],
       },
     };
     const b2Start = createTutorialSession(TutorialBoardId.ZERO_STEP_RESET);
@@ -295,6 +340,9 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
     expect(() => applyTutorialMove(removeWallCapture, Direction.DOWN)).toThrow(
       RangeError,
     );
+    expect(() =>
+      applyTutorialMove(duplicateWallCapture, Direction.DOWN),
+    ).toThrow(RangeError);
     expect(() => applyTutorialMove(missingCaptureWall, Direction.LEFT)).toThrow(
       RangeError,
     );

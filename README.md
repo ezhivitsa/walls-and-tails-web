@@ -75,7 +75,7 @@ visible from either side.
 
 | Path                                 | Responsibility                                                          |
 | ------------------------------------ | ----------------------------------------------------------------------- |
-| `src/game/index.ts`                  | Narrow public API imported by renderer, input, storage, UI, app, & E2E. |
+| `src/game/index.ts`                  | Public API for renderer, input, storage, tutorial, UI, app, and E2E.    |
 | `src/game/types.ts`                  | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).        |
 | `src/game/grid/`                     | 6x6 torus coordinates, stepping, and Manhattan distance.                |
 | `src/game/walls/`                    | 72-edge wall graph, degree-2 & 30-wall caps, Tarjan 2VC, add/remove.    |

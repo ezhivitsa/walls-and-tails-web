@@ -68,7 +68,7 @@ export interface TutorialFeedback {
   readonly message: string;
 }
 
-/** Static visual cue category drawn over a board by `src/renderer/`. */
+/** Renderer-agnostic static cue category for a tutorial board frame. */
 export enum BoardAnnotationKind {
   WALL_SPOTLIGHT = 'wall_spotlight',
   PATH_ARROW = 'path_arrow',

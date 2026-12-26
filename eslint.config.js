@@ -420,7 +420,10 @@ const UI_TEST_PATTERNS = [
 
 const TUTORIAL_PROD_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
-  REACT_FORBIDDEN_PATTERN,
+  {
+    regex: '^(?!\\.{1,2}/|src/game$)',
+    message: 'Tutorial production code may only use local modules and game.',
+  },
   GAME_DEEP_PATTERN,
   TUTORIAL_SELF_PATTERN,
   TUTORIAL_FORBIDDEN_SLICES_PATTERN,
