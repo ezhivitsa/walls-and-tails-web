@@ -60,3 +60,10 @@ export const E2E_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] = [
   { score: 19, endedAt: '2026-12-22T18:45:00.000Z' },
   { score: 11, endedAt: '2026-12-23T07:05:00.000Z' },
 ];
+
+/** Ten 4-digit leaderboard entries stressing narrow 2x5 landscape row width. */
+export const E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] =
+  Array.from({ length: 10 }, (_, index) => ({
+    score: 9999 - index,
+    endedAt: `2026-12-${String(20 - index).padStart(2, '0')}T09:15:00.000Z`,
+  }));

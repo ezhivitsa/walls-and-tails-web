@@ -23,6 +23,7 @@
   display: flex;
   align-items: baseline;
   gap: 0.45rem;
+  min-width: 0;
   white-space: nowrap;
   user-select: none;
 }
@@ -36,10 +37,12 @@
 }
 
 .hud__score-value {
+  overflow: hidden;
   color: var(--color-ink-strong);
   font-size: clamp(1.15rem, 3vmin, 1.45rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
 }
 
 .hud__actions {
@@ -93,10 +96,13 @@
     flex-direction: column;
     align-items: center;
     gap: 0.15rem;
+    width: 100%;
+    container-type: inline-size;
   }
 
   .hud__score-value {
-    font-size: 1.6rem;
+    max-width: 100%;
+    font-size: clamp(0.95rem, 24.5cqi, 1.6rem);
   }
 
   .hud__actions {

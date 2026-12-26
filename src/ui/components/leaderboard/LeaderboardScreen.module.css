@@ -97,6 +97,7 @@
 .leaderboard__rank {
   color: var(--color-ui-ink-deep);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .leaderboard__row--empty .leaderboard__rank {
@@ -105,11 +106,13 @@
 
 .leaderboard__score {
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .leaderboard__date {
   font-size: 0.88rem;
   letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
 .leaderboard__back {
@@ -155,5 +158,26 @@
     min-width: 12rem;
     min-height: 2.4rem;
     padding: 0.4rem 1.25rem;
+  }
+}
+
+@media (orientation: landscape) and (height <= 500px) and (width <= 540px) {
+  .leaderboard__panel {
+    padding: 0.8rem 0.95rem;
+  }
+
+  .leaderboard__list {
+    column-gap: 0.9rem;
+  }
+
+  .leaderboard__row {
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    gap: 0.35rem;
+    font-size: 0.84rem;
+  }
+
+  .leaderboard__date {
+    font-size: 0.8rem;
+    letter-spacing: 0.01em;
   }
 }

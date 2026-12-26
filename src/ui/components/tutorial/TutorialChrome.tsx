@@ -8,6 +8,7 @@ import { useDispatch, useSelector } from 'react-redux';
 
 import {
   TUTORIAL_CHROME_ELEMENT_ID,
+  TUTORIAL_COPY_ELEMENT_ID,
   TUTORIAL_FEEDBACK_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_PROGRESS_ELEMENT_ID,
@@ -149,6 +150,7 @@ function TutorialHeader({ state, headingRef }: TutorialHeaderProps) {
         id={TUTORIAL_TITLE_ELEMENT_ID}
         ref={headingRef}
         className={styles.tutorial__title}
+        title={state.title}
         tabIndex={-1}
       >
         {state.title}
@@ -157,10 +159,42 @@ function TutorialHeader({ state, headingRef }: TutorialHeaderProps) {
   );
 }
 
+/** Resets copy scroll on prompt changes and reveals overflowing feedback. */
+function useTutorialCopyScroll(
+  state: TutorialViewState,
+  copyRef: RefObject<HTMLDivElement | null>,
+  feedbackRef: RefObject<HTMLParagraphElement | null>,
+): void {
+  const { boardNumber, prompt, feedbackMessage, feedbackTone } = state;
+
+  useEffect(() => {
+    if (copyRef.current) {
+      copyRef.current.scrollTop = 0;
+    }
+  }, [boardNumber, prompt, copyRef]);
+
+  useEffect(() => {
+    if (feedbackMessage !== null) {
+      feedbackRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [feedbackMessage, feedbackTone, feedbackRef]);
+}
+
 /** Renders the live step prompt and persistent inline status feedback slot. */
 function TutorialCopy({ state }: { readonly state: TutorialViewState }) {
+  const copyRef = useRef<HTMLDivElement>(null);
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
+  useTutorialCopyScroll(state, copyRef, feedbackRef);
+
   return (
-    <div className={styles.tutorial__copy}>
+    <div
+      id={TUTORIAL_COPY_ELEMENT_ID}
+      ref={copyRef}
+      className={styles.tutorial__copy}
+      tabIndex={0}
+      role="region"
+      aria-label="Tutorial instructions"
+    >
       <p
         id={TUTORIAL_PROMPT_ELEMENT_ID}
         className={styles.tutorial__prompt}
@@ -173,6 +207,7 @@ function TutorialCopy({ state }: { readonly state: TutorialViewState }) {
         {state.feedbackMessage !== null && (
           <p
             id={TUTORIAL_FEEDBACK_ELEMENT_ID}
+            ref={feedbackRef}
             className={buildFeedbackClassName(state.feedbackTone)}
           >
             {state.feedbackMessage}
@@ -264,11 +299,11 @@ export function TutorialChrome(): ReactElement {
       inert={busy}
     >
       {state !== null && (
-        <>
+        <div className={styles.tutorial__inner}>
           <TutorialHeader state={state} headingRef={headingRef} />
           <TutorialCopy state={state} />
           <TutorialActions state={state} proceedRef={proceedRef} />
-        </>
+        </div>
       )}
     </section>
   );
