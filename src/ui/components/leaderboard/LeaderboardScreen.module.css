@@ -1,6 +1,7 @@
 /*
  * Scoped BEM styles for the Top-10 `LeaderboardScreen` component (10 fixed
- * numbered rows switching to a 2x5 grid in compact landscape viewports)
+ * numbered rows switching to a 2x5 grid in compact landscape viewports, or
+ * one scrollable column when the panel is 24rem or narrower)
  * (`src/ui/components/leaderboard/LeaderboardScreen.tsx`).
  */
 
@@ -26,6 +27,7 @@
 }
 
 .leaderboard__panel {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -74,6 +76,12 @@
   list-style: none;
 }
 
+.leaderboard__list:focus-visible {
+  outline: 2px solid var(--color-ui-ink-deep);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
 .leaderboard__row {
   display: grid;
   grid-template-columns: 2.25rem 1fr auto;
@@ -97,6 +105,7 @@
 .leaderboard__rank {
   color: var(--color-ui-ink-deep);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .leaderboard__row--empty .leaderboard__rank {
@@ -104,12 +113,16 @@
 }
 
 .leaderboard__score {
+  overflow: hidden;
   font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .leaderboard__date {
   font-size: 0.88rem;
   letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
 .leaderboard__back {
@@ -155,5 +168,38 @@
     min-width: 12rem;
     min-height: 2.4rem;
     padding: 0.4rem 1.25rem;
+  }
+
+  @container (width <= 24rem) {
+    .leaderboard__list {
+      grid-template-columns: 1fr;
+      grid-template-rows: none;
+      grid-auto-flow: row;
+    }
+
+    .leaderboard__row:nth-child(5) {
+      border-bottom: 1px solid var(--color-rule);
+    }
+  }
+}
+
+@media (orientation: landscape) and (height <= 500px) and (width <= 540px) {
+  .leaderboard__panel {
+    padding: 0.8rem 0.95rem;
+  }
+
+  .leaderboard__list {
+    column-gap: 0.9rem;
+  }
+
+  .leaderboard__row {
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    gap: 0.35rem;
+    font-size: 0.84rem;
+  }
+
+  .leaderboard__date {
+    font-size: 0.8rem;
+    letter-spacing: 0.01em;
   }
 }

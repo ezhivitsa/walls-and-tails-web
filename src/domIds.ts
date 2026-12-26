@@ -21,6 +21,7 @@ export const MENU_LEADERBOARD_BUTTON_ID = 'menu-leaderboard';
 export const MENU_HOW_TO_PLAY_BUTTON_ID = 'menu-how-to-play';
 
 export const TUTORIAL_CHROME_ELEMENT_ID = 'tutorial-chrome';
+export const TUTORIAL_COPY_ELEMENT_ID = 'tutorial-copy';
 export const TUTORIAL_PROGRESS_ELEMENT_ID = 'tutorial-progress';
 export const TUTORIAL_TITLE_ELEMENT_ID = 'tutorial-title';
 export const TUTORIAL_PROMPT_ELEMENT_ID = 'tutorial-prompt';

@@ -126,7 +126,11 @@ export function GameHud({ hintButtonRef }: GameHudProps = {}): ReactElement {
     >
       <div className={styles.hud__score} aria-live="polite" aria-atomic="true">
         <span className={styles['hud__score-label']}>Score:</span>
-        <span id={HUD_SCORE_ELEMENT_ID} className={styles['hud__score-value']}>
+        <span
+          id={HUD_SCORE_ELEMENT_ID}
+          className={styles['hud__score-value']}
+          title={String(score)}
+        >
           {score}
         </span>
       </div>

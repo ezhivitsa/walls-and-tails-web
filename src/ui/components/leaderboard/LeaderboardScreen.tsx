@@ -81,6 +81,7 @@ function LeaderboardRow({ row }: { readonly row: LeaderboardRowViewModel }) {
       <span
         className={styles.leaderboard__score}
         data-testid={LEADERBOARD_SCORE_TEST_ID}
+        title={row.isEmpty ? undefined : row.scoreText}
       >
         {row.scoreText}
       </span>
@@ -101,7 +102,12 @@ function LeaderboardList({
   readonly rows: readonly LeaderboardRowViewModel[];
 }) {
   return (
-    <ol id={LEADERBOARD_LIST_ELEMENT_ID} className={styles.leaderboard__list}>
+    <ol
+      id={LEADERBOARD_LIST_ELEMENT_ID}
+      className={styles.leaderboard__list}
+      tabIndex={0}
+      aria-label="Top 10 scores"
+    >
       {rows.map((row) => (
         <LeaderboardRow key={row.rank} row={row} />
       ))}
