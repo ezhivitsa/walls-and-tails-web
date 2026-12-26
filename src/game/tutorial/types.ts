@@ -143,8 +143,7 @@ export interface ActiveTutorialSession extends TutorialSessionBase {
 /** Completed board or finished tutorial session snapshot. */
 export interface CompletedTutorialSession extends TutorialSessionBase {
   readonly phase:
-    | TutorialPhase.BOARD_COMPLETE
-    | TutorialPhase.TUTORIAL_COMPLETE;
+    TutorialPhase.BOARD_COMPLETE | TutorialPhase.TUTORIAL_COMPLETE;
   /** Post-consequence board snapshot (may clear `target` to `null`). */
   readonly board: TutorialBoardState;
   /** Always empty because completed boards accept no further moves. */

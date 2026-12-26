@@ -232,7 +232,7 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
     });
   }
 
-  it('formats capture range and score delta across valid and invalid inputs', () => {
+  it('formats capture range and score delta for valid inputs and defaults', () => {
     expect(formatCapturableRange(/* maxStep= */ 1)).toBe('1');
     expect(formatCapturableRange(/* maxStep= */ 2)).toBe('2 or 1');
     expect(formatCapturableRange(/* maxStep= */ 4)).toBe('1 to 4');
@@ -241,12 +241,14 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
     expect(formatCapturePoints(/* points= */ 1)).toBe('+1 point');
     expect(formatCapturePoints(/* points= */ 2)).toBe('+2 points');
     expect(formatCapturePoints()).toBe('+1 point');
+  });
 
-    for (const badValue of [0, -1, 1.5, Number.NaN]) {
+  for (const badValue of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    it(`rejects invalid formatter input ${badValue} with RangeError`, () => {
       expect(() => formatCapturableRange(badValue)).toThrow(RangeError);
       expect(() => formatCapturePoints(badValue)).toThrow(RangeError);
-    }
-  });
+    });
+  }
 
   it('rejects unknown TutorialBoardId, Direction, and TutorialPhase values', () => {
     const session = createTutorialSession();
