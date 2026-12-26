@@ -2,38 +2,11 @@
  * Shared types and enums for the unified Walls and Tails input controller
  * (`src/input/`).
  *
- * Models screen-state gating, swipe thresholds, and narrow typed DOM event
- * target contracts satisfied directly by browser `HTMLElement` and `Window`.
+ * Models swipe thresholds, boolean capability gates, and narrow typed DOM
+ * event target contracts satisfied directly by browser `HTMLElement` and
+ * `Window`.
  */
 import type { Direction } from '../game';
-
-/** Active UI screen controlling movement and Escape input routing. */
-export enum InputScreen {
-  MAIN_MENU = 'main_menu',
-  PLAYING = 'playing',
-  HINT = 'hint',
-  GAME_OVER = 'game_over',
-  LEADERBOARD = 'leaderboard',
-  TUTORIAL = 'tutorial',
-}
-
-/** Exhaustively checks whether directional movement is enabled on `screen`. */
-export function isMoveScreen(screen: InputScreen): boolean {
-  switch (screen) {
-    case InputScreen.PLAYING:
-    case InputScreen.TUTORIAL:
-      return true;
-    case InputScreen.MAIN_MENU:
-    case InputScreen.HINT:
-    case InputScreen.GAME_OVER:
-    case InputScreen.LEADERBOARD:
-      return false;
-    default: {
-      const unexpected: never = screen;
-      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
-    }
-  }
-}
 
 /** DOM event names registered by the unified input controller. */
 export enum InputEventType {
@@ -136,27 +109,20 @@ export interface InputControllerOptions {
   /**
    * Stage element where primary pointerdown swipes begin (touch, pen, and left
    * mouse `button === 0`; typically `#stage`). Interactive controls mounted
-   * inside during PLAYING or TUTORIAL must stop pointerdown propagation or
-   * live outside.
+   * inside while movement is enabled must stop pointerdown propagation or live
+   * outside.
    */
   readonly stage: InputStageTarget;
   /** Global event target for pointerup/cancel, blur, and keydown. */
   readonly windowTarget?: InputWindowTarget;
-  /** Returns the active screen for movement and Escape gating. */
-  readonly getScreen: () => InputScreen;
-  /** Called with a cardinal Direction on valid moves in PLAYING or TUTORIAL. */
+  /** Reports whether directional movement (swipe and Arrow/WASD) is enabled. */
+  readonly isMoveEnabled: () => boolean;
+  /** Reports whether pressing Escape should be intercepted and dispatched. */
+  readonly isEscapeEnabled: () => boolean;
+  /** Called with a cardinal Direction on valid moves while move is enabled. */
   readonly onMove: (direction: Direction) => void;
-  /**
-   * Called when Escape returns to Main Menu (PLAYING, GAME_OVER, LEADERBOARD).
-   */
-  readonly onBackToMenu: () => void;
-  /**
-   * Called when Escape dismisses a modal overlay; leaves Escape unhandled if
-   * omitted.
-   */
-  readonly onDismissOverlay?: () => void;
-  /** Called when Escape exits TUTORIAL; leaves Escape unhandled if omitted. */
-  readonly onExitTutorial?: () => void;
+  /** Called when Escape is pressed while `isEscapeEnabled()` returns true. */
+  readonly onEscape: () => void;
   /** Optional overrides for CSS-pixel deadzone and edge-guard thresholds. */
   readonly swipeConfig?: Partial<SwipeConfig>;
 }

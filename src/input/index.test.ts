@@ -4,10 +4,8 @@ import { Direction } from '../game';
 import {
   createInputController,
   DEFAULT_SWIPE_CONFIG,
-  InputScreen,
   type InputStageTarget,
   type InputWindowTarget,
-  isMoveScreen,
 } from './index';
 import {
   createKeyboardEvent,
@@ -72,25 +70,22 @@ describe('src/input public facade', () => {
     expect(DEFAULT_SWIPE_CONFIG.deadzonePx).toBeGreaterThan(0);
   });
 
-  it('re-exports isMoveScreen from the public facade', () => {
-    expect(isMoveScreen(InputScreen.TUTORIAL)).toBe(true);
-  });
-
   it('defaults windowTarget to global window and cleans up on detach()', () => {
     const fakeWindow = new FakeWindowTarget();
     installFakeGlobalWindow(fakeWindow);
     const stage = new FakeStageTarget();
     const moves: Direction[] = [];
-    let menuNavigations = 0;
+    let escapePresses = 0;
 
     const controller = createInputController({
       stage,
-      getScreen: () => InputScreen.PLAYING,
+      isMoveEnabled: () => true,
+      isEscapeEnabled: () => true,
       onMove: (direction) => {
         moves.push(direction);
       },
-      onBackToMenu: () => {
-        menuNavigations += 1;
+      onEscape: () => {
+        escapePresses += 1;
       },
     });
 
@@ -116,7 +111,7 @@ describe('src/input public facade', () => {
     );
 
     expect(moves).toEqual([Direction.RIGHT, Direction.UP]);
-    expect(menuNavigations).toBe(1);
+    expect(escapePresses).toBe(1);
 
     controller.detach();
     expect(stage.listenerCount()).toBe(0);

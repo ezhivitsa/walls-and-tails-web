@@ -2,20 +2,18 @@
  * Pure desktop keyboard mapper for Walls and Tails (`src/input/keyboard/`).
  *
  * Maps Arrow keys and WASD (`event.code`) to cardinal movement directions and
- * `Escape` to screen-specific navigation (back to menu, dismiss overlay, or
- * exit tutorial) while enforcing screen-state gating, held-key repeat
- * suppression, IME/handled guards, and modifier filtering.
+ * `Escape` to a generic escape intent while enforcing boolean capability
+ * gating, held-key repeat suppression, IME/handled guards, and modifier
+ * filtering.
  */
 import { Direction } from 'src/game';
 
-import { InputScreen, isMoveScreen, type KeyboardEventLike } from '../types';
+import type { KeyboardEventLike } from '../types';
 
 /** Semantic intent recognized from a keyboard event. */
 export enum KeyboardActionType {
   MOVE = 'move',
-  BACK_TO_MENU = 'back_to_menu',
-  DISMISS_OVERLAY = 'dismiss_overlay',
-  EXIT_TUTORIAL = 'exit_tutorial',
+  ESCAPE = 'escape',
 }
 
 /** Discriminated keyboard action dispatched by the input controller. */
@@ -24,9 +22,15 @@ export type KeyboardAction =
       readonly type: KeyboardActionType.MOVE;
       readonly direction: Direction;
     }
-  | { readonly type: KeyboardActionType.BACK_TO_MENU }
-  | { readonly type: KeyboardActionType.DISMISS_OVERLAY }
-  | { readonly type: KeyboardActionType.EXIT_TUTORIAL };
+  | { readonly type: KeyboardActionType.ESCAPE };
+
+/** Boolean capability gates evaluated when resolving a keyboard event. */
+export interface KeyboardCapabilities {
+  /** Whether directional movement keys (Arrow/WASD) are currently accepted. */
+  readonly moveEnabled: boolean;
+  /** Whether Escape is currently intercepted and dispatched. */
+  readonly escapeEnabled: boolean;
+}
 
 /** Resolution result telling the DOM adapter how to handle a keydown event. */
 export interface KeyboardDecision {
@@ -36,8 +40,7 @@ export interface KeyboardDecision {
   readonly action: KeyboardAction | null;
 }
 
-/** Physical key code for Escape navigation handling. */
-export const ESCAPE_KEY_CODE = 'Escape';
+const ESCAPE_KEY_CODE = 'Escape';
 
 const MOVEMENT_KEY_MAP: ReadonlyMap<string, Direction> = new Map([
   ['ArrowUp', Direction.UP],
@@ -66,33 +69,15 @@ function isIgnoredKeyboardEvent(event: KeyboardEventLike): boolean {
   );
 }
 
-/** Exhaustively maps `Escape` to its screen-specific action or `null`. */
-function resolveEscapeAction(screen: InputScreen): KeyboardAction | null {
-  switch (screen) {
-    case InputScreen.PLAYING:
-    case InputScreen.GAME_OVER:
-    case InputScreen.LEADERBOARD:
-      return { type: KeyboardActionType.BACK_TO_MENU };
-    case InputScreen.HINT:
-      return { type: KeyboardActionType.DISMISS_OVERLAY };
-    case InputScreen.TUTORIAL:
-      return { type: KeyboardActionType.EXIT_TUTORIAL };
-    case InputScreen.MAIN_MENU:
-      return null;
-    default: {
-      const unexpected: never = screen;
-      throw new RangeError(`Unexpected input screen: ${String(unexpected)}`);
-    }
-  }
-}
-
-/** Maps a physical key code (`event.code`) to an active action on `screen`. */
+/** Maps a physical key code (`event.code`) to an enabled action or `null`. */
 function resolveKeyAction(
   code: string,
-  screen: InputScreen,
+  capabilities: KeyboardCapabilities,
 ): KeyboardAction | null {
   if (code === ESCAPE_KEY_CODE) {
-    return resolveEscapeAction(screen);
+    return capabilities.escapeEnabled
+      ? { type: KeyboardActionType.ESCAPE }
+      : null;
   }
 
   const direction = MOVEMENT_KEY_MAP.get(code);
@@ -100,25 +85,25 @@ function resolveKeyAction(
     return null;
   }
 
-  return isMoveScreen(screen)
+  return capabilities.moveEnabled
     ? { type: KeyboardActionType.MOVE, direction }
     : null;
 }
 
 /**
- * Evaluates a keydown event against modifiers, IME/handled guards, screen-state
- * gating, and auto-repeat suppression, returning whether to prevent browser
- * defaults and which action (if any) to dispatch.
+ * Evaluates a keydown event against modifiers, IME/handled guards, boolean
+ * capability gates, and auto-repeat suppression, returning whether to prevent
+ * browser defaults and which action (if any) to dispatch.
  */
 export function resolveKeyboardEvent(
   event: KeyboardEventLike,
-  screen: InputScreen,
+  capabilities: KeyboardCapabilities,
 ): KeyboardDecision {
   if (isIgnoredKeyboardEvent(event)) {
     return IGNORED_KEYBOARD_DECISION;
   }
 
-  const action = resolveKeyAction(event.code, screen);
+  const action = resolveKeyAction(event.code, capabilities);
   if (!action) {
     return IGNORED_KEYBOARD_DECISION;
   }

@@ -5,7 +5,7 @@
 import type { TargetType } from 'src/game';
 import type { LeaderboardEntry } from 'src/storage';
 
-/** Active UI screen mirrored 1:1 with `InputScreen` in `src/input/`. */
+/** Active UI screen across all product views and overlays. */
 export enum UiScreen {
   MAIN_MENU = 'main_menu',
   PLAYING = 'playing',

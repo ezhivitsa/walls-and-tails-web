@@ -7,9 +7,7 @@ import type { Direction } from 'src/game';
 import { createInputController } from '../index';
 import {
   type InputController,
-  type InputControllerOptions,
   InputEventType,
-  InputScreen,
   type InputStageTarget,
   type InputWindowTarget,
   type KeyboardEventLike,
@@ -232,27 +230,26 @@ export function createElementTarget(
   return Object.assign(new EventTarget(), { tagName, isContentEditable });
 }
 
-/** Harness bundling a controller, fake DOM targets, screen state, and logs. */
+/** Harness bundling a controller, fake DOM targets, capability gates, and logs. */
 export interface InputTestHarness {
   readonly stage: FakeStageTarget;
   readonly windowTarget: FakeWindowTarget;
   readonly controller: InputController;
   readonly moves: Direction[];
-  getBackToMenuCount(): number;
-  getDismissOverlayCount(): number;
-  getExitTutorialCount(): number;
-  setScreen(screen: InputScreen): void;
+  getEscapeCount(): number;
+  setMoveEnabled(enabled: boolean): void;
+  setEscapeEnabled(enabled: boolean): void;
   swipe(start: PointerEventLike, end: PointerEventLike): void;
   pressKey(event: MockKeyboardEvent): void;
 }
 
 /** Options customizing createInputTestHarness defaults. */
 export interface InputHarnessOptions {
-  readonly initialScreen?: InputScreen;
+  readonly initialMoveEnabled?: boolean;
+  readonly initialEscapeEnabled?: boolean;
   readonly viewportHeight?: number;
   readonly swipeConfig?: Partial<SwipeConfig>;
   readonly autoAttach?: boolean;
-  readonly omitOverlayCallbacks?: boolean;
 }
 
 /** Creates swipe and keyboard dispatch helpers bound to fake DOM targets. */
@@ -271,51 +268,6 @@ function createHarnessDispatchers(
   };
 }
 
-interface HarnessCallbackCounts {
-  backToMenu: number;
-  dismissOverlay: number;
-  exitTutorial: number;
-}
-
-/** Builds Escape callbacks wired to `counts` (omitting overlays when asked). */
-function buildEscapeCallbacks(
-  counts: HarnessCallbackCounts,
-  omitOverlayCallbacks?: boolean,
-): Pick<
-  InputControllerOptions,
-  'onBackToMenu' | 'onDismissOverlay' | 'onExitTutorial'
-> {
-  const onBackToMenu = (): void => {
-    counts.backToMenu += 1;
-  };
-  if (omitOverlayCallbacks) {
-    return { onBackToMenu };
-  }
-  return {
-    onBackToMenu,
-    onDismissOverlay: () => {
-      counts.dismissOverlay += 1;
-    },
-    onExitTutorial: () => {
-      counts.exitTutorial += 1;
-    },
-  };
-}
-
-/** Builds counter getters reading recorded Escape callback invocations. */
-function createHarnessCountReaders(
-  counts: HarnessCallbackCounts,
-): Pick<
-  InputTestHarness,
-  'getBackToMenuCount' | 'getDismissOverlayCount' | 'getExitTutorialCount'
-> {
-  return {
-    getBackToMenuCount: () => counts.backToMenu,
-    getDismissOverlayCount: () => counts.dismissOverlay,
-    getExitTutorialCount: () => counts.exitTutorial,
-  };
-}
-
 /** Creates an isolated InputController test harness with fake DOM targets. */
 export function createInputTestHarness(
   options: InputHarnessOptions = {},
@@ -325,16 +277,20 @@ export function createInputTestHarness(
     options.viewportHeight ?? TEST_VIEWPORT_HEIGHT,
   );
   const moves: Direction[] = [];
-  const counts = { backToMenu: 0, dismissOverlay: 0, exitTutorial: 0 };
-  let screen = options.initialScreen ?? InputScreen.PLAYING;
+  let escapeCount = 0;
+  let moveEnabled = options.initialMoveEnabled ?? true;
+  let escapeEnabled = options.initialEscapeEnabled ?? true;
   const controller = createInputController({
     stage,
     windowTarget,
-    getScreen: () => screen,
+    isMoveEnabled: () => moveEnabled,
+    isEscapeEnabled: () => escapeEnabled,
     onMove: (direction) => {
       moves.push(direction);
     },
-    ...buildEscapeCallbacks(counts, options.omitOverlayCallbacks),
+    onEscape: () => {
+      escapeCount += 1;
+    },
     swipeConfig: options.swipeConfig,
   });
 
@@ -347,10 +303,13 @@ export function createInputTestHarness(
     windowTarget,
     controller,
     moves,
-    setScreen: (next) => {
-      screen = next;
+    getEscapeCount: () => escapeCount,
+    setMoveEnabled: (enabled) => {
+      moveEnabled = enabled;
     },
-    ...createHarnessCountReaders(counts),
+    setEscapeEnabled: (enabled) => {
+      escapeEnabled = enabled;
+    },
     ...createHarnessDispatchers(stage, windowTarget),
   };
 }

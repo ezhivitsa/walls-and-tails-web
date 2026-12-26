@@ -4,34 +4,13 @@
  */
 import { Direction } from 'src/game';
 
-import { InputScreen, type PointerPoint } from '../types';
+import type { PointerPoint } from '../types';
 
 /** Default mobile-portrait viewport height (CSS px) used in swipe tests. */
 export const TEST_VIEWPORT_HEIGHT = 800;
 
 /** Center point well inside the safe swipe band of TEST_VIEWPORT_HEIGHT. */
 export const SAFE_SWIPE_ORIGIN: PointerPoint = { x: 200, y: 400 };
-
-/** Screens where directional movement (swipes and Arrow/WASD) is enabled. */
-export const MOVE_ENABLED_SCREENS: readonly InputScreen[] = [
-  InputScreen.PLAYING,
-  InputScreen.TUTORIAL,
-];
-
-/** Screens where directional movement (swipes and Arrow/WASD) is suppressed. */
-export const NON_MOVE_SCREENS: readonly InputScreen[] = [
-  InputScreen.MAIN_MENU,
-  InputScreen.HINT,
-  InputScreen.GAME_OVER,
-  InputScreen.LEADERBOARD,
-];
-
-/** Screens from which pressing Escape must navigate back to Main Menu. */
-export const ESCAPE_ENABLED_SCREENS: readonly InputScreen[] = [
-  InputScreen.PLAYING,
-  InputScreen.GAME_OVER,
-  InputScreen.LEADERBOARD,
-];
 
 /** Full Arrow + WASD key-code to Direction table from Issue #9. */
 export const MOVEMENT_KEY_CASES: readonly {
