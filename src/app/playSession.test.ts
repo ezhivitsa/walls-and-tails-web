@@ -17,6 +17,7 @@ import { PlaySessionController } from './playSession';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
   APP_ONE_MOVE_FROM_GAME_OVER,
+  APP_ZERO_SCORE_STATE,
 } from './testing/testData';
 import { createMockBoard, flushAsyncWork } from './testing/testUtils';
 
@@ -147,7 +148,7 @@ describe('PlaySessionController', () => {
     const realStorage = createGameStorage({ database });
     await realStorage.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
-      state: APP_ONE_MOVE_FROM_CAPTURE,
+      state: APP_ZERO_SCORE_STATE,
       runId: 'run-1',
     });
 
@@ -173,14 +174,14 @@ describe('PlaySessionController', () => {
     const harness = createPlaySessionHarness(flakyStorage);
     await harness.session.continueSavedRun();
 
-    harness.session.handleMove(Direction.RIGHT);
+    harness.session.handleMove(Direction.UP);
     await harness.session.drainPendingWrites();
     await flushAsyncWork();
     expect(harness.getRunConflicts()).toBe(1);
     expect(harness.errors).toEqual([]);
 
     nextWriteError = new Error('Disk write failed');
-    harness.session.handleMove(Direction.UP);
+    harness.session.handleMove(Direction.LEFT);
     await harness.session.drainPendingWrites();
     await flushAsyncWork();
     expect(harness.getRunConflicts()).toBe(1);
