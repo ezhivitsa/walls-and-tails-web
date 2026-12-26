@@ -29,7 +29,7 @@ const TARGET_RADIUS_RATIO = 0.35;
 const LOCKED_RING_DASH_COUNT = 8;
 const LOCKED_RING_DASH_DUTY = 0.56;
 const LOCKED_RING_WIDTH_SCALE = 0.86;
-const LOCKED_RING_WOBBLE_SCALE = 0.85;
+const LOCKED_RING_WOBBLE_SCALE = 0.45;
 const PASSIVE_RING_WIDTH_SCALE = 0.86;
 
 /** Visual availability state of the green target outer ring. */
