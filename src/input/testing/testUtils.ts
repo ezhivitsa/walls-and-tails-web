@@ -268,6 +268,32 @@ function createHarnessDispatchers(
   };
 }
 
+/** Creates mutable capability gates and callback recorders for the harness. */
+function createHarnessState(options: InputHarnessOptions) {
+  const moves: Direction[] = [];
+  let escapeCount = 0;
+  let moveEnabled = options.initialMoveEnabled ?? true;
+  let escapeEnabled = options.initialEscapeEnabled ?? true;
+  return {
+    moves,
+    isMoveEnabled: () => moveEnabled,
+    isEscapeEnabled: () => escapeEnabled,
+    onMove: (direction: Direction) => {
+      moves.push(direction);
+    },
+    onEscape: () => {
+      escapeCount += 1;
+    },
+    getEscapeCount: () => escapeCount,
+    setMoveEnabled: (enabled: boolean) => {
+      moveEnabled = enabled;
+    },
+    setEscapeEnabled: (enabled: boolean) => {
+      escapeEnabled = enabled;
+    },
+  };
+}
+
 /** Creates an isolated InputController test harness with fake DOM targets. */
 export function createInputTestHarness(
   options: InputHarnessOptions = {},
@@ -276,21 +302,14 @@ export function createInputTestHarness(
   const windowTarget = new FakeWindowTarget(
     options.viewportHeight ?? TEST_VIEWPORT_HEIGHT,
   );
-  const moves: Direction[] = [];
-  let escapeCount = 0;
-  let moveEnabled = options.initialMoveEnabled ?? true;
-  let escapeEnabled = options.initialEscapeEnabled ?? true;
+  const state = createHarnessState(options);
   const controller = createInputController({
     stage,
     windowTarget,
-    isMoveEnabled: () => moveEnabled,
-    isEscapeEnabled: () => escapeEnabled,
-    onMove: (direction) => {
-      moves.push(direction);
-    },
-    onEscape: () => {
-      escapeCount += 1;
-    },
+    isMoveEnabled: state.isMoveEnabled,
+    isEscapeEnabled: state.isEscapeEnabled,
+    onMove: state.onMove,
+    onEscape: state.onEscape,
     swipeConfig: options.swipeConfig,
   });
 
@@ -302,14 +321,10 @@ export function createInputTestHarness(
     stage,
     windowTarget,
     controller,
-    moves,
-    getEscapeCount: () => escapeCount,
-    setMoveEnabled: (enabled) => {
-      moveEnabled = enabled;
-    },
-    setEscapeEnabled: (enabled) => {
-      escapeEnabled = enabled;
-    },
+    moves: state.moves,
+    getEscapeCount: state.getEscapeCount,
+    setMoveEnabled: state.setMoveEnabled,
+    setEscapeEnabled: state.setEscapeEnabled,
     ...createHarnessDispatchers(stage, windowTarget),
   };
 }
