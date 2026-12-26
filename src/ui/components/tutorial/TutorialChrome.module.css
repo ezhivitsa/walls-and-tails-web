@@ -180,21 +180,52 @@
   }
 }
 
-/* Reserve missing Skip row up to 55dvh without capping wrapped CTA height. */
+/*
+ * Stacked portrait actions:
+ * - `.tutorial__next` reserves 3.5rem for 2-line wrapped CTA labels (2 lines
+ *   at 0.92rem * 1.2 + 0.9rem vertical padding + 4px border) so Board 2 -> 3
+ *   ("Next" -> "Start Playing") does not shift `#stage`.
+ * - `.tutorial__inner` caps at `55dvh - 1.5px` (excluding `.tutorial`'s bottom
+ *   border) with a shrinkable 3.25rem spacer (2.75rem Skip + 0.5rem gap) so
+ *   removing Skip keeps height steady without overshooting 55dvh.
+ */
 @container (width <= 17rem) {
+  .tutorial__inner {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    max-height: calc(55dvh - 1.5px);
+    padding: 0.6rem 0.9rem 0;
+  }
+
+  .tutorial__top,
+  .tutorial__copy {
+    flex-shrink: 0;
+    margin-bottom: 0.45rem;
+  }
+
   .tutorial__actions {
+    order: 2;
     flex-flow: column nowrap;
+    flex-shrink: 0;
     align-items: stretch;
     justify-content: flex-start;
+    padding: 0.1rem 0 0.75rem;
   }
 
   .tutorial__next {
     flex: none;
     min-width: 0;
+    min-height: 3.5rem;
+    line-height: 1.2;
   }
 
-  .tutorial__next:only-child {
-    margin-top: min(3.25rem, max(0px, 55dvh - 6.65rem - min(8.5rem, 30dvh)));
+  .tutorial__inner:has(.tutorial__next:only-child)::after {
+    content: '';
+    order: 1;
+    flex: 0 1 3.25rem;
+    min-height: 0;
   }
 }
 
@@ -218,6 +249,7 @@
     align-items: stretch;
     gap: 0.55rem;
     min-height: 0;
+    max-height: none;
     padding: 0.7rem 0.9rem 0;
   }
 
@@ -227,6 +259,7 @@
     align-items: flex-start;
     gap: 0.3rem;
     height: auto;
+    margin-bottom: 0;
   }
 
   .tutorial__title {
@@ -240,6 +273,7 @@
     flex: 1 1 auto;
     min-height: 4rem;
     height: auto;
+    margin-bottom: 0;
   }
 
   .tutorial__prompt {
@@ -259,6 +293,7 @@
   }
 
   .tutorial__actions {
+    order: 0;
     flex-flow: column nowrap;
     align-items: stretch;
     justify-content: flex-start;
@@ -272,10 +307,12 @@
     flex: none;
     width: 100%;
     min-width: 0;
+    min-height: 2.75rem;
+    line-height: normal;
   }
 
-  .tutorial__next:only-child {
-    margin-top: 0;
+  .tutorial__inner:has(.tutorial__next:only-child)::after {
+    content: none;
   }
 }
 

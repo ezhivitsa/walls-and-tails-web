@@ -92,10 +92,45 @@ const SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS = [
   { width: 844, height: 390 },
   { width: 480, height: 360 },
 ] as const;
+// Stacked portrait .tutorial__next reserves 3.5rem for 2-line CTA labels
+// (84px at 24px, 112px at 32px); 280px widths also assert actual wrapping.
 const SCALED_BOARD3_COMPLETE_CASES = [
-  { width: 320, height: 844, fontSizePx: 24, minNextHeightPx: 66 },
-  { width: 412, height: 915, fontSizePx: 32, minNextHeightPx: 88 },
-  { width: 280, height: 1200, fontSizePx: 32, minNextHeightPx: 100 },
+  {
+    width: 320,
+    height: 844,
+    fontSizePx: 24,
+    minNextHeightPx: 84,
+    expectWrappedCta: false,
+    expectClampedBefore: false,
+    expectFitsChromeAfter: true,
+  },
+  {
+    width: 412,
+    height: 915,
+    fontSizePx: 32,
+    minNextHeightPx: 112,
+    expectWrappedCta: false,
+    expectClampedBefore: true,
+    expectFitsChromeAfter: false,
+  },
+  {
+    width: 280,
+    height: 960,
+    fontSizePx: 32,
+    minNextHeightPx: 112,
+    expectWrappedCta: true,
+    expectClampedBefore: true,
+    expectFitsChromeAfter: true,
+  },
+  {
+    width: 280,
+    height: 1200,
+    fontSizePx: 32,
+    minNextHeightPx: 112,
+    expectWrappedCta: true,
+    expectClampedBefore: false,
+    expectFitsChromeAfter: true,
+  },
 ] as const;
 
 interface BoxRect {
@@ -1366,8 +1401,11 @@ for (const {
   height,
   fontSizePx,
   minNextHeightPx,
+  expectWrappedCta,
+  expectClampedBefore,
+  expectFitsChromeAfter,
 } of SCALED_BOARD3_COMPLETE_CASES) {
-  test(`keeps stage and chrome steady when finishing Board 3 at ${width}x${height} with ${fontSizePx}px root text`, async ({
+  test(`keeps stage and chrome steady through Board 3 completion at ${width}x${height} with ${fontSizePx}px root text`, async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1381,18 +1419,48 @@ for (const {
     }, fontSizePx);
     const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
     const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
+    await waitForCanvasStageMatch(page);
+
+    const stageBefore = await readStageCanvasMetrics(page);
+    const chromeBefore = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
+    const nextBoard1 = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+    expect(nextBoard1.height).toBeGreaterThanOrEqual(minNextHeightPx);
 
     await advanceToTutorialBoard3(page);
     await expect(skipBtn).toBeVisible();
     await waitForCanvasStageMatch(page);
 
-    const stageBefore = await readStageCanvasMetrics(page);
-    const chromeBefore = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
+    expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
+    expect(await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID)).toEqual(
+      chromeBefore,
+    );
     const skipBefore = await readElementBox(page, TUTORIAL_SKIP_BUTTON_ID);
     const nextBefore = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
     expect(skipBefore.y + skipBefore.height).toBeLessThanOrEqual(nextBefore.y);
-    expect(nextBefore.height).toBeGreaterThanOrEqual(minNextHeightPx);
+    expect(nextBefore.height).toBe(nextBoard1.height);
+    if (expectWrappedCta) {
+      const nextLineCount = await nextBtn.evaluate((el: HTMLElement) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      });
+      expect(nextLineCount).toBeGreaterThanOrEqual(2);
+    }
+    const chromeOverflowBefore = await readElementOverflow(
+      page,
+      TUTORIAL_CHROME_ELEMENT_ID,
+    );
+    if (expectClampedBefore) {
+      expect(chromeOverflowBefore.scrollHeight).toBeGreaterThan(
+        chromeOverflowBefore.clientHeight,
+      );
+    } else {
+      expect(chromeOverflowBefore.scrollHeight).toBeLessThanOrEqual(
+        chromeOverflowBefore.clientHeight + 1,
+      );
+    }
     await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
+    await assertNoHorizontalOverflow(page, TUTORIAL_NEXT_BUTTON_ID);
 
     await page.keyboard.press(ARROW_LEFT_KEY);
     await expect(skipBtn).toHaveCount(0);
@@ -1404,6 +1472,15 @@ for (const {
       chromeBefore,
     );
     await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
+    if (expectFitsChromeAfter) {
+      const chromeOverflowAfter = await readElementOverflow(
+        page,
+        TUTORIAL_CHROME_ELEMENT_ID,
+      );
+      expect(chromeOverflowAfter.scrollHeight).toBeLessThanOrEqual(
+        chromeOverflowAfter.clientHeight + 1,
+      );
+    }
   });
 }
 
