@@ -4,7 +4,11 @@
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
-import { MemoryDatabase, ObjectStoreName } from 'src/storage/db';
+import {
+  DbTransactionMode,
+  MemoryDatabase,
+  ObjectStoreName,
+} from 'src/storage/db';
 import {
   createGameStateRepository,
   RunConflictError,
@@ -154,9 +158,17 @@ describe('StartNewRunHandler', () => {
 
   it('allows requireEmptyActiveSlot when the active slot is empty or corrupt', async () => {
     const db = new MemoryDatabase();
-    db.seedStore(ObjectStoreName.GAME_STATE, {
-      [GameStateRecordKey.ACTIVE]: { corrupted: true },
-    });
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ corrupted: true }, GameStateRecordKey.ACTIVE);
+      },
+    );
     const gameStateRepo = createGameStateRepository(db);
     const leaderboardRepo = createLeaderboardRepository(db);
 
