@@ -1,6 +1,6 @@
 /**
  * Unit tests for the pure 3-board interactive tutorial scenarios and guided
- * step machine (`src/game/tutorial/`).
+ * step machine (`src/tutorial/`).
  */
 import {
   afterEach,
@@ -15,26 +15,22 @@ import {
 import {
   canMove,
   CAPTURE_SCORE_DELTA,
-  getHeadStep,
-  INITIAL_START_STEPS,
-  isGameOver,
-  MAX_SEIZABLE_STEP,
-} from '../engine';
-import {
   Direction,
   DIRECTIONS,
   type GameState,
   GameStatus,
-  TargetType,
-  type WallEdge,
-  WallSide,
-} from '../types';
-import {
+  getHeadStep,
+  INITIAL_START_STEPS,
   isBoardBiconnected,
+  isGameOver,
   isValidWallGraph,
   MAX_ACTIVE_WALLS,
+  MAX_SEIZABLE_STEP,
+  TargetType,
+  type WallEdge,
   wallKey,
-} from '../walls';
+  WallSide,
+} from '../game';
 import {
   type ActiveTutorialSession,
   advanceTutorialBoard,
@@ -43,8 +39,6 @@ import {
   canAdvanceTutorialBoard,
   type CompletedTutorialSession,
   createTutorialSession,
-  formatCapturableRange,
-  formatCapturePoints,
   resetTutorialBoard,
   resetTutorialSession,
   TUTORIAL_BOARD_COUNT,
@@ -57,6 +51,7 @@ import {
   TutorialPhase,
   type TutorialSession,
 } from './index';
+import { formatCapturableRange, formatCapturePoints } from './scenarios';
 
 const EXPECTED_BOARD_1_WALL: WallEdge = {
   row: 2,
@@ -250,12 +245,16 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
     });
   }
 
-  it('rejects unknown TutorialBoardId, Direction, and TutorialPhase values', () => {
+  it('rejects unknown TutorialBoardId, Direction, TutorialPhase, and non-PLAYING active boards', () => {
     const session = createTutorialSession();
     const badPhaseSession: TutorialSession = {
       ...session,
       phase: 'unknown' as TutorialPhase.BOARD_COMPLETE,
       allowedDirections: [],
+    };
+    const gameOverActiveSession: ActiveTutorialSession = {
+      ...session,
+      board: { ...session.board, status: GameStatus.GAME_OVER },
     };
 
     expect(() => createTutorialSession('unknown' as TutorialBoardId)).toThrow(
@@ -267,6 +266,9 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
     expect(() => applyTutorialMove(badPhaseSession, Direction.UP)).toThrow(
       RangeError,
     );
+    expect(() =>
+      applyTutorialMove(gameOverActiveSession, Direction.UP),
+    ).toThrow(RangeError);
   });
 
   it('fails fast on unsupported or missing capture wall mutations', () => {

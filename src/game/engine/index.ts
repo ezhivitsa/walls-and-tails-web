@@ -2,15 +2,27 @@
  * Narrow barrel for turn-based game state transitions (`src/game/engine/`).
  */
 export {
+  applyCaptureOutcome,
+  applyNormalStep,
+  applyZeroResetOutcome,
+  type BlockedMove,
   canMove,
   CAPTURE_SCORE_DELTA,
+  type CaptureMove,
+  type CaptureOutcome,
+  type ClassifiedMove,
+  classifyMove,
   createInitialGameState,
   getHeadStep,
-  getMoveBlockReason,
   getResetStartSteps,
   INITIAL_START_STEPS,
   isGameOver,
   MAX_SEIZABLE_STEP,
   move,
   MoveBlockReason,
+  MoveKind,
+  type NormalStepMove,
+  type ResolvedBoardState,
+  type ZeroResetMove,
+  type ZeroResetOutcome,
 } from './engine';

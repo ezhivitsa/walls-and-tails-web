@@ -80,8 +80,8 @@ visible from either side.
 | `src/game/grid/`                     | 6x6 torus coordinates, stepping, and Manhattan distance.                |
 | `src/game/walls/`                    | 72-edge wall graph, degree-2 & 30-wall caps, Tarjan 2VC, add/remove.    |
 | `src/game/targets/`                  | Target effects, `[2, 18, 24, 30]` curve, pressure valve, and spawning.  |
-| `src/game/engine/`                   | Turn resolution (`move`, `canMove`, `isGameOver`, initial state).       |
-| `src/game/tutorial/`                 | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
+| `src/game/engine/`                   | Pure move primitives (`classifyMove`, step/capture/reset) & `move`.     |
+| `src/tutorial/`                      | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
 | `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade and layout API.        |
 | `src/renderer/theme.ts`              | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
 | `src/renderer/viewport.ts`           | Responsive square 6x6 layout math and HiDPI `ResizeObserver`.           |

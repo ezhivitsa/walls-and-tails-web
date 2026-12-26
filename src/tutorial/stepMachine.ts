@@ -1,32 +1,31 @@
 /**
  * Pure, deterministic guided step machine for the 3-board interactive tutorial
- * (`src/game/tutorial/`).
+ * (`src/tutorial/`).
  *
- * Reuses `canMove()`, `getMoveBlockReason()`, `isGameOver()`, `getHeadStep()`,
- * `getTargetEffect()`, `getNextStartSteps()`, and `getResetStartSteps()`
- * directly from `src/game` while replacing random wall/target spawns with
- * deterministic lesson outcomes and zero `Math.random()` calls.
+ * Delegates all move legality, blocking precedence, and board transition math
+ * directly to `src/game` (`classifyMove`, `applyNormalStep`,
+ * `applyCaptureOutcome`, `applyZeroResetOutcome`, `canPlaceWall`) while
+ * supplying deterministic lesson walls and zero `Math.random()` calls.
  */
 import {
-  canMove,
-  CAPTURE_SCORE_DELTA,
-  getHeadStep,
-  getMoveBlockReason,
-  getResetStartSteps,
-  isGameOver,
-  MoveBlockReason,
-} from '../engine';
-import { cellsEqual, stepCell } from '../grid';
-import { getNextStartSteps, getTargetEffect } from '../targets';
-import {
-  type CellCoord,
-  Direction,
+  applyCaptureOutcome,
+  applyNormalStep,
+  applyZeroResetOutcome,
+  type BlockedMove,
+  canPlaceWall,
+  type ClassifiedMove,
+  classifyMove,
+  type Direction,
+  DIRECTIONS,
   type GameState,
   GameStatus,
+  getHeadStep,
+  getTargetEffect,
+  MoveBlockReason,
+  MoveKind,
   type Target,
   type WallEdge,
-} from '../types';
-import { canPlaceWall } from '../walls';
+} from '../game';
 import {
   formatCapturableRange,
   getTutorialBoardIndex,
@@ -49,18 +48,14 @@ import {
   type UnchangedTutorialMoveResult,
 } from './types';
 
-/** Validates a cardinal `Direction` exhaustively at runtime. */
+const TAIL_BLOCK_MESSAGE =
+  'Your own tail blocks you while your number is 1 or higher — follow the ' +
+  'arrow.';
+
+/** Validates a cardinal `Direction` at runtime before inspecting phase. */
 function assertValidDirection(direction: Direction): void {
-  switch (direction) {
-    case Direction.UP:
-    case Direction.DOWN:
-    case Direction.LEFT:
-    case Direction.RIGHT:
-      return;
-    default: {
-      const unexpected: never = direction;
-      throw new RangeError(`Unexpected direction: ${String(unexpected)}`);
-    }
+  if (!DIRECTIONS.includes(direction)) {
+    throw new RangeError(`Unexpected direction: ${String(direction)}`);
   }
 }
 
@@ -72,10 +67,6 @@ function asActiveGameState(board: TutorialBoardState): GameState {
   return { ...board, target: board.target };
 }
 
-const TAIL_BLOCK_MESSAGE =
-  'Your own tail blocks you while your number is 1 or higher — follow the ' +
-  'arrow.';
-
 /** Returns wall-block guidance tailored to step `0` vs countdown steps. */
 function formatWallBlockMessage(headNumber: number): string {
   return headNumber === 0
@@ -83,18 +74,16 @@ function formatWallBlockMessage(headNumber: number): string {
     : 'A red wall blocks that side.';
 }
 
-/** Classifies a rule-blocked move via `engine.ts` blocking precedence. */
-function classifyBlockedFeedback(
-  state: GameState,
-  direction: Direction,
+/** Maps a `MoveBlockReason` from `classifyMove()` to plain-English feedback. */
+function formatBlockedFeedback(
+  headNumber: number,
+  reason: MoveBlockReason,
 ): TutorialFeedback {
-  const reason = getMoveBlockReason(state, direction);
-  const head = getHeadStep(state);
   switch (reason) {
     case MoveBlockReason.WALL:
       return {
         code: TutorialFeedbackCode.BLOCKED_BY_WALL,
-        message: formatWallBlockMessage(head.number),
+        message: formatWallBlockMessage(headNumber),
       };
     case MoveBlockReason.TAIL:
       return {
@@ -105,11 +94,9 @@ function classifyBlockedFeedback(
       return {
         code: TutorialFeedbackCode.LOCKED_TARGET,
         message:
-          `Blocked while your number is ${head.number} — count down to ` +
+          `Blocked while your number is ${headNumber} — count down to ` +
           `${formatCapturableRange()} first.`,
       };
-    case null:
-      throw new RangeError(`Expected move ${direction} to be blocked`);
     default: {
       const unexpected: never = reason;
       throw new RangeError(
@@ -119,14 +106,13 @@ function classifyBlockedFeedback(
   }
 }
 
-/** Builds the deterministic post-capture tutorial board with spotlight wall. */
-function buildCaptureBoard(
+/** Validates and applies the deterministic tutorial capture wall mutation. */
+function resolveTutorialCaptureWalls(
   board: GameState,
   target: Target,
   addedWall: WallEdge | null,
-): TutorialBoardState {
+): readonly WallEdge[] {
   const effect = getTargetEffect(target.type);
-  const nextStartSteps = getNextStartSteps(board.startSteps, target.type);
   if (effect.wallDelta !== 1 || addedWall === null) {
     throw new RangeError(
       `Unsupported tutorial capture wall mutation for ${target.type}`,
@@ -135,71 +121,40 @@ function buildCaptureBoard(
   if (!canPlaceWall(board.activeWalls, addedWall)) {
     throw new RangeError('Tutorial capture wall violates V4 wall invariants');
   }
-  const nextWalls = [...board.activeWalls, addedWall];
-  return {
-    status: GameStatus.PLAYING,
-    score: board.score + CAPTURE_SCORE_DELTA,
-    round: board.round + 1,
-    startSteps: nextStartSteps,
-    steps: [{ cell: target.cell, number: nextStartSteps }],
-    target: null,
-    activeWalls: nextWalls,
-  };
+  return [...board.activeWalls, addedWall];
 }
 
-/** Builds the deterministic post-reset board after stepping from head `0`. */
-function buildZeroResetBoard(
-  board: GameState,
-  nextCell: CellCoord,
-): TutorialBoardState {
-  const nextStartSteps = getResetStartSteps(board.startSteps);
-  return {
-    status: GameStatus.PLAYING,
-    score: board.score,
-    round: board.round + 1,
-    startSteps: nextStartSteps,
-    steps: [{ cell: nextCell, number: nextStartSteps }],
-    target: null,
-    activeWalls: board.activeWalls,
-  };
-}
-
-/** Appends a normal decremented step and derives status via `isGameOver()`. */
-function buildNormalStepBoard(
-  gameState: GameState,
-  nextCell: CellCoord,
-): GameState {
-  const head = getHeadStep(gameState);
-  const nextNumber = head.number - 1;
-  const candidate: GameState = {
-    ...gameState,
-    steps: [...gameState.steps, { cell: nextCell, number: nextNumber }],
-  };
-  const status = isGameOver(candidate)
-    ? GameStatus.GAME_OVER
-    : GameStatus.PLAYING;
-  return { ...candidate, status };
-}
-
-/** Computes the next board state for a valid guided move. */
+/** Applies a non-blocked classified move deterministically via `src/game`. */
 function applyGuidedBoardStep(
   gameState: GameState,
   spec: TutorialBoardSpec,
-  direction: Direction,
+  classified: Exclude<ClassifiedMove, BlockedMove>,
 ): TutorialBoardState {
-  const head = getHeadStep(gameState);
-  const nextCell = stepCell(head.cell, direction);
-  if (head.number === 0) {
-    return buildZeroResetBoard(gameState, nextCell);
+  switch (classified.kind) {
+    case MoveKind.ZERO_RESET:
+      return applyZeroResetOutcome(gameState, {
+        nextCell: classified.nextCell,
+        nextTarget: null,
+      });
+    case MoveKind.CAPTURE: {
+      const nextWalls = resolveTutorialCaptureWalls(
+        gameState,
+        classified.target,
+        spec.captureAddedWall,
+      );
+      return applyCaptureOutcome(gameState, {
+        nextCell: classified.nextCell,
+        nextWalls,
+        nextTarget: null,
+      });
+    }
+    case MoveKind.NORMAL_STEP:
+      return applyNormalStep(gameState, classified.nextCell);
+    default: {
+      const unexpected: never = classified;
+      throw new RangeError(`Unexpected move kind: ${String(unexpected)}`);
+    }
   }
-  if (cellsEqual(nextCell, gameState.target.cell)) {
-    return buildCaptureBoard(
-      gameState,
-      gameState.target,
-      spec.captureAddedWall,
-    );
-  }
-  return buildNormalStepBoard(gameState, nextCell);
 }
 
 /** Builds the completed-board session snapshot after the board's last move. */
@@ -297,6 +252,18 @@ function buildIgnoredResult(
   };
 }
 
+/** Builds the blocked-move result without mutating tutorial state. */
+function buildBlockedResult(
+  session: ActiveTutorialSession,
+  reason: MoveBlockReason,
+): UnchangedTutorialMoveResult {
+  return {
+    session,
+    outcome: TutorialMoveOutcome.BLOCKED,
+    feedback: formatBlockedFeedback(getHeadStep(session.board).number, reason),
+  };
+}
+
 /** Builds the off-path move result without mutating tutorial state. */
 function buildOffPathResult(
   session: ActiveTutorialSession,
@@ -325,6 +292,9 @@ export function applyTutorialMove(
   if (session.phase !== TutorialPhase.AWAITING_MOVE) {
     return buildIgnoredResult(session);
   }
+  if (session.board.status !== GameStatus.PLAYING) {
+    throw new RangeError('Expected active tutorial board to be PLAYING');
+  }
   const spec = getTutorialBoardSpec(session.boardId);
   const currentStep = spec.steps[session.stepIndex];
   if (!currentStep) {
@@ -332,17 +302,14 @@ export function applyTutorialMove(
       `Invalid tutorial step index ${session.stepIndex} for ${session.boardId}`,
     );
   }
-  if (!canMove(session.board, direction)) {
-    return {
-      session,
-      outcome: TutorialMoveOutcome.BLOCKED,
-      feedback: classifyBlockedFeedback(session.board, direction),
-    };
+  const classified = classifyMove(session.board, direction);
+  if (classified.kind === MoveKind.BLOCKED) {
+    return buildBlockedResult(session, classified.reason);
   }
   if (!currentStep.allowedDirections.includes(direction)) {
     return buildOffPathResult(session, currentStep.offPathMessage);
   }
-  const nextBoard = applyGuidedBoardStep(session.board, spec, direction);
+  const nextBoard = applyGuidedBoardStep(session.board, spec, classified);
   return {
     session: buildNextStepSession(session, spec, nextBoard),
     outcome: TutorialMoveOutcome.ADVANCED,

@@ -1,13 +1,22 @@
 /**
  * Public API for the pure Walls and Tails game engine (`src/game/`).
  *
- * External layers (renderer, input, storage, UI, E2E) import domain types,
- * board dimensions, coordinate/wall helpers, and turn transitions from here
- * rather than reaching into internal graph or probability helpers.
+ * External layers (renderer, input, storage, UI, tutorial, app, E2E) import
+ * domain types, board dimensions, coordinate/wall helpers, deterministic move
+ * primitives, and live turn transitions from here rather than reaching into
+ * internal graph or probability helpers.
  */
 export {
+  applyCaptureOutcome,
+  applyNormalStep,
+  applyZeroResetOutcome,
+  type BlockedMove,
   canMove,
   CAPTURE_SCORE_DELTA,
+  type CaptureMove,
+  type CaptureOutcome,
+  type ClassifiedMove,
+  classifyMove,
   createInitialGameState,
   getHeadStep,
   getResetStartSteps,
@@ -15,6 +24,12 @@ export {
   isGameOver,
   MAX_SEIZABLE_STEP,
   move,
+  MoveBlockReason,
+  MoveKind,
+  type NormalStepMove,
+  type ResolvedBoardState,
+  type ZeroResetMove,
+  type ZeroResetOutcome,
 } from './engine';
 export { normalizeCoord, stepCell } from './grid';
 export {
@@ -26,35 +41,6 @@ export {
   type TargetStartStepsDelta,
   type TargetWallDelta,
 } from './targets';
-export {
-  type ActiveTutorialSession,
-  type AdvancedTutorialMoveResult,
-  advanceTutorialBoard,
-  applyTutorialMove,
-  type BoardAnnotation,
-  BoardAnnotationKind,
-  canAdvanceTutorialBoard,
-  type CellFocusAnnotation,
-  type CompletedTutorialSession,
-  createTutorialSession,
-  formatCapturableRange,
-  formatCapturePoints,
-  type PathArrowAnnotation,
-  resetTutorialBoard,
-  resetTutorialSession,
-  TUTORIAL_BOARD_COUNT,
-  TUTORIAL_BOARD_IDS,
-  TutorialBoardId,
-  type TutorialBoardState,
-  type TutorialFeedback,
-  TutorialFeedbackCode,
-  TutorialMoveOutcome,
-  type TutorialMoveResult,
-  TutorialPhase,
-  type TutorialSession,
-  type UnchangedTutorialMoveResult,
-  type WallSpotlightAnnotation,
-} from './tutorial';
 export {
   type CellCoord,
   Direction,
@@ -71,6 +57,8 @@ export {
   WallSide,
 } from './types';
 export {
+  canPlaceWall,
+  isBoardBiconnected,
   isMoveBlockedByWall,
   isValidWallGraph,
   isWrapWall,

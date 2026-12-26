@@ -19,17 +19,20 @@ import {
 import {
   applyTargetEffect,
   createInitialTarget,
+  getNextStartSteps,
   getTargetEffect,
   MIN_VALID_START_STEPS,
   spawnTarget,
 } from '../targets';
 import {
   type CellCoord,
-  type Direction,
+  Direction,
   DIRECTIONS,
   type GameState,
   GameStatus,
   type TailStep,
+  type Target,
+  type WallEdge,
 } from '../types';
 import {
   countUniqueWalls,
@@ -52,6 +55,79 @@ export enum MoveBlockReason {
   WALL = 'wall',
   TAIL = 'tail',
   LOCKED_TARGET = 'locked_target',
+}
+
+/** Deterministic transition category resolved before any random spawns. */
+export enum MoveKind {
+  BLOCKED = 'blocked',
+  NORMAL_STEP = 'normal_step',
+  CAPTURE = 'capture',
+  ZERO_RESET = 'zero_reset',
+}
+
+/** Move blocked by a wall, occupied tail step, or locked `3+` target. */
+export interface BlockedMove {
+  readonly kind: MoveKind.BLOCKED;
+  readonly reason: MoveBlockReason;
+}
+
+/** Open-cell step that decrements the active head countdown by `1`. */
+export interface NormalStepMove {
+  readonly kind: MoveKind.NORMAL_STEP;
+  readonly nextCell: CellCoord;
+}
+
+/** Capturable move onto the active green target (at head `1` or `2`). */
+export interface CaptureMove {
+  readonly kind: MoveKind.CAPTURE;
+  readonly nextCell: CellCoord;
+  readonly target: Target;
+}
+
+/** Reset move from head `0` clearing the trail without scoring. */
+export interface ZeroResetMove {
+  readonly kind: MoveKind.ZERO_RESET;
+  readonly nextCell: CellCoord;
+}
+
+/** Discriminated union of all deterministic move classifications. */
+export type ClassifiedMove =
+  BlockedMove | NormalStepMove | CaptureMove | ZeroResetMove;
+
+/** Inputs for building the deterministic post-capture board snapshot. */
+export interface CaptureOutcome<TTarget extends Target | null> {
+  readonly nextCell: CellCoord;
+  readonly nextWalls: readonly WallEdge[];
+  readonly nextTarget: TTarget;
+}
+
+/** Inputs for building the deterministic post-reset board snapshot. */
+export interface ZeroResetOutcome<TTarget extends Target | null> {
+  readonly nextCell: CellCoord;
+  readonly nextTarget: TTarget;
+}
+
+/** Game state snapshot parameterized on whether a next target is present. */
+export interface ResolvedBoardState<TTarget extends Target | null> extends Omit<
+  GameState,
+  'target'
+> {
+  readonly target: TTarget;
+}
+
+/** Validates a cardinal `Direction` exhaustively at runtime. */
+function assertValidDirection(direction: Direction): void {
+  switch (direction) {
+    case Direction.UP:
+    case Direction.DOWN:
+    case Direction.LEFT:
+    case Direction.RIGHT:
+      return;
+    default: {
+      const unexpected: never = direction;
+      throw new RangeError(`Unexpected direction: ${String(unexpected)}`);
+    }
+  }
 }
 
 /**
@@ -153,15 +229,28 @@ function isDirectionBlocked(
 }
 
 /**
- * Returns the rule blocking a move from the active head in `direction`, or
- * `null` when the move is geometrically legal (ignoring `state.status`).
+ * Classifies a cardinal move from the active head into its deterministic
+ * transition outcome (ignoring `state.status` so geometry callers can inspect
+ * terminal boards without mutating `status`).
  */
-export function getMoveBlockReason(
+export function classifyMove(
   state: GameState,
   direction: Direction,
-): MoveBlockReason | null {
+): ClassifiedMove {
+  assertValidDirection(direction);
   const head = getHeadStep(state);
-  return getDirectionBlockReason(state, head, direction);
+  const blockReason = getDirectionBlockReason(state, head, direction);
+  if (blockReason !== null) {
+    return { kind: MoveKind.BLOCKED, reason: blockReason };
+  }
+  const nextCell = stepCell(head.cell, direction);
+  if (head.number === 0) {
+    return { kind: MoveKind.ZERO_RESET, nextCell };
+  }
+  if (cellsEqual(nextCell, state.target.cell)) {
+    return { kind: MoveKind.CAPTURE, nextCell, target: state.target };
+  }
+  return { kind: MoveKind.NORMAL_STEP, nextCell };
 }
 
 /** Transitions state to GAME_OVER if the active head has no legal moves. */
@@ -172,7 +261,84 @@ function withEvaluatedStatus(state: GameState): GameState {
   return { ...state, status: GameStatus.GAME_OVER };
 }
 
-/** Executes an atomic 0-step reset transition without scoring. */
+/**
+ * Builds the deterministic post-reset board state after moving from head `0`,
+ * preserving `score` and walls while incrementing `round` and `startSteps`.
+ */
+export function applyZeroResetOutcome<TTarget extends Target | null>(
+  state: GameState,
+  outcome: ZeroResetOutcome<TTarget>,
+): ResolvedBoardState<TTarget> {
+  assertValidRoundCounters(state);
+  const nextCell = normalizeCoord(outcome.nextCell);
+  const nextStartSteps = getResetStartSteps(state.startSteps);
+  const base = {
+    status: GameStatus.PLAYING,
+    score: state.score,
+    round: state.round + 1,
+    startSteps: nextStartSteps,
+    steps: [{ cell: nextCell, number: nextStartSteps }],
+    activeWalls: state.activeWalls,
+  };
+  const nextTarget = outcome.nextTarget;
+  const status =
+    nextTarget !== null && isGameOver({ ...base, target: nextTarget })
+      ? GameStatus.GAME_OVER
+      : GameStatus.PLAYING;
+  return { ...base, status, target: outcome.nextTarget };
+}
+
+/**
+ * Builds the deterministic post-capture board state after stepping onto the
+ * active target, updating `score`, `round`, `startSteps`, and `activeWalls`.
+ */
+export function applyCaptureOutcome<TTarget extends Target | null>(
+  state: GameState,
+  outcome: CaptureOutcome<TTarget>,
+): ResolvedBoardState<TTarget> {
+  assertValidRoundCounters(state);
+  const nextCell = normalizeCoord(outcome.nextCell);
+  const nextStartSteps = getNextStartSteps(state.startSteps, state.target.type);
+  const base = {
+    status: GameStatus.PLAYING,
+    score: state.score + CAPTURE_SCORE_DELTA,
+    round: state.round + 1,
+    startSteps: nextStartSteps,
+    steps: [{ cell: nextCell, number: nextStartSteps }],
+    activeWalls: outcome.nextWalls,
+  };
+  const nextTarget = outcome.nextTarget;
+  const status =
+    nextTarget !== null && isGameOver({ ...base, target: nextTarget })
+      ? GameStatus.GAME_OVER
+      : GameStatus.PLAYING;
+  return { ...base, status, target: outcome.nextTarget };
+}
+
+/** Appends a decremented step to the current round and evaluates Game Over. */
+export function applyNormalStep(
+  state: GameState,
+  nextCell: CellCoord,
+): GameState {
+  const head = getHeadStep(state);
+  assertValidRoundCounters(state);
+  if (head.number < 1) {
+    throw new RangeError(
+      `Expected head.number >= 1 for normal step, got ${head.number}`,
+    );
+  }
+  const normalizedCell = normalizeCoord(nextCell);
+  const nextNumber = head.number - 1;
+  const nextState: GameState = {
+    ...state,
+    status: GameStatus.PLAYING,
+    steps: [...state.steps, { cell: normalizedCell, number: nextNumber }],
+  };
+  // Step 0 always has >= 2 open sides (degree cap <= 2), so skip Game Over.
+  return nextNumber >= 1 ? withEvaluatedStatus(nextState) : nextState;
+}
+
+/** Executes an atomic 0-step reset transition with a random next target. */
 function applyZeroStepReset(state: GameState, nextCell: CellCoord): GameState {
   const nextStartSteps = getResetStartSteps(state.startSteps);
   const wallSummary = getWallSpawnSummary(state.activeWalls);
@@ -182,16 +348,7 @@ function applyZeroStepReset(state: GameState, nextCell: CellCoord): GameState {
     startSteps: nextStartSteps,
     canAddWall: wallSummary.canAddWall,
   });
-  const nextState: GameState = {
-    status: GameStatus.PLAYING,
-    score: state.score,
-    round: state.round + 1,
-    startSteps: nextStartSteps,
-    steps: [{ cell: nextCell, number: nextStartSteps }],
-    target: nextTarget,
-    activeWalls: state.activeWalls,
-  };
-  return withEvaluatedStatus(nextState);
+  return applyZeroResetOutcome(state, { nextCell, nextTarget });
 }
 
 /** Executes an atomic target capture: walls and startSteps before next roll. */
@@ -217,31 +374,11 @@ function applyTargetCapture(state: GameState, nextCell: CellCoord): GameState {
     startSteps: effect.startSteps,
     canAddWall: wallSummary.canAddWall,
   });
-  const nextState: GameState = {
-    status: GameStatus.PLAYING,
-    score: state.score + CAPTURE_SCORE_DELTA,
-    round: state.round + 1,
-    startSteps: effect.startSteps,
-    steps: [{ cell: nextCell, number: effect.startSteps }],
-    target: nextTarget,
-    activeWalls: effect.walls,
-  };
-  return withEvaluatedStatus(nextState);
-}
-
-/** Appends a decremented step to the current round and checks Game Over. */
-function applyNormalStep(
-  state: GameState,
-  head: TailStep,
-  nextCell: CellCoord,
-): GameState {
-  const nextNumber = head.number - 1;
-  const nextState: GameState = {
-    ...state,
-    steps: [...state.steps, { cell: nextCell, number: nextNumber }],
-  };
-  // Step 0 always has >= 2 open sides (degree cap <= 2), so skip Game Over.
-  return nextNumber >= 1 ? withEvaluatedStatus(nextState) : nextState;
+  return applyCaptureOutcome(state, {
+    nextCell,
+    nextWalls: effect.walls,
+    nextTarget,
+  });
 }
 
 /**
@@ -313,22 +450,24 @@ export function isGameOver(state: GameState): boolean {
  * original state reference unchanged if the move is ignored.
  */
 export function move(state: GameState, direction: Direction): GameState {
-  const head = getHeadStep(state);
+  getHeadStep(state);
   if (!isPlayingStatus(state.status)) {
     return state;
   }
   assertValidRoundCounters(state);
-  if (isDirectionBlocked(state, head, direction)) {
-    return state;
+  const classified = classifyMove(state, direction);
+  switch (classified.kind) {
+    case MoveKind.BLOCKED:
+      return state;
+    case MoveKind.ZERO_RESET:
+      return applyZeroStepReset(state, classified.nextCell);
+    case MoveKind.CAPTURE:
+      return applyTargetCapture(state, classified.nextCell);
+    case MoveKind.NORMAL_STEP:
+      return applyNormalStep(state, classified.nextCell);
+    default: {
+      const unexpected: never = classified;
+      throw new RangeError(`Unexpected move kind: ${String(unexpected)}`);
+    }
   }
-
-  const nextCell = stepCell(head.cell, direction);
-  if (head.number === 0) {
-    return applyZeroStepReset(state, nextCell);
-  }
-  // isDirectionBlocked already rejected tail cells and unseizable targets.
-  if (cellsEqual(nextCell, state.target.cell)) {
-    return applyTargetCapture(state, nextCell);
-  }
-  return applyNormalStep(state, head, nextCell);
 }

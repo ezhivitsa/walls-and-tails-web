@@ -1,10 +1,10 @@
 /**
  * Pure domain types and enums for the 3-board interactive tutorial
- * (`src/game/tutorial/`).
+ * (`src/tutorial/`).
  *
- * Kept strictly DOM-, Canvas-, and storage-free so `src/renderer/` (Issue #35),
- * `src/ui/`, and `src/app/` (Issue #36) can consume tutorial state and static
- * annotation descriptors without coupling to tutorial step-machine internals.
+ * Kept strictly DOM-, Canvas-, and storage-free so `src/app/` (Issue #36) can
+ * consume tutorial state and declarative cue descriptors without coupling the
+ * tutorial domain to renderer, UI, or storage layers.
  */
 import type {
   CellCoord,
@@ -12,7 +12,7 @@ import type {
   GameState,
   Target,
   WallEdge,
-} from '../types';
+} from '../game';
 
 /** Identifiers for the three curated V4-legal tutorial boards. */
 export enum TutorialBoardId {
