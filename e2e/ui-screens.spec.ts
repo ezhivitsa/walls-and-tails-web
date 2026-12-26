@@ -263,7 +263,8 @@ test('transitions PLAYING to modal Game Over via move without board jump', async
   const boxBefore = await canvas.boundingBox();
   expect(boxBefore).not.toBeNull();
 
-  // Focus a HUD button before losing to verify modal steals focus cleanly.
+  // Focus a HUD button before losing and park pointer away from modal buttons.
+  await page.mouse.move(/* x= */ 0, /* y= */ 0);
   await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).focus();
   await page.keyboard.press(ARROW_RIGHT_KEY);
 
