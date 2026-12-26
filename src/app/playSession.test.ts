@@ -316,7 +316,9 @@ describe('PlaySessionController', () => {
     expect(dispatched[1]?.runId).toBeDefined();
     expect(dispatched[1]?.runId).not.toBe(dispatched[0]?.runId);
     expect(saved?.runId).toBe(dispatched[1]?.runId);
-    expect(saved?.state).toEqual(harness.session.getActiveState());
+    const activeState = harness.session.getActiveState();
+    expect(activeState).not.toBeNull();
+    expect(saved?.state ?? null).toEqual(activeState);
     expect(harness.errors).toEqual([]);
   });
 

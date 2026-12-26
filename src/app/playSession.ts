@@ -63,7 +63,10 @@ export interface PlaySessionOptions {
   readonly onEnterPlaying: () => void;
   /** Called after a trapping move updates views and transitions to Game Over. */
   readonly onEnterGameOver: () => void;
-  /** Called asynchronously when a CAS write detects another tab took over. */
+  /**
+   * Called in a single microtask when a CAS write detects another tab took
+   * over, firing before `drainPendingWrites()` callers resume.
+   */
   readonly onRunConflict: () => void;
   /**
    * Optional sink receiving unexpected errors from queued `handleMove()` writes
@@ -260,7 +263,8 @@ export class PlaySessionController {
       return;
     }
     if (error instanceof RunConflictError) {
-      // Defer out of persistChain so menu transition drains without deadlock.
+      // Schedule in a single microtask so onRunConflict fires out of
+      // persistChain (avoiding deadlock) yet before drainPendingWrites settles.
       void Promise.resolve().then(() => {
         if (!this.destroyed) {
           this.onRunConflict();
