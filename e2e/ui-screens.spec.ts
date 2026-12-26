@@ -1294,25 +1294,27 @@ for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
     const nextBox = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
     const actionsBottomPad = await page
       .locator(`#${TUTORIAL_NEXT_BUTTON_ID}`)
-      .evaluate((el: HTMLElement) =>
-        Number.parseFloat(
-          getComputedStyle(el.parentElement ?? el).paddingBottom,
-        ),
-      );
-    expect(
-      chromeOverflow.scrollHeight - (nextBox.y + nextBox.height - chromeBox.y),
-    ).toBeGreaterThanOrEqual(actionsBottomPad - 1);
+      .evaluate((el: HTMLElement) => {
+        const parent = el.parentElement ?? el;
+        return Number.parseFloat(getComputedStyle(parent).paddingBottom);
+      });
+    const nextBottomOffset = nextBox.y + nextBox.height - chromeBox.y;
+    const trailingScrollPad = chromeOverflow.scrollHeight - nextBottomOffset;
+    expect(trailingScrollPad).toBeGreaterThanOrEqual(actionsBottomPad - 1);
 
     const stageBefore = await readStageCanvasMetrics(page);
-    expect(
-      Math.min(stageBefore.stageBox.width, stageBefore.stageBox.height),
-    ).toBeGreaterThanOrEqual(MIN_SCALED_STAGE_SIZE_PX);
+    const minStageSide = Math.min(
+      stageBefore.stageBox.width,
+      stageBefore.stageBox.height,
+    );
+    expect(minStageSide).toBeGreaterThanOrEqual(MIN_SCALED_STAGE_SIZE_PX);
 
     // Scrolling past the end of #tutorial-copy chains into #tutorial-chrome.
     const copyRegion = page.locator(`#${TUTORIAL_COPY_ELEMENT_ID}`);
-    expect(
-      await chromeRegion.evaluate((el: HTMLElement) => el.scrollTop),
-    ).toBe(0);
+    const chromeScroll = await chromeRegion.evaluate(
+      (el: HTMLElement) => el.scrollTop,
+    );
+    expect(chromeScroll).toBe(0);
     await copyRegion.evaluate((el: HTMLElement) => {
       el.scrollTop = el.scrollHeight;
     });
