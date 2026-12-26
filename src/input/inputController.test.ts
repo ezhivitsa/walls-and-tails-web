@@ -65,23 +65,28 @@ describe('createInputController', () => {
     });
   }
 
-  it('suppresses swipes and movement keys while movement is disabled', () => {
+  it('suppresses swipes while movement is disabled', () => {
     const harness = createInputTestHarness({ initialMoveEnabled: false });
 
     harness.swipe(
       createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
       createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
     );
-    expect(harness.moves).toEqual([]);
 
-    for (const { code } of MOVEMENT_KEY_CASES) {
+    expect(harness.moves).toEqual([]);
+  });
+
+  for (const { code } of MOVEMENT_KEY_CASES) {
+    it(`suppresses ${code} while movement is disabled`, () => {
+      const harness = createInputTestHarness({ initialMoveEnabled: false });
       const keyEvent = createKeyboardEvent({ code });
+
       harness.pressKey(keyEvent);
 
       expect(keyEvent.defaultPrevented).toBe(false);
-    }
-    expect(harness.moves).toEqual([]);
-  });
+      expect(harness.moves).toEqual([]);
+    });
+  }
 
   it('ignores pointerdown while disabled even if movement enables before up', () => {
     const harness = createInputTestHarness({ initialMoveEnabled: false });
@@ -280,6 +285,28 @@ describe('createInputController', () => {
     expect(disabledEscape.defaultPrevented).toBe(false);
     expect(repeatedDisabledEscape.defaultPrevented).toBe(false);
     expect(harness.getEscapeCount()).toBe(1);
+  });
+
+  it('preserves an in-flight swipe when Escape is disabled', () => {
+    const harness = createInputTestHarness({
+      initialMoveEnabled: true,
+      initialEscapeEnabled: false,
+    });
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+    const disabledEscape = createKeyboardEvent({ code: 'Escape' });
+    harness.pressKey(disabledEscape);
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
+    );
+
+    expect(disabledEscape.defaultPrevented).toBe(false);
+    expect(harness.getEscapeCount()).toBe(0);
+    expect(harness.moves).toEqual([Direction.RIGHT]);
   });
 
   for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT']) {

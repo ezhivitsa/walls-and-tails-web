@@ -126,7 +126,7 @@ visible from either side.
 | `src/ui/components/*Icon/`           | Dedicated folders for `BackArrowIcon`, `MenuIcon`, and `ReloadIcon`.    |
 | `src/ui/state/`                      | Redux Toolkit UI slice, intent middleware, selectors, and `GameUi` API. |
 | `src/ui/utils/`                      | Pure date, leaderboard, `Continue`, and `BoardHintContext` projections. |
-| `src/app/index.ts`                   | Public `createGameApp` screen/transition router and session types.      |
+| `src/app/index.ts`                   | Public `createGameApp` screen/transition router and app types.          |
 | `src/app/playSession.ts`             | Live run controller owning active state, CAS `runId`, & persist queue.  |
 | `src/styles/main.css`                | Global paper palette tokens (`:root`) and viewport resets only.         |
 | `src/dev/index.ts`                   | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |

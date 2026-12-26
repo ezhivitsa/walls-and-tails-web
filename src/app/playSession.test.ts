@@ -5,13 +5,17 @@
 import { describe, expect, it } from 'bun:test';
 
 import { Direction, GameStatus } from '../game';
+import type { BoardCanvas } from '../renderer';
 import {
   CommandType,
   createGameStorage,
   type GameStorage,
   MemoryDatabase,
+  type QueryResult,
   QueryType,
   RunConflictError,
+  type SavedGameRun,
+  type StorageQuery,
 } from '../storage';
 import { PlaySessionController } from './playSession';
 import {
@@ -21,20 +25,56 @@ import {
 } from './testing/testData';
 import { createMockBoard, flushAsyncWork } from './testing/testUtils';
 
+interface Deferred<T = void> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason?: unknown) => void;
+}
+
+/** Creates an externally controlled promise for testing async races. */
+function createDeferred<T = void>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+interface PlaySessionHarnessOptions {
+  readonly storageOverride?: GameStorage;
+  readonly boardOverride?: BoardCanvas;
+  readonly onRunConflict?: (session: PlaySessionController) => void;
+}
+
 /** Creates an isolated `PlaySessionController` with recording mocks. */
-function createPlaySessionHarness(storageOverride?: GameStorage) {
-  const database = new MemoryDatabase();
-  const storage = storageOverride ?? createGameStorage({ database });
-  const board = createMockBoard();
+function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
+  const baseStorage =
+    options.storageOverride ??
+    createGameStorage({ database: new MemoryDatabase() });
+  let storageCloseCount = 0;
+  const storage: GameStorage = {
+    commandBus: baseStorage.commandBus,
+    queryBus: baseStorage.queryBus,
+    close: () => {
+      storageCloseCount += 1;
+      baseStorage.close();
+    },
+  };
+  const mockBoard = createMockBoard();
+  const board = options.boardOverride ?? mockBoard.board;
   const hudScores: number[] = [];
   const gameOverScores: number[] = [];
   const errors: unknown[] = [];
+  const events: string[] = [];
+  let resetInputCount = 0;
   let playingTransitions = 0;
   let gameOverTransitions = 0;
   let runConflicts = 0;
 
   const session = new PlaySessionController({
-    board: board.board,
+    board,
     storage,
     hud: {
       setScore: (score) => {
@@ -46,14 +86,21 @@ function createPlaySessionHarness(storageOverride?: GameStorage) {
         gameOverScores.push(score);
       },
     },
+    resetInput: () => {
+      resetInputCount += 1;
+      events.push('resetInput');
+    },
     onEnterPlaying: () => {
       playingTransitions += 1;
+      events.push('enterPlaying');
     },
     onEnterGameOver: () => {
       gameOverTransitions += 1;
+      events.push('enterGameOver');
     },
     onRunConflict: () => {
       runConflicts += 1;
+      options.onRunConflict?.(session);
     },
     onError: (error) => {
       errors.push(error);
@@ -61,21 +108,56 @@ function createPlaySessionHarness(storageOverride?: GameStorage) {
   });
 
   return {
-    database,
     storage,
-    board,
+    board: mockBoard,
     session,
     hudScores,
     gameOverScores,
     errors,
+    events,
+    getResetInputCount: () => resetInputCount,
+    getStorageCloseCount: () => storageCloseCount,
     getPlayingTransitions: () => playingTransitions,
     getGameOverTransitions: () => gameOverTransitions,
     getRunConflicts: () => runConflicts,
   };
 }
 
+/** Creates a resumed session whose queued `SAVE_GAME_STATE` always rejects. */
+async function createFailingWriteHarness(
+  writeError: Error,
+  onRunConflict?: (session: PlaySessionController) => void,
+) {
+  const realStorage = createGameStorage({ database: new MemoryDatabase() });
+  await realStorage.commandBus.dispatch({
+    type: CommandType.SAVE_GAME_STATE,
+    state: APP_ZERO_SCORE_STATE,
+    runId: 'run-1',
+  });
+
+  const flakyStorage: GameStorage = {
+    queryBus: realStorage.queryBus,
+    commandBus: {
+      async dispatch(command) {
+        if (command.type === CommandType.SAVE_GAME_STATE) {
+          throw writeError;
+        }
+        return realStorage.commandBus.dispatch(command);
+      },
+    },
+    close: () => realStorage.close(),
+  };
+
+  const harness = createPlaySessionHarness({
+    storageOverride: flakyStorage,
+    onRunConflict,
+  });
+  await harness.session.continueSavedRun();
+  return harness;
+}
+
 describe('PlaySessionController', () => {
-  it('starts a fresh run, persists it, and renders HUD and board', async () => {
+  it('starts a fresh run, persists it, resets input, and renders HUD and board', async () => {
     const harness = createPlaySessionHarness();
 
     await harness.session.startFreshRun();
@@ -84,6 +166,7 @@ describe('PlaySessionController', () => {
     expect(active).not.toBeNull();
     expect(active?.status).toBe(GameStatus.PLAYING);
     expect(active?.score).toBe(0);
+    expect(harness.getResetInputCount()).toBe(1);
     expect(harness.getPlayingTransitions()).toBe(1);
     expect(harness.hudScores).toEqual([0]);
     expect(harness.board.renders).toHaveLength(1);
@@ -94,27 +177,150 @@ describe('PlaySessionController', () => {
     ).toEqual(active);
   });
 
-  it('resumes a saved run when present and returns false when absent', async () => {
+  it('returns false from continueSavedRun when no saved run exists', async () => {
     const harness = createPlaySessionHarness();
 
-    expect(await harness.session.continueSavedRun()).toBe(false);
+    const resumed = await harness.session.continueSavedRun();
+
+    expect(resumed).toBe(false);
     expect(harness.session.getActiveState()).toBeNull();
     expect(harness.getPlayingTransitions()).toBe(0);
+    expect(harness.getResetInputCount()).toBe(0);
+  });
 
+  it('returns false from continueSavedRun when a saved run is non-continuable', async () => {
+    const realStorage = createGameStorage({ database: new MemoryDatabase() });
+    const stubStorage: GameStorage = {
+      commandBus: realStorage.commandBus,
+      queryBus: {
+        async execute<Q extends StorageQuery>(
+          query: Q,
+        ): Promise<QueryResult<Q>> {
+          if (query.type === QueryType.GET_SAVED_RUN) {
+            const endedRun: SavedGameRun = {
+              state: { ...APP_ZERO_SCORE_STATE, status: GameStatus.GAME_OVER },
+              runId: 'run-ended',
+            };
+            return endedRun as QueryResult<Q>;
+          }
+          return realStorage.queryBus.execute(query);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+    const harness = createPlaySessionHarness({ storageOverride: stubStorage });
+
+    const resumed = await harness.session.continueSavedRun();
+
+    expect(resumed).toBe(false);
+    expect(harness.session.getActiveState()).toBeNull();
+    expect(harness.getPlayingTransitions()).toBe(0);
+  });
+
+  it('resumes a playable saved run and renders HUD and board', async () => {
+    const harness = createPlaySessionHarness();
     await harness.storage.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
       state: APP_ONE_MOVE_FROM_CAPTURE,
       runId: 'run-saved',
     });
 
-    expect(await harness.session.continueSavedRun()).toBe(true);
+    const resumed = await harness.session.continueSavedRun();
+
+    expect(resumed).toBe(true);
     expect(harness.session.getActiveState()).toEqual(APP_ONE_MOVE_FROM_CAPTURE);
+    expect(harness.getResetInputCount()).toBe(1);
     expect(harness.getPlayingTransitions()).toBe(1);
     expect(harness.hudScores).toEqual([4]);
     expect(harness.board.renders).toHaveLength(1);
   });
 
-  it('ignores blocked moves and drains queued capture and Game Over writes', async () => {
+  it('persists a capture move without resetting input and rotates CAS runId', async () => {
+    const harness = createPlaySessionHarness();
+    await harness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-capture-0',
+    });
+    await harness.session.continueSavedRun();
+
+    harness.session.handleMove(Direction.RIGHT);
+    await harness.session.drainPendingWrites();
+
+    const saved = await harness.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    expect(harness.session.getActiveState()?.score).toBe(5);
+    expect(harness.hudScores).toEqual([4, 5]);
+    expect(harness.getResetInputCount()).toBe(1);
+    expect(saved?.state.score).toBe(5);
+    expect(saved?.runId).not.toBe('run-capture-0');
+    expect(harness.errors).toEqual([]);
+  });
+
+  it('serializes consecutive SAVE_GAME_STATE writes FIFO with chained CAS tokens', async () => {
+    const realStorage = createGameStorage({ database: new MemoryDatabase() });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ZERO_SCORE_STATE,
+      runId: 'run-fifo-0',
+    });
+
+    const firstWriteGate = createDeferred();
+    const dispatched: {
+      readonly expectedRunId: string | null | undefined;
+      readonly runId: string | undefined;
+    }[] = [];
+    const gatingStorage: GameStorage = {
+      queryBus: realStorage.queryBus,
+      commandBus: {
+        async dispatch(command) {
+          if (command.type === CommandType.SAVE_GAME_STATE) {
+            dispatched.push({
+              expectedRunId: command.expectedRunId,
+              runId: command.runId,
+            });
+            if (dispatched.length === 1) {
+              await firstWriteGate.promise;
+            }
+          }
+          return realStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+
+    const harness = createPlaySessionHarness({
+      storageOverride: gatingStorage,
+    });
+    await harness.session.continueSavedRun();
+
+    harness.session.handleMove(Direction.UP);
+    harness.session.handleMove(Direction.LEFT);
+    await flushAsyncWork();
+
+    // Second queued write must wait until the first SAVE_GAME_STATE finishes.
+    expect(dispatched).toHaveLength(1);
+
+    firstWriteGate.resolve();
+    await harness.session.drainPendingWrites();
+
+    const saved = await harness.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    expect(dispatched).toHaveLength(2);
+    expect(dispatched[0]?.expectedRunId).toBe('run-fifo-0');
+    expect(dispatched[0]?.runId).toBeDefined();
+    expect(dispatched[0]?.runId).not.toBe('run-fifo-0');
+    expect(dispatched[1]?.expectedRunId).toBe(dispatched[0]?.runId);
+    expect(dispatched[1]?.runId).toBeDefined();
+    expect(dispatched[1]?.runId).not.toBe(dispatched[0]?.runId);
+    expect(saved?.runId).toBe(dispatched[1]?.runId);
+    expect(saved?.state).toEqual(harness.session.getActiveState());
+    expect(harness.errors).toEqual([]);
+  });
+
+  it('ignores blocked moves and drains the queued Game Over write', async () => {
     const harness = createPlaySessionHarness();
     await harness.storage.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
@@ -130,40 +336,233 @@ describe('PlaySessionController', () => {
 
     // RIGHT traps the head on (2, 2) at step 1 -> immediate Game Over.
     harness.session.handleMove(Direction.RIGHT);
+    await harness.session.drainPendingWrites();
+
     expect(harness.session.getActiveState()?.status).toBe(GameStatus.GAME_OVER);
     expect(harness.getGameOverTransitions()).toBe(1);
     expect(harness.gameOverScores).toEqual([6]);
-
-    await harness.session.drainPendingWrites();
+    expect(harness.getResetInputCount()).toBe(2);
     expect(
       await harness.storage.queryBus.execute({
         type: QueryType.HAS_SAVED_GAME,
       }),
     ).toBe(false);
+    const leaderboard = await harness.storage.queryBus.execute({
+      type: QueryType.GET_LEADERBOARD,
+    });
+    expect(leaderboard).toHaveLength(1);
+    expect(leaderboard[0]?.score).toBe(6);
     expect(harness.errors).toEqual([]);
   });
 
-  it('routes RunConflictError to onRunConflict and other write failures to onError', async () => {
-    const database = new MemoryDatabase();
-    const realStorage = createGameStorage({ database });
+  it('resets input before rendering on Game Over even when board.render throws', async () => {
+    const order: string[] = [];
+    let renderCalls = 0;
+    const throwingBoard: BoardCanvas = {
+      render: () => {
+        renderCalls += 1;
+        order.push(`render:${renderCalls}`);
+        if (renderCalls === 2) {
+          throw new Error('Canvas context lost');
+        }
+      },
+      destroy: () => {},
+    };
+    const harness = createPlaySessionHarness({ boardOverride: throwingBoard });
+    await harness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-throw-render',
+    });
+    await harness.session.continueSavedRun();
+
+    expect(() => harness.session.handleMove(Direction.RIGHT)).toThrow(
+      'Canvas context lost',
+    );
+    expect(harness.getResetInputCount()).toBe(2);
+    expect(harness.getGameOverTransitions()).toBe(0);
+    expect(order).toEqual(['render:1', 'render:2']);
+  });
+
+  it('renders the trapped board before entering Game Over', async () => {
+    const baseBoard = createMockBoard();
+    let events: string[] = [];
+    const recordingBoard: BoardCanvas = {
+      render: (state) => {
+        events.push('render');
+        baseBoard.board.render(state);
+      },
+      destroy: () => baseBoard.board.destroy(),
+    };
+    const harness = createPlaySessionHarness({ boardOverride: recordingBoard });
+    events = harness.events;
+    await harness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-order',
+    });
+    await harness.session.continueSavedRun();
+    harness.events.length = 0;
+
+    harness.session.handleMove(Direction.RIGHT);
+
+    expect(harness.events).toEqual(['resetInput', 'render', 'enterGameOver']);
+  });
+
+  it('defers RunConflictError so onRunConflict can drainPendingWrites without deadlocking', async () => {
+    let drainCompleted = false;
+    let conflictDrainPromise: Promise<void> | null = null;
+    const harness = await createFailingWriteHarness(
+      new RunConflictError(),
+      (session) => {
+        conflictDrainPromise = session.drainPendingWrites().then(() => {
+          drainCompleted = true;
+        });
+      },
+    );
+
+    harness.session.handleMove(Direction.UP);
+    await harness.session.drainPendingWrites();
+    await flushAsyncWork();
+    await conflictDrainPromise;
+
+    expect(harness.getRunConflicts()).toBe(1);
+    expect(drainCompleted).toBe(true);
+    expect(harness.errors).toEqual([]);
+  });
+
+  it('routes non-conflict write failures to onError without triggering conflict recovery', async () => {
+    const harness = await createFailingWriteHarness(
+      new Error('Disk write failed'),
+    );
+
+    harness.session.handleMove(Direction.UP);
+    await harness.session.drainPendingWrites();
+    await flushAsyncWork();
+
+    expect(harness.getRunConflicts()).toBe(0);
+    expect(harness.errors).toHaveLength(1);
+  });
+
+  it('clears active state on clear() while remaining reusable', async () => {
+    const harness = createPlaySessionHarness();
+    await harness.session.startFreshRun();
+    const rendersBeforeClear = harness.board.renders.length;
+
+    harness.session.clear();
+    harness.session.handleMove(Direction.UP);
+
+    expect(harness.session.getActiveState()).toBeNull();
+    expect(harness.board.renders).toHaveLength(rendersBeforeClear);
+    expect(await harness.session.continueSavedRun()).toBe(true);
+  });
+
+  it('drops live state on destroy() without closing shared board or storage and ignores later calls', async () => {
+    const harness = createPlaySessionHarness();
+    await harness.session.startFreshRun();
+    const savedRunBeforeDestroy = await harness.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+
+    harness.session.destroy();
+    await harness.session.startFreshRun();
+    const resumed = await harness.session.continueSavedRun();
+
+    expect(harness.session.getActiveState()).toBeNull();
+    expect(resumed).toBe(false);
+    expect(harness.getPlayingTransitions()).toBe(1);
+    expect(harness.board.isDestroyed()).toBe(false);
+    expect(harness.getStorageCloseCount()).toBe(0);
+    expect(
+      await harness.storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual(savedRunBeforeDestroy);
+  });
+
+  it('suppresses presentation when destroyed mid-await during startFreshRun and continueSavedRun', async () => {
+    const realStorage = createGameStorage({ database: new MemoryDatabase() });
     await realStorage.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
       state: APP_ZERO_SCORE_STATE,
-      runId: 'run-1',
+      runId: 'run-mid-await',
     });
 
-    let nextWriteError: Error | null = new RunConflictError();
-    const flakyStorage: GameStorage = {
+    const startGate = createDeferred();
+    const startStorage: GameStorage = {
       queryBus: realStorage.queryBus,
       commandBus: {
         async dispatch(command) {
-          if (
-            command.type === CommandType.SAVE_GAME_STATE &&
-            nextWriteError !== null
-          ) {
-            const error = nextWriteError;
-            nextWriteError = null;
-            throw error;
+          if (command.type === CommandType.START_NEW_RUN) {
+            await startGate.promise;
+          }
+          return realStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+    const startHarness = createPlaySessionHarness({
+      storageOverride: startStorage,
+    });
+
+    const startPromise = startHarness.session.startFreshRun();
+    startHarness.session.destroy();
+    startGate.resolve();
+    await startPromise;
+
+    expect(startHarness.session.getActiveState()).toBeNull();
+    expect(startHarness.getPlayingTransitions()).toBe(0);
+    expect(startHarness.board.renders).toHaveLength(0);
+
+    const queryGate = createDeferred();
+    const queryStorage: GameStorage = {
+      commandBus: realStorage.commandBus,
+      queryBus: {
+        async execute(query) {
+          if (query.type === QueryType.GET_SAVED_RUN) {
+            await queryGate.promise;
+          }
+          return realStorage.queryBus.execute(query);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+    const queryHarness = createPlaySessionHarness({
+      storageOverride: queryStorage,
+    });
+
+    const continuePromise = queryHarness.session.continueSavedRun();
+    queryHarness.session.destroy();
+    queryGate.resolve();
+
+    expect(await continuePromise).toBe(false);
+    expect(queryHarness.session.getActiveState()).toBeNull();
+    expect(queryHarness.getPlayingTransitions()).toBe(0);
+    expect(queryHarness.board.renders).toHaveLength(0);
+  });
+
+  it('suppresses deferred RunConflictError callback when destroyed before its microtask runs', async () => {
+    const realStorage = createGameStorage({ database: new MemoryDatabase() });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ZERO_SCORE_STATE,
+      runId: 'run-deferred-destroy',
+    });
+
+    const saveDeferred = createDeferred();
+    let destroySession: (() => void) | null = null;
+    // Schedule destroy() one microtask after rejection so handlePersistError
+    // queues its deferred recovery microtask first, then destroy() wins.
+    void saveDeferred.promise.catch(() => {
+      void Promise.resolve().then(() => {
+        destroySession?.();
+      });
+    });
+
+    const conflictStorage: GameStorage = {
+      queryBus: realStorage.queryBus,
+      commandBus: {
+        dispatch(command) {
+          if (command.type === CommandType.SAVE_GAME_STATE) {
+            return saveDeferred.promise;
           }
           return realStorage.commandBus.dispatch(command);
         },
@@ -171,38 +570,18 @@ describe('PlaySessionController', () => {
       close: () => realStorage.close(),
     };
 
-    const harness = createPlaySessionHarness(flakyStorage);
+    const harness = createPlaySessionHarness({
+      storageOverride: conflictStorage,
+    });
+    destroySession = () => harness.session.destroy();
     await harness.session.continueSavedRun();
 
     harness.session.handleMove(Direction.UP);
+    saveDeferred.reject(new RunConflictError());
     await harness.session.drainPendingWrites();
     await flushAsyncWork();
-    expect(harness.getRunConflicts()).toBe(1);
+
+    expect(harness.getRunConflicts()).toBe(0);
     expect(harness.errors).toEqual([]);
-
-    nextWriteError = new Error('Disk write failed');
-    harness.session.handleMove(Direction.LEFT);
-    await harness.session.drainPendingWrites();
-    await flushAsyncWork();
-    expect(harness.getRunConflicts()).toBe(1);
-    expect(harness.errors).toHaveLength(1);
-  });
-
-  it('clears active state on clear() and suppresses post-destroy actions', async () => {
-    const harness = createPlaySessionHarness();
-    await harness.session.startFreshRun();
-    expect(harness.session.getActiveState()).not.toBeNull();
-
-    harness.session.clear();
-    expect(harness.session.getActiveState()).toBeNull();
-
-    const rendersBeforeMove = harness.board.renders.length;
-    harness.session.handleMove(Direction.UP);
-    expect(harness.board.renders).toHaveLength(rendersBeforeMove);
-
-    harness.session.destroy();
-    await harness.session.startFreshRun();
-    expect(await harness.session.continueSavedRun()).toBe(false);
-    expect(harness.session.getActiveState()).toBeNull();
   });
 });

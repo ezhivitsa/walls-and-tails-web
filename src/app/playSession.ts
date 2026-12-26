@@ -57,13 +57,19 @@ export interface PlaySessionOptions {
   readonly storage: GameStorage;
   readonly hud: GameHudView;
   readonly gameOver: GameOverOverlayView;
+  /** Resets in-flight swipe gestures before presenting play or Game Over. */
+  readonly resetInput: () => void;
   /** Called when a fresh or resumed run enters active play. */
   readonly onEnterPlaying: () => void;
   /** Called after a trapping move updates views and transitions to Game Over. */
   readonly onEnterGameOver: () => void;
   /** Called asynchronously when a CAS write detects another tab took over. */
   readonly onRunConflict: () => void;
-  /** Optional sink receiving unexpected persistence errors. */
+  /**
+   * Optional sink receiving unexpected errors from queued `handleMove()` writes
+   * (excluding `RunConflictError`). `startFreshRun()` and `continueSavedRun()`
+   * reject directly to their callers instead.
+   */
   readonly onError?: (error: unknown) => void;
 }
 
@@ -73,6 +79,7 @@ export class PlaySessionController {
   private readonly storage: GameStorage;
   private readonly hud: GameHudView;
   private readonly gameOver: GameOverOverlayView;
+  private readonly resetInput: () => void;
   private readonly onEnterPlaying: () => void;
   private readonly onEnterGameOver: () => void;
   private readonly onRunConflict: () => void;
@@ -88,6 +95,7 @@ export class PlaySessionController {
     this.storage = options.storage;
     this.hud = options.hud;
     this.gameOver = options.gameOver;
+    this.resetInput = options.resetInput;
     this.onEnterPlaying = options.onEnterPlaying;
     this.onEnterGameOver = options.onEnterGameOver;
     this.onRunConflict = options.onRunConflict;
@@ -99,7 +107,14 @@ export class PlaySessionController {
     return this.activeState;
   }
 
-  /** Clears active run state when leaving gameplay screens. */
+  /**
+   * Drops the active run without cancelling queued storage work or callbacks.
+   *
+   * Before clearing or replacing a live run, callers must stop moves, serialize
+   * `startFreshRun()`/`continueSavedRun()`, and await `drainPendingWrites()`;
+   * queued write failures still notify `onRunConflict`/`onError` after
+   * `clear()`. Use `destroy()` instead for permanent teardown.
+   */
   clear(): void {
     this.activeState = null;
     this.activeRunId = null;
@@ -110,13 +125,22 @@ export class PlaySessionController {
     return this.persistChain;
   }
 
-  /** Marks the controller destroyed and clears active run references. */
+  /**
+   * Marks the controller destroyed and clears active run references without
+   * destroying `board` or closing `storage` (both remain caller-owned).
+   */
   destroy(): void {
     this.destroyed = true;
     this.clear();
   }
 
-  /** Starts a fresh run, atomically archiving any unfinished score > 0. */
+  /**
+   * Starts a fresh run, atomically archiving any unfinished score > 0.
+   *
+   * Callers must serialize calls and await `drainPendingWrites()` first so
+   * queued move writes settle before archiving. Rejects on storage failure,
+   * no-ops if already destroyed, and skips presenting if destroyed in flight.
+   */
   async startFreshRun(): Promise<void> {
     if (this.destroyed) {
       return;
@@ -135,7 +159,10 @@ export class PlaySessionController {
 
   /**
    * Resumes the persisted active run (with CAS `runId`) if playable, returning
-   * `true` when resumed or `false` when no continuable save exists.
+   * `true` when resumed or `false` when no continuable save exists or the
+   * controller is destroyed. Callers must serialize calls and await
+   * `drainPendingWrites()` first to avoid reading stale state; rejects on
+   * storage failure.
    */
   async continueSavedRun(): Promise<boolean> {
     if (this.destroyed) {
@@ -191,10 +218,11 @@ export class PlaySessionController {
     );
   }
 
-  /** Updates active state/runId, notifies screen transition, and renders. */
+  /** Updates active state/runId, resets input, transitions screen, renders. */
   private presentPlayingState(state: GameState, runId: string | null): void {
     this.activeState = state;
     this.activeRunId = runId;
+    this.resetInput();
     this.onEnterPlaying();
     this.hud.setScore(state.score);
     this.board.render(toBoardRenderState(state));
@@ -204,6 +232,7 @@ export class PlaySessionController {
   private presentGameOver(state: GameState): void {
     this.activeState = state;
     this.activeRunId = null;
+    this.resetInput();
     this.hud.setScore(state.score);
     this.gameOver.setFinalScore(state.score);
     this.board.render(toBoardRenderState(state));

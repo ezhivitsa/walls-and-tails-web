@@ -268,6 +268,34 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
+  it('routes Escape on Game Over back to Main Menu without double-logging', async () => {
+    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
+      Date.parse(APP_SAMPLE_TIMESTAMP),
+    );
+    const db = new MemoryDatabase();
+    const { app, storage, getUi, getInput } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_GAME_OVER,
+      'run-go-escape',
+    );
+
+    getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    expect(app.getScreen()).toBe(UiScreen.GAME_OVER);
+
+    getInput().triggerEscape();
+    await flushAsyncWork();
+
+    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getActiveState()).toBeNull();
+    expect(getUi().state.canContinue).toBe(false);
+    expect(getUi().state.menuFocusCount).toBe(1);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    app.destroy();
+  });
+
   it('prevents a stale tab from overwriting another tabs new run or double-logging', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
       Date.parse(APP_SAMPLE_TIMESTAMP),
@@ -358,6 +386,45 @@ describe('createGameApp', () => {
     expect(stale.app.getScreen()).toBe(UiScreen.MAIN_MENU);
     runner.app.destroy();
     stale.app.destroy();
+  });
+
+  it('redirects Reload to Main Menu instead of overwriting another tab on queued write conflict', async () => {
+    const sharedDb = new MemoryDatabase();
+    const tabA = await seedAndContinue(
+      sharedDb,
+      APP_ONE_MOVE_FROM_CAPTURE,
+      'run-shared-reload',
+    );
+    const tabB = mountTestApp(sharedDb);
+    await tabB.app.init();
+    tabB.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    const tabASavedRun = await tabA.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    expect(tabASavedRun?.state.score).toBe(5);
+
+    // Tab B queues a stale move and clicks Reload before the conflict settles.
+    tabB.getInput().triggerMove(Direction.LEFT);
+    tabB.getUi().callbacks.onReloadGame();
+    await flushAsyncWork();
+
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual(tabASavedRun);
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.app.getActiveState()).toBeNull();
+    expect(tabB.getUi().state.canContinue).toBe(true);
+    expect(tabB.getUi().state.menuFocusCount).toBe(1);
+    expect(tabB.getUi().state.busy).toBe(false);
+    tabA.app.destroy();
+    tabB.app.destroy();
   });
 
   it('clears activeState outside runs, routes Escape/Leaderboard, and guards init after destroy', async () => {

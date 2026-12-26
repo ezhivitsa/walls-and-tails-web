@@ -18,6 +18,13 @@ import {
 import { PlaySessionController } from './playSession';
 import type { GameApp, GameAppOptions } from './types';
 
+/** Per-screen input capabilities and live-run retention policy. */
+interface ScreenPolicy {
+  readonly moveEnabled: boolean;
+  readonly onEscape: (() => void) | null;
+  readonly clearPlaySession: boolean;
+}
+
 /** Coordinates top-level screens, transitions, and peer session controllers. */
 class WallsAndTailsApp implements GameApp {
   private readonly board: BoardCanvas;
@@ -26,9 +33,13 @@ class WallsAndTailsApp implements GameApp {
   private readonly input: InputController;
   private readonly playSession: PlaySessionController;
   private readonly onError?: (error: unknown) => void;
+  private readonly openMainMenuAction = (): void => {
+    void this.openMainMenu();
+  };
   private screen: UiScreen = UiScreen.MAIN_MENU;
   private initPromise: Promise<void> | null = null;
   private transitionPending = false;
+  private conflictDuringTransition = false;
   private destroyed = false;
 
   /** Constructs the screen router and binds UI, input, and play session. */
@@ -37,34 +48,16 @@ class WallsAndTailsApp implements GameApp {
     this.storage = options.storage;
     this.onError = options.onError;
     this.ui = options.createUi(this.createUiCallbacks());
-    this.playSession = new PlaySessionController({
-      board: this.board,
-      storage: this.storage,
-      hud: this.ui.hud,
-      gameOver: this.ui.gameOver,
-      onEnterPlaying: () => {
-        this.input.reset();
-        this.setScreen(UiScreen.PLAYING);
-      },
-      onEnterGameOver: () => {
-        this.input.reset();
-        this.setScreen(UiScreen.GAME_OVER);
-      },
-      onRunConflict: () => {
-        void this.openMainMenu();
-      },
-      onError: (error) => {
-        this.notifyError(error);
-      },
-    });
+    this.playSession = this.createPlaySession();
     this.input = options.createInput({
-      isMoveEnabled: () => this.isMoveEnabled(),
-      isEscapeEnabled: () => this.isEscapeEnabled(),
+      isMoveEnabled: () => this.getScreenPolicy(this.screen).moveEnabled,
+      isEscapeEnabled: () =>
+        this.getScreenPolicy(this.screen).onEscape !== null,
       onMove: (direction) => {
         this.handleMove(direction);
       },
       onEscape: () => {
-        this.handleEscape();
+        this.getScreenPolicy(this.screen).onEscape?.();
       },
     });
   }
@@ -104,6 +97,7 @@ class WallsAndTailsApp implements GameApp {
       return;
     }
     this.destroyed = true;
+    this.conflictDuringTransition = false;
     this.playSession.destroy();
     this.input.detach();
     this.ui.destroy();
@@ -111,13 +105,35 @@ class WallsAndTailsApp implements GameApp {
     this.storage.close();
   }
 
+  /** Creates the live play session wired to router transitions and errors. */
+  private createPlaySession(): PlaySessionController {
+    return new PlaySessionController({
+      board: this.board,
+      storage: this.storage,
+      hud: this.ui.hud,
+      gameOver: this.ui.gameOver,
+      resetInput: () => {
+        this.input.reset();
+      },
+      onEnterPlaying: () => {
+        this.setScreen(UiScreen.PLAYING);
+      },
+      onEnterGameOver: () => {
+        this.setScreen(UiScreen.GAME_OVER);
+      },
+      onRunConflict: () => {
+        this.handleRunConflict();
+      },
+      onError: (error) => {
+        this.notifyError(error);
+      },
+    });
+  }
+
   /** Builds UI button callbacks routed through transition-guarded handlers. */
   private createUiCallbacks(): GameUiCallbacks {
     const startRun = (): void => {
       void this.startFreshRun();
-    };
-    const showMenu = (): void => {
-      void this.openMainMenu();
     };
     return {
       onNewGame: startRun,
@@ -128,49 +144,40 @@ class WallsAndTailsApp implements GameApp {
         void this.openLeaderboard();
       },
       onReloadGame: startRun,
-      onOpenMenu: showMenu,
+      onOpenMenu: this.openMainMenuAction,
       onTryAgain: startRun,
-      onBackToMenu: showMenu,
+      onBackToMenu: this.openMainMenuAction,
     };
   }
 
-  /** Reports whether directional movement is active on the current screen. */
-  private isMoveEnabled(): boolean {
-    return this.screen === UiScreen.PLAYING;
-  }
-
-  /** Reports whether Escape currently has a bound action on this screen. */
-  private isEscapeEnabled(): boolean {
-    switch (this.screen) {
-      case UiScreen.PLAYING:
-      case UiScreen.GAME_OVER:
-      case UiScreen.LEADERBOARD:
-        return true;
+  /** Returns exhaustive input-capability and live-run retention policy. */
+  private getScreenPolicy(screen: UiScreen): ScreenPolicy {
+    switch (screen) {
       case UiScreen.MAIN_MENU:
-      case UiScreen.HINT:
       case UiScreen.TUTORIAL:
-        return false;
-      default: {
-        const unexpected: never = this.screen;
-        throw new RangeError(`Unexpected UI screen: ${String(unexpected)}`);
-      }
-    }
-  }
-
-  /** Routes Escape presses according to the currently active screen. */
-  private handleEscape(): void {
-    switch (this.screen) {
+        return { moveEnabled: false, onEscape: null, clearPlaySession: true };
       case UiScreen.PLAYING:
+        return {
+          moveEnabled: true,
+          onEscape: this.openMainMenuAction,
+          clearPlaySession: false,
+        };
       case UiScreen.GAME_OVER:
+        return {
+          moveEnabled: false,
+          onEscape: this.openMainMenuAction,
+          clearPlaySession: false,
+        };
       case UiScreen.LEADERBOARD:
-        void this.openMainMenu();
-        return;
-      case UiScreen.MAIN_MENU:
+        return {
+          moveEnabled: false,
+          onEscape: this.openMainMenuAction,
+          clearPlaySession: true,
+        };
       case UiScreen.HINT:
-      case UiScreen.TUTORIAL:
-        return;
+        return { moveEnabled: false, onEscape: null, clearPlaySession: false };
       default: {
-        const unexpected: never = this.screen;
+        const unexpected: never = screen;
         throw new RangeError(`Unexpected UI screen: ${String(unexpected)}`);
       }
     }
@@ -181,11 +188,23 @@ class WallsAndTailsApp implements GameApp {
     if (
       this.destroyed ||
       this.transitionPending ||
-      this.screen !== UiScreen.PLAYING
+      !this.getScreenPolicy(this.screen).moveEnabled
     ) {
       return;
     }
     this.playSession.handleMove(direction);
+  }
+
+  /** Records conflicts occurring during a pending drain or returns to menu. */
+  private handleRunConflict(): void {
+    if (this.destroyed) {
+      return;
+    }
+    if (this.transitionPending) {
+      this.conflictDuringTransition = true;
+      return;
+    }
+    void this.openMainMenu();
   }
 
   /** Refreshes startup Continue eligibility while keeping Main Menu usable. */
@@ -205,13 +224,15 @@ class WallsAndTailsApp implements GameApp {
     }
   }
 
-  /** Switches active screen, clears inactive play state, and updates UI. */
+  /**
+   * Switches active screen, clears inactive play state, and updates UI.
+   *
+   * Transitions that clear `playSession` (`MAIN_MENU`, `LEADERBOARD`,
+   * `TUTORIAL`) must run inside `runTransition()` after draining writes
+   * (except initial startup before any move).
+   */
   private setScreen(nextScreen: UiScreen): void {
-    if (
-      nextScreen === UiScreen.MAIN_MENU ||
-      nextScreen === UiScreen.LEADERBOARD ||
-      nextScreen === UiScreen.TUTORIAL
-    ) {
+    if (this.getScreenPolicy(nextScreen).clearPlaySession) {
       this.playSession.clear();
     }
     this.screen = nextScreen;
@@ -225,6 +246,22 @@ class WallsAndTailsApp implements GameApp {
     }
   }
 
+  /** Awaits startup and queued writes, redirecting to Main Menu on conflict. */
+  private async executeTransitionWork(
+    work: () => Promise<(() => void) | void>,
+  ): Promise<(() => void) | void> {
+    if (this.initPromise !== null) {
+      await this.initPromise;
+    }
+    await this.playSession.drainPendingWrites();
+    const conflicted = this.conflictDuringTransition;
+    this.conflictDuringTransition = false;
+    if (this.destroyed) {
+      return;
+    }
+    return conflicted ? this.loadMainMenu() : work();
+  }
+
   /** Guards transitions against re-entry, marks UI busy, and catches errors. */
   private async runTransition(
     work: () => Promise<(() => void) | void>,
@@ -233,25 +270,35 @@ class WallsAndTailsApp implements GameApp {
       return;
     }
     this.transitionPending = true;
+    this.conflictDuringTransition = false;
     this.ui.setBusy(true);
     let afterBusy: (() => void) | void = undefined;
     try {
-      if (this.initPromise !== null) {
-        await this.initPromise;
-      }
-      await this.playSession.drainPendingWrites();
-      if (!this.destroyed) {
-        afterBusy = await work();
-      }
+      afterBusy = await this.executeTransitionWork(work);
     } catch (error) {
       this.notifyError(error);
     } finally {
       this.transitionPending = false;
+      this.conflictDuringTransition = false;
       if (!this.destroyed) {
         this.ui.setBusy(false);
         afterBusy?.();
       }
     }
+  }
+
+  /** Queries Continue enablement and presents Main Menu inside a transition. */
+  private async loadMainMenu(): Promise<(() => void) | void> {
+    const saved = await this.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_GAME,
+    });
+    if (this.destroyed) {
+      return;
+    }
+    this.ui.menu.setCanContinue(canContinueSavedGame(saved));
+    this.input.reset();
+    this.setScreen(UiScreen.MAIN_MENU);
+    return () => this.ui.menu.focusPrimary();
   }
 
   /** Starts a fresh run via `PlaySessionController` inside a transition. */
@@ -291,18 +338,7 @@ class WallsAndTailsApp implements GameApp {
 
   /** Refreshes Continue Game enablement via QueryBus and shows Main Menu. */
   private async openMainMenu(): Promise<void> {
-    await this.runTransition(async () => {
-      const saved = await this.storage.queryBus.execute({
-        type: QueryType.GET_SAVED_GAME,
-      });
-      if (this.destroyed) {
-        return;
-      }
-      this.ui.menu.setCanContinue(canContinueSavedGame(saved));
-      this.input.reset();
-      this.setScreen(UiScreen.MAIN_MENU);
-      return () => this.ui.menu.focusPrimary();
-    });
+    await this.runTransition(() => this.loadMainMenu());
   }
 }
 
