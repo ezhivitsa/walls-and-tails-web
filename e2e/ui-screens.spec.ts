@@ -80,6 +80,25 @@ interface StageCanvasMetrics {
   readonly canvasHeight: number;
 }
 
+interface SafeAreaBounds {
+  readonly safeX: number;
+  readonly safeY: number;
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+}
+
+/** Asserts that `box` stays within the viewport's symmetric safe-area bounds. */
+function assertWithinSafeArea(box: BoxRect, bounds: SafeAreaBounds): void {
+  expect(box.x).toBeGreaterThanOrEqual(bounds.safeX - 1);
+  expect(box.y).toBeGreaterThanOrEqual(bounds.safeY - 1);
+  expect(box.x + box.width).toBeLessThanOrEqual(
+    bounds.viewportWidth - bounds.safeX + 1,
+  );
+  expect(box.y + box.height).toBeLessThanOrEqual(
+    bounds.viewportHeight - bounds.safeY + 1,
+  );
+}
+
 /** Captures `#stage` bounds and HiDPI canvas backing dimensions. */
 async function readStageCanvasMetrics(page: Page): Promise<StageCanvasMetrics> {
   const stageBox = requireValue(
@@ -813,4 +832,113 @@ test('replays all 3 Tutorial boards from Main Menu How to Play without modifying
   await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('7');
+});
+
+test('keeps Menu, Leaderboard, Play HUD/stage, and Board Guide inside simulated safe-area insets', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_SAVED_GAME,
+    state: E2E_MIDGAME_STATE,
+  });
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_LEADERBOARD,
+    entries: E2E_LEADERBOARD_ENTRIES,
+  });
+  await page.reload();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
+
+  const viewport = requireValue(page.viewportSize(), 'viewport size');
+  const isLandscape = viewport.width > viewport.height;
+  const safeX = isLandscape ? 59 : 0;
+  const safeY = isLandscape ? 21 : 59;
+  const bounds: SafeAreaBounds = {
+    safeX,
+    safeY,
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height,
+  };
+
+  await page.addStyleTag({
+    content: `:root { --safe-x: ${safeX}px; --safe-y: ${safeY}px; }`,
+  });
+  await waitForAnimationFrame(page);
+
+  // Main Menu stays within safe-area bounds with zero horizontal overflow.
+  const menuPanel = page.locator(`#${MAIN_MENU_ELEMENT_ID} > div`);
+  const menuPanelBox = requireValue(
+    await menuPanel.boundingBox(),
+    'Main Menu panel box',
+  );
+  assertWithinSafeArea(menuPanelBox, bounds);
+  const menuOverflow = await menuPanel.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(menuOverflow.scrollWidth).toBeLessThanOrEqual(
+    menuOverflow.clientWidth,
+  );
+
+  // Leaderboard stays within safe-area bounds and Back remains reachable.
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
+  const lbPanel = page.locator(`#${LEADERBOARD_ELEMENT_ID} > div`);
+  assertWithinSafeArea(
+    requireValue(await lbPanel.boundingBox(), 'Leaderboard panel box'),
+    bounds,
+  );
+  const lbBackBtn = page.locator(`#${LEADERBOARD_BACK_BUTTON_ID}`);
+  assertWithinSafeArea(
+    requireValue(await lbBackBtn.boundingBox(), 'Leaderboard Back box'),
+    bounds,
+  );
+  await lbBackBtn.click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+
+  // Live Play HUD and board stage respect safe-area insets without overlap.
+  await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await waitForCanvasStageMatch(page);
+  const hudBox = requireValue(
+    await page.locator(`#${HUD_ELEMENT_ID}`).boundingBox(),
+    'Play HUD box',
+  );
+  const stageBox = requireValue(
+    await page.locator(`#${STAGE_ELEMENT_ID}`).boundingBox(),
+    'Play stage box',
+  );
+  assertWithinSafeArea(hudBox, bounds);
+  assertWithinSafeArea(stageBox, bounds);
+  expect(stageBox.width).toBeGreaterThanOrEqual(200);
+  expect(stageBox.height).toBeGreaterThanOrEqual(200);
+  if (viewport.height <= 500 && isLandscape) {
+    expect(hudBox.x + hudBox.width).toBeLessThanOrEqual(stageBox.x + 1);
+  } else {
+    expect(hudBox.y + hudBox.height).toBeLessThanOrEqual(stageBox.y + 1);
+  }
+
+  // Board Guide modal dialog stays inside safe-area bounds with Close reachable.
+  await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
+  const guideDialog = page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`);
+  await expect(guideDialog).toBeVisible();
+  const guideCard = guideDialog.locator(':scope > div');
+  assertWithinSafeArea(
+    requireValue(await guideCard.boundingBox(), 'Board Guide card box'),
+    bounds,
+  );
+  const guideCloseBtn = page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`);
+  assertWithinSafeArea(
+    requireValue(await guideCloseBtn.boundingBox(), 'Board Guide close box'),
+    bounds,
+  );
+  const guideOverflow = await guideCard.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(guideOverflow.scrollWidth).toBeLessThanOrEqual(
+    guideOverflow.clientWidth,
+  );
+  await guideCloseBtn.click();
+  await expect(guideDialog).toBeHidden();
 });

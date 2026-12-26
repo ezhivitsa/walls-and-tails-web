@@ -1,0 +1,541 @@
+/**
+ * Unit and CLI subprocess tests for `scripts/verify-prod-bundle.mjs`.
+ */
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'bun:test';
+
+import {
+  parsePngMetadata,
+  verifyProdBundle,
+  verifyPwaAssets,
+} from './verify-prod-bundle.mjs';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT_PATH = join(REPO_ROOT, 'scripts', 'verify-prod-bundle.mjs');
+const PUBLIC_DIR = join(REPO_ROOT, 'public');
+const ROOT_INDEX_HTML = join(REPO_ROOT, 'index.html');
+const PNG_SIGNATURE = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+const E2E_MARKERS = [
+  'board:render',
+  'app:test',
+  'e2e=board',
+  'seed_saved_game',
+  'seed_leaderboard',
+  'set_tutorial_dismissed',
+  'board-only-stage',
+];
+
+const tempRoots = [];
+
+afterEach(() => {
+  while (tempRoots.length > 0) {
+    const dir = tempRoots.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+/** Creates a temporary `<root>/dist` fixture populated from `public/`. */
+function createFixture(options = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'verify-prod-bundle-'));
+  tempRoots.push(root);
+  const distDir = join(root, 'dist');
+  mkdirSync(join(distDir, 'assets'), { recursive: true });
+  writeFileSync(
+    join(root, 'package.json'),
+    '{"name":"escape-target"}\n',
+    'utf8',
+  );
+  cpSync(PUBLIC_DIR, distDir, { recursive: true });
+  cpSync(ROOT_INDEX_HTML, join(distDir, 'index.html'));
+  const jsBody = options.instrumented
+    ? `export const markers = ${JSON.stringify(E2E_MARKERS)};\n`
+    : 'export const app = "walls-and-tails";\n';
+  writeFileSync(join(distDir, 'assets', 'index.js'), jsBody, 'utf8');
+  return { root, distDir };
+}
+
+/** Builds a raw 13-byte PNG IHDR payload with the requested dimensions. */
+function makeIhdr(width, height, colorType) {
+  const payload = Buffer.alloc(13);
+  payload.writeUInt32BE(width, 0);
+  payload.writeUInt32BE(height, 4);
+  payload.writeUInt8(8, 8);
+  payload.writeUInt8(colorType, 9);
+  return payload;
+}
+
+/** Builds a raw PNG chunk buffer `[length][type][data][crc]`. */
+function makeChunk(type, data = Buffer.alloc(0)) {
+  const header = Buffer.alloc(8);
+  header.writeUInt32BE(data.length, 0);
+  header.write(type, 4, 4, 'ascii');
+  const crc = Buffer.alloc(4);
+  return Buffer.concat([header, data, crc]);
+}
+
+/** Concatenates PNG signature, chunks, and optional trailing bytes. */
+function buildPng(chunks, trailing = Buffer.alloc(0)) {
+  return Buffer.concat([PNG_SIGNATURE, ...chunks, trailing]);
+}
+
+/** Updates `dist/manifest.webmanifest` via a mutator callback. */
+function editManifest(distDir, mutate) {
+  const manifestPath = join(distDir, 'manifest.webmanifest');
+  const data = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  mutate(data);
+  writeFileSync(manifestPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+}
+
+describe('verify-prod-bundle', () => {
+  it('passes valid production and instrumented bundles', () => {
+    const prod = createFixture();
+    expect(() => verifyProdBundle(prod.distDir)).not.toThrow();
+    expect(() => verifyPwaAssets(prod.distDir)).not.toThrow();
+
+    const meta = parsePngMetadata(
+      join(prod.distDir, 'icons', 'icon-512-maskable.png'),
+    );
+    expect(meta.width).toBe(512);
+    expect(meta.height).toBe(512);
+    expect(meta.colorType).toBe(2);
+    expect(meta.chunks).toEqual(['IHDR', 'IDAT', 'IEND']);
+
+    const e2e = createFixture({ instrumented: true });
+    expect(() =>
+      verifyProdBundle(e2e.distDir, { expectPresent: true }),
+    ).not.toThrow();
+  });
+
+  it('rejects missing JS bundles, leaked prod markers, and missing E2E markers', () => {
+    const prod = createFixture();
+    rmSync(join(prod.distDir, 'assets', 'index.js'));
+    expect(() => verifyProdBundle(prod.distDir)).toThrow(
+      /no production JS bundles/,
+    );
+
+    const leaked = createFixture({ instrumented: true });
+    expect(() => verifyProdBundle(leaked.distDir)).toThrow(
+      /leaked into production output/,
+    );
+
+    const missingMarker = createFixture();
+    expect(() =>
+      verifyProdBundle(missingMarker.distDir, { expectPresent: true }),
+    ).toThrow(/expected E2E marker/);
+  });
+
+  it('still validates PWA assets in --expect-present mode', () => {
+    const e2e = createFixture({ instrumented: true });
+    rmSync(join(e2e.distDir, 'manifest.webmanifest'));
+    expect(() =>
+      verifyProdBundle(e2e.distDir, { expectPresent: true }),
+    ).toThrow(/missing .*manifest\.webmanifest/);
+  });
+
+  it('enforces PNG opacity, metadata, and chunk framing invariants', () => {
+    const { distDir } = createFixture();
+    const maskablePath = join(distDir, 'icons', 'icon-512-maskable.png');
+    const applePath = join(distDir, 'icons', 'apple-touch-icon.png');
+    const validIdat = makeChunk('IDAT', Buffer.from([1, 2, 3]));
+    const iend = makeChunk('IEND');
+
+    // Opaque indexed PNG (colorType=3 without tRNS) is accepted.
+    writeFileSync(
+      applePath,
+      buildPng([
+        makeChunk('IHDR', makeIhdr(180, 180, 3)),
+        makeChunk('PLTE', Buffer.from([250, 249, 245])),
+        validIdat,
+        iend,
+      ]),
+    );
+    expect(() => verifyPwaAssets(distDir)).not.toThrow();
+
+    // Indexed PNG with tRNS is rejected for opaque icons.
+    writeFileSync(
+      applePath,
+      buildPng([
+        makeChunk('IHDR', makeIhdr(180, 180, 3)),
+        makeChunk('PLTE', Buffer.from([250, 249, 245])),
+        makeChunk('tRNS', Buffer.from([0])),
+        validIdat,
+        iend,
+      ]),
+    );
+    expect(() => verifyPwaAssets(distDir)).toThrow(/opaque PNG encoding/);
+
+    // Truecolor RGB with tRNS is rejected for opaque icons.
+    writeFileSync(
+      applePath,
+      buildPng([
+        makeChunk('IHDR', makeIhdr(180, 180, 2)),
+        makeChunk('tRNS', Buffer.alloc(6)),
+        validIdat,
+        iend,
+      ]),
+    );
+    expect(() => verifyPwaAssets(distDir)).toThrow(/opaque PNG encoding/);
+
+    // RGBA (colorType=6) is rejected for opaque icons.
+    writeFileSync(
+      applePath,
+      buildPng([makeChunk('IHDR', makeIhdr(180, 180, 6)), validIdat, iend]),
+    );
+    expect(() => verifyPwaAssets(distDir)).toThrow(/opaque PNG encoding/);
+
+    // Wrong dimensions fail.
+    writeFileSync(
+      applePath,
+      buildPng([makeChunk('IHDR', makeIhdr(192, 192, 2)), validIdat, iend]),
+    );
+    expect(() => verifyPwaAssets(distDir)).toThrow(/dimensions 192x192/);
+
+    // Restore apple icon and test eXIf and tIME metadata chunks.
+    cpSync(join(PUBLIC_DIR, 'icons', 'apple-touch-icon.png'), applePath);
+    for (const chunkName of ['eXIf', 'tIME']) {
+      writeFileSync(
+        maskablePath,
+        buildPng([
+          makeChunk('IHDR', makeIhdr(512, 512, 2)),
+          makeChunk(chunkName, Buffer.from([1, 2])),
+          validIdat,
+          iend,
+        ]),
+      );
+      expect(() => verifyPwaAssets(distDir)).toThrow(
+        new RegExp(`non-deterministic PNG chunk ${chunkName}`),
+      );
+    }
+
+    // Trailing bytes after IEND fail.
+    writeFileSync(
+      maskablePath,
+      buildPng(
+        [makeChunk('IHDR', makeIhdr(512, 512, 2)), validIdat, iend],
+        Buffer.from([0xde, 0xad, 0xbe]),
+      ),
+    );
+    expect(() => verifyPwaAssets(distDir)).toThrow(/trailing PNG bytes/);
+
+    // Extra chunk after IEND fails.
+    writeFileSync(
+      maskablePath,
+      buildPng([
+        makeChunk('IHDR', makeIhdr(512, 512, 2)),
+        validIdat,
+        iend,
+        makeChunk('zUNK', Buffer.from([1])),
+      ]),
+    );
+    expect(() => verifyPwaAssets(distDir)).toThrow(/single PNG IEND/);
+
+    // Missing IDAT fails.
+    writeFileSync(
+      maskablePath,
+      buildPng([makeChunk('IHDR', makeIhdr(512, 512, 2)), iend]),
+    );
+    expect(() => verifyPwaAssets(distDir)).toThrow(/non-empty PNG IDAT/);
+
+    // Invalid IHDR length (10 instead of 13) fails.
+    writeFileSync(
+      maskablePath,
+      buildPng([
+        makeChunk('IHDR', makeIhdr(512, 512, 2).subarray(0, 10)),
+        validIdat,
+        iend,
+      ]),
+    );
+    expect(() => verifyPwaAssets(distDir)).toThrow(/invalid PNG IHDR length/);
+
+    // Duplicate IHDR fails.
+    writeFileSync(
+      maskablePath,
+      buildPng([
+        makeChunk('IHDR', makeIhdr(512, 512, 2)),
+        makeChunk('IHDR', makeIhdr(512, 512, 2)),
+        validIdat,
+        iend,
+      ]),
+    );
+    expect(() => verifyPwaAssets(distDir)).toThrow(/exactly one PNG IHDR/);
+
+    // Truncated chunk fails.
+    const truncated = Buffer.concat([
+      PNG_SIGNATURE,
+      makeChunk('IHDR', makeIhdr(512, 512, 2)),
+      Buffer.from([
+        0x00, 0x00, 0x00, 0x20, 0x49, 0x44, 0x41, 0x54, 0x01, 0x02, 0x03, 0x04,
+      ]),
+    ]);
+    writeFileSync(maskablePath, truncated);
+    expect(() => verifyPwaAssets(distDir)).toThrow(/truncated PNG chunk IDAT/);
+  });
+
+  it('rejects manifest id, metadata, path escape, duplicate, and purpose regressions', () => {
+    const cases = [
+      {
+        mutate: (m) => {
+          m.id = './';
+        },
+        pattern: /expected id="\/walls-and-tails-web\/"/,
+      },
+      {
+        mutate: (m) => {
+          delete m.id;
+        },
+        pattern: /expected id="\/walls-and-tails-web\/"/,
+      },
+      {
+        mutate: (m) => {
+          m.name = 'Wrong Name';
+        },
+        pattern: /expected name="Walls and Tails"/,
+      },
+      {
+        mutate: (m) => {
+          m.short_name = 'Wrong';
+        },
+        pattern: /expected short_name="Walls & Tails"/,
+      },
+      {
+        mutate: (m) => {
+          m.description = 'Drifted description';
+        },
+        pattern: /expected description=/,
+      },
+      {
+        mutate: (m) => {
+          m.icons = [m.icons[0], m.icons[0], m.icons[0]];
+        },
+        pattern: /duplicate icon src/,
+      },
+      {
+        mutate: (m) => {
+          m.icons[2].purpose = 'any';
+        },
+        pattern: /purpose="maskable"/,
+      },
+      {
+        mutate: (m) => {
+          m.icons[2].purpose = 'any maskable';
+        },
+        pattern: /purpose="maskable"/,
+      },
+      {
+        mutate: (m) => {
+          m.icons[0].sizes = '512x512';
+        },
+        pattern: /sizes="192x192"/,
+      },
+      {
+        mutate: (m) => {
+          m.icons[0].type = 'image/webp';
+        },
+        pattern: /type="image\/png"/,
+      },
+      {
+        mutate: (m) => {
+          m.icons[0].src = '';
+        },
+        pattern: /icon src must be relative/,
+      },
+      {
+        mutate: (m) => {
+          m.icons[0].src = 'icons';
+        },
+        pattern: /missing icon file/,
+      },
+      {
+        mutate: (m) => {
+          m.icons[0].src = '../package.json';
+        },
+        pattern: /escapes or normalizes outside dist/,
+      },
+      {
+        mutate: (m) => {
+          m.icons[0].src = '/icons/icon-192.png';
+        },
+        pattern: /icon src must be relative/,
+      },
+      {
+        mutate: (m) => {
+          m.icons[0] = null;
+        },
+        pattern: /icon entry must be a JSON object/,
+      },
+      {
+        mutate: (m) => {
+          m.icons.push({ ...m.icons[0] });
+        },
+        pattern: /must declare exactly 3 icon entries/,
+      },
+    ];
+
+    for (const { mutate, pattern } of cases) {
+      const { distDir } = createFixture();
+      editManifest(distDir, mutate);
+      expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
+    }
+
+    // Malformed JSON fails cleanly.
+    const { distDir } = createFixture();
+    writeFileSync(join(distDir, 'manifest.webmanifest'), '{broken', 'utf8');
+    expect(() => verifyPwaAssets(distDir)).toThrow(/not valid JSON/);
+  });
+
+  it('rejects non-standalone SVG mutations and missing xmlns', () => {
+    const svgCases = [
+      {
+        content: '<svg viewBox="0 0 72 72"><rect fill="#faf9f5" /></svg>',
+        pattern: /must declare xmlns=/,
+      },
+      {
+        content:
+          '<html xmlns="http://www.w3.org/2000/svg"><svg xmlns="http://www.w3.org/2000/svg"></svg></html>',
+        pattern: /standalone <svg> document/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><TEXT x="1" y="1">2</TEXT></svg>',
+        pattern: /unsupported SVG element <text>/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><image href="x.png" /></svg>',
+        pattern: /unsupported SVG element <image>/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{}</style></svg>',
+        pattern: /unsupported SVG element <style>/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="oklch(0.9 0 0)" /></svg>',
+        pattern: /forbidden non-standalone token "oklch\("/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="currentColor" /></svg>',
+        pattern: /non-standalone fill paint/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:#fff" /></svg>',
+        pattern: /forbidden inline style attribute/,
+      },
+    ];
+
+    for (const { content, pattern } of svgCases) {
+      const { distDir } = createFixture();
+      writeFileSync(join(distDir, 'favicon.svg'), content, 'utf8');
+      expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
+    }
+  });
+
+  it('rejects unpaired, commented-out, or mutated HTML PWA tags', () => {
+    const htmlCases = [
+      {
+        replace: ['rel="manifest"', 'rel="alternate"'],
+        pattern: /missing required <link rel="manifest">/,
+      },
+      {
+        replace: ['sizes="180x180"', 'sizes="120x120"'],
+        pattern: /missing required <link rel="apple-touch-icon">/,
+      },
+      {
+        replace: [
+          'name="apple-mobile-web-app-capable" content="yes"',
+          'name="apple-mobile-web-app-capable" content="no"',
+        ],
+        pattern: /apple-mobile-web-app-capable/,
+      },
+      {
+        replace: [
+          'name="mobile-web-app-capable" content="yes"',
+          'name="mobile-web-app-capable" content="no"',
+        ],
+        pattern: /mobile-web-app-capable/,
+      },
+      {
+        replace: ['content="default"', 'content="black-translucent"'],
+        pattern: /apple-mobile-web-app-status-bar-style/,
+      },
+      {
+        replace: ['content="Walls &amp; Tails"', 'content="Other"'],
+        pattern: /apple-mobile-web-app-title/,
+      },
+      {
+        replace: [
+          '<meta name="theme-color" content="#faf9f5" />',
+          '<meta name="theme-color" content="#faf9f5" /><meta name="theme-color" content="#000000" />',
+        ],
+        pattern: /declare one theme-color meta/,
+      },
+      {
+        replace: [', viewport-fit=cover', ''],
+        pattern: /viewport-fit=cover/,
+      },
+      {
+        replace: [
+          '<link rel="manifest" href="./manifest.webmanifest" />',
+          '<!-- <link rel="manifest" href="./manifest.webmanifest" /> -->',
+        ],
+        pattern: /missing required <link rel="manifest">/,
+      },
+    ];
+
+    for (const { replace, pattern } of htmlCases) {
+      const { distDir } = createFixture();
+      const htmlPath = join(distDir, 'index.html');
+      const original = readFileSync(htmlPath, 'utf8');
+      const mutated = original.replace(replace[0], replace[1]);
+      expect(mutated).not.toBe(original);
+      writeFileSync(htmlPath, mutated, 'utf8');
+      expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
+    }
+  });
+
+  it('exercises the CLI entrypoint as a subprocess for both modes', () => {
+    const prod = createFixture();
+    const okProd = spawnSync('bun', [SCRIPT_PATH], {
+      cwd: prod.root,
+      encoding: 'utf8',
+    });
+    expect(okProd.status).toBe(0);
+
+    const e2e = createFixture({ instrumented: true });
+    const okE2e = spawnSync('bun', [SCRIPT_PATH, '--expect-present'], {
+      cwd: e2e.root,
+      encoding: 'utf8',
+    });
+    expect(okE2e.status).toBe(0);
+
+    // Broken asset exits 1 with diagnostic in --expect-present mode too.
+    editManifest(e2e.distDir, (m) => {
+      m.id = './';
+    });
+    const failedE2e = spawnSync('bun', [SCRIPT_PATH, '--expect-present'], {
+      cwd: e2e.root,
+      encoding: 'utf8',
+    });
+    expect(failedE2e.status).toBe(1);
+    expect(failedE2e.stderr).toContain('ERROR:');
+    expect(failedE2e.stderr).toContain('/walls-and-tails-web/');
+  });
+});
