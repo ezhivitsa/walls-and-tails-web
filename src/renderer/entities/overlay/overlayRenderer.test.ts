@@ -39,6 +39,29 @@ const {
 
 const TEST_LAYOUT = createTestLayout();
 
+const ALL_CELLS = Array.from({ length: FIELD_ROWS * FIELD_COLS }, (_, idx) => ({
+  row: Math.floor(idx / FIELD_COLS),
+  col: idx % FIELD_COLS,
+}));
+
+/** Collects all 12 wall spotlight seeds emitted for one board cell. */
+function collectWallSeedsForCell(row: number, col: number): readonly number[] {
+  return [WallSide.TOP, WallSide.RIGHT].flatMap((side) =>
+    [0, 1].flatMap((seg) =>
+      [0, 1, 2].map((part) => wallSpotlightSeed({ row, col, side }, seg, part)),
+    ),
+  );
+}
+
+/** Collects all 32 path arrow seeds emitted across directions for one cell. */
+function collectArrowSeedsForCell(row: number, col: number): readonly number[] {
+  return DIRECTIONS.flatMap((dir) =>
+    Array.from({ length: 8 }, (_, part) =>
+      pathArrowSeed({ row, col }, dir, part),
+    ),
+  );
+}
+
 describe('overlay seed determinism and uniqueness', () => {
   it('normalizes aliased coordinates to identical seeds across all kinds', () => {
     const wall: WallEdge = { row: 0, col: 5, side: WallSide.RIGHT };
@@ -60,46 +83,32 @@ describe('overlay seed determinism and uniqueness', () => {
   });
 
   it('produces disjoint seeds across all cells, walls, directions, and layers', () => {
-    const wallSeeds = new Set<number>();
-    const arrowSeeds = new Set<number>();
-    const cellSeeds = new Set<number>();
-
-    for (let row = 0; row < FIELD_ROWS; row += 1) {
-      for (let col = 0; col < FIELD_COLS; col += 1) {
-        const cell = { row, col };
-        cellSeeds.add(cellFocusSeed(cell));
-
-        for (const side of [WallSide.TOP, WallSide.RIGHT]) {
-          for (const seg of [0, 1]) {
-            for (const part of [0, 1, 2]) {
-              wallSeeds.add(wallSpotlightSeed({ row, col, side }, seg, part));
-            }
-          }
-        }
-
-        for (const dir of DIRECTIONS) {
-          for (let part = 0; part < 8; part += 1) {
-            arrowSeeds.add(pathArrowSeed(cell, dir, part));
-          }
-        }
-      }
-    }
+    const wallSeeds = new Set(
+      ALL_CELLS.flatMap(({ row, col }) => collectWallSeedsForCell(row, col)),
+    );
+    const arrowSeeds = new Set(
+      ALL_CELLS.flatMap(({ row, col }) => collectArrowSeedsForCell(row, col)),
+    );
+    const cellSeeds = new Set(ALL_CELLS.map(cellFocusSeed));
 
     expect(wallSeeds.size).toBe(FIELD_ROWS * FIELD_COLS * 2 * 2 * 3);
     expect(arrowSeeds.size).toBe(FIELD_ROWS * FIELD_COLS * 4 * 8);
     expect(cellSeeds.size).toBe(FIELD_ROWS * FIELD_COLS);
-
-    for (const seed of wallSeeds) {
-      expect(seed).toBeGreaterThanOrEqual(SEED_NAMESPACE.overlayWallBase);
-      expect(seed).toBeLessThan(SEED_NAMESPACE.overlayArrowBase);
-    }
-    for (const seed of arrowSeeds) {
-      expect(seed).toBeGreaterThanOrEqual(SEED_NAMESPACE.overlayArrowBase);
-      expect(seed).toBeLessThan(SEED_NAMESPACE.overlayCellBase);
-    }
-    for (const seed of cellSeeds) {
-      expect(seed).toBeGreaterThanOrEqual(SEED_NAMESPACE.overlayCellBase);
-    }
+    expect(Math.min(...wallSeeds)).toBeGreaterThanOrEqual(
+      SEED_NAMESPACE.overlayWallBase,
+    );
+    expect(Math.max(...wallSeeds)).toBeLessThan(
+      SEED_NAMESPACE.overlayArrowBase,
+    );
+    expect(Math.min(...arrowSeeds)).toBeGreaterThanOrEqual(
+      SEED_NAMESPACE.overlayArrowBase,
+    );
+    expect(Math.max(...arrowSeeds)).toBeLessThan(
+      SEED_NAMESPACE.overlayCellBase,
+    );
+    expect(Math.min(...cellSeeds)).toBeGreaterThanOrEqual(
+      SEED_NAMESPACE.overlayCellBase,
+    );
   });
 });
 
