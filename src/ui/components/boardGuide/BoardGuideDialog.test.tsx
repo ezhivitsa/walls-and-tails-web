@@ -80,7 +80,9 @@ describe('BoardGuideDialog', () => {
       dialog.querySelectorAll(`.${styles['board-guide__legend-item']}`),
     ).toHaveLength(TARGET_TYPES.length);
     // 1 active target glyph + 4 legend target glyphs.
-    expect(dialog.querySelectorAll('svg')).toHaveLength(TARGET_TYPES.length + 1);
+    expect(dialog.querySelectorAll('svg')).toHaveLength(
+      TARGET_TYPES.length + 1,
+    );
 
     act(() => {
       ui.setScreen(UiScreen.MAIN_MENU);
