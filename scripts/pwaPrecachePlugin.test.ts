@@ -1,0 +1,348 @@
+/**
+ * Unit tests for `scripts/pwaPrecachePlugin.ts` verifying fail-fast guards,
+ * `publicDir` / symlink / `copyPublicDir` handling, exclusions, precedence,
+ * deterministic framed hashing, and full plugin emission.
+ */
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'bun:test';
+import type { ResolvedConfig } from 'vite';
+
+import { buildServiceWorkerSource, CACHE_NAME_PREFIX } from '../src/pwa';
+import {
+  buildSwAssetSource,
+  type EmittedBundleLike,
+  pwaPrecachePlugin,
+  SERVICE_WORKER_FILE,
+} from './pwaPrecachePlugin';
+
+const tempRoots: string[] = [];
+
+afterEach(() => {
+  while (tempRoots.length > 0) {
+    const dir = tempRoots.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+/** Creates a temporary directory cleaned up automatically after each test. */
+function makeTempDir(prefix = 'pwa-precache-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempRoots.push(dir);
+  return dir;
+}
+
+/** Extracts `CACHE_NAME` and `PRECACHE_PATHS` from generated `sw.js` source. */
+function parseGeneratedSw(source: string): {
+  readonly cacheName: string;
+  readonly precachePaths: readonly string[];
+} {
+  const cacheMatch = /const CACHE_NAME = ("[^"]+");/.exec(source);
+  const pathsMatch = /const PRECACHE_PATHS = (\[[\s\S]*?\]);/.exec(source);
+  if (!cacheMatch?.[1] || !pathsMatch?.[1]) {
+    throw new Error('Generated sw.js is missing CACHE_NAME or PRECACHE_PATHS.');
+  }
+  const cacheName: unknown = JSON.parse(cacheMatch[1]);
+  const precachePaths: unknown = JSON.parse(pathsMatch[1]);
+  if (typeof cacheName !== 'string' || !Array.isArray(precachePaths)) {
+    throw new Error('Unexpected CACHE_NAME or PRECACHE_PATHS JSON types.');
+  }
+  return {
+    cacheName,
+    precachePaths: precachePaths.map((entry: unknown) => String(entry)),
+  };
+}
+
+/** Creates a minimal valid Rollup/Rolldown bundle containing `index.html`. */
+function makeBaseBundle(overrides: EmittedBundleLike = {}): EmittedBundleLike {
+  return {
+    'index.html': { type: 'asset', source: '<!doctype html><html></html>' },
+    'assets/index.js': {
+      type: 'chunk',
+      code: 'console.log("app");',
+      isDynamicEntry: false,
+    },
+    'assets/index.css': { type: 'asset', source: 'body{margin:0}' },
+    ...overrides,
+  };
+}
+
+/** Invokes `pwaPrecachePlugin()` hooks against synthetic config and bundle. */
+function runPlugin(
+  config: { readonly publicDir: string; readonly copyPublicDir: boolean },
+  bundle: EmittedBundleLike,
+): readonly {
+  readonly type: string;
+  readonly fileName: string;
+  readonly source: string;
+}[] {
+  const plugin = pwaPrecachePlugin();
+  const configHook = plugin.configResolved;
+  const configFn =
+    typeof configHook === 'function' ? configHook : configHook?.handler;
+  if (typeof configFn === 'function') {
+    configFn.call(
+      {} as never,
+      {
+        publicDir: config.publicDir,
+        build: { copyPublicDir: config.copyPublicDir },
+      } as ResolvedConfig,
+    );
+  }
+
+  const emitted: {
+    readonly type: string;
+    readonly fileName: string;
+    readonly source: string;
+  }[] = [];
+  const bundleHook = plugin.generateBundle;
+  if (
+    !bundleHook ||
+    typeof bundleHook !== 'object' ||
+    typeof bundleHook.handler !== 'function'
+  ) {
+    throw new Error('Expected generateBundle object hook with handler.');
+  }
+  bundleHook.handler.call(
+    {
+      emitFile(file: { type: string; fileName: string; source: string }) {
+        emitted.push(file);
+        return 'ref';
+      },
+    } as never,
+    {} as never,
+    bundle as never,
+  );
+  return emitted;
+}
+
+describe('pwaPrecachePlugin', () => {
+  it('declares build-only post-HTML Vite plugin metadata and emits sw.js', () => {
+    const plugin = pwaPrecachePlugin();
+    expect(plugin.name).toBe('pwa-precache');
+    expect(plugin.apply).toBe('build');
+    expect(plugin.enforce).toBe('post');
+    expect(
+      typeof plugin.generateBundle === 'object' && plugin.generateBundle?.order,
+    ).toBe('post');
+
+    const publicDir = makeTempDir();
+    mkdirSync(join(publicDir, 'icons'), { recursive: true });
+    writeFileSync(join(publicDir, 'manifest.webmanifest'), '{}', 'utf8');
+    writeFileSync(
+      join(publicDir, 'icons', 'icon-192.png'),
+      Buffer.from([1, 2, 3]),
+    );
+
+    const emitted = runPlugin(
+      { publicDir, copyPublicDir: true },
+      makeBaseBundle(),
+    );
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]?.type).toBe('asset');
+    expect(emitted[0]?.fileName).toBe(SERVICE_WORKER_FILE);
+
+    const source = emitted[0]?.source ?? '';
+    expect(() => new Function(source)).not.toThrow();
+    const parsed = parseGeneratedSw(source);
+    expect(parsed.cacheName.startsWith(CACHE_NAME_PREFIX)).toBe(true);
+    expect(parsed.cacheName.length).toBeGreaterThan(CACHE_NAME_PREFIX.length);
+    expect(parsed.precachePaths).toEqual([
+      'assets/index.css',
+      'assets/index.js',
+      'icons/icon-192.png',
+      'index.html',
+      'manifest.webmanifest',
+    ]);
+  });
+
+  it('throws when index.html is absent or any chunk has isDynamicEntry', () => {
+    expect(() =>
+      buildSwAssetSource('', {
+        'assets/index.js': {
+          type: 'chunk',
+          code: 'export {};',
+          isDynamicEntry: false,
+        },
+      }),
+    ).toThrow(/requires index\.html/);
+
+    expect(() =>
+      buildSwAssetSource(
+        '',
+        makeBaseBundle({
+          'assets/lazy.js': {
+            type: 'chunk',
+            code: 'export const lazy = 1;',
+            isDynamicEntry: true,
+          },
+        }),
+      ),
+    ).toThrow(/Dynamic chunk "assets\/lazy\.js"/);
+
+    expect(() =>
+      buildSwAssetSource(
+        '',
+        makeBaseBundle({
+          '.hidden-lazy.js': {
+            type: 'chunk',
+            code: 'export const hidden = 1;',
+            isDynamicEntry: true,
+          },
+        }),
+      ),
+    ).toThrow(/Dynamic chunk "\.hidden-lazy\.js"/);
+  });
+
+  it('respects build.copyPublicDir === false and empty or missing publicDir', () => {
+    const publicDir = makeTempDir();
+    writeFileSync(join(publicDir, 'manifest.webmanifest'), '{}', 'utf8');
+
+    const skipped = runPlugin(
+      { publicDir, copyPublicDir: false },
+      makeBaseBundle(),
+    );
+    const parsedSkipped = parseGeneratedSw(skipped[0]?.source ?? '');
+    expect(parsedSkipped.precachePaths).toEqual([
+      'assets/index.css',
+      'assets/index.js',
+      'index.html',
+    ]);
+
+    const missingSource = buildSwAssetSource(
+      join(publicDir, 'does-not-exist'),
+      makeBaseBundle(),
+    );
+    expect(parseGeneratedSw(missingSource).precachePaths).toEqual([
+      'assets/index.css',
+      'assets/index.js',
+      'index.html',
+    ]);
+  });
+
+  it('excludes sw.js (any case), sourcemaps, dotfiles, dot-dirs, and Thumbs.db', () => {
+    const publicDir = makeTempDir();
+    mkdirSync(join(publicDir, 'icons'), { recursive: true });
+    mkdirSync(join(publicDir, '.hidden'), { recursive: true });
+    writeFileSync(join(publicDir, 'sw.js'), 'stale-sw', 'utf8');
+    writeFileSync(join(publicDir, 'SW.js'), 'upper-sw', 'utf8');
+    writeFileSync(join(publicDir, '.DS_Store'), 'mac', 'utf8');
+    writeFileSync(join(publicDir, 'icons', '.DS_Store'), 'mac', 'utf8');
+    writeFileSync(join(publicDir, 'icons', 'Thumbs.db'), 'win', 'utf8');
+    writeFileSync(join(publicDir, '.hidden', 'secret.txt'), 'secret', 'utf8');
+    writeFileSync(
+      join(publicDir, 'icons', 'foo..bar.png'),
+      Buffer.from([9, 8]),
+    );
+
+    const source = buildSwAssetSource(
+      publicDir,
+      makeBaseBundle({
+        'assets/index.js.map': { type: 'asset', source: '{}' },
+        'assets/index.CSS.MAP': { type: 'asset', source: '{}' },
+        'SW.js': { type: 'asset', source: 'emitted-upper-sw' },
+        './assets\\extra.bin': {
+          type: 'asset',
+          source: new Uint8Array([0, 1, 2]),
+        },
+      }),
+    );
+
+    expect(parseGeneratedSw(source).precachePaths).toEqual([
+      'assets/extra.bin',
+      'assets/index.css',
+      'assets/index.js',
+      'icons/foo..bar.png',
+      'index.html',
+    ]);
+  });
+
+  it('rejects symlinks in publicDir while skipping excluded dot-directories', () => {
+    const publicDir = makeTempDir();
+    const externalFile = join(makeTempDir(), 'outside.txt');
+    writeFileSync(externalFile, 'outside', 'utf8');
+
+    // A symlink inside an excluded dot-directory is skipped before traversal.
+    mkdirSync(join(publicDir, '.git'), { recursive: true });
+    symlinkSync(externalFile, join(publicDir, '.git', 'link.txt'));
+    expect(() => buildSwAssetSource(publicDir, makeBaseBundle())).not.toThrow();
+
+    // A non-excluded symlink fails fast with its path.
+    const linkedPath = join(publicDir, 'linked.txt');
+    symlinkSync(externalFile, linkedPath);
+    expect(() => buildSwAssetSource(publicDir, makeBaseBundle())).toThrow(
+      /Symlink .*linked\.txt.* not supported in publicDir/,
+    );
+  });
+
+  it('is order-independent and lets bundle entries override publicDir bytes', () => {
+    const publicDir = makeTempDir();
+    writeFileSync(join(publicDir, 'shared.txt'), 'from-public', 'utf8');
+
+    const bundleA: EmittedBundleLike = {
+      'index.html': { type: 'asset', source: '<html></html>' },
+      'shared.txt': { type: 'asset', source: 'from-bundle-v1' },
+      'assets/app.js': { type: 'chunk', code: '1;', isDynamicEntry: false },
+    };
+    const bundleReordered: EmittedBundleLike = {
+      'assets/app.js': { type: 'chunk', code: '1;', isDynamicEntry: false },
+      'shared.txt': { type: 'asset', source: 'from-bundle-v1' },
+      'index.html': { type: 'asset', source: '<html></html>' },
+    };
+    const bundleB: EmittedBundleLike = {
+      ...bundleA,
+      'shared.txt': { type: 'asset', source: 'from-bundle-v2' },
+    };
+
+    const swA = buildSwAssetSource(publicDir, bundleA);
+    const swReordered = buildSwAssetSource(publicDir, bundleReordered);
+    const swB = buildSwAssetSource(publicDir, bundleB);
+
+    expect(swA).toBe(swReordered);
+    expect(parseGeneratedSw(swA).cacheName).not.toBe(
+      parseGeneratedSw(swB).cacheName,
+    );
+  });
+
+  it('rotates cacheName on asset changes, SW template changes, and framing shifts', () => {
+    const baseBundle = makeBaseBundle();
+    const baseSw = buildSwAssetSource('', baseBundle);
+    const assetChangedSw = buildSwAssetSource(
+      '',
+      makeBaseBundle({
+        'assets/index.css': { type: 'asset', source: 'body{margin:1px}' },
+      }),
+    );
+    const templateChangedSw = buildSwAssetSource('', baseBundle, (options) => {
+      return `${buildServiceWorkerSource(options)}// runtime-v2\n`;
+    });
+
+    const baseCache = parseGeneratedSw(baseSw).cacheName;
+    expect(parseGeneratedSw(assetChangedSw).cacheName).not.toBe(baseCache);
+    expect(parseGeneratedSw(templateChangedSw).cacheName).not.toBe(baseCache);
+
+    // Length-framed hashing prevents boundary-shift collisions (`a`+`bc` vs `ab`+`c`).
+    const shiftA = buildSwAssetSource('', {
+      'index.html': { type: 'asset', source: '<html></html>' },
+      a: { type: 'asset', source: '1' },
+      bc: { type: 'asset', source: '23' },
+    });
+    const shiftB = buildSwAssetSource('', {
+      'index.html': { type: 'asset', source: '<html></html>' },
+      ab: { type: 'asset', source: '12' },
+      c: { type: 'asset', source: '3' },
+    });
+    expect(parseGeneratedSw(shiftA).cacheName).not.toBe(
+      parseGeneratedSw(shiftB).cacheName,
+    );
+  });
+});

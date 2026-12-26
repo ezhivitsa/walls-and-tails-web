@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const DIST_DIR = 'dist';
+const SERVICE_WORKER_FILE = 'sw.js';
 const EXPECT_PRESENT_FLAG = '--expect-present';
 const FORBIDDEN_MARKERS = [
   'board:render',
@@ -559,8 +560,14 @@ export function verifyProdBundle(
     fail(`missing build directory ${distDir}/`);
   }
   const outputs = collectOutputFiles(distDir);
+  const swPath = join(distDir, SERVICE_WORKER_FILE);
+  if (!existsSync(swPath) || !statSync(swPath).isFile()) {
+    fail(`missing ${swPath}`);
+  }
   const hasJsBundle = outputs.some(
-    (filePath) => filePath.endsWith('.js') || filePath.endsWith('.mjs'),
+    (filePath) =>
+      filePath !== swPath &&
+      (filePath.endsWith('.js') || filePath.endsWith('.mjs')),
   );
   if (!hasJsBundle) {
     fail(`no production JS bundles found in ${distDir}/`);

@@ -29,16 +29,30 @@ function reportRuntimeError(error: unknown): void {
   console.error('Walls and Tails runtime error:', error);
 }
 
+/** Safely reads `navigator.serviceWorker`, returning `null` if blocked. */
+function resolveServiceWorkerContainer(): ServiceWorkerContainer | null {
+  try {
+    return navigator.serviceWorker ?? null;
+  } catch {
+    // Sandboxed frames without allow-same-origin throw SecurityError.
+    return null;
+  }
+}
+
 /** Registers the precaching Service Worker for full app sessions only. */
 function registerAppServiceWorker(): void {
-  registerServiceWorker({
-    serviceWorker: navigator.serviceWorker,
-    windowTarget: window,
-    documentReadyState: document.readyState,
-    isOnline: () => navigator.onLine,
-    isDev: import.meta.env.DEV,
-    onError: reportRuntimeError,
-  });
+  try {
+    registerServiceWorker({
+      serviceWorker: resolveServiceWorkerContainer(),
+      windowTarget: window,
+      documentReadyState: document.readyState,
+      isOnline: () => navigator.onLine,
+      isDev: import.meta.env.DEV,
+      onError: reportRuntimeError,
+    });
+  } catch (error) {
+    reportRuntimeError(error);
+  }
 }
 
 /** Mounts the React UI host, Canvas2D renderer, CQRS store, and GameApp. */
