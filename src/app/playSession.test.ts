@@ -600,7 +600,6 @@ describe('PlaySessionController', () => {
         ...APP_ONE_MOVE_FROM_GAME_OVER,
         activeWalls: [
           { row: 0, col: 2, side: WallSide.TOP },
-          { row: 0, col: 2, side: WallSide.TOP },
           { row: 2, col: 2, side: WallSide.RIGHT },
         ],
       },
@@ -620,21 +619,45 @@ describe('PlaySessionController', () => {
     harness.session.clear();
     expect(harness.session.getBoardHintContext()).toBeNull();
 
-    await harness.storage.commandBus.dispatch({
-      type: CommandType.SAVE_GAME_STATE,
-      state: APP_ZERO_SCORE_STATE,
-      runId: 'run-hint-no-wrap',
+    // Defensive deduplication when a restored save contains duplicate walls.
+    const baseStorage = createGameStorage({ database: new MemoryDatabase() });
+    const dupStorage: GameStorage = {
+      commandBus: baseStorage.commandBus,
+      queryBus: {
+        async execute<Q extends StorageQuery>(
+          query: Q,
+        ): Promise<QueryResult<Q>> {
+          if (query.type === QueryType.GET_SAVED_RUN) {
+            const dupRun: SavedGameRun = {
+              state: {
+                ...APP_ZERO_SCORE_STATE,
+                activeWalls: [
+                  { row: 2, col: 2, side: WallSide.RIGHT },
+                  { row: 2, col: 2, side: WallSide.RIGHT },
+                ],
+              },
+              runId: 'run-hint-dup-walls',
+            };
+            return dupRun as QueryResult<Q>;
+          }
+          return baseStorage.queryBus.execute(query);
+        },
+      },
+      close: () => baseStorage.close(),
+    };
+    const dupHarness = createPlaySessionHarness({
+      storageOverride: dupStorage,
     });
-    await harness.session.continueSavedRun();
-    expect(harness.session.getBoardHintContext()).toEqual({
+    await dupHarness.session.continueSavedRun();
+    expect(dupHarness.session.getBoardHintContext()).toEqual({
       headNumber: 2,
       startSteps: 2,
       targetType: TargetType.ADD_WALL,
-      activeWallCount: 0,
+      activeWallCount: 1,
       hasWrapWalls: false,
     });
 
-    harness.session.destroy();
-    expect(harness.session.getBoardHintContext()).toBeNull();
+    dupHarness.session.destroy();
+    expect(dupHarness.session.getBoardHintContext()).toBeNull();
   });
 });

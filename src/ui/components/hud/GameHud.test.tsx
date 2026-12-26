@@ -99,7 +99,10 @@ describe('GameHud', () => {
     const guideBtn = screen.getByRole('button', { name: 'Open board guide' });
     const menuBtn = screen.getByRole('button', { name: 'Open main menu' });
     const restartBtn = screen.getByRole('button', { name: 'Restart game' });
-    expect(hintButtonRef.current).toBe(guideBtn);
+    expect(hintButtonRef.current).toBe(
+      getRequiredElement<HTMLButtonElement>(container, HUD_HINT_BUTTON_ID),
+    );
+    expect(guideBtn.id).toBe(HUD_HINT_BUTTON_ID);
     expect(guideBtn.getAttribute('title')).toBe('Board guide');
     expect(menuBtn.getAttribute('title')).toBe('Open main menu');
     expect(restartBtn.getAttribute('title')).toBe('Restart game');

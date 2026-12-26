@@ -126,16 +126,14 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
     'Board Guide',
   );
   await expect(closeButton).toBeFocused();
-  expect(
-    await page
-      .locator(`#${HUD_ELEMENT_ID}`)
-      .evaluate((el: HTMLElement) => el.inert),
-  ).toBe(true);
-  expect(
-    await page
-      .locator(`#${STAGE_ELEMENT_ID}`)
-      .evaluate((el: HTMLElement) => el.inert),
-  ).toBe(true);
+  const hudInert = await page
+    .locator(`#${HUD_ELEMENT_ID}`)
+    .evaluate((el: HTMLElement) => el.inert);
+  expect(hudInert).toBe(true);
+  const stageInert = await page
+    .locator(`#${STAGE_ELEMENT_ID}`)
+    .evaluate((el: HTMLElement) => el.inert);
+  expect(stageInert).toBe(true);
 
   // Directional moves must be blocked while Board Guide is open.
   await page.keyboard.press(ARROW_RIGHT_KEY);
