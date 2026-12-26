@@ -331,19 +331,42 @@ describe('pwaPrecachePlugin', () => {
     expect(parseGeneratedSw(assetChangedSw).cacheName).not.toBe(baseCache);
     expect(parseGeneratedSw(templateChangedSw).cacheName).not.toBe(baseCache);
 
-    // Length-framed hashing prevents boundary-shift collisions (`a`+`bc` vs `ab`+`c`).
-    const shiftA = buildSwAssetSource('', {
-      'index.html': { type: 'asset', source: '<html></html>' },
-      a: { type: 'asset', source: '1' },
-      bc: { type: 'asset', source: '23' },
-    });
-    const shiftB = buildSwAssetSource('', {
-      'index.html': { type: 'asset', source: '<html></html>' },
-      ab: { type: 'asset', source: '12' },
-      c: { type: 'asset', source: '3' },
-    });
-    expect(parseGeneratedSw(shiftA).cacheName).not.toBe(
-      parseGeneratedSw(shiftB).cacheName,
+    // Length-and-NUL framing prevents unframed (`key + bytes`) and NUL-only
+    // (`key\0bytes`) collisions even with an identical SW template body.
+    const fixedTemplate = ({ cacheName }: { readonly cacheName: string }) =>
+      `const CACHE_NAME = ${JSON.stringify(cacheName)};\n` +
+      'const PRECACHE_PATHS = [];\n';
+    const twoEntry = buildSwAssetSource(
+      '',
+      {
+        'index.html': { type: 'asset', source: '<html></html>' },
+        a: { type: 'asset', source: '1' },
+        b: { type: 'asset', source: '2' },
+      },
+      fixedTemplate,
+    );
+    const unframedCollision = buildSwAssetSource(
+      '',
+      {
+        'index.html': { type: 'asset', source: '<html></html>' },
+        a: { type: 'asset', source: '1b2' },
+      },
+      fixedTemplate,
+    );
+    const nulOnlyCollision = buildSwAssetSource(
+      '',
+      {
+        'index.html': { type: 'asset', source: '<html></html>' },
+        a: { type: 'asset', source: '1b\x002' },
+      },
+      fixedTemplate,
+    );
+    const twoEntryCache = parseGeneratedSw(twoEntry).cacheName;
+    expect(parseGeneratedSw(unframedCollision).cacheName).not.toBe(
+      twoEntryCache,
+    );
+    expect(parseGeneratedSw(nulOnlyCollision).cacheName).not.toBe(
+      twoEntryCache,
     );
   });
 });

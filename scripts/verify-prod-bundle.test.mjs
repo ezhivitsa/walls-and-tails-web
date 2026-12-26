@@ -157,6 +157,12 @@ describe('verify-prod-bundle', () => {
       verifyProdBundle(missingSwE2e.distDir, { expectPresent: true }),
     ).toThrow(/missing .*sw\.js/);
 
+    const swOnly = createFixture();
+    rmSync(join(swOnly.distDir, 'assets', 'index.js'));
+    expect(() => verifyProdBundle(swOnly.distDir)).toThrow(
+      /no production JS bundles/,
+    );
+
     const leakedSw = createFixture();
     writeFileSync(
       join(leakedSw.distDir, 'sw.js'),
