@@ -140,7 +140,9 @@ visible from either side.
 | `src/domIds.ts`                      | Shared DOM element IDs and `data-testid` constants across UI and E2E.   |
 | `src/main.ts`                        | Browser bootstrap mounting `createGameApp` (or bare board E2E mode).    |
 | `tests/`                             | Bun test preloads registering Happy DOM and Testing Library cleanup.    |
-| `scripts/verify-prod-bundle.mjs`     | Verifies E2E markers are stripped from prod and present in E2E builds.  |
+| `public/`                            | Static PWA manifest, SVG favicon, and deterministic PNG icons.          |
+| `scripts/generate-pwa-icons.sh`      | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
+| `scripts/verify-prod-bundle.mjs`     | Verifies E2E markers and static PWA manifest, icon, and HTML checks.    |
 | `e2e/`                               | Playwright visual regression and behavior tests across viewports.       |
 
 ## Development Commands
@@ -148,7 +150,7 @@ visible from either side.
 ```bash
 bun install                    # Install dependencies
 bun run dev                    # Start local Vite dev server
-bun run test                   # Run unit tests (bun test src)
+bun run test                   # Run unit tests (bun test src scripts)
 bun run css:types              # Generate TypeScript declarations for CSS Modules
 bun run typecheck              # Generate CSS Module types + TypeScript check
 bun run lint                   # Run ESLint
@@ -158,7 +160,8 @@ bun run format                 # Format files with Prettier
 bun run format:check           # Check Prettier formatting
 bun run build                  # Typecheck + production Vite bundle
 bun run build:bundle           # Production Vite bundle without typechecking
-bun run verify:prod-bundle     # Verify E2E hooks are stripped from dist/
+bun run verify:prod-bundle     # Verify E2E hooks stripped & PWA assets valid
+./scripts/generate-pwa-icons.sh # Regenerate public/icons/*.png from favicon.svg
 bun run preview                # Preview production build locally
 bun run test:screenshots       # Run Playwright screenshot & E2E tests
 bun run test:screenshots:update # Regenerate Playwright golden snapshots

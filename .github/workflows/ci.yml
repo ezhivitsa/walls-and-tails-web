@@ -35,7 +35,7 @@ jobs:
       - name: Lint CSS (BEM)
         run: bun run lint:css
 
-      - name: Verify E2E test hook is stripped from production bundle
+      - name: Verify production bundle (E2E hooks stripped, PWA assets valid)
         run: bun run verify:prod-bundle
 
   unit-tests:
@@ -76,7 +76,7 @@ jobs:
       - name: Run screenshot tests
         run: bun run test:screenshots
 
-      - name: Verify all E2E markers appear in instrumented bundle
+      - name: Verify instrumented bundle (E2E markers present, PWA assets valid)
         run: bun run verify:prod-bundle -- --expect-present
 
       - name: Upload Playwright artifacts
