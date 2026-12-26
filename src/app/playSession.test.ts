@@ -308,17 +308,20 @@ describe('PlaySessionController', () => {
     const saved = await harness.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
-    expect(dispatched).toHaveLength(2);
-    expect(dispatched[0]?.expectedRunId).toBe('run-fifo-0');
-    expect(dispatched[0]?.runId).toBeDefined();
-    expect(dispatched[0]?.runId).not.toBe('run-fifo-0');
-    expect(dispatched[1]?.expectedRunId).toBe(dispatched[0]?.runId);
-    expect(dispatched[1]?.runId).toBeDefined();
-    expect(dispatched[1]?.runId).not.toBe(dispatched[0]?.runId);
-    expect(saved?.runId).toBe(dispatched[1]?.runId);
     const activeState = harness.session.getActiveState();
-    expect(activeState).not.toBeNull();
-    expect(saved?.state ?? null).toEqual(activeState);
+    const [first, second] = dispatched;
+    if (!first || !second || !saved || !activeState) {
+      throw new Error('Expected two persisted writes and an active saved run');
+    }
+    expect(dispatched).toHaveLength(2);
+    expect(first.expectedRunId).toBe('run-fifo-0');
+    expect(first.runId).toBeDefined();
+    expect(first.runId).not.toBe('run-fifo-0');
+    expect(second.expectedRunId).toBe(first.runId);
+    expect(second.runId).toBeDefined();
+    expect(second.runId).not.toBe(first.runId);
+    expect(saved.runId).toBe(second.runId);
+    expect(saved.state).toEqual(activeState);
     expect(harness.errors).toEqual([]);
   });
 
