@@ -8,8 +8,6 @@
  */
 import {
   CAPTURE_SCORE_DELTA,
-  formatCapturableRange,
-  formatCapturePoints,
   getNextStartSteps,
   getResetStartSteps,
   getTargetEffect,
@@ -89,6 +87,11 @@ function pluralizeWalls(count: number): string {
   return count === 1 ? 'wall' : 'walls';
 }
 
+/** Formats singular or plural point nouns (`1 point`, `2 points`). */
+function pluralizePoints(count: number): string {
+  return count === 1 ? 'point' : 'points';
+}
+
 /** Formats a signed delta (`+1`, `-2`) for compact chips. */
 function formatSigned(delta: number): string {
   return delta > 0 ? `+${delta}` : String(delta);
@@ -101,6 +104,17 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
     return `a ${color}wall`;
   }
   return `${count} ${color}${pluralizeWalls(count)}`;
+}
+
+/** Formats the positive capturable head-number window from `maxStep`. */
+function formatCapturableRange(maxStep: number): string {
+  if (maxStep <= 1) {
+    return '1';
+  }
+  if (maxStep === 2) {
+    return '2 or 1';
+  }
+  return `1 to ${maxStep}`;
 }
 
 /** Builds a nominal compact effect summary directly from `TargetEffect`. */
@@ -269,7 +283,7 @@ function projectCapturePhase(
   headNumber: number,
   hasTarget: boolean,
 ): StepPhaseHint {
-  const pointsLabel = formatCapturePoints(CAPTURE_SCORE_DELTA);
+  const pointsLabel = `+${CAPTURE_SCORE_DELTA} ${pluralizePoints(CAPTURE_SCORE_DELTA)}`;
   if (!hasTarget) {
     const range = formatCapturableRange(MAX_SEIZABLE_STEP);
     return {

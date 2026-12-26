@@ -1,8 +1,7 @@
 /**
- * Narrow barrel for the pure 3-board interactive tutorial module
- * (`src/game/tutorial/`).
+ * Narrow public barrel for the pure 3-board interactive tutorial domain
+ * (`src/tutorial/`).
  */
-export { formatCapturableRange, formatCapturePoints } from './scenarios';
 export {
   advanceTutorialBoard,
   applyTutorialMove,

@@ -1,6 +1,6 @@
 /**
- * Three curated V4-legal micro-board definitions (6 swipes total) for the
- * interactive tutorial (`src/game/tutorial/`).
+ * Three curated V4-legal micro-board definitions (6 moves total) for the
+ * interactive tutorial (`src/tutorial/`).
  *
  * Every initial and post-transition wall graph satisfies `isValidWallGraph()`,
  * `isBoardBiconnected()`, and `MAX_WALLS_PER_CELL = 2`. Board 2 (`startSteps =
@@ -9,21 +9,19 @@
  */
 import {
   CAPTURE_SCORE_DELTA,
-  getHeadStep,
-  INITIAL_START_STEPS,
-  MAX_SEIZABLE_STEP,
-} from '../engine';
-import {
   type CellCoord,
   Direction,
   type GameState,
   GameStatus,
+  getHeadStep,
+  INITIAL_START_STEPS,
+  MAX_SEIZABLE_STEP,
   type TailStep,
   type Target,
   TargetType,
   type WallEdge,
   WallSide,
-} from '../types';
+} from '../game';
 import {
   type BoardAnnotation,
   BoardAnnotationKind,
@@ -94,9 +92,7 @@ function buildTrailSteps(
 }
 
 /** Formats singular/plural capture score delta (`+1 point`, `+2 points`). */
-export function formatCapturePoints(
-  points: number = CAPTURE_SCORE_DELTA,
-): string {
+function formatCapturePoints(points: number = CAPTURE_SCORE_DELTA): string {
   if (!Number.isInteger(points) || points < 1) {
     throw new RangeError(`Expected integer points >= 1, got ${points}`);
   }
@@ -315,3 +311,6 @@ export function getTutorialBoardIndex(boardId: TutorialBoardId): number {
   }
   return index;
 }
+
+/** Internal helpers exported solely for unit tests. */
+export const TEST_ONLY = { formatCapturePoints };

@@ -24,8 +24,27 @@ const GAME_SELF_PATTERN = {
 };
 
 const GAME_SUBMODULE_DEEP_PATTERN = {
-  regex: '^(?:\\.{1,2}/|src/game/)(?:grid|walls|targets|engine|tutorial)/',
+  regex: '^(?:\\.{1,2}/|src/game/)(?:grid|walls|targets|engine)/',
   message: 'Import game submodules through their folder barrel.',
+};
+
+const TUTORIAL_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)tutorial/',
+  message: 'Import from the src/tutorial barrel instead of deep internals.',
+};
+
+const TUTORIAL_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)tutorial(?:/|$)',
+  message:
+    'Use direct relative imports inside src/tutorial instead of /tutorial.',
+};
+
+const TUTORIAL_FORBIDDEN_SLICES_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:renderer|input|storage|ui|app|dev|main|domIds|styles)' +
+    '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+  message: 'src/tutorial may only import src/game and its own internals.',
 };
 
 const GAME_PARENT_BARREL_PATTERN = {
@@ -66,7 +85,7 @@ const INPUT_SUBMODULE_DEEP_PATTERN = {
 const INPUT_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|dev|main|domIds|storage|ui|app|styles)' +
+    '(?:renderer|tutorial|dev|main|domIds|storage|ui|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/input may only import src/game and its own internals.',
 };
@@ -146,7 +165,7 @@ const REDUX_FORBIDDEN_PATTERN = {
 const STORAGE_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|input|dev|main|domIds|ui|app|styles)' +
+    '(?:renderer|input|tutorial|dev|main|domIds|ui|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/storage may only import src/game and its own internals.',
 };
@@ -213,8 +232,9 @@ const UI_STATE_CROSS_SUBMODULE_PATTERN = {
 const UI_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|input|dev|main|app|styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-  message: 'src/ui cannot import renderer, input, app, dev, or main.',
+    '(?:renderer|input|tutorial|dev|main|app|styles)' +
+    '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+  message: 'src/ui cannot import renderer, input, tutorial, app, dev, or main.',
 };
 
 const APP_DEEP_PATTERN = {
@@ -247,7 +267,7 @@ const DEV_SELF_PATTERN = {
 const DEV_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:input|ui|app|main|styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+    '(?:input|tutorial|ui|app|main|styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message:
     'src/dev may only import game, renderer, storage, domIds, and itself.',
 };
@@ -260,7 +280,8 @@ const DEV_PATTERN = {
 const UPPER_LAYERS_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:main|domIds|input|storage|ui|app)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+    '(?:main|domIds|input|storage|tutorial|ui|app)' +
+    '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'Lower layers cannot import bootstrap, DOM IDs, or upper slices.',
 };
 
@@ -277,15 +298,15 @@ const EXTERNAL_TESTING_PATTERN = {
 const GAME_PROD_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|dev|main|domIds|input|storage|ui|app|styles|testing)' +
-    '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+    '(?:renderer|dev|main|domIds|input|storage|tutorial|ui|app|styles|' +
+    'testing)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/game must stay pure with zero renderer, DOM, or test imports.',
 };
 
 const GAME_TEST_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|dev|main|domIds|input|storage|ui|app|styles)' +
+    '(?:renderer|dev|main|domIds|input|storage|tutorial|ui|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/game tests must stay pure with zero renderer or DOM imports.',
 };
@@ -397,6 +418,30 @@ const UI_TEST_PATTERNS = [
   UI_FORBIDDEN_SLICES_PATTERN,
 ];
 
+const TUTORIAL_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  {
+    regex: '^(?!\\.{1,2}/|src/game$)',
+    message: 'Tutorial production code may only use local modules and game.',
+  },
+  GAME_DEEP_PATTERN,
+  TUTORIAL_SELF_PATTERN,
+  TUTORIAL_FORBIDDEN_SLICES_PATTERN,
+  TESTING_PATTERN,
+];
+
+const TUTORIAL_TEST_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  REACT_FORBIDDEN_PATTERN,
+  GAME_DEEP_PATTERN,
+  TUTORIAL_SELF_PATTERN,
+  TUTORIAL_FORBIDDEN_SLICES_PATTERN,
+  {
+    regex: '^src/(?!tutorial/)(?:[^/]+/)*testing(?:/|$)',
+    message: 'Tests cannot import external testing folders.',
+  },
+];
+
 const APP_PROD_PATTERNS = [
   DEEP_RELATIVE_PATTERN,
   REACT_FORBIDDEN_PATTERN,
@@ -404,6 +449,7 @@ const APP_PROD_PATTERNS = [
   RENDERER_DEEP_PATTERN,
   INPUT_DEEP_PATTERN,
   STORAGE_DEEP_PATTERN,
+  TUTORIAL_DEEP_PATTERN,
   UI_DEEP_PATTERN,
   APP_SELF_PATTERN,
   APP_FORBIDDEN_SLICES_PATTERN,
@@ -417,6 +463,7 @@ const APP_TEST_PATTERNS = [
   RENDERER_DEEP_PATTERN,
   INPUT_DEEP_PATTERN,
   STORAGE_DEEP_PATTERN,
+  TUTORIAL_DEEP_PATTERN,
   UI_DEEP_PATTERN,
   APP_SELF_PATTERN,
   APP_FORBIDDEN_SLICES_PATTERN,
@@ -550,11 +597,9 @@ export default defineConfig([
             GAME_PARENT_BARREL_PATTERN,
             {
               regex:
-                '^(?:\\./)*\\.\\./(?:walls|targets|engine|tutorial)' +
+                '^(?:\\./)*\\.\\./(?:walls|targets|engine)' +
                 '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message:
-                'src/game/grid cannot import walls, targets, engine, or ' +
-                'tutorial.',
+              message: 'src/game/grid cannot import walls, targets, or engine.',
             },
           ],
         },
@@ -574,10 +619,9 @@ export default defineConfig([
             GAME_PARENT_BARREL_PATTERN,
             {
               regex:
-                '^(?:\\./)*\\.\\./(?:targets|engine|tutorial)' +
+                '^(?:\\./)*\\.\\./(?:targets|engine)' +
                 '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message:
-                'src/game/walls cannot import targets, engine, or tutorial.',
+              message: 'src/game/walls cannot import targets or engine.',
             },
           ],
         },
@@ -596,10 +640,8 @@ export default defineConfig([
             ...GAME_PROD_PATTERNS,
             GAME_PARENT_BARREL_PATTERN,
             {
-              regex:
-                '^(?:\\./)*\\.\\./(?:engine|tutorial)' +
-                '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'src/game/targets cannot import engine or tutorial.',
+              regex: '^(?:\\./)*\\.\\./engine(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+              message: 'src/game/targets cannot import engine.',
             },
           ],
         },
@@ -609,26 +651,6 @@ export default defineConfig([
   },
   {
     files: ['src/game/engine/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            ...GAME_PROD_PATTERNS,
-            GAME_PARENT_BARREL_PATTERN,
-            {
-              regex: '^(?:\\./)*\\.\\./tutorial(?:\\.[cm]?[jt]sx?)?(?:/|$)',
-              message: 'src/game/engine cannot import tutorial.',
-            },
-          ],
-        },
-      ],
-      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
-    },
-  },
-  {
-    files: ['src/game/tutorial/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
@@ -648,7 +670,6 @@ export default defineConfig([
       'src/game/walls/**/*.{ts,tsx}',
       'src/game/targets/**/*.{ts,tsx}',
       'src/game/engine/**/*.{ts,tsx}',
-      'src/game/tutorial/**/*.{ts,tsx}',
       'src/game/testing/**/*.{ts,tsx}',
     ],
     rules: {
@@ -660,6 +681,24 @@ export default defineConfig([
     files: ['src/game/**/*.test.{ts,tsx}', 'src/game/testing/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', { patterns: GAME_TEST_PATTERNS }],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/tutorial/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'src/tutorial/testing/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: TUTORIAL_PROD_PATTERNS }],
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: [
+      'src/tutorial/**/*.test.{ts,tsx}',
+      'src/tutorial/testing/**/*.{ts,tsx}',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: TUTORIAL_TEST_PATTERNS }],
       'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
     },
   },
@@ -1427,6 +1466,7 @@ export default defineConfig([
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
             STORAGE_DEEP_PATTERN,
+            TUTORIAL_DEEP_PATTERN,
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
             DEV_DEEP_PATTERN,
@@ -1457,6 +1497,7 @@ export default defineConfig([
       'src/renderer/**/*.{ts,tsx}',
       'src/input/**/*.{ts,tsx}',
       'src/storage/**/*.{ts,tsx}',
+      'src/tutorial/**/*.{ts,tsx}',
       'src/ui/**/*.{ts,tsx}',
       'src/app/**/*.{ts,tsx}',
       'src/dev/**/*.{ts,tsx}',
@@ -1475,6 +1516,7 @@ export default defineConfig([
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
             STORAGE_DEEP_PATTERN,
+            TUTORIAL_DEEP_PATTERN,
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
             DEV_PATTERN,
@@ -1491,6 +1533,7 @@ export default defineConfig([
       'src/renderer/**/*.{ts,tsx}',
       'src/input/**/*.{ts,tsx}',
       'src/storage/**/*.{ts,tsx}',
+      'src/tutorial/**/*.{ts,tsx}',
       'src/ui/**/*.{ts,tsx}',
       'src/app/**/*.{ts,tsx}',
       'src/dev/**/*.{ts,tsx}',
@@ -1506,6 +1549,7 @@ export default defineConfig([
             RENDERER_DEEP_PATTERN,
             INPUT_DEEP_PATTERN,
             STORAGE_DEEP_PATTERN,
+            TUTORIAL_DEEP_PATTERN,
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
             DEV_PATTERN,
@@ -1543,6 +1587,12 @@ export default defineConfig([
               regex: '^(?:\\.\\./src/|src/)storage/',
               message:
                 'Import from the src/storage barrel instead of deep internals.',
+            },
+            {
+              regex: '^(?:\\.\\./src/|src/)tutorial/',
+              message:
+                'Import from the src/tutorial barrel instead of deep ' +
+                'internals.',
             },
             {
               regex: '^(?:\\.\\./src/|src/)ui/',

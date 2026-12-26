@@ -24,15 +24,22 @@ import {
 } from '../types';
 import { isBoardBiconnected, wallForStep } from '../walls';
 import {
+  applyCaptureOutcome,
+  applyNormalStep,
+  applyZeroResetOutcome,
   canMove,
   CAPTURE_SCORE_DELTA,
+  type CaptureMove,
+  classifyMove,
   createInitialGameState,
   getHeadStep,
-  getMoveBlockReason,
   getResetStartSteps,
   isGameOver,
   move,
   MoveBlockReason,
+  MoveKind,
+  type NormalStepMove,
+  type ZeroResetMove,
 } from './engine';
 
 afterEach(() => {
@@ -196,7 +203,8 @@ describe('normal steps and move blocking rules', () => {
     expect(randomSpy).not.toHaveBeenCalled();
   });
 
-  it('classifies block reasons with wall -> tail -> locked target precedence', () => {
+  it('classifies blocked, normal, capture, and zero-reset moves deterministically', () => {
+    const randomSpy = spyOn(Math, 'random');
     const wallOverTailAndTarget = createTestGameState({
       startSteps: 4,
       steps: [
@@ -240,29 +248,467 @@ describe('normal steps and move blocking rules', () => {
     });
 
     // Wall takes precedence over both tail and locked target, and blocks at 0.
-    expect(getMoveBlockReason(wallOverTailAndTarget, Direction.RIGHT)).toBe(
-      MoveBlockReason.WALL,
-    );
-    expect(getMoveBlockReason(wallAtZero, Direction.RIGHT)).toBe(
-      MoveBlockReason.WALL,
-    );
-    // At 0, both unblocked tail (UP) and target (LEFT) are legal.
-    expect(getMoveBlockReason(wallAtZero, Direction.UP)).toBeNull();
-    expect(getMoveBlockReason(wallAtZero, Direction.LEFT)).toBeNull();
-    // Tail takes precedence over locked target; open sides return null.
-    expect(getMoveBlockReason(tailAndLockedTarget, Direction.LEFT)).toBe(
-      MoveBlockReason.TAIL,
-    );
-    expect(getMoveBlockReason(tailAndLockedTarget, Direction.RIGHT)).toBe(
-      MoveBlockReason.LOCKED_TARGET,
-    );
-    expect(getMoveBlockReason(tailAndLockedTarget, Direction.UP)).toBeNull();
-    expect(getMoveBlockReason(tailOverLockedTarget, Direction.LEFT)).toBe(
-      MoveBlockReason.TAIL,
-    );
+    expect(classifyMove(wallOverTailAndTarget, Direction.RIGHT)).toEqual({
+      kind: MoveKind.BLOCKED,
+      reason: MoveBlockReason.WALL,
+    });
+    expect(classifyMove(wallAtZero, Direction.RIGHT)).toEqual({
+      kind: MoveKind.BLOCKED,
+      reason: MoveBlockReason.WALL,
+    });
+    // At 0, both unblocked tail (UP) and target (LEFT) resolve to zero-reset.
+    expect(classifyMove(wallAtZero, Direction.UP)).toEqual({
+      kind: MoveKind.ZERO_RESET,
+      nextCell: { row: 1, col: 2 },
+    });
+    expect(classifyMove(wallAtZero, Direction.LEFT)).toEqual({
+      kind: MoveKind.ZERO_RESET,
+      nextCell: { row: 2, col: 1 },
+    });
+    // Tail takes precedence over locked target; open sides are normal steps.
+    expect(classifyMove(tailAndLockedTarget, Direction.LEFT)).toEqual({
+      kind: MoveKind.BLOCKED,
+      reason: MoveBlockReason.TAIL,
+    });
+    expect(classifyMove(tailAndLockedTarget, Direction.RIGHT)).toEqual({
+      kind: MoveKind.BLOCKED,
+      reason: MoveBlockReason.LOCKED_TARGET,
+    });
+    expect(classifyMove(tailAndLockedTarget, Direction.UP)).toEqual({
+      kind: MoveKind.NORMAL_STEP,
+      nextCell: { row: 1, col: 2 },
+    });
+    expect(classifyMove(tailOverLockedTarget, Direction.LEFT)).toEqual({
+      kind: MoveKind.BLOCKED,
+      reason: MoveBlockReason.TAIL,
+    });
     // Geometry helper ignores status while canMove still enforces GAME_OVER.
-    expect(getMoveBlockReason(gameOverOpen, Direction.RIGHT)).toBeNull();
+    expect(classifyMove(gameOverOpen, Direction.RIGHT)).toEqual({
+      kind: MoveKind.CAPTURE,
+      nextCell: { row: 2, col: 3 },
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
     expect(canMove(gameOverOpen, Direction.RIGHT)).toBe(false);
+    expect(() =>
+      classifyMove(tailAndLockedTarget, 'DIAGONAL' as Direction),
+    ).toThrow(RangeError);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('applies deterministic normal, capture, and zero-reset outcomes without Math.random()', () => {
+    const randomSpy = spyOn(Math, 'random');
+    const addedWall: WallEdge = { row: 2, col: 1, side: WallSide.RIGHT };
+    const start = createTestGameState({
+      score: 2,
+      round: 3,
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+      activeWalls: [],
+    });
+    const normalStep: NormalStepMove = {
+      kind: MoveKind.NORMAL_STEP,
+      nextCell: { row: 1, col: 2 },
+    };
+    const captureMove: CaptureMove = {
+      kind: MoveKind.CAPTURE,
+      nextCell: { row: 2, col: 3 },
+      target: start.target,
+    };
+    const resetMove: ZeroResetMove = {
+      kind: MoveKind.ZERO_RESET,
+      nextCell: { row: 2, col: 2 },
+    };
+
+    const stepped = applyNormalStep(start, normalStep);
+    const capturedNull = applyCaptureOutcome(start, captureMove, {
+      nextWalls: [addedWall],
+      nextTarget: null,
+    });
+    const resetNull = applyZeroResetOutcome(
+      stepped,
+      resetMove,
+      /* nextTarget= */ null,
+    );
+
+    expect(stepped.steps).toEqual([
+      { cell: { row: 2, col: 2 }, number: 1 },
+      { cell: { row: 1, col: 2 }, number: 0 },
+    ]);
+    expect(capturedNull).toEqual({
+      status: GameStatus.PLAYING,
+      score: 3,
+      round: 4,
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 3 }, number: 3 }],
+      target: null,
+      activeWalls: [addedWall],
+    });
+    expect(resetNull).toEqual({
+      status: GameStatus.PLAYING,
+      score: 2,
+      round: 4,
+      startSteps: 4,
+      steps: [{ cell: { row: 2, col: 2 }, number: 4 }],
+      target: null,
+      activeWalls: [],
+    });
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('normalizes wrapped integer coords and evaluates non-null and 4-wall Game Over on outcome builders', () => {
+    const randomSpy = spyOn(Math, 'random');
+    const originStep = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+      target: { cell: { row: 3, col: 3 }, type: TargetType.ADD_WALL },
+    });
+    const wrappedStep = applyNormalStep(originStep, {
+      kind: MoveKind.NORMAL_STEP,
+      nextCell: { row: -1, col: 6 },
+    });
+    expect(wrappedStep.status).toBe(GameStatus.PLAYING);
+    expect(wrappedStep.steps).toEqual([
+      { cell: { row: 0, col: 0 }, number: 2 },
+      { cell: { row: 5, col: 0 }, number: 1 },
+    ]);
+
+    const trapCell = { row: 1, col: 1 };
+    const trappedBeforeStep = createTestGameState({
+      startSteps: 4,
+      steps: [
+        { cell: { row: 2, col: 1 }, number: 4 },
+        { cell: { row: 2, col: 0 }, number: 3 },
+        { cell: { row: 1, col: 0 }, number: 2 },
+      ],
+      target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
+      activeWalls: [
+        wallForStep(trapCell, Direction.UP),
+        wallForStep(trapCell, Direction.RIGHT),
+      ],
+    });
+    const trappedAfterStep = applyNormalStep(trappedBeforeStep, {
+      kind: MoveKind.NORMAL_STEP,
+      nextCell: trapCell,
+    });
+    expect(trappedAfterStep.status).toBe(GameStatus.GAME_OVER);
+
+    const originCapture = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+      target: { cell: { row: 5, col: 0 }, type: TargetType.ADD_WALL },
+    });
+    const wrappedCapture = applyCaptureOutcome(
+      originCapture,
+      {
+        kind: MoveKind.CAPTURE,
+        nextCell: { row: -1, col: 6 },
+        target: originCapture.target,
+      },
+      {
+        nextWalls: [],
+        nextTarget: { cell: { row: 6, col: -1 }, type: TargetType.REMOVE_WALL },
+      },
+    );
+    expect(wrappedCapture.status).toBe(GameStatus.PLAYING);
+    expect(wrappedCapture.steps).toEqual([
+      { cell: { row: 5, col: 0 }, number: 3 },
+    ]);
+    expect(wrappedCapture.target).toEqual({
+      cell: { row: 0, col: 5 },
+      type: TargetType.REMOVE_WALL,
+    });
+
+    const originReset = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 0, col: 0 }, number: 0 }],
+      target: { cell: { row: 3, col: 3 }, type: TargetType.ADD_WALL },
+    });
+    const wrappedReset = applyZeroResetOutcome(
+      originReset,
+      { kind: MoveKind.ZERO_RESET, nextCell: { row: -1, col: 6 } },
+      { cell: { row: 7, col: -2 }, type: TargetType.ADD_WALL },
+    );
+    expect(wrappedReset.status).toBe(GameStatus.PLAYING);
+    expect(wrappedReset.steps).toEqual([
+      { cell: { row: 5, col: 0 }, number: 4 },
+    ]);
+    expect(wrappedReset.target).toEqual({
+      cell: { row: 1, col: 4 },
+      type: TargetType.ADD_WALL,
+    });
+
+    // Synthetic 3-wall / 4-wall landing cells verify Game Over with both
+    // non-null locked targets and targetless (`nextTarget: null`) snapshots.
+    const landing = { row: 0, col: 1 };
+    const threeWalls = [
+      wallForStep(landing, Direction.UP),
+      wallForStep(landing, Direction.DOWN),
+      wallForStep(landing, Direction.RIGHT),
+    ];
+    const fourWalls = [...threeWalls, wallForStep(landing, Direction.LEFT)];
+    const resetIntoThreeWalls = createTestGameState({
+      startSteps: 2,
+      steps: [{ cell: { row: 0, col: 0 }, number: 0 }],
+      target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
+      activeWalls: threeWalls,
+    });
+    const resetGameOver = applyZeroResetOutcome(
+      resetIntoThreeWalls,
+      { kind: MoveKind.ZERO_RESET, nextCell: landing },
+      { cell: { row: 0, col: 0 }, type: TargetType.ADD_WALL },
+    );
+    expect(resetGameOver.status).toBe(GameStatus.GAME_OVER);
+
+    const captureIntoThreeWalls = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+      target: { cell: landing, type: TargetType.ADD_WALL },
+      activeWalls: threeWalls,
+    });
+    const captureMove = {
+      kind: MoveKind.CAPTURE as const,
+      nextCell: landing,
+      target: captureIntoThreeWalls.target,
+    };
+    const captureLockedGameOver = applyCaptureOutcome(
+      captureIntoThreeWalls,
+      captureMove,
+      {
+        nextWalls: threeWalls,
+        nextTarget: { cell: { row: 0, col: 0 }, type: TargetType.ADD_WALL },
+      },
+    );
+    const captureFourWallNullGameOver = applyCaptureOutcome(
+      captureIntoThreeWalls,
+      captureMove,
+      { nextWalls: fourWalls, nextTarget: null },
+    );
+    expect(captureLockedGameOver.status).toBe(GameStatus.GAME_OVER);
+    expect(captureFourWallNullGameOver.status).toBe(GameStatus.GAME_OVER);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid status, counters, move kinds, geometry, and targets on outcome builders', () => {
+    const randomSpy = spyOn(Math, 'random');
+    const target = { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL };
+    const playingAtOne = createTestGameState({
+      steps: [
+        { cell: { row: 2, col: 1 }, number: 2 },
+        { cell: { row: 2, col: 2 }, number: 1 },
+      ],
+      target,
+    });
+    const playingAtZero = createTestGameState({
+      steps: [{ cell: { row: 2, col: 2 }, number: 0 }],
+      target,
+    });
+    const validNormal: NormalStepMove = {
+      kind: MoveKind.NORMAL_STEP,
+      nextCell: { row: 1, col: 2 },
+    };
+    const validCapture: CaptureMove = {
+      kind: MoveKind.CAPTURE,
+      nextCell: { row: 2, col: 3 },
+      target,
+    };
+    const validReset: ZeroResetMove = {
+      kind: MoveKind.ZERO_RESET,
+      nextCell: { row: 1, col: 2 },
+    };
+
+    // Non-PLAYING status and unknown GameStatus are rejected by all builders.
+    for (const status of [
+      GameStatus.GAME_OVER,
+      'paused' as unknown as GameStatus,
+    ]) {
+      expect(() =>
+        applyNormalStep({ ...playingAtOne, status }, validNormal),
+      ).toThrow(RangeError);
+      expect(() =>
+        applyCaptureOutcome({ ...playingAtOne, status }, validCapture, {
+          nextWalls: [],
+          nextTarget: null,
+        }),
+      ).toThrow(RangeError);
+      expect(() =>
+        applyZeroResetOutcome(
+          { ...playingAtZero, status },
+          validReset,
+          /* nextTarget= */ null,
+        ),
+      ).toThrow(RangeError);
+    }
+
+    // Invalid counters are rejected by all builders.
+    expect(() =>
+      applyNormalStep({ ...playingAtOne, score: -1 }, validNormal),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyCaptureOutcome({ ...playingAtOne, round: 0 }, validCapture, {
+        nextWalls: [],
+        nextTarget: null,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyZeroResetOutcome(
+        { ...playingAtZero, startSteps: 0 },
+        validReset,
+        /* nextTarget= */ null,
+      ),
+    ).toThrow(RangeError);
+
+    // Wrong move kinds and head.number mismatches throw RangeError.
+    expect(() =>
+      applyNormalStep(playingAtOne, validReset as unknown as NormalStepMove),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyCaptureOutcome(playingAtOne, validNormal as unknown as CaptureMove, {
+        nextWalls: [],
+        nextTarget: null,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyZeroResetOutcome(
+        playingAtZero,
+        validNormal as unknown as ZeroResetMove,
+        /* nextTarget= */ null,
+      ),
+    ).toThrow(RangeError);
+    expect(() => applyNormalStep(playingAtZero, validNormal)).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      applyZeroResetOutcome(playingAtOne, validReset, /* nextTarget= */ null),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyCaptureOutcome(playingAtZero, validCapture, {
+        nextWalls: [],
+        nextTarget: null,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyCaptureOutcome(
+        createTestGameState({
+          steps: [{ cell: { row: 2, col: 2 }, number: 3 }],
+          target,
+        }),
+        validCapture,
+        { nextWalls: [], nextTarget: null },
+      ),
+    ).toThrow(RangeError);
+
+    // Fractional, non-adjacent, wall-blocked, tail-blocked, and target-mismatch cells fail.
+    for (const badCell of [
+      { row: 1.5, col: 2 },
+      { row: 4, col: 4 },
+    ]) {
+      expect(() =>
+        applyNormalStep(playingAtOne, {
+          kind: MoveKind.NORMAL_STEP,
+          nextCell: badCell,
+        }),
+      ).toThrow(RangeError);
+      expect(() =>
+        applyZeroResetOutcome(
+          playingAtZero,
+          { kind: MoveKind.ZERO_RESET, nextCell: badCell },
+          /* nextTarget= */ null,
+        ),
+      ).toThrow(RangeError);
+      expect(() =>
+        applyCaptureOutcome(
+          playingAtOne,
+          { kind: MoveKind.CAPTURE, nextCell: badCell, target },
+          { nextWalls: [], nextTarget: null },
+        ),
+      ).toThrow(RangeError);
+    }
+
+    const walledUp = wallForStep({ row: 2, col: 2 }, Direction.UP);
+    const walledRight = wallForStep({ row: 2, col: 2 }, Direction.RIGHT);
+    expect(() =>
+      applyNormalStep(
+        { ...playingAtOne, activeWalls: [walledUp] },
+        validNormal,
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyZeroResetOutcome(
+        { ...playingAtZero, activeWalls: [walledUp] },
+        validReset,
+        /* nextTarget= */ null,
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyCaptureOutcome(
+        { ...playingAtOne, activeWalls: [walledRight] },
+        validCapture,
+        { nextWalls: [], nextTarget: null },
+      ),
+    ).toThrow(RangeError);
+    // Normal step cannot step onto tail or active target.
+    expect(() =>
+      applyNormalStep(playingAtOne, {
+        kind: MoveKind.NORMAL_STEP,
+        nextCell: { row: 2, col: 1 },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyNormalStep(playingAtOne, {
+        kind: MoveKind.NORMAL_STEP,
+        nextCell: target.cell,
+      }),
+    ).toThrow(RangeError);
+    // Capture must land on and match state.target.
+    expect(() =>
+      applyCaptureOutcome(
+        playingAtOne,
+        { kind: MoveKind.CAPTURE, nextCell: { row: 1, col: 2 }, target },
+        { nextWalls: [], nextTarget: null },
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyCaptureOutcome(
+        playingAtOne,
+        {
+          kind: MoveKind.CAPTURE,
+          nextCell: target.cell,
+          target: { cell: target.cell, type: TargetType.REMOVE_WALL },
+        },
+        { nextWalls: [], nextTarget: null },
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyCaptureOutcome(
+        playingAtOne,
+        {
+          kind: MoveKind.CAPTURE,
+          nextCell: target.cell,
+          target: { cell: { row: 0, col: 0 }, type: target.type },
+        },
+        { nextWalls: [], nextTarget: null },
+      ),
+    ).toThrow(RangeError);
+
+    // Non-null nextTarget rejects head overlap, unknown TargetType, and fractional coords.
+    const badTargets = [
+      { cell: validReset.nextCell, type: TargetType.ADD_WALL },
+      { cell: { row: 0, col: 0 }, type: 'unknown' as unknown as TargetType },
+      { cell: { row: 0.5, col: 0 }, type: TargetType.ADD_WALL },
+    ];
+    for (const badTarget of badTargets) {
+      expect(() =>
+        applyZeroResetOutcome(playingAtZero, validReset, badTarget),
+      ).toThrow(RangeError);
+    }
+    expect(() =>
+      applyCaptureOutcome(playingAtOne, validCapture, {
+        nextWalls: [],
+        nextTarget: { cell: target.cell, type: TargetType.ADD_WALL },
+      }),
+    ).toThrow(RangeError);
+    expect(randomSpy).not.toHaveBeenCalled();
   });
 });
 
