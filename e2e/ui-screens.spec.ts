@@ -459,11 +459,9 @@ test('scrolls overflowing RESET Board Guide copy by keyboard on 320x568 with hea
   await page.keyboard.press(SHIFT_TAB_KEY);
   await expect(guideBody).toBeFocused();
   await page.keyboard.press(PAGE_DOWN_KEY);
-
-  const scrolledTop = await guideBody.evaluate(
-    (el: HTMLElement) => el.scrollTop,
-  );
-  expect(scrolledTop).toBeGreaterThan(0);
+  await expect
+    .poll(() => guideBody.evaluate((el: HTMLElement) => el.scrollTop))
+    .toBeGreaterThan(0);
 
   await guideBody.evaluate((el: HTMLElement) => {
     el.scrollTop = el.scrollHeight;
