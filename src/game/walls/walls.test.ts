@@ -531,10 +531,14 @@ describe('safe random wall removal and graph restoration', () => {
 
   it('reports exact canonical added and removed walls via delta helpers', () => {
     const randomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const firstWall = ALL_WALLS[0];
+    if (!firstWall) {
+      throw new Error('Expected ALL_WALLS to be non-empty');
+    }
     const added = addRandomWallWithDelta([]);
-    expect(added.addedWalls).toEqual([ALL_WALLS[0]]);
+    expect(added.addedWalls).toEqual([firstWall]);
     expect(added.removedWalls).toEqual([]);
-    expect(added.walls).toEqual([ALL_WALLS[0]]);
+    expect(added.walls).toEqual([firstWall]);
 
     const saturated = buildSaturatedConnectedWalls();
     const noOp = addRandomWallWithDelta(saturated);
