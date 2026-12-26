@@ -233,7 +233,7 @@ describe('SketchPen', () => {
         wobble: 0.8,
         seed: 2,
         dashCount: 6,
-        retraceCount: 1,
+        overtraceCount: 1,
       });
 
       // 6 dashes * (primary + 1 overtrace) = 12 passes.

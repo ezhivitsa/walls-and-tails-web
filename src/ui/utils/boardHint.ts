@@ -10,11 +10,13 @@ import {
   CAPTURE_SCORE_DELTA,
   getNextStartSteps,
   getResetStartSteps,
+  getStepPhase,
   getTargetEffect,
   MAX_ACTIVE_WALLS,
   MAX_SEIZABLE_STEP,
   MIN_START_STEPS,
   MIN_VALID_START_STEPS,
+  StepPhase,
   TARGET_TYPES,
   type TargetEffect,
   type TargetStartStepsDelta,
@@ -329,13 +331,19 @@ function projectStepPhase(
   startSteps: number,
   hasTarget: boolean,
 ): StepPhaseHint {
-  if (headNumber === 0) {
-    return projectResetPhase(startSteps, hasTarget);
+  const phase = getStepPhase(headNumber);
+  switch (phase) {
+    case StepPhase.RESET:
+      return projectResetPhase(startSteps, hasTarget);
+    case StepPhase.CAPTURE:
+      return projectCapturePhase(headNumber, hasTarget);
+    case StepPhase.COUNTDOWN:
+      return projectCountdownPhase(headNumber, hasTarget);
+    default: {
+      const unexpected: never = phase;
+      throw new RangeError(`Unexpected step phase: ${String(unexpected)}`);
+    }
   }
-  if (headNumber <= MAX_SEIZABLE_STEP) {
-    return projectCapturePhase(headNumber, hasTarget);
-  }
-  return projectCountdownPhase(headNumber, hasTarget);
 }
 
 /** Projects plain-English guidance for the active green target, if present. */

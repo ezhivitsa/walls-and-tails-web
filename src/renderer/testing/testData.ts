@@ -43,7 +43,7 @@ export const MIDGAME_BOARD_STATE: BoardRenderState = {
 
 /**
  * Mid-game board state with active head numbered 3 (`> MAX_SEIZABLE_STEP`) so
- * the green target renders its dashed muted locked cue while keeping the dense
+ * the green target renders its dashed locked cue while keeping the dense
  * multi-symbol interior glyph legible.
  */
 export const LOCKED_TARGET_BOARD_STATE: BoardRenderState = {

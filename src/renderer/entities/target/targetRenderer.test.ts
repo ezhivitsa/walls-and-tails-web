@@ -208,7 +208,7 @@ describe('drawTarget', () => {
     });
   }
 
-  it('draws a muted dashed ring for locked targets while preserving readable glyphs', () => {
+  it('draws a dashed green ring for locked targets while preserving readable glyphs', () => {
     const cell = { row: 1, col: 4 };
     const type = TargetType.ADD_TAIL_REMOVE_TWO_WALL;
     const capturablePen = new RecordingSketchPen();
@@ -230,11 +230,16 @@ describe('drawTarget', () => {
       capturablePen.circleCalls,
       /* index= */ 0,
     );
-    expect(lockedRing.color).toBe(BOARD_THEME.targetLockedInk);
+    expect(lockedRing.color).toBe(BOARD_THEME.targetInk);
     expect(lockedRing.options.seed).toBe(targetCircleSeed(cell, type));
-    expect(lockedRing.options.dashCount).toBeGreaterThanOrEqual(6);
-    expect(lockedRing.options.baseWidth).toBeLessThan(
-      capturableRing.options.baseWidth,
+    expect(lockedRing.options.dashCount).toBe(8);
+    expect(lockedRing.options.dashDuty).toBe(0.56);
+    expect(lockedRing.options.overtraceCount).toBe(1);
+    expect(lockedRing.options.baseWidth).toBeCloseTo(
+      capturableRing.options.baseWidth * 0.86,
+    );
+    expect(lockedRing.options.wobble).toBeCloseTo(
+      capturableRing.options.wobble * 0.45,
     );
     // Interior glyph colors, geometry, and seeds stay unchanged for legibility.
     expect(lockedPen.lineCalls).toEqual(capturablePen.lineCalls);
@@ -265,9 +270,10 @@ describe('drawTarget', () => {
     expect(passiveRing.color).toBe(BOARD_THEME.targetPassiveInk);
     expect(passiveRing.options.seed).toBe(targetCircleSeed(cell, type));
     expect(passiveRing.options.retraceCount).toBe(0);
-    expect(passiveRing.options.baseWidth).toBeLessThan(
-      capturableRing.options.baseWidth,
+    expect(passiveRing.options.baseWidth).toBeCloseTo(
+      capturableRing.options.baseWidth * 0.86,
     );
+    expect(passiveRing.options.wobble).toBe(capturableRing.options.wobble);
     expect(passivePen.lineCalls).toEqual(capturablePen.lineCalls);
   });
 
@@ -283,12 +289,8 @@ describe('drawTarget', () => {
     ).toThrow(RangeError);
   });
 
-  it('normalizes aliased target coordinates identically across visual states', () => {
-    for (const visualState of [
-      TargetVisualState.CAPTURABLE,
-      TargetVisualState.LOCKED,
-      TargetVisualState.PASSIVE,
-    ]) {
+  for (const visualState of Object.values(TargetVisualState)) {
+    it(`normalizes aliased target coordinates for ${visualState} state`, () => {
       const canonicalPen = new RecordingSketchPen();
       const aliasedPen = new RecordingSketchPen();
 
@@ -306,6 +308,6 @@ describe('drawTarget', () => {
         canonicalPen.dashedCircleCalls,
       );
       expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
-    }
-  });
+    });
+  }
 });

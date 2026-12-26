@@ -50,6 +50,35 @@ export const MAX_SEIZABLE_STEP = 2;
 export const CAPTURE_SCORE_DELTA = 1;
 const ZERO_STEP_RESET_START_DELTA = 1;
 
+/** Countdown rule phase derived from the active head step number. */
+export enum StepPhase {
+  /** Head shows `0`: any unblocked move clears the trail and resets the round. */
+  RESET = 'reset',
+  /** Head shows `1..MAX_SEIZABLE_STEP`: stepping onto the target captures it. */
+  CAPTURE = 'capture',
+  /** Head shows `> MAX_SEIZABLE_STEP`: the target cell is locked/blocked. */
+  COUNTDOWN = 'countdown',
+}
+
+/**
+ * Classifies a valid non-negative integer head step number into its countdown
+ * rule phase (`RESET`, `CAPTURE`, or `COUNTDOWN`).
+ */
+export function getStepPhase(headNumber: number): StepPhase {
+  if (!Number.isInteger(headNumber) || headNumber < 0) {
+    throw new RangeError(
+      `Expected non-negative integer headNumber, got ${headNumber}`,
+    );
+  }
+  if (headNumber === 0) {
+    return StepPhase.RESET;
+  }
+  if (headNumber <= MAX_SEIZABLE_STEP) {
+    return StepPhase.CAPTURE;
+  }
+  return StepPhase.COUNTDOWN;
+}
+
 /** Reason why a cardinal move from the active head is blocked by game rules. */
 export enum MoveBlockReason {
   WALL = 'wall',
@@ -186,9 +215,10 @@ function getDirectionBlockReason(
   if (isMoveBlockedByWall(state.activeWalls, head.cell, direction)) {
     return MoveBlockReason.WALL;
   }
+  const phase = getStepPhase(head.number);
   // At step 0 the next move starts a fresh round and clears the previous tail,
   // so neither existing tail circles nor the current target block this step.
-  if (head.number === 0) {
+  if (phase === StepPhase.RESET) {
     return null;
   }
 
@@ -198,7 +228,7 @@ function getDirectionBlockReason(
   }
   // Stepping onto the target is forbidden until the countdown reaches 2 or 1.
   if (
-    head.number > MAX_SEIZABLE_STEP &&
+    phase === StepPhase.COUNTDOWN &&
     cellsEqual(neighbor, state.target.cell)
   ) {
     return MoveBlockReason.LOCKED_TARGET;

@@ -92,20 +92,26 @@ describe('buildHandDrawnCircle', () => {
 });
 
 describe('buildHandDrawnDashedCircle', () => {
-  it('creates primary and over-trace passes for each evenly spaced dash', () => {
+  it('creates primary and over-trace ring passes for each evenly spaced dash', () => {
     const strokes = buildHandDrawnDashedCircle(
       { cx: 120, cy: 140, radius: 32 },
-      { baseWidth: 2.8, wobble: 1.4, seed: 404, dashCount: 8, retraceCount: 1 },
+      {
+        baseWidth: 2.8,
+        wobble: 1.4,
+        seed: 404,
+        dashCount: 8,
+        overtraceCount: 1,
+      },
     );
 
-    // 8 dashes * (1 primary + 1 over-trace) = 16 strokes
+    // 8 primary dashes followed by 8 over-trace dashes = 16 strokes
     expect(strokes).toHaveLength(16);
     const primary = requireItem(strokes, /* index= */ 0);
-    const overtrace = requireItem(strokes, /* index= */ 1);
+    const overtrace = requireItem(strokes, /* index= */ 8);
     expect(overtrace.alpha).toBeLessThan(primary.alpha);
   });
 
-  it('supports zero retraces and keeps dashes separated by angular gaps', () => {
+  it('supports zero over-traces and keeps dashes separated by angular gaps', () => {
     const circle = { cx: 100, cy: 100, radius: 36 };
     const strokes = buildHandDrawnDashedCircle(circle, {
       baseWidth: 2.5,
@@ -113,7 +119,7 @@ describe('buildHandDrawnDashedCircle', () => {
       seed: 909,
       dashCount: 8,
       dashDuty: 0.5,
-      retraceCount: 0,
+      overtraceCount: 0,
     });
 
     expect(strokes).toHaveLength(8);
@@ -125,6 +131,100 @@ describe('buildHandDrawnDashedCircle', () => {
     expect(
       Math.hypot(secondStart.x - firstEnd.x, secondStart.y - firstEnd.y),
     ).toBeGreaterThan(8);
+  });
+
+  it('scales dash arc chord length directly with requested dashDuty', () => {
+    const circle = { cx: 100, cy: 100, radius: 40 };
+    const shortDash = requireItem(
+      buildHandDrawnDashedCircle(circle, {
+        baseWidth: 2.5,
+        wobble: 0,
+        seed: 777,
+        dashCount: 8,
+        dashDuty: 0.25,
+        overtraceCount: 0,
+      }),
+      /* index= */ 0,
+    );
+    const longDash = requireItem(
+      buildHandDrawnDashedCircle(circle, {
+        baseWidth: 2.5,
+        wobble: 0,
+        seed: 777,
+        dashCount: 8,
+        dashDuty: 0.75,
+        overtraceCount: 0,
+      }),
+      /* index= */ 0,
+    );
+
+    const chord = (points: typeof shortDash.points): number => {
+      const start = requireItem(points, /* index= */ 0);
+      const end = requireItem(points, points.length - 1);
+      return Math.hypot(end.x - start.x, end.y - start.y);
+    };
+
+    expect(chord(longDash.points)).toBeGreaterThan(chord(shortDash.points) * 2);
+  });
+
+  it('supports single dash, multiple over-traces, and normalizes invalid overtraceCount', () => {
+    const circle = { cx: 80, cy: 90, radius: 30 };
+
+    const multiOvertrace = buildHandDrawnDashedCircle(circle, {
+      baseWidth: 2.4,
+      wobble: 0.8,
+      seed: 12,
+      dashCount: 1,
+      overtraceCount: 2,
+    });
+    const negativeOvertrace = buildHandDrawnDashedCircle(circle, {
+      baseWidth: 2.4,
+      wobble: 0.8,
+      seed: 12,
+      dashCount: 4,
+      overtraceCount: -1,
+    });
+    const fractionalOvertrace = buildHandDrawnDashedCircle(circle, {
+      baseWidth: 2.4,
+      wobble: 0.8,
+      seed: 12,
+      dashCount: 4,
+      overtraceCount: 1.9,
+    });
+
+    // 1 dash * (1 primary + 2 over-traces) = 3 strokes
+    expect(multiOvertrace).toHaveLength(3);
+    // -1 clamps to 0 over-traces -> 4 primary dashes
+    expect(negativeOvertrace).toHaveLength(4);
+    // 1.9 floors to 1 over-trace -> 8 strokes
+    expect(fractionalOvertrace).toHaveLength(8);
+  });
+
+  it('enforces minimum dash segments at high dash counts and falls back on non-finite segments', () => {
+    const circle = { cx: 80, cy: 90, radius: 30 };
+
+    const denseDashes = buildHandDrawnDashedCircle(circle, {
+      baseWidth: 2.4,
+      wobble: 0.6,
+      seed: 21,
+      dashCount: 16,
+      overtraceCount: 0,
+    });
+    const nanSegments = buildHandDrawnDashedCircle(circle, {
+      baseWidth: 2.4,
+      wobble: 0.6,
+      seed: 21,
+      dashCount: 8,
+      segments: Number.NaN,
+      overtraceCount: 0,
+    });
+
+    expect(denseDashes).toHaveLength(16);
+    // 64 / 16 = 4 clamps up to MIN_DASH_SEGMENTS (6) -> 7 sampled points.
+    expect(requireItem(denseDashes, /* index= */ 0).points).toHaveLength(7);
+    expect(nanSegments).toHaveLength(8);
+    // Default 64 / 8 = 8 segments -> 9 sampled points.
+    expect(requireItem(nanSegments, /* index= */ 0).points).toHaveLength(9);
   });
 
   it('is deterministic for a fixed seed and distinct across seeds', () => {
@@ -148,7 +248,7 @@ describe('buildHandDrawnDashedCircle', () => {
     it(`emits center dots without stacking dashes for invalid radius ${radius}`, () => {
       const strokes = buildHandDrawnDashedCircle(
         { cx: 50, cy: 60, radius },
-        { baseWidth: 2, wobble: 1, seed: 5, dashCount: 8, retraceCount: 1 },
+        { baseWidth: 2, wobble: 1, seed: 5, dashCount: 8, overtraceCount: 1 },
       );
 
       // Single dot primary + 1 over-trace instead of 8 stacked dashes.

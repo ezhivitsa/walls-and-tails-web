@@ -36,15 +36,16 @@ const PASSIVE_RING_WIDTH_SCALE = 0.86;
 export enum TargetVisualState {
   /** Active head is in capturable range (`1` or `2`): crisp solid ring. */
   CAPTURABLE = 'capturable',
-  /** Active head is `>= 3` (`> MAX_SEIZABLE_STEP`): muted dashed ring. */
+  /** Active head is `>= 3` (`> MAX_SEIZABLE_STEP`): dashed locked ring. */
   LOCKED = 'locked',
   /** Active head is `0`: passive, un-highlighted solid reset ring. */
   PASSIVE = 'passive',
 }
 
-/** Target entity and optional availability state drawn into a board cell. */
+/** Inputs specifying a target and ring state for `drawTarget`. */
 export interface TargetDrawSpec {
   readonly target: Target;
+  /** Ring style to render; defaults to `TargetVisualState.CAPTURABLE`. */
   readonly visualState?: TargetVisualState;
 }
 
@@ -286,13 +287,13 @@ function drawTargetRing(pen: SketchPen, input: TargetRingDrawInput): void {
       });
       return;
     case TargetVisualState.LOCKED:
-      pen.drawDashedCircle(circle, BOARD_THEME.targetLockedInk, {
+      pen.drawDashedCircle(circle, BOARD_THEME.targetInk, {
         baseWidth: metrics.circleWidth * LOCKED_RING_WIDTH_SCALE,
         wobble: metrics.circleWobble * LOCKED_RING_WOBBLE_SCALE,
         seed,
         dashCount: LOCKED_RING_DASH_COUNT,
         dashDuty: LOCKED_RING_DASH_DUTY,
-        retraceCount: 1,
+        overtraceCount: 1,
       });
       return;
     case TargetVisualState.PASSIVE:

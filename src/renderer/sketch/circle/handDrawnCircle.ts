@@ -10,6 +10,7 @@ import {
   createSeededRandom,
   DEFAULT_INK_RECIPE,
   endpointTaper,
+  type PassNoiseProfile,
   type RandomFn,
   randomInRange,
   samplePassNoiseProfile,
@@ -22,21 +23,47 @@ import {
 } from '../noise';
 
 const DEFAULT_DASH_DUTY = 0.56;
+const DEFAULT_DASH_OVERTRACE_COUNT = 1;
 const DEFAULT_DASHED_SEGMENTS = 64;
 const MIN_DASH_SEGMENTS = 6;
 
 /** Caller configuration controlling hand-drawn dashed circle synthesis. */
-export interface SketchDashedCircleOptions extends SketchStrokeOptions {
+export interface SketchDashedCircleOptions extends Omit<
+  SketchStrokeOptions,
+  'retraceCount'
+> {
   /** Positive integer number of hand-drawn dashes around the loop. */
   readonly dashCount: number;
-  /** Fraction of each angular slot covered by ink in `(0, 1)`. */
+  /**
+   * Fraction of each angular slot covered by ink in `(0, 1)`. Defaults to
+   * `0.56`.
+   */
   readonly dashDuty?: number;
+  /**
+   * Full-dash over-trace passes drawn per dash (defaults to `1`, producing
+   * `1 + overtraceCount` passes per dash with no mandatory extra over-trace,
+   * unlike solid circles and lines).
+   */
+  readonly overtraceCount?: number;
 }
 
-interface DashArcSpec {
-  readonly start: number;
-  readonly end: number;
-  readonly segments: number;
+interface DashedRingPassConfig {
+  readonly startOffset: number;
+  readonly dashCount: number;
+  readonly slotSpan: number;
+  readonly dashSpan: number;
+  readonly dashSegments: number;
+  readonly baseWidth: number;
+  readonly wobble: number;
+  readonly alpha: number;
+}
+
+interface DashedRingSample {
+  readonly circle: Circle;
+  readonly scaleX: number;
+  readonly scaleY: number;
+  readonly profile: PassNoiseProfile;
+  readonly config: DashedRingPassConfig;
 }
 
 /** Validates dashed circle count and duty cycle bounds before synthesis. */
@@ -51,48 +78,117 @@ function assertValidDashedOptions(dashCount: number, dashDuty: number): void {
   }
 }
 
-/** Builds primary and optional over-trace ink passes for a single dash arc. */
-function buildDashPasses(
+/** Normalizes optional dashed over-trace count into a non-negative integer. */
+function normalizeOvertraceCount(overtraceCount: number | undefined): number {
+  const raw = overtraceCount ?? DEFAULT_DASH_OVERTRACE_COUNT;
+  return Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+}
+
+/** Builds 1 primary plus `overtraceCount` center dots for invalid radii. */
+function buildCenterDotPasses(
   circle: Circle,
-  arc: DashArcSpec,
-  context: StrokeBuildContext,
+  options: { readonly baseWidth: number; readonly overtraceCount: number },
+  rand: RandomFn,
 ): readonly SketchStroke[] {
-  const { baseWidth, wobble, retraceCount, rand } = context;
+  const { cx, cy } = circle;
+  const { baseWidth, overtraceCount } = options;
   const { overtrace, primaryAlpha } = DEFAULT_INK_RECIPE;
-  const safeRetraces = Math.max(0, Math.floor(retraceCount));
-  const passes: SketchStroke[] = [
-    buildSingleCirclePass(
-      circle,
-      {
-        start: arc.start,
-        end: arc.end,
-        baseWidth,
-        wobble,
-        segments: arc.segments,
-        alpha: primaryAlpha,
-      },
-      rand,
-    ),
+  const strokes: SketchStroke[] = [
+    { points: [{ x: cx, y: cy, width: baseWidth }], alpha: primaryAlpha },
   ];
 
-  for (let i = 0; i < safeRetraces; i += 1) {
-    passes.push(
-      buildSingleCirclePass(
-        circle,
-        {
-          start: arc.start,
-          end: arc.end,
-          baseWidth: baseWidth * randomInRange(rand, overtrace.widthScaleRange),
-          wobble: wobble * overtrace.wobbleScale,
-          segments: arc.segments,
-          alpha: overtrace.alpha,
-        },
-        rand,
-      ),
-    );
+  for (let i = 0; i < overtraceCount; i += 1) {
+    const width = baseWidth * randomInRange(rand, overtrace.widthScaleRange);
+    strokes.push({
+      points: [{ x: cx, y: cy, width }],
+      alpha: overtrace.alpha,
+    });
   }
 
-  return passes;
+  return strokes;
+}
+
+/** Builds one tapered dash arc sampled from a shared ring-level pass. */
+function buildSingleDashArc(
+  sample: DashedRingSample,
+  dashIndex: number,
+  rand: RandomFn,
+): SketchStroke {
+  const { circle, scaleX, scaleY, profile, config } = sample;
+  const { cx, cy, radius } = circle;
+  const { startOffset, slotSpan, dashSpan, dashSegments, baseWidth } = config;
+  const { wobble, alpha } = config;
+  const recipe = DEFAULT_INK_RECIPE;
+  const dashStart = startOffset + dashIndex * slotSpan;
+  const points: SketchPoint[] = [];
+
+  for (let i = 0; i <= dashSegments; i += 1) {
+    const localT = i / dashSegments;
+    const angle = dashStart + dashSpan * localT;
+    const ringT = (angle - startOffset) / (Math.PI * 2);
+    const sway = sampleSmoothNoise(profile.swayNodes, ringT) * wobble;
+    const fineJitter = (rand() - 0.5) * wobble * recipe.fineJitterScale;
+    const radialOffset = profile.baseOffset + sway + fineJitter;
+    const rx = Math.max(0.5, radius * scaleX + radialOffset);
+    const ry = Math.max(0.5, radius * scaleY + radialOffset);
+    const pressure = sampleSmoothNoise(profile.pressureNodes, ringT);
+    const width = Math.max(
+      recipe.minWidth,
+      baseWidth * pressure * endpointTaper(localT),
+    );
+    points.push({
+      x: cx + Math.cos(angle) * rx,
+      y: cy + Math.sin(angle) * ry,
+      width,
+    });
+  }
+
+  return { points, alpha };
+}
+
+/** Samples one coherent ring-level oval and noise pass across all dashes. */
+function buildDashedRingPass(
+  circle: Circle,
+  config: DashedRingPassConfig,
+  rand: RandomFn,
+): readonly SketchStroke[] {
+  const sample: DashedRingSample = {
+    circle,
+    scaleX: 1 + (rand() - 0.5) * 0.06,
+    scaleY: 1 + (rand() - 0.5) * 0.06,
+    profile: samplePassNoiseProfile(config.wobble, rand),
+    config,
+  };
+  return Array.from({ length: config.dashCount }, (_, i) =>
+    buildSingleDashArc(sample, i, rand),
+  );
+}
+
+/** Builds the primary dashed ring pass parameters from caller options. */
+function buildBaseDashConfig(
+  options: SketchDashedCircleOptions,
+  dashDuty: number,
+  rand: RandomFn,
+): DashedRingPassConfig {
+  const rawSegments = options.segments ?? DEFAULT_DASHED_SEGMENTS;
+  const totalSegments =
+    Number.isFinite(rawSegments) && rawSegments > 0
+      ? rawSegments
+      : DEFAULT_DASHED_SEGMENTS;
+  const slotSpan = (Math.PI * 2) / options.dashCount;
+  return {
+    startOffset: rand() * slotSpan,
+    dashCount: options.dashCount,
+    slotSpan,
+    dashSpan: slotSpan * dashDuty,
+    dashSegments: Math.max(
+      MIN_DASH_SEGMENTS,
+      Math.round(totalSegments / options.dashCount),
+    ),
+    baseWidth: options.baseWidth,
+    wobble: options.wobble,
+    alpha: DEFAULT_INK_RECIPE.primaryAlpha,
+  };
 }
 
 /**
@@ -253,7 +349,15 @@ export function buildHandDrawnCircle(
 
 /**
  * Generates layered hand-drawn ink dashes evenly spaced around a circle.
- * Each dash has a primary variable-width pass plus optional over-trace passes.
+ *
+ * Unlike `buildHandDrawnCircle` (one primary pass, one full over-trace, and
+ * `retraceCount` partial retraces), each pass samples a shared ring-level oval
+ * and noise curve across all dashes, emitting one primary pass plus
+ * `overtraceCount` full-dash over-trace passes (default `1`). `segments`
+ * defaults to `64` across all dashes (at least `6` per dash; non-positive or
+ * non-finite values fall back to `64`). Non-positive or non-finite radii emit
+ * one center dot (`1 + overtraceCount` passes). Throws `RangeError` when
+ * `dashCount` or `dashDuty` is out of range.
  */
 export function buildHandDrawnDashedCircle(
   circle: Circle,
@@ -261,31 +365,38 @@ export function buildHandDrawnDashedCircle(
 ): readonly SketchStroke[] {
   const dashDuty = options.dashDuty ?? DEFAULT_DASH_DUTY;
   assertValidDashedOptions(options.dashCount, dashDuty);
+  const overtraceCount = normalizeOvertraceCount(options.overtraceCount);
+  const rand = createSeededRandom(options.seed);
 
-  const context: StrokeBuildContext = {
-    baseWidth: options.baseWidth,
-    wobble: options.wobble,
-    segments: options.segments ?? DEFAULT_DASHED_SEGMENTS,
-    retraceCount: options.retraceCount ?? 1,
-    rand: createSeededRandom(options.seed),
-  };
   if (!Number.isFinite(circle.radius) || circle.radius <= 0) {
-    return buildDashPasses(circle, { start: 0, end: 0, segments: 1 }, context);
+    return buildCenterDotPasses(
+      circle,
+      { baseWidth: options.baseWidth, overtraceCount },
+      rand,
+    );
   }
 
-  const slotSpan = (Math.PI * 2) / options.dashCount;
-  const dashSpan = slotSpan * dashDuty;
-  const dashSegments = Math.max(
-    MIN_DASH_SEGMENTS,
-    Math.round(context.segments / options.dashCount),
-  );
-  const startOffset = context.rand() * slotSpan;
-  return Array.from({ length: options.dashCount }, (_, i) => {
-    const start = startOffset + i * slotSpan;
-    return buildDashPasses(
-      circle,
-      { start, end: start + dashSpan, segments: dashSegments },
-      context,
+  const baseConfig = buildBaseDashConfig(options, dashDuty, rand);
+  const { overtrace } = DEFAULT_INK_RECIPE;
+  const strokes: SketchStroke[] = [
+    ...buildDashedRingPass(circle, baseConfig, rand),
+  ];
+
+  for (let i = 0; i < overtraceCount; i += 1) {
+    strokes.push(
+      ...buildDashedRingPass(
+        circle,
+        {
+          ...baseConfig,
+          baseWidth:
+            options.baseWidth * randomInRange(rand, overtrace.widthScaleRange),
+          wobble: options.wobble * overtrace.wobbleScale,
+          alpha: overtrace.alpha,
+        },
+        rand,
+      ),
     );
-  }).flat();
+  }
+
+  return strokes;
 }

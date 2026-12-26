@@ -50,7 +50,7 @@ const BOARD_SCENARIOS: readonly BoardSnapshotScenario[] = [
     state: MIDGAME_BOARD_STATE,
   },
   {
-    label: 'locked target with head step 3 and dashed muted ring',
+    label: 'locked target with head step 3 and dashed green ring',
     snapshot: 'locked-target-board.png',
     state: LOCKED_TARGET_BOARD_STATE,
   },

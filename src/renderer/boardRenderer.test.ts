@@ -8,6 +8,7 @@ import { TargetType } from '../game';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
 import {
   LATE_ROUND_BOARD_STATE,
+  LOCKED_TARGET_BOARD_STATE,
   MIDGAME_BOARD_STATE,
 } from './testing/testData';
 import {
@@ -123,7 +124,7 @@ describe('BoardRenderer', () => {
   });
 
   describe('target visual state derivation from head step', () => {
-    const TARGET = {
+    const target = {
       cell: { row: 1, col: 4 },
       type: TargetType.ADD_WALL,
     } as const;
@@ -136,22 +137,52 @@ describe('BoardRenderer', () => {
           { cell: { row: 2, col: 1 }, number: headNumber + 1 },
           { cell: { row: 2, col: 2 }, number: headNumber },
         ],
-        target: TARGET,
+        target,
       });
       return pen;
     }
+
+    it('paints a locked dashed target ring between walls and glyphs/tail in z-order', () => {
+      const pen = new RecordingSketchPen();
+
+      new BoardRenderer(pen).render(TEST_LAYOUT, LOCKED_TARGET_BOARD_STATE);
+
+      // 1 paper -> 10 grid + 8 wall lines -> 1 dashed ring -> 4 glyph lines -> 2 tail circles
+      expect(pen.drawOrder).toEqual([
+        DrawCallKind.PAPER_GRAIN,
+        ...Array.from(
+          { length: INTERIOR_GRID_LINES + 8 },
+          () => DrawCallKind.LINE,
+        ),
+        DrawCallKind.DASHED_CIRCLE,
+        ...Array.from({ length: 4 }, () => DrawCallKind.LINE),
+        DrawCallKind.CIRCLE,
+        DrawCallKind.TEXT,
+        DrawCallKind.TINT,
+        DrawCallKind.CIRCLE,
+        DrawCallKind.TEXT,
+      ]);
+    });
 
     for (const headNumber of [3, 4, 8]) {
       it(`renders a locked dashed target ring when head.number is ${headNumber}`, () => {
         const pen = renderWithHead(headNumber);
 
         expect(pen.dashedCircleCalls).toHaveLength(1);
-        expect(pen.dashedCircleCalls[0]?.color).toBe(
-          BOARD_THEME.targetLockedInk,
-        );
+        expect(pen.dashedCircleCalls[0]?.color).toBe(BOARD_THEME.targetInk);
         // Only the 2 tail circles use solid drawCircle calls.
         expect(pen.circleCalls).toHaveLength(2);
-        expect(pen.drawOrder).toContain(DrawCallKind.DASHED_CIRCLE);
+        // Skip paper grain and grid lines; this fixture has no walls.
+        expect(pen.drawOrder.slice(1 + INTERIOR_GRID_LINES)).toEqual([
+          DrawCallKind.DASHED_CIRCLE,
+          DrawCallKind.LINE,
+          DrawCallKind.LINE,
+          DrawCallKind.CIRCLE,
+          DrawCallKind.TEXT,
+          DrawCallKind.TINT,
+          DrawCallKind.CIRCLE,
+          DrawCallKind.TEXT,
+        ]);
       });
     }
 
@@ -195,12 +226,26 @@ describe('BoardRenderer', () => {
       new BoardRenderer(pen).render(TEST_LAYOUT, {
         activeWalls: [],
         steps: [],
-        target: TARGET,
+        target,
       });
 
       expect(pen.dashedCircleCalls).toHaveLength(0);
       expect(pen.circleCalls).toHaveLength(1);
       expect(pen.circleCalls[0]?.color).toBe(BOARD_THEME.targetInk);
     });
+
+    for (const invalidHeadNumber of [-1, 2.5]) {
+      it(`throws RangeError for invalid head.number ${invalidHeadNumber} when target is present`, () => {
+        const pen = new RecordingSketchPen();
+
+        expect(() =>
+          new BoardRenderer(pen).render(TEST_LAYOUT, {
+            activeWalls: [],
+            steps: [{ cell: { row: 2, col: 2 }, number: invalidHeadNumber }],
+            target,
+          }),
+        ).toThrow(RangeError);
+      });
+    }
   });
 });
