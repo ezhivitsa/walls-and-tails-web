@@ -180,6 +180,8 @@ function useTutorialCopyScroll(options: TutorialCopyScrollOptions): void {
     }
   }, [boardNumber, prompt, chromeRef, copyRef]);
 
+  // Depend on `state` (fresh copy per setTutorialState) so repeated identical
+  // feedback messages still re-scroll into view.
   useEffect(() => {
     if (state.feedbackMessage !== null) {
       feedbackRef.current?.scrollIntoView({ block: 'nearest' });

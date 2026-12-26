@@ -43,6 +43,9 @@ function readRow(rows: NodeListOf<Element>, index: number) {
       ?.textContent,
     score: row.querySelector(`[data-testid="${LEADERBOARD_SCORE_TEST_ID}"]`)
       ?.textContent,
+    scoreTitle: row
+      .querySelector(`[data-testid="${LEADERBOARD_SCORE_TEST_ID}"]`)
+      ?.getAttribute('title'),
     date: row.querySelector(`[data-testid="${LEADERBOARD_DATE_TEST_ID}"]`)
       ?.textContent,
   };
@@ -66,6 +69,11 @@ describe('LeaderboardScreen', () => {
       false,
     );
 
+    const list = getRequiredElement(container, LEADERBOARD_LIST_ELEMENT_ID);
+    expect(list.tabIndex).toBe(0);
+    expect(list.getAttribute('aria-label')).toBe('Top 10 scores');
+    expect(list.getAttribute('role')).toBeNull();
+
     const rows = container.querySelectorAll(
       `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
     );
@@ -74,6 +82,7 @@ describe('LeaderboardScreen', () => {
       isEmpty: true,
       rank: '1.',
       score: SCORE_PLACEHOLDER,
+      scoreTitle: null,
       date: DATE_PLACEHOLDER,
     });
   });
@@ -96,15 +105,18 @@ describe('LeaderboardScreen', () => {
       isEmpty: false,
       rank: '1.',
       score: '42',
+      scoreTitle: '42',
       date: '01/05/2026',
     });
     expect(readRow(rows, /* index= */ 3)).toEqual({
       isEmpty: false,
       rank: '4.',
       score: '15',
+      scoreTitle: '15',
       date: DATE_PLACEHOLDER,
     });
     expect(readRow(rows, /* index= */ 4).isEmpty).toBe(true);
+    expect(readRow(rows, /* index= */ 4).scoreTitle).toBeNull();
     expect(readRow(rows, /* index= */ 9).rank).toBe('10.');
   });
 

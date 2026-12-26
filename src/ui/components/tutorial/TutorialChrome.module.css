@@ -81,7 +81,6 @@
   min-width: 0;
   height: min(8.5rem, 30dvh);
   overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .tutorial__copy:focus-visible {
@@ -163,7 +162,6 @@
   .tutorial__actions {
     grid-column: 1;
     grid-row: 3;
-    flex-wrap: wrap;
     justify-content: space-between;
     width: 100%;
     padding-top: 0.1rem;
@@ -182,13 +180,33 @@
   }
 }
 
+/* Reserve both button rows so removing Skip cannot resize the chrome. */
+@container (width <= 17rem) {
+  .tutorial__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(2.75rem, auto) auto;
+    align-items: stretch;
+  }
+
+  .tutorial__skip {
+    grid-row: 1;
+  }
+
+  .tutorial__next {
+    grid-row: 2;
+    min-width: 0;
+  }
+}
+
 @media (orientation: landscape) and (height <= 500px) {
   .tutorial {
     display: flex;
     flex-direction: column;
     width: clamp(14.5rem, 32vw, 17.5rem);
-    max-width: none;
+    max-width: calc(100% - 180px);
     max-height: none;
+    padding-bottom: 0.7rem;
     border-bottom: none;
     border-right: 1.5px solid var(--color-rule);
   }
@@ -200,7 +218,7 @@
     align-items: stretch;
     gap: 0.55rem;
     min-height: 0;
-    padding: 0.7rem 0.9rem;
+    padding: 0.7rem 0.9rem 0;
   }
 
   .tutorial__top {
@@ -241,6 +259,7 @@
   }
 
   .tutorial__actions {
+    display: flex;
     flex-flow: column nowrap;
     align-items: stretch;
     justify-content: flex-start;
@@ -258,9 +277,13 @@
 }
 
 @media (orientation: landscape) and (height <= 370px) {
+  .tutorial {
+    padding-bottom: 0.5rem;
+  }
+
   .tutorial__inner {
     gap: 0.4rem;
-    padding: 0.5rem 0.8rem;
+    padding: 0.5rem 0.8rem 0;
   }
 
   .tutorial__actions {

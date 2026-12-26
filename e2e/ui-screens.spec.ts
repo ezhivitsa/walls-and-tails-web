@@ -63,6 +63,7 @@ const ARROW_DOWN_KEY = 'ArrowDown';
 const ARROW_LEFT_KEY = 'ArrowLeft';
 const ARROW_RIGHT_KEY = 'ArrowRight';
 const ARROW_UP_KEY = 'ArrowUp';
+const END_KEY = 'End';
 const ENTER_KEY = 'Enter';
 const ESCAPE_KEY = 'Escape';
 const PAGE_DOWN_KEY = 'PageDown';
@@ -70,7 +71,7 @@ const SHIFT_TAB_KEY = 'Shift+Tab';
 const MIN_TOUCH_TARGET_PX = 44;
 const STAGE_SWIPE_DISTANCE_PX = 80;
 const MAX_UI_DIFF_PIXELS = 40;
-const MIN_SCALED_STAGE_HEIGHT_PX = 180;
+const MIN_SCALED_STAGE_SIZE_PX = 180;
 const MIN_SCALED_LANDSCAPE_COPY_HEIGHT_PX = 120;
 const TUTORIAL_EDGE_VIEWPORTS = [
   { width: 361, height: 740 },
@@ -84,6 +85,14 @@ const SCALED_TUTORIAL_VIEWPORTS = [
   { width: 1280, height: 800 },
   { width: 599, height: 800 },
   { width: 320, height: 480 },
+] as const;
+const SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS = [
+  { width: 844, height: 390 },
+  { width: 480, height: 360 },
+] as const;
+const SCALED_BOARD3_COMPLETE_CASES = [
+  { width: 320, height: 844, fontSizePx: 24 },
+  { width: 412, height: 915, fontSizePx: 32 },
 ] as const;
 
 interface BoxRect {
@@ -512,6 +521,30 @@ async function readHudMetrics(page: Page): Promise<HudStableMetrics> {
     menuBox: await readElementBox(page, HUD_MENU_BUTTON_ID),
     reloadBox: await readElementBox(page, HUD_RELOAD_BUTTON_ID),
   };
+}
+
+/** Verifies Game HUD and stage stay steady and unclipped at score 9999. */
+async function verifyFourDigitHudStability(page: Page): Promise<void> {
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  const hudBaseline = await readHudMetrics(page);
+
+  await openSeededPlayState(page, {
+    ...E2E_MIDGAME_STATE,
+    score: 9999,
+    round: 10000,
+  });
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('9999');
+  expect(await readHudMetrics(page)).toEqual(hudBaseline);
+
+  const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
+  expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
+  expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
+    hudOverflow.clientHeight,
+  );
+  const scoreOverflow = await readElementOverflow(page, HUD_SCORE_ELEMENT_ID);
+  expect(scoreOverflow.scrollWidth).toBeLessThanOrEqual(
+    scoreOverflow.clientWidth,
+  );
 }
 
 /** Captures all four Main Menu button boxes for layout-shift verification. */
@@ -1182,38 +1215,101 @@ for (const viewport of SCALED_TUTORIAL_VIEWPORTS) {
       copyOverflow.clientWidth,
     );
     const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
-    expect(stageBox.height).toBeGreaterThanOrEqual(MIN_SCALED_STAGE_HEIGHT_PX);
+    expect(Math.min(stageBox.width, stageBox.height)).toBeGreaterThanOrEqual(
+      MIN_SCALED_STAGE_SIZE_PX,
+    );
   });
 }
 
-test('keeps landscape Tutorial copy readable at 844x390 under 200% text scaling', async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 844, height: 390 });
-  await page.goto(APP_URL);
-  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
-  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
-
-  await page.evaluate(() => {
-    document.documentElement.style.fontSize = '32px';
-  });
-  await waitForCanvasStageMatch(page);
-
-  const copyBox = await readElementBox(page, TUTORIAL_COPY_ELEMENT_ID);
-  expect(copyBox.height).toBeGreaterThanOrEqual(
-    MIN_SCALED_LANDSCAPE_COPY_HEIGHT_PX,
-  );
-  const copyOverflow = await readElementOverflow(
+for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
+  const sizeLabel = `${viewport.width}x${viewport.height}`;
+  test(`keeps landscape Tutorial copy readable and stage playable at ${sizeLabel} under 200% text scaling`, async ({
     page,
-    TUTORIAL_COPY_ELEMENT_ID,
-  );
-  expect(copyOverflow.scrollWidth).toBeLessThanOrEqual(
-    copyOverflow.clientWidth,
-  );
-  const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
-  expect(stageBox.height).toBeGreaterThanOrEqual(MIN_SCALED_STAGE_HEIGHT_PX);
-});
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize(viewport);
+    await page.goto(APP_URL);
+    await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+    await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    await waitForCanvasStageMatch(page);
+
+    const copyBox = await readElementBox(page, TUTORIAL_COPY_ELEMENT_ID);
+    expect(copyBox.height).toBeGreaterThanOrEqual(
+      MIN_SCALED_LANDSCAPE_COPY_HEIGHT_PX,
+    );
+    const copyOverflow = await readElementOverflow(
+      page,
+      TUTORIAL_COPY_ELEMENT_ID,
+    );
+    expect(copyOverflow.scrollWidth).toBeLessThanOrEqual(
+      copyOverflow.clientWidth,
+    );
+    const chromeOverflow = await readElementOverflow(
+      page,
+      TUTORIAL_CHROME_ELEMENT_ID,
+    );
+    expect(chromeOverflow.scrollWidth).toBeLessThanOrEqual(
+      chromeOverflow.clientWidth,
+    );
+    const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
+    expect(Math.min(stageBox.width, stageBox.height)).toBeGreaterThanOrEqual(
+      MIN_SCALED_STAGE_SIZE_PX,
+    );
+  });
+}
+
+for (const { width, height, fontSizePx } of SCALED_BOARD3_COMPLETE_CASES) {
+  test(`keeps stage and chrome steady when finishing Board 3 at ${width}x${height} with ${fontSizePx}px root text`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height });
+    await page.goto(APP_URL);
+    await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+    await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+    }, fontSizePx);
+    const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+    const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
+
+    await page.keyboard.press(ARROW_UP_KEY);
+    await page.keyboard.press(ARROW_RIGHT_KEY);
+    await page.keyboard.press(ARROW_DOWN_KEY);
+    await expect(nextBtn).toBeFocused();
+    await page.keyboard.press(ENTER_KEY);
+    await expect(page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`)).toHaveText(
+      '2 / 3',
+    );
+    await page.keyboard.press(ARROW_LEFT_KEY);
+    await page.keyboard.press(ARROW_RIGHT_KEY);
+    await expect(nextBtn).toBeFocused();
+    await page.keyboard.press(ENTER_KEY);
+    await expect(page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`)).toHaveText(
+      '3 / 3',
+    );
+    await expect(skipBtn).toBeVisible();
+    await waitForCanvasStageMatch(page);
+
+    const stageBefore = await readStageCanvasMetrics(page);
+    const chromeBefore = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
+
+    await page.keyboard.press(ARROW_LEFT_KEY);
+    await expect(skipBtn).toHaveCount(0);
+    await expect(nextBtn).toBeEnabled();
+    await waitForCanvasStageMatch(page);
+
+    expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
+    expect(await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID)).toEqual(
+      chromeBefore,
+    );
+  });
+}
 
 test('keeps 320x568 Tutorial keyboard-scrollable, resets scroll, and keeps Board 3 unclipped under 200% text scaling', async ({
   page,
@@ -1652,11 +1748,43 @@ test('falls back to a single scrollable Leaderboard column at 320x280 without ov
     E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES,
     '9999',
   );
+  const rowBoxes = await readLeaderboardRowBoxes(page);
+  const firstRow = requireValue(rowBoxes[0] ?? null, 'first row box');
+  const fifthRow = requireValue(rowBoxes[4] ?? null, 'fifth row box');
+  const sixthRow = requireValue(rowBoxes[5] ?? null, 'sixth row box');
+  expect(sixthRow.x).toBe(firstRow.x);
+  expect(sixthRow.y).toBeGreaterThanOrEqual(fifthRow.y + fifthRow.height - 1);
+
+  const list = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID}`);
+  const listOverflow = await readElementOverflow(
+    page,
+    LEADERBOARD_LIST_ELEMENT_ID,
+  );
+  expect(listOverflow.scrollHeight).toBeGreaterThan(listOverflow.clientHeight);
+  const listOverflowY = await list.evaluate(
+    (el: HTMLElement) => getComputedStyle(el).overflowY,
+  );
+  expect(['auto', 'scroll']).toContain(listOverflowY);
   const fifthBorder = await page
     .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`)
     .nth(4)
     .evaluate((el: HTMLElement) => getComputedStyle(el).borderBottomStyle);
   expect(fifthBorder).not.toBe('none');
+
+  const backBefore = await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID);
+  const lastRow = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`).nth(9);
+  await expect(lastRow).not.toBeInViewport();
+  await expect(list).toHaveAttribute('tabindex', '0');
+  await list.focus();
+  await expect(list).toBeFocused();
+  await page.keyboard.press(END_KEY);
+  await expect
+    .poll(() => list.evaluate((el: HTMLElement) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(lastRow).toBeInViewport();
+  expect(await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID)).toEqual(
+    backBefore,
+  );
 });
 
 test('keeps Game HUD and stage steady across Board Guide modal', async ({
@@ -1685,26 +1813,7 @@ test('keeps Game HUD steady and score unclipped at 4-digit score', async ({
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(APP_URL);
-  await openSeededPlayState(page, E2E_MIDGAME_STATE);
-  const hudBaseline = await readHudMetrics(page);
-
-  await openSeededPlayState(page, {
-    ...E2E_MIDGAME_STATE,
-    score: 9999,
-    round: 10000,
-  });
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('9999');
-  expect(await readHudMetrics(page)).toEqual(hudBaseline);
-
-  const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
-  expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
-  expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
-    hudOverflow.clientHeight,
-  );
-  const scoreOverflow = await readElementOverflow(page, HUD_SCORE_ELEMENT_ID);
-  expect(scoreOverflow.scrollWidth).toBeLessThanOrEqual(
-    scoreOverflow.clientWidth,
-  );
+  await verifyFourDigitHudStability(page);
 });
 
 test('keeps Game HUD steady and contained at 7-digit score', async ({
@@ -1736,24 +1845,5 @@ test('keeps 320x568 Game HUD steady and unclipped at 4-digit scores', async ({
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(APP_URL);
-  await openSeededPlayState(page, E2E_MIDGAME_STATE);
-  const hudBaseline = await readHudMetrics(page);
-
-  await openSeededPlayState(page, {
-    ...E2E_MIDGAME_STATE,
-    score: 9999,
-    round: 10000,
-  });
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('9999');
-  expect(await readHudMetrics(page)).toEqual(hudBaseline);
-
-  const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
-  expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
-  const scoreOverflow = await readElementOverflow(page, HUD_SCORE_ELEMENT_ID);
-  expect(scoreOverflow.scrollWidth).toBeLessThanOrEqual(
-    scoreOverflow.clientWidth,
-  );
-  expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
-    hudOverflow.clientHeight,
-  );
+  await verifyFourDigitHudStability(page);
 });

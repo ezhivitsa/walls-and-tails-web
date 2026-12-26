@@ -1,6 +1,7 @@
 /*
  * Scoped BEM styles for the Top-10 `LeaderboardScreen` component (10 fixed
- * numbered rows switching to a 2x5 grid in compact landscape viewports)
+ * numbered rows switching to a 2x5 grid in compact landscape viewports, or
+ * one scrollable column when the panel is 24rem or narrower)
  * (`src/ui/components/leaderboard/LeaderboardScreen.tsx`).
  */
 
@@ -73,6 +74,12 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.leaderboard__list:focus-visible {
+  outline: 2px solid var(--color-ui-ink-deep);
+  outline-offset: -2px;
+  border-radius: 6px;
 }
 
 .leaderboard__row {
