@@ -2,6 +2,8 @@
  * Hand-drawn question-mark Board Guide icon component
  * (`src/ui/components/hintIcon/`).
  */
+import type { ReactElement } from 'react';
+
 import styles from './HintIcon.module.css';
 
 const QUESTION_MARK_PRIMARY =
@@ -17,7 +19,7 @@ const QUESTION_MARK_DOT =
   'C14.9 25 14.5 24.4 14.7 23.7C14.8 23.1 15.3 22.8 15.9 22.8Z';
 
 /** Renders the hand-drawn question-mark SVG icon for the Board Guide button. */
-export function HintIcon() {
+export function HintIcon(): ReactElement {
   return (
     <svg
       className={styles['hint-icon']}

@@ -43,8 +43,8 @@ const uiSlice = createSlice({
     requestMenuFocus(state) {
       state.menuFocusToken += 1;
     },
-    setHintContext(state, action: PayloadAction<BoardHintContext | null>) {
-      state.hintContext = action.payload ? { ...action.payload } : null;
+    setHintContext(state, action: PayloadAction<BoardHintContext>) {
+      state.hintContext = { ...action.payload };
     },
     setGameOverScore(state, action: PayloadAction<number>) {
       state.gameOverScore = action.payload;

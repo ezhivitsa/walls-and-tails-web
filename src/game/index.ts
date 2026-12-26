@@ -59,6 +59,7 @@ export {
 } from './types';
 export {
   canPlaceWall,
+  countUniqueWalls,
   isBoardBiconnected,
   isMoveBlockedByWall,
   isValidWallGraph,

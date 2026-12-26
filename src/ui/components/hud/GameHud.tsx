@@ -3,7 +3,7 @@
  * hand-drawn Board Guide (`?`), Main Menu, and Restart icon buttons
  * (`src/ui/components/hud/`).
  */
-import type { ReactNode, RefObject } from 'react';
+import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import {
@@ -107,7 +107,7 @@ function HudActions({ hintButtonRef }: GameHudProps) {
 }
 
 /** Renders the live score readout and Board Guide, Menu, and Restart buttons. */
-export function GameHud({ hintButtonRef }: GameHudProps = {}) {
+export function GameHud({ hintButtonRef }: GameHudProps = {}): ReactElement {
   const visible = useSelector(selectHudVisible);
   const score = useSelector(selectHudScore);
   const inert = useSelector(selectHudInert);

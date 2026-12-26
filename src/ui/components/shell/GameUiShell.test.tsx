@@ -13,6 +13,7 @@ import {
   HUD_ELEMENT_ID,
   HUD_HINT_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
+  MENU_CONTINUE_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
 import { UI_HINT_CONTEXT_CAPTURE } from 'src/ui/testing/testData';
@@ -114,16 +115,26 @@ describe('GameUiShell', () => {
     expect(guideDialog.open).toBe(false);
     expect(document.activeElement).toBe(hintBtn);
 
-    // Transitioning directly from HINT to MAIN_MENU closes dialog cleanly.
+    // RunConflictError flow: busy -> MAIN_MENU -> !busy + focusPrimary().
     act(() => {
       ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
       ui.setScreen(UiScreen.HINT);
     });
     expect(guideDialog.open).toBe(true);
     act(() => {
+      ui.setBusy(true);
+    });
+    act(() => {
+      ui.menu.setCanContinue(true);
       ui.setScreen(UiScreen.MAIN_MENU);
     });
     expect(guideDialog.open).toBe(false);
-    expect(document.activeElement).not.toBe(hintBtn);
+    act(() => {
+      ui.setBusy(false);
+      ui.menu.focusPrimary();
+    });
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, MENU_CONTINUE_BUTTON_ID),
+    );
   });
 });

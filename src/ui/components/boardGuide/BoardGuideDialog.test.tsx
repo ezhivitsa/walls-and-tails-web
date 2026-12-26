@@ -52,10 +52,11 @@ describe('BoardGuideDialog', () => {
     mock.restore();
   });
 
-  it('opens with capture-phase guidance, active target glyph, wrap highlight, and 4-glyph legend', () => {
-    const { container, dialog, closeBtn, ui, unmount } = renderOpenedGuide(
-      UI_HINT_CONTEXT_CAPTURE,
-    );
+  it('opens with capture-phase guidance, board-adjusted active target, wrap highlight, and 4-glyph legend', () => {
+    const { container, dialog, closeBtn, ui, unmount } = renderOpenedGuide({
+      ...UI_HINT_CONTEXT_CAPTURE,
+      activeWallCount: 1,
+    });
 
     expect(dialog.open).toBe(true);
     expect(dialog.getAttribute('aria-labelledby')).toBe(BOARD_GUIDE_HEADING_ID);
@@ -64,8 +65,24 @@ describe('BoardGuideDialog', () => {
     ).toBe('Board Guide');
     expect(document.activeElement).toBe(closeBtn);
     expect(dialog.textContent).toContain('1 — Target open');
-    expect(dialog.textContent).toContain('Longer tail, remove 2 walls');
-    expect(dialog.textContent).toContain('+1 start, -2 walls');
+
+    const bodyRegion = dialog.querySelector('[role="region"]');
+    expect(bodyRegion).not.toBeNull();
+    expect(bodyRegion?.getAttribute('aria-label')).toBe('Board rules');
+    expect(bodyRegion?.getAttribute('tabindex')).toBe('0');
+
+    const activeSection = dialog.querySelector(
+      `.${styles['board-guide__section--target']}`,
+    );
+    expect(activeSection).not.toBeNull();
+    expect(activeSection?.textContent).toContain('Longer tail, remove 2 walls');
+    // Board-adjusted chip (-1 wall when 1 wall is active) differs from legend.
+    expect(activeSection?.textContent).toContain('+1 start, -1 wall');
+
+    const legendSection = dialog.querySelector(
+      `.${styles['board-guide__legend']}`,
+    );
+    expect(legendSection?.textContent).toContain('+1 start, -2 walls');
     expect(dialog.textContent).toContain('Edges wrap around');
     expect(dialog.textContent).toContain('both opposite borders');
     expect(
@@ -98,42 +115,41 @@ describe('BoardGuideDialog', () => {
     expect(dialog.open).toBe(false);
   });
 
-  it('renders countdown (3+) and reset (0) phases and omits active target when null', () => {
-    const countdown = renderOpenedGuide(UI_HINT_CONTEXT_COUNTDOWN);
-    expect(countdown.dialog.textContent).toContain('4 — Count down first');
-    expect(countdown.dialog.textContent).toContain('Add a red wall');
+  it('renders countdown (3+) phase guidance without wrap highlight', () => {
+    const { dialog } = renderOpenedGuide(UI_HINT_CONTEXT_COUNTDOWN);
+    const activeSection = dialog.querySelector(
+      `.${styles['board-guide__section--target']}`,
+    );
+    expect(dialog.textContent).toContain('4 — Count down first');
+    expect(activeSection?.textContent).toContain('Add a red wall');
+    expect(activeSection?.textContent).toContain('+1 wall');
     expect(
-      countdown.dialog.querySelector(
-        `.${styles['board-guide__section--countdown']}`,
-      ),
+      dialog.querySelector(`.${styles['board-guide__section--countdown']}`),
     ).not.toBeNull();
     expect(
-      countdown.dialog.querySelector(
+      dialog.querySelector(
         `.${styles['board-guide__section--wrap-highlight']}`,
       ),
     ).toBeNull();
-    countdown.unmount();
+  });
 
-    const reset = renderOpenedGuide(UI_HINT_CONTEXT_RESET);
-    expect(reset.dialog.textContent).toContain('0 — Reset move');
-    expect(reset.dialog.textContent).toContain('rises to 5');
-    expect(reset.dialog.textContent).toContain('0 points');
+  it('renders reset (0) phase guidance', () => {
+    const { dialog } = renderOpenedGuide(UI_HINT_CONTEXT_RESET);
+    expect(dialog.textContent).toContain('0 — Reset move');
+    expect(dialog.textContent).toContain('rises to 5');
+    expect(dialog.textContent).toContain('0 points');
     expect(
-      reset.dialog.querySelector(`.${styles['board-guide__section--reset']}`),
+      dialog.querySelector(`.${styles['board-guide__section--reset']}`),
     ).not.toBeNull();
-    reset.unmount();
+  });
 
-    const noTarget = renderOpenedGuide(UI_HINT_CONTEXT_NO_TARGET);
-    expect(noTarget.dialog.textContent).toContain('2 — Capture range');
+  it('omits the active target section when targetType is null', () => {
+    const { dialog } = renderOpenedGuide(UI_HINT_CONTEXT_NO_TARGET);
+    expect(dialog.textContent).toContain('2 — Capture range');
     expect(
-      noTarget.dialog.querySelector(
-        `.${styles['board-guide__section--target']}`,
-      ),
+      dialog.querySelector(`.${styles['board-guide__section--target']}`),
     ).toBeNull();
-    expect(noTarget.dialog.querySelectorAll('svg')).toHaveLength(
-      TARGET_TYPES.length,
-    );
-    noTarget.unmount();
+    expect(dialog.querySelectorAll('svg')).toHaveLength(TARGET_TYPES.length);
   });
 
   it('stays closed on HINT screen when hintContext is null', () => {

@@ -3,7 +3,13 @@
  * phase, active target pickup, wrap-around behavior, and 4-glyph legend
  * without suggesting moves (`src/ui/components/boardGuide/`).
  */
-import { type RefObject, useCallback, useMemo, useRef } from 'react';
+import {
+  type ReactElement,
+  type RefObject,
+  useCallback,
+  useMemo,
+  useRef,
+} from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import {
@@ -162,7 +168,12 @@ function BoardGuideBody({
   readonly viewModel: BoardHintViewModel;
 }) {
   return (
-    <div className={styles['board-guide__body']}>
+    <div
+      className={styles['board-guide__body']}
+      tabIndex={0}
+      role="region"
+      aria-label="Board rules"
+    >
       <div className={styles['board-guide__column']}>
         <StepPhaseSection stepPhase={viewModel.stepPhase} />
         {viewModel.activeTarget !== null && (
@@ -173,6 +184,17 @@ function BoardGuideBody({
         <WrapReminderSection wrapReminder={viewModel.wrapReminder} />
         <TargetLegendSection legend={viewModel.legend} />
       </div>
+    </div>
+  );
+}
+
+/** Renders the persistent accessible title header for `BoardGuideDialog`. */
+function BoardGuideHeader() {
+  return (
+    <div className={styles['board-guide__header']}>
+      <h2 id={BOARD_GUIDE_HEADING_ID} className={styles['board-guide__title']}>
+        Board Guide
+      </h2>
     </div>
   );
 }
@@ -200,7 +222,9 @@ function BoardGuideFooter({ closeRef, onClose }: BoardGuideFooterProps) {
 }
 
 /** Renders the contextual Board Guide modal dialog over the paused board. */
-export function BoardGuideDialog({ returnFocusRef }: BoardGuideDialogProps) {
+export function BoardGuideDialog({
+  returnFocusRef,
+}: BoardGuideDialogProps): ReactElement {
   const visible = useSelector(selectHintVisible);
   const context = useSelector(selectHintContext);
   const busy = useSelector(selectBusy);
@@ -227,14 +251,7 @@ export function BoardGuideDialog({ returnFocusRef }: BoardGuideDialogProps) {
       restoreFocusOnClose
       onCancel={handleClose}
     >
-      <div className={styles['board-guide__header']}>
-        <h2
-          id={BOARD_GUIDE_HEADING_ID}
-          className={styles['board-guide__title']}
-        >
-          Board Guide
-        </h2>
-      </div>
+      <BoardGuideHeader />
       {viewModel !== null && <BoardGuideBody viewModel={viewModel} />}
       <BoardGuideFooter closeRef={closeRef} onClose={handleClose} />
     </SketchDialog>

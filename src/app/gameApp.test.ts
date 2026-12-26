@@ -649,6 +649,112 @@ describe('createGameApp', () => {
     tabB.app.destroy();
   });
 
+  it('ignores openHint, closeHint, and Escape while transitions are pending', async () => {
+    const sharedDb = new MemoryDatabase();
+    const tabA = await seedAndContinue(
+      sharedDb,
+      APP_ONE_MOVE_FROM_CAPTURE,
+      'run-pending-hint',
+    );
+    const realStorage = createGameStorage({ database: sharedDb });
+    const createGate = () => {
+      let release = (): void => {};
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { promise, release };
+    };
+    let activeGate: {
+      readonly promise: Promise<void>;
+      readonly release: () => void;
+    } | null = null;
+    const gatedStorage: GameStorage = {
+      commandBus: realStorage.commandBus,
+      queryBus: {
+        async execute(query) {
+          if (activeGate !== null && query.type === QueryType.GET_SAVED_GAME) {
+            await activeGate.promise;
+          }
+          return realStorage.queryBus.execute(query);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+
+    const tabB = mountTestApp(sharedDb, gatedStorage);
+    await tabB.app.init();
+    tabB.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    // Opening Board Guide while PLAYING -> MAIN_MENU is pending must no-op.
+    const menuGate = createGate();
+    activeGate = menuGate;
+    tabB.getUi().callbacks.onOpenMenu();
+    await flushAsyncWork();
+    expect(tabB.getUi().state.busy).toBe(true);
+    tabB.getUi().callbacks.onOpenHint();
+    expect(tabB.app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(tabB.getUi().state.hintSetContextCount).toBe(0);
+
+    activeGate = null;
+    menuGate.release();
+    await flushAsyncWork();
+    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+
+    // Resume Tab B, advance Tab A to stale Tab B's CAS token, then gate
+    // recovery GET_SAVED_GAME while Tab B enters HINT.
+    tabB.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+
+    const conflictGate = createGate();
+    activeGate = conflictGate;
+    tabB.getInput().triggerMove(Direction.LEFT);
+    tabB.getUi().callbacks.onOpenHint();
+    await flushAsyncWork();
+    expect(tabB.app.getScreen()).toBe(UiScreen.HINT);
+    expect(tabB.getUi().state.busy).toBe(true);
+
+    // Close and Escape must stay suppressed while conflict recovery is pending.
+    tabB.getUi().callbacks.onCloseHint();
+    tabB.getInput().triggerEscape();
+    expect(tabB.app.getScreen()).toBe(UiScreen.HINT);
+    expect(tabB.getInput().isMoveEnabled()).toBe(false);
+
+    activeGate = null;
+    conflictGate.release();
+    await flushAsyncWork();
+    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.getUi().state.busy).toBe(false);
+
+    tabA.app.destroy();
+    tabB.app.destroy();
+  });
+
+  it('ignores retained openHint and closeHint callbacks after destroy', async () => {
+    const db = new MemoryDatabase();
+    const { app, getUi, getInput } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_CAPTURE,
+      'run-destroy-hint',
+    );
+    const { onOpenHint, onCloseHint } = getUi().callbacks;
+
+    onOpenHint();
+    expect(app.getScreen()).toBe(UiScreen.HINT);
+    const resetsBeforeDestroy = getInput().getResetCount();
+    const setsBeforeDestroy = getUi().state.hintSetContextCount;
+
+    app.destroy();
+    onCloseHint();
+    onOpenHint();
+
+    expect(app.getScreen()).toBe(UiScreen.HINT);
+    expect(getInput().getResetCount()).toBe(resetsBeforeDestroy);
+    expect(getUi().state.hintSetContextCount).toBe(setsBeforeDestroy);
+  });
+
   const fallbackCryptoCases: readonly {
     readonly label: string;
     readonly value: unknown;

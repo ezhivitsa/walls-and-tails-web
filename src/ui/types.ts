@@ -55,7 +55,7 @@ export interface MainMenuView {
 
 /** Mounted contextual Board Guide dialog view controller. */
 export interface BoardGuideView {
-  setContext(context: BoardHintContext | null): void;
+  setContext(context: BoardHintContext): void;
 }
 
 /** Mounted Game Over overlay view controller. */

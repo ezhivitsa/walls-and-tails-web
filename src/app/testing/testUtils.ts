@@ -149,6 +149,7 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
     ...createMockSecondaryViews(state),
     setScreen: (screen) => {
       state.screen = screen;
+      // Mirrors uiSlice.setScreen clearing verified in uiStore.test.ts.
       if (screen !== UiScreen.HINT) {
         state.hintContext = null;
       }

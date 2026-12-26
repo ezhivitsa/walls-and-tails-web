@@ -590,7 +590,7 @@ describe('PlaySessionController', () => {
     expect(harness.errors).toEqual([]);
   });
 
-  it('projects coordinate-free BoardHintContext with deduplicated walls and wrap detection', async () => {
+  it('projects coordinate-free BoardHintContext with wrap detection and clears on clear/destroy', async () => {
     const harness = createPlaySessionHarness();
     expect(harness.session.getBoardHintContext()).toBeNull();
 
@@ -615,11 +615,16 @@ describe('PlaySessionController', () => {
       hasWrapWalls: true,
     });
 
-    // Clear and destroy both drop active state and return null context.
     harness.session.clear();
     expect(harness.session.getBoardHintContext()).toBeNull();
 
-    // Defensive deduplication when a restored save contains duplicate walls.
+    await harness.session.continueSavedRun();
+    expect(harness.session.getBoardHintContext()).not.toBeNull();
+    harness.session.destroy();
+    expect(harness.session.getBoardHintContext()).toBeNull();
+  });
+
+  it('deduplicates walls via countUniqueWalls when an injected storage bypasses validation', async () => {
     const baseStorage = createGameStorage({ database: new MemoryDatabase() });
     const dupStorage: GameStorage = {
       commandBus: baseStorage.commandBus,
@@ -649,6 +654,7 @@ describe('PlaySessionController', () => {
       storageOverride: dupStorage,
     });
     await dupHarness.session.continueSavedRun();
+
     expect(dupHarness.session.getBoardHintContext()).toEqual({
       headNumber: 2,
       startSteps: 2,
@@ -656,8 +662,5 @@ describe('PlaySessionController', () => {
       activeWallCount: 1,
       hasWrapWalls: false,
     });
-
-    dupHarness.session.destroy();
-    expect(dupHarness.session.getBoardHintContext()).toBeNull();
   });
 });

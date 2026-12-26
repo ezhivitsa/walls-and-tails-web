@@ -6,6 +6,7 @@
  * handling so `gameApp.ts` stays a thin screen and transition router.
  */
 import {
+  countUniqueWalls,
   createInitialGameState,
   type Direction,
   type GameState,
@@ -13,7 +14,6 @@ import {
   getHeadStep,
   isWrapWall,
   move,
-  wallKey,
 } from '../game';
 import type { BoardCanvas, BoardRenderState } from '../renderer';
 import {
@@ -120,12 +120,11 @@ export class PlaySessionController {
       return null;
     }
     const { activeWalls, startSteps, target } = this.activeState;
-    const uniqueWallCount = new Set(activeWalls.map(wallKey)).size;
     return {
       headNumber: getHeadStep(this.activeState).number,
       startSteps,
       targetType: target.type,
-      activeWallCount: uniqueWallCount,
+      activeWallCount: countUniqueWalls(activeWalls),
       hasWrapWalls: activeWalls.some(isWrapWall),
     };
   }
