@@ -276,21 +276,31 @@ describe('path arrow overlay', () => {
       ]);
 
       expect(pen.lineCalls).toHaveLength(8);
-      const minBorder =
-        wrapCase.axis === CanvasAxis.X
-          ? TEST_LAYOUT.fieldX
-          : TEST_LAYOUT.fieldY;
+      const fromRect = cellToCanvas(
+        TEST_LAYOUT,
+        wrapCase.from.row,
+        wrapCase.from.col,
+      );
+      const isHorizontal = wrapCase.axis === CanvasAxis.X;
+      const crossAxis = isHorizontal ? CanvasAxis.Y : CanvasAxis.X;
+      const expectedCross = isHorizontal ? fromRect.cy : fromRect.cx;
+      const minBorder = isHorizontal ? TEST_LAYOUT.fieldX : TEST_LAYOUT.fieldY;
       const maxBorder = minBorder + TEST_LAYOUT.fieldSize;
-      const canvasMax =
-        wrapCase.axis === CanvasAxis.X ? TEST_LAYOUT.width : TEST_LAYOUT.height;
-      const exitTip = requireItem(pen.lineCalls, /* index= */ 2).segment.to[
-        wrapCase.axis
-      ];
-      const entryStart = requireItem(pen.lineCalls, /* index= */ 4).segment
-        .from[wrapCase.axis];
-      const entryTip = requireItem(pen.lineCalls, /* index= */ 6).segment.to[
-        wrapCase.axis
-      ];
+      const canvasMax = isHorizontal ? TEST_LAYOUT.width : TEST_LAYOUT.height;
+      const exitTipPoint = requireItem(pen.lineCalls, /* index= */ 2).segment
+        .to;
+      const entryStartPoint = requireItem(pen.lineCalls, /* index= */ 4).segment
+        .from;
+      const entryTipPoint = requireItem(pen.lineCalls, /* index= */ 6).segment
+        .to;
+
+      expect(exitTipPoint[crossAxis]).toBe(expectedCross);
+      expect(entryStartPoint[crossAxis]).toBe(expectedCross);
+      expect(entryTipPoint[crossAxis]).toBe(expectedCross);
+
+      const exitTip = exitTipPoint[wrapCase.axis];
+      const entryStart = entryStartPoint[wrapCase.axis];
+      const entryTip = entryTipPoint[wrapCase.axis];
 
       if (wrapCase.sign === 1) {
         expect(exitTip).toBeGreaterThan(maxBorder);
@@ -438,6 +448,7 @@ describe('cell focus overlay, canonical ordering, and error handling', () => {
         wall: { row: 0, col: 4, side: WallSide.TOP },
       },
       { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 1, col: 0 } },
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 2, col: 0 } },
       {
         kind: BoardOverlayKind.PATH_ARROW,
         from: { row: 1, col: 5 },
@@ -450,6 +461,8 @@ describe('cell focus overlay, canonical ordering, and error handling', () => {
         from: { row: -5, col: 11 },
         direction: Direction.RIGHT,
       },
+      // Reversed same-kind focus order exercises canonical-key tie-breaking.
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: -4, col: 6 } },
       { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 7, col: -6 } },
       {
         kind: BoardOverlayKind.WALL_SPOTLIGHT,
@@ -473,9 +486,10 @@ describe('cell focus overlay, canonical ordering, and error handling', () => {
       canonicalForeground.circleCalls,
     );
 
-    // Canonical foreground order: 12 wall rays -> 1 focus ring -> 8 arrow lines
+    // Canonical foreground order: 12 wall rays -> 2 focus rings -> 8 arrows
     expect(permutedForeground.drawOrder).toEqual([
       ...Array.from({ length: 12 }, () => DrawCallKind.LINE),
+      DrawCallKind.CIRCLE,
       DrawCallKind.CIRCLE,
       ...Array.from({ length: 8 }, () => DrawCallKind.LINE),
     ]);
@@ -506,7 +520,13 @@ describe('cell focus overlay, canonical ordering, and error handling', () => {
 
     expect(() =>
       drawOverlayUnderlays(pen, TEST_LAYOUT, [validFocus, badKind]),
+    ).toThrow(RangeError);
+    expect(() =>
+      drawOverlayUnderlays(pen, TEST_LAYOUT, [validFocus, badKind]),
     ).toThrow(/unknown/);
+    expect(() => drawOverlays(pen, TEST_LAYOUT, [validFocus, badKind])).toThrow(
+      RangeError,
+    );
     expect(() => drawOverlays(pen, TEST_LAYOUT, [validFocus, badKind])).toThrow(
       /unknown/,
     );
