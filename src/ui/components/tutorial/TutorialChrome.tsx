@@ -168,9 +168,14 @@ function useTutorialCopyScroll(
   const { boardNumber, prompt, feedbackMessage, feedbackTone } = state;
 
   useEffect(() => {
-    if (copyRef.current) {
-      copyRef.current.scrollTop = 0;
+    const copy = copyRef.current;
+    if (!copy) {
+      return;
     }
+    if (typeof copy.scrollTo === 'function') {
+      copy.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    copy.scrollTop = 0;
   }, [boardNumber, prompt, copyRef]);
 
   useEffect(() => {

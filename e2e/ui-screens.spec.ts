@@ -1107,10 +1107,17 @@ test('keeps Tutorial playable and keyboard-scrollable under large text scaling',
     .toBeGreaterThan(0);
 
   await copyRegion.focus();
+  const scrollSettled = copyRegion.evaluate(
+    (el: HTMLElement) =>
+      new Promise<void>((resolve) => {
+        el.addEventListener('scrollend', () => resolve(), { once: true });
+      }),
+  );
   await page.keyboard.press(PAGE_DOWN_KEY);
-  await expect
-    .poll(() => copyRegion.evaluate((el: HTMLElement) => el.scrollTop))
-    .toBeGreaterThan(0);
+  await scrollSettled;
+  expect(
+    await copyRegion.evaluate((el: HTMLElement) => el.scrollTop),
+  ).toBeGreaterThan(0);
 
   await page.keyboard.press(ARROW_UP_KEY);
   await expect(page.locator(`#${TUTORIAL_PROMPT_ELEMENT_ID}`)).toContainText(
