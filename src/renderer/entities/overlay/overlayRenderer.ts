@@ -548,49 +548,52 @@ function drawDashedArrow(
   }
 }
 
+/** Builds one interior segment or paired wrap-edge segments for a path arrow. */
+function buildPathArrowSegments(
+  layout: ViewportLayout,
+  from: CellCoord,
+  direction: Direction,
+): readonly Segment[] {
+  const dir = directionVector(direction);
+  const fromCenter = cellCenter(layout, from);
+  const toCenter = cellCenter(layout, stepCell(from, direction));
+  const startOffset = layout.cellSize * ARROW_START_RATIO;
+  const endOffset = -layout.cellSize * ARROW_END_CLEARANCE_RATIO;
+  const start = translatePoint(fromCenter, dir, startOffset);
+  const end = translatePoint(toCenter, dir, endOffset);
+
+  if (!isWrapStep(from, direction)) {
+    return [{ from: start, to: end }];
+  }
+
+  const borderReach = layout.cellSize / 2 + computeWrapReach(layout, direction);
+  return [
+    { from: start, to: translatePoint(fromCenter, dir, borderReach) },
+    { from: translatePoint(toCenter, dir, -borderReach), to: end },
+  ];
+}
+
 /** Draws an interior or paired wrap-edge guide arrow for `overlay`. */
 function drawPathArrow(
   context: OverlayDrawContext,
   overlay: PathArrowOverlay,
 ): void {
-  const { layout } = context;
   const from = normalizeCoord(overlay.from);
   const dir = directionVector(overlay.direction);
-  const fromCenter = cellCenter(layout, from);
-  const toCenter = cellCenter(layout, stepCell(from, overlay.direction));
-  const start = translatePoint(
-    fromCenter,
-    dir,
-    layout.cellSize * ARROW_START_RATIO,
-  );
-  const end = translatePoint(
-    toCenter,
-    dir,
-    -layout.cellSize * ARROW_END_CLEARANCE_RATIO,
+  const segments = buildPathArrowSegments(
+    context.layout,
+    from,
+    overlay.direction,
   );
   const seedBase = pathArrowSeed(from, overlay.direction, /* partIndex= */ 0);
 
-  if (!isWrapStep(from, overlay.direction)) {
+  for (const [i, segment] of segments.entries()) {
     drawDashedArrow(context, {
-      segment: { from: start, to: end },
+      segment,
       dir,
-      seedBase,
+      seedBase: seedBase + i * ARROW_STROKES_PER_SEGMENT,
     });
-    return;
   }
-
-  const borderReach =
-    layout.cellSize / 2 + computeWrapReach(layout, overlay.direction);
-  drawDashedArrow(context, {
-    segment: { from: start, to: translatePoint(fromCenter, dir, borderReach) },
-    dir,
-    seedBase,
-  });
-  drawDashedArrow(context, {
-    segment: { from: translatePoint(toCenter, dir, -borderReach), to: end },
-    dir,
-    seedBase: seedBase + ARROW_STROKES_PER_SEGMENT,
-  });
 }
 
 /** Draws a thin solid translucent hand-drawn focus ring around one cell. */
