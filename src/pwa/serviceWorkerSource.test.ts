@@ -249,8 +249,13 @@ function mountServiceWorker(options: SwHarnessOptions = {}) {
   };
 
   const runner = new Function(
-    '{ self, caches, fetch, Request, URL }',
-    source,
+    'env',
+    [
+      'const { self, caches, fetch, Request, URL } = env;',
+      '(() => {',
+      source,
+      '})();',
+    ].join('\n'),
   ) as SwScriptRunner;
   runner({
     self: fakeSelf,
