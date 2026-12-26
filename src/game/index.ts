@@ -27,13 +27,18 @@ export {
   type TargetWallDelta,
 } from './targets';
 export {
+  type ActiveTutorialSession,
+  type AdvancedTutorialMoveResult,
   advanceTutorialBoard,
   applyTutorialMove,
   type BoardAnnotation,
   BoardAnnotationKind,
   canAdvanceTutorialBoard,
   type CellFocusAnnotation,
+  type CompletedTutorialSession,
   createTutorialSession,
+  formatCapturableRange,
+  formatCapturePoints,
   type PathArrowAnnotation,
   resetTutorialBoard,
   resetTutorialSession,
@@ -47,6 +52,7 @@ export {
   type TutorialMoveResult,
   TutorialPhase,
   type TutorialSession,
+  type UnchangedTutorialMoveResult,
   type WallSpotlightAnnotation,
 } from './tutorial';
 export {

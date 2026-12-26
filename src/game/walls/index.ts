@@ -14,7 +14,6 @@ export {
   isValidWallGraph,
   isWrapWall,
   MAX_ACTIVE_WALLS,
-  MAX_WALLS_PER_CELL,
   removeRandomWalls,
   wallForStep,
   wallKey,

@@ -9,8 +9,7 @@
 import type {
   CellCoord,
   Direction,
-  GameStatus,
-  TailStep,
+  GameState,
   Target,
   WallEdge,
 } from '../types';
@@ -89,7 +88,12 @@ export interface PathArrowAnnotation {
   readonly direction: Direction;
 }
 
-/** Draws a subtle hand-drawn emphasis circle around a single board cell. */
+/**
+ * Draws a subtle uniform hand-drawn emphasis circle around a single board cell
+ * (used consistently for locked targets, step destinations, and active heads).
+ * Always ordered before `PATH_ARROW` descriptors so directional arrows paint
+ * cleanly on top of focus rings.
+ */
 export interface CellFocusAnnotation {
   readonly kind: BoardAnnotationKind.CELL_FOCUS;
   readonly cell: CellCoord;
@@ -104,43 +108,69 @@ export type BoardAnnotation =
  * `target: null` on post-consequence review frames (such as Board 1's newly
  * added wall spotlight and Board 2's post-reset frame).
  */
-export interface TutorialBoardState {
-  readonly status: GameStatus;
-  readonly score: number;
-  readonly round: number;
-  readonly startSteps: number;
-  readonly steps: readonly TailStep[];
+export interface TutorialBoardState extends Omit<GameState, 'target'> {
   readonly target: Target | null;
-  readonly activeWalls: readonly WallEdge[];
 }
 
-/** Immutable snapshot of an active interactive tutorial session. */
-export interface TutorialSession {
+/** Fields shared by active and completed interactive tutorial sessions. */
+interface TutorialSessionBase {
   readonly boardId: TutorialBoardId;
   /** 0-based index in `TUTORIAL_BOARD_IDS` (`0..2`). */
   readonly boardIndex: number;
   /** Total number of boards in the tutorial (`3`). */
   readonly totalBoards: number;
-  /** 0-based guided swipe index within the active board. */
+  /** 0-based guided move index within the active board. */
   readonly stepIndex: number;
-  /** Total guided swipes required to complete the active board. */
+  /** Total guided moves required to complete the active board. */
   readonly totalStepsInBoard: number;
-  readonly phase: TutorialPhase;
   /** Concise title for the active lesson board. */
   readonly title: string;
   /** Plain-English instruction prompt or completion explanation. */
   readonly prompt: string;
-  /** Current board snapshot ready to render on `BoardCanvas`. */
-  readonly board: TutorialBoardState;
   /** Declarative static canvas cues for the current frame. */
   readonly annotations: readonly BoardAnnotation[];
-  /** Guided directions accepted on the active step (`[]` when complete). */
+}
+
+/** Active tutorial session awaiting a guided move on a playable board. */
+export interface ActiveTutorialSession extends TutorialSessionBase {
+  readonly phase: TutorialPhase.AWAITING_MOVE;
+  /** Active playable board snapshot with a non-null target. */
+  readonly board: GameState;
+  /** Guided directions accepted on the active step. */
   readonly allowedDirections: readonly Direction[];
 }
 
-/** Result returned by `applyTutorialMove(session, direction)`. */
-export interface TutorialMoveResult {
-  readonly session: TutorialSession;
-  readonly outcome: TutorialMoveOutcome;
-  readonly feedback: TutorialFeedback | null;
+/** Completed board or finished tutorial session snapshot. */
+export interface CompletedTutorialSession extends TutorialSessionBase {
+  readonly phase:
+    | TutorialPhase.BOARD_COMPLETE
+    | TutorialPhase.TUTORIAL_COMPLETE;
+  /** Post-consequence board snapshot (may clear `target` to `null`). */
+  readonly board: TutorialBoardState;
+  /** Always empty because completed boards accept no further moves. */
+  readonly allowedDirections: readonly [];
 }
+
+/** Immutable snapshot of an interactive tutorial session. */
+export type TutorialSession = ActiveTutorialSession | CompletedTutorialSession;
+
+/** Move result when a guided move advances the tutorial session. */
+export interface AdvancedTutorialMoveResult {
+  readonly session: TutorialSession;
+  readonly outcome: TutorialMoveOutcome.ADVANCED;
+  readonly feedback: null;
+}
+
+/** Move result when a move leaves the session unchanged with feedback. */
+export interface UnchangedTutorialMoveResult {
+  readonly session: TutorialSession;
+  readonly outcome:
+    | TutorialMoveOutcome.BLOCKED
+    | TutorialMoveOutcome.OFF_PATH
+    | TutorialMoveOutcome.IGNORED;
+  readonly feedback: TutorialFeedback;
+}
+
+/** Result returned by `applyTutorialMove(session, direction)`. */
+export type TutorialMoveResult =
+  AdvancedTutorialMoveResult | UnchangedTutorialMoveResult;

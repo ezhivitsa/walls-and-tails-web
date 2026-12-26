@@ -9,13 +9,14 @@
  */
 import {
   CAPTURE_SCORE_DELTA,
-  getResetStartSteps,
+  getHeadStep,
   INITIAL_START_STEPS,
   MAX_SEIZABLE_STEP,
 } from '../engine';
 import {
   type CellCoord,
   Direction,
+  type GameState,
   GameStatus,
   type TailStep,
   type Target,
@@ -43,7 +44,7 @@ export interface TutorialStepSpec {
 export interface TutorialBoardSpec {
   readonly id: TutorialBoardId;
   readonly title: string;
-  readonly initialBoard: TutorialBoardState;
+  readonly initialBoard: GameState;
   readonly steps: readonly TutorialStepSpec[];
   /** Deterministic V4-valid wall added on Board 1's `ADD_WALL` capture. */
   readonly captureAddedWall: WallEdge | null;
@@ -92,21 +93,31 @@ function buildTrailSteps(
   }));
 }
 
-/** Formats singular/plural point copy from `CAPTURE_SCORE_DELTA`. */
-function formatCapturePoints(): string {
-  const unit = CAPTURE_SCORE_DELTA === 1 ? 'point' : 'points';
-  return `+${CAPTURE_SCORE_DELTA} ${unit}`;
+/** Formats singular/plural capture score delta (`+1 point`, `+2 points`). */
+export function formatCapturePoints(
+  points: number = CAPTURE_SCORE_DELTA,
+): string {
+  if (!Number.isInteger(points) || points < 1) {
+    throw new RangeError(`Expected integer points >= 1, got ${points}`);
+  }
+  const unit = points === 1 ? 'point' : 'points';
+  return `+${points} ${unit}`;
 }
 
-/** Formats the positive capturable countdown window (`2 or 1`). */
-export function formatTutorialCaptureRange(): string {
-  if (MAX_SEIZABLE_STEP <= 1) {
+/** Formats the positive capturable countdown window (`1`, `2 or 1`, `1 to N`). */
+export function formatCapturableRange(
+  maxStep: number = MAX_SEIZABLE_STEP,
+): string {
+  if (!Number.isInteger(maxStep) || maxStep < 1) {
+    throw new RangeError(`Expected integer maxStep >= 1, got ${maxStep}`);
+  }
+  if (maxStep === 1) {
     return '1';
   }
-  if (MAX_SEIZABLE_STEP === 2) {
+  if (maxStep === 2) {
     return '2 or 1';
   }
-  return `1 to ${MAX_SEIZABLE_STEP}`;
+  return `1 to ${maxStep}`;
 }
 
 const BOARD_1_SPEC: TutorialBoardSpec = {
@@ -125,9 +136,9 @@ const BOARD_1_SPEC: TutorialBoardSpec = {
     {
       allowedDirections: [Direction.UP],
       prompt:
-        `Count down to ${formatTutorialCaptureRange()} before capturing ` +
-        'the green target. Swipe up first.',
-      offPathMessage: 'Swipe up first to count down toward the wrap edge.',
+        `Count down to ${formatCapturableRange()} before capturing ` +
+        'the green target. Move up first.',
+      offPathMessage: 'Move up first to count down toward the wrap edge.',
       annotations: [
         { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 2, col: 0 } },
         {
@@ -140,39 +151,39 @@ const BOARD_1_SPEC: TutorialBoardSpec = {
     {
       allowedDirections: [Direction.RIGHT],
       prompt:
-        'Outer edges wrap around to the opposite side. Swipe right across ' +
+        'Outer edges wrap around to the opposite side. Move right across ' +
         'the edge.',
       offPathMessage:
-        'Swipe right past the outer edge to wrap to the opposite side.',
+        'Move right past the outer edge to wrap to the opposite side.',
       annotations: [
+        { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 1, col: 0 } },
         {
           kind: BoardAnnotationKind.PATH_ARROW,
           from: { row: 1, col: 5 },
           direction: Direction.RIGHT,
         },
-        { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 1, col: 0 } },
       ],
     },
     {
       allowedDirections: [Direction.DOWN],
       prompt:
-        'Your number is 1 — the green target is open! Swipe down to capture ' +
+        'Your number is 1 — the green target is open! Move down to capture ' +
         'it.',
-      offPathMessage: 'Swipe down onto the green target to capture it.',
+      offPathMessage: 'Move down onto the green target to capture it.',
       annotations: [
+        { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 2, col: 0 } },
         {
           kind: BoardAnnotationKind.PATH_ARROW,
           from: { row: 1, col: 0 },
           direction: Direction.DOWN,
         },
-        { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 2, col: 0 } },
       ],
     },
   ],
   captureAddedWall: BOARD_1_CAPTURE_WALL,
   completionPrompt: () =>
     `Captured for ${formatCapturePoints()}! Your tail cleared and the red + ` +
-    'target added a new red wall.',
+    'inside the green target added a new red wall.',
   completionAnnotations: () => [
     {
       kind: BoardAnnotationKind.WALL_SPOTLIGHT,
@@ -196,23 +207,23 @@ const BOARD_2_SPEC: TutorialBoardSpec = {
   steps: [
     {
       allowedDirections: [Direction.LEFT],
-      prompt: 'Swipe left into the walled corner to reach 0.',
-      offPathMessage: 'Swipe left into the corner square to reach 0.',
+      prompt: 'Move left into the walled corner to reach 0.',
+      offPathMessage: 'Move left into the corner square to reach 0.',
       annotations: [
+        { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
         {
           kind: BoardAnnotationKind.PATH_ARROW,
           from: { row: 3, col: 3 },
           direction: Direction.LEFT,
         },
-        { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
       ],
     },
     {
       allowedDirections: [Direction.RIGHT, Direction.DOWN],
       prompt:
-        'At 0, you can move through your own tail to reset! Swipe right or ' +
+        'At 0, you can move through your own tail to reset! Move right or ' +
         'down.',
-      offPathMessage: 'Swipe right or down through your own tail to reset.',
+      offPathMessage: 'Move right or down through your own tail to reset.',
       annotations: [
         { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
         {
@@ -229,16 +240,12 @@ const BOARD_2_SPEC: TutorialBoardSpec = {
     },
   ],
   captureAddedWall: null,
-  completionPrompt: () =>
+  completionPrompt: (board) =>
     'Reset! Moving from 0 cleared your tail for 0 points and raised your ' +
-    `starting number from ${INITIAL_START_STEPS} to ` +
-    `${getResetStartSteps(INITIAL_START_STEPS)}.`,
-  completionAnnotations: (board) => {
-    const head = board.steps[board.steps.length - 1];
-    return head
-      ? [{ kind: BoardAnnotationKind.CELL_FOCUS, cell: head.cell }]
-      : [];
-  },
+    `starting number from ${INITIAL_START_STEPS} to ${board.startSteps}.`,
+  completionAnnotations: (board) => [
+    { kind: BoardAnnotationKind.CELL_FOCUS, cell: getHeadStep(board).cell },
+  ],
 };
 
 const BOARD_3_SPEC: TutorialBoardSpec = {
@@ -258,16 +265,16 @@ const BOARD_3_SPEC: TutorialBoardSpec = {
       allowedDirections: [Direction.LEFT],
       prompt:
         `Same corner, but your starting number is ${BOARD_3_START_STEPS}. ` +
-        'Swipe left to see what happens at 1.',
+        'Move left to see what happens at 1.',
       offPathMessage:
-        'Swipe left into the corner square to compare 1 with the 0-step reset.',
+        'Move left into the corner square to compare 1 with the 0-step reset.',
       annotations: [
+        { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
         {
           kind: BoardAnnotationKind.PATH_ARROW,
           from: { row: 3, col: 3 },
           direction: Direction.LEFT,
         },
-        { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
       ],
     },
   ],

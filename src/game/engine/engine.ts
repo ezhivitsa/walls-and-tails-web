@@ -47,6 +47,13 @@ export const MAX_SEIZABLE_STEP = 2;
 export const CAPTURE_SCORE_DELTA = 1;
 const ZERO_STEP_RESET_START_DELTA = 1;
 
+/** Reason why a cardinal move from the active head is blocked by game rules. */
+export enum MoveBlockReason {
+  WALL = 'wall',
+  TAIL = 'tail',
+  LOCKED_TARGET = 'locked_target',
+}
+
 /**
  * Computes the next round's `startSteps` after a 0-step reset transition,
  * validating `startSteps >= MIN_VALID_START_STEPS`.
@@ -106,30 +113,55 @@ function assertValidRoundCounters(state: GameState): void {
   }
 }
 
+/** Returns the rule blocking a move from `head` in `direction`, or `null`. */
+function getDirectionBlockReason(
+  state: GameState,
+  head: TailStep,
+  direction: Direction,
+): MoveBlockReason | null {
+  // Active walls block movement at every step number, including 0.
+  if (isMoveBlockedByWall(state.activeWalls, head.cell, direction)) {
+    return MoveBlockReason.WALL;
+  }
+  // At step 0 the next move starts a fresh round and clears the previous tail,
+  // so neither existing tail circles nor the current target block this step.
+  if (head.number === 0) {
+    return null;
+  }
+
+  const neighbor = stepCell(head.cell, direction);
+  if (hasStepAt(state.steps, neighbor)) {
+    return MoveBlockReason.TAIL;
+  }
+  // Stepping onto the target is forbidden until the countdown reaches 2 or 1.
+  if (
+    head.number > MAX_SEIZABLE_STEP &&
+    cellsEqual(neighbor, state.target.cell)
+  ) {
+    return MoveBlockReason.LOCKED_TARGET;
+  }
+  return null;
+}
+
 /** Reports whether moving from head in direction is blocked for state. */
 function isDirectionBlocked(
   state: GameState,
   head: TailStep,
   direction: Direction,
 ): boolean {
-  // Active walls block movement at every step number, including 0.
-  if (isMoveBlockedByWall(state.activeWalls, head.cell, direction)) {
-    return true;
-  }
-  // At step 0 the next move starts a fresh round and clears the previous tail,
-  // so neither existing tail circles nor the current target block this step.
-  if (head.number === 0) {
-    return false;
-  }
+  return getDirectionBlockReason(state, head, direction) !== null;
+}
 
-  const neighbor = stepCell(head.cell, direction);
-  if (hasStepAt(state.steps, neighbor)) {
-    return true;
-  }
-  // Stepping onto the target is forbidden until the countdown reaches 2 or 1.
-  return (
-    head.number > MAX_SEIZABLE_STEP && cellsEqual(neighbor, state.target.cell)
-  );
+/**
+ * Returns the rule blocking a move from the active head in `direction`, or
+ * `null` when the move is geometrically legal (ignoring `state.status`).
+ */
+export function getMoveBlockReason(
+  state: GameState,
+  direction: Direction,
+): MoveBlockReason | null {
+  const head = getHeadStep(state);
+  return getDirectionBlockReason(state, head, direction);
 }
 
 /** Transitions state to GAME_OVER if the active head has no legal moves. */
@@ -216,7 +248,7 @@ function applyNormalStep(
  * Returns the active head step (last entry of steps), validating that steps is
  * non-empty, cell coordinates are valid integers, and number is >= 0.
  */
-export function getHeadStep(state: GameState): TailStep {
+export function getHeadStep(state: Pick<GameState, 'steps'>): TailStep {
   const head = state.steps[state.steps.length - 1];
   if (!head) {
     throw new RangeError('GameState must contain at least one step');
