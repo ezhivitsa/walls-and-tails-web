@@ -8,6 +8,7 @@ import { useDispatch, useSelector } from 'react-redux';
 
 import {
   TUTORIAL_CHROME_ELEMENT_ID,
+  TUTORIAL_COPY_ELEMENT_ID,
   TUTORIAL_FEEDBACK_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_PROGRESS_ELEMENT_ID,
@@ -149,6 +150,7 @@ function TutorialHeader({ state, headingRef }: TutorialHeaderProps) {
         id={TUTORIAL_TITLE_ELEMENT_ID}
         ref={headingRef}
         className={styles.tutorial__title}
+        title={state.title}
         tabIndex={-1}
       >
         {state.title}
@@ -157,10 +159,56 @@ function TutorialHeader({ state, headingRef }: TutorialHeaderProps) {
   );
 }
 
+interface TutorialCopyScrollOptions {
+  readonly state: TutorialViewState;
+  readonly chromeRef: RefObject<HTMLElement | null>;
+  readonly copyRef: RefObject<HTMLDivElement | null>;
+  readonly feedbackRef: RefObject<HTMLParagraphElement | null>;
+}
+
+/** Resets scroll on prompt changes and reveals overflowing feedback. */
+function useTutorialCopyScroll(options: TutorialCopyScrollOptions): void {
+  const { state, chromeRef, copyRef, feedbackRef } = options;
+  const { boardNumber, prompt } = state;
+
+  useEffect(() => {
+    if (chromeRef.current) {
+      chromeRef.current.scrollTop = 0;
+    }
+    if (copyRef.current) {
+      copyRef.current.scrollTop = 0;
+    }
+  }, [boardNumber, prompt, chromeRef, copyRef]);
+
+  // Depend on `state` (fresh copy per setTutorialState) so repeated identical
+  // feedback messages still re-scroll into view.
+  useEffect(() => {
+    if (state.feedbackMessage !== null) {
+      feedbackRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [state, feedbackRef]);
+}
+
+interface TutorialCopyProps {
+  readonly state: TutorialViewState;
+  readonly chromeRef: RefObject<HTMLElement | null>;
+}
+
 /** Renders the live step prompt and persistent inline status feedback slot. */
-function TutorialCopy({ state }: { readonly state: TutorialViewState }) {
+function TutorialCopy({ state, chromeRef }: TutorialCopyProps) {
+  const copyRef = useRef<HTMLDivElement>(null);
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
+  useTutorialCopyScroll({ state, chromeRef, copyRef, feedbackRef });
+
   return (
-    <div className={styles.tutorial__copy}>
+    <div
+      id={TUTORIAL_COPY_ELEMENT_ID}
+      ref={copyRef}
+      className={styles.tutorial__copy}
+      tabIndex={0}
+      role="region"
+      aria-label="Tutorial instructions"
+    >
       <p
         id={TUTORIAL_PROMPT_ELEMENT_ID}
         className={styles.tutorial__prompt}
@@ -173,6 +221,7 @@ function TutorialCopy({ state }: { readonly state: TutorialViewState }) {
         {state.feedbackMessage !== null && (
           <p
             id={TUTORIAL_FEEDBACK_ELEMENT_ID}
+            ref={feedbackRef}
             className={buildFeedbackClassName(state.feedbackTone)}
           >
             {state.feedbackMessage}
@@ -228,6 +277,13 @@ function TutorialActions({ state, proceedRef }: TutorialActionsProps) {
   );
 }
 
+/** Builds BEM class names for the outer tutorial chrome section. */
+function buildTutorialChromeClass(shown: boolean): string {
+  return shown
+    ? styles.tutorial
+    : `${styles.tutorial} ${styles['tutorial--hidden']}`;
+}
+
 /**
  * Renders the responsive interactive tutorial header/sidebar in `GameHud`'s
  * exact `.game--playing` flex sibling slot outside `#stage`.
@@ -237,6 +293,7 @@ export function TutorialChrome(): ReactElement {
   const state = useSelector(selectTutorialState);
   const busy = useSelector(selectBusy);
   const focusToken = useSelector(selectTutorialFocusToken);
+  const chromeRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const proceedRef = useRef<HTMLButtonElement>(null);
   const shown = visible && state !== null;
@@ -250,25 +307,22 @@ export function TutorialChrome(): ReactElement {
     proceedRef,
   });
 
-  const chromeClass = shown
-    ? styles.tutorial
-    : `${styles.tutorial} ${styles['tutorial--hidden']}`;
-
   return (
     <section
       id={TUTORIAL_CHROME_ELEMENT_ID}
-      className={chromeClass}
+      ref={chromeRef}
+      className={buildTutorialChromeClass(shown)}
       aria-labelledby={state !== null ? TUTORIAL_TITLE_ELEMENT_ID : undefined}
       aria-label={state === null ? 'Interactive tutorial' : undefined}
       hidden={!shown}
       inert={busy}
     >
       {state !== null && (
-        <>
+        <div className={styles.tutorial__inner}>
           <TutorialHeader state={state} headingRef={headingRef} />
-          <TutorialCopy state={state} />
+          <TutorialCopy state={state} chromeRef={chromeRef} />
           <TutorialActions state={state} proceedRef={proceedRef} />
-        </>
+        </div>
       )}
     </section>
   );

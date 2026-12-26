@@ -78,6 +78,7 @@ describe('GameHud', () => {
     const scoreEl = getRequiredElement(container, HUD_SCORE_ELEMENT_ID);
     expect(scoreEl.previousElementSibling?.textContent).toBe('Score:');
     expect(scoreEl.textContent).toBe('4');
+    expect(scoreEl.getAttribute('title')).toBe('4');
     expect(scoreEl.parentElement?.getAttribute('aria-live')).toBe('polite');
     expect(scoreEl.parentElement?.getAttribute('aria-atomic')).toBe('true');
 
@@ -85,6 +86,7 @@ describe('GameHud', () => {
       ui.hud.setScore(19);
     });
     expect(scoreEl.textContent).toBe('19');
+    expect(scoreEl.getAttribute('title')).toBe('19');
   });
 
   it('renders Board Guide, Menu, divider, and Restart in touch-safe order and dispatches intents', () => {

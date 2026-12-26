@@ -24,6 +24,7 @@ import {
   LEADERBOARD_DATE_TEST_ID,
   LEADERBOARD_ELEMENT_ID,
   LEADERBOARD_LIST_ELEMENT_ID,
+  LEADERBOARD_RANK_TEST_ID,
   LEADERBOARD_SCORE_TEST_ID,
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
@@ -32,6 +33,7 @@ import {
   MENU_NEW_GAME_BUTTON_ID,
   STAGE_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
+  TUTORIAL_COPY_ELEMENT_ID,
   TUTORIAL_FEEDBACK_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_PROGRESS_ELEMENT_ID,
@@ -39,9 +41,11 @@ import {
   TUTORIAL_SKIP_BUTTON_ID,
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
+import type { LeaderboardEntry } from 'src/storage';
 import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
 
 import {
+  E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES,
   E2E_LEADERBOARD_ENTRIES,
   E2E_MIDGAME_STATE,
   E2E_ONE_MOVE_FROM_GAME_OVER,
@@ -59,6 +63,7 @@ const ARROW_DOWN_KEY = 'ArrowDown';
 const ARROW_LEFT_KEY = 'ArrowLeft';
 const ARROW_RIGHT_KEY = 'ArrowRight';
 const ARROW_UP_KEY = 'ArrowUp';
+const END_KEY = 'End';
 const ENTER_KEY = 'Enter';
 const ESCAPE_KEY = 'Escape';
 const PAGE_DOWN_KEY = 'PageDown';
@@ -66,6 +71,32 @@ const SHIFT_TAB_KEY = 'Shift+Tab';
 const MIN_TOUCH_TARGET_PX = 44;
 const STAGE_SWIPE_DISTANCE_PX = 80;
 const MAX_UI_DIFF_PIXELS = 40;
+const MIN_SCALED_STAGE_SIZE_PX = 180;
+const MIN_SCALED_LANDSCAPE_COPY_HEIGHT_PX = 120;
+// SketchButton's 2px focus outline sits 3px outside the button border.
+const MIN_FOCUS_RING_CLEARANCE_PX = 5;
+const TUTORIAL_EDGE_VIEWPORTS = [
+  { width: 361, height: 740 },
+  { width: 480, height: 360 },
+  { width: 598, height: 800 },
+  { width: 599, height: 800 },
+  { width: 600, height: 800 },
+  { width: 1280, height: 800 },
+] as const;
+const SCALED_TUTORIAL_VIEWPORTS = [
+  { width: 1280, height: 800 },
+  { width: 599, height: 800 },
+  { width: 320, height: 480 },
+] as const;
+const SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS = [
+  { width: 844, height: 390 },
+  { width: 480, height: 360 },
+] as const;
+const SCALED_BOARD3_COMPLETE_CASES = [
+  { width: 320, height: 844, fontSizePx: 24, minNextHeightPx: 66 },
+  { width: 412, height: 915, fontSizePx: 32, minNextHeightPx: 88 },
+  { width: 280, height: 1200, fontSizePx: 32, minNextHeightPx: 100 },
+] as const;
 
 interface BoxRect {
   readonly x: number;
@@ -74,8 +105,16 @@ interface BoxRect {
   readonly height: number;
 }
 
+interface ElementOverflow {
+  readonly scrollWidth: number;
+  readonly clientWidth: number;
+  readonly scrollHeight: number;
+  readonly clientHeight: number;
+}
+
 interface StageCanvasMetrics {
   readonly stageBox: BoxRect;
+  readonly canvasBox: BoxRect;
   readonly canvasWidth: number;
   readonly canvasHeight: number;
 }
@@ -85,6 +124,37 @@ interface SafeAreaBounds {
   readonly safeY: number;
   readonly viewportWidth: number;
   readonly viewportHeight: number;
+}
+
+interface TutorialActionBoxes {
+  readonly nextY: number;
+  readonly nextHeight: number;
+  readonly nextRight: number;
+  readonly nextX: number;
+  readonly nextWidth: number;
+  readonly skipBox: BoxRect | null;
+}
+
+interface TutorialStableMetrics {
+  readonly stage: StageCanvasMetrics;
+  readonly chromeBox: BoxRect;
+  readonly copyBox: BoxRect;
+  readonly actions: TutorialActionBoxes;
+}
+
+interface HudStableMetrics {
+  readonly stage: StageCanvasMetrics;
+  readonly hudBox: BoxRect;
+  readonly hintBox: BoxRect;
+  readonly menuBox: BoxRect;
+  readonly reloadBox: BoxRect;
+}
+
+interface MenuButtonBoxes {
+  readonly newGameBox: BoxRect;
+  readonly continueBox: BoxRect;
+  readonly leaderboardBox: BoxRect;
+  readonly howToPlayBox: BoxRect;
 }
 
 /** Asserts that `box` stays within the viewport's symmetric safe-area bounds. */
@@ -99,12 +169,49 @@ function assertWithinSafeArea(box: BoxRect, bounds: SafeAreaBounds): void {
   );
 }
 
-/** Captures `#stage` bounds and HiDPI canvas backing dimensions. */
-async function readStageCanvasMetrics(page: Page): Promise<StageCanvasMetrics> {
-  const stageBox = requireValue(
-    await page.locator(`#${STAGE_ELEMENT_ID}`).boundingBox(),
-    'Stage bounding box',
+/** Rounds a bounding box to integer pixels for stable button comparisons. */
+function roundBox(box: BoxRect): BoxRect {
+  return {
+    x: Math.round(box.x),
+    y: Math.round(box.y),
+    width: Math.round(box.width),
+    height: Math.round(box.height),
+  };
+}
+
+/** Captures an element's page-space bounding box or throws when absent. */
+async function readElementBox(page: Page, id: string): Promise<BoxRect> {
+  return requireValue(
+    await page.locator(`#${id}`).boundingBox(),
+    `#${id} bounding box`,
   );
+}
+
+/** Captures an element's scroll and client dimensions across both axes. */
+function readElementOverflow(page: Page, id: string): Promise<ElementOverflow> {
+  return page.locator(`#${id}`).evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+  }));
+}
+
+/** Asserts an element has no horizontal overflow beyond its client box. */
+async function assertNoHorizontalOverflow(
+  page: Page,
+  id: string,
+): Promise<void> {
+  const overflow = await readElementOverflow(page, id);
+  expect(overflow.scrollWidth, `#${id} overflow-x`).toBeLessThanOrEqual(
+    overflow.clientWidth,
+  );
+}
+
+/** Captures `#stage` and `#game-canvas` bounds plus HiDPI backing size. */
+async function readStageCanvasMetrics(page: Page): Promise<StageCanvasMetrics> {
+  const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
+  const canvasBox = await readElementBox(page, GAME_CANVAS_ELEMENT_ID);
   const backing = await page
     .locator(`#${GAME_CANVAS_ELEMENT_ID}`)
     .evaluate((el: HTMLCanvasElement) => ({
@@ -113,8 +220,371 @@ async function readStageCanvasMetrics(page: Page): Promise<StageCanvasMetrics> {
     }));
   return {
     stageBox,
+    canvasBox,
     canvasWidth: backing.width,
     canvasHeight: backing.height,
+  };
+}
+
+/** Captures Tutorial chrome, copy, action buttons, and stage metrics. */
+async function readTutorialStableMetrics(
+  page: Page,
+): Promise<TutorialStableMetrics> {
+  const stage = await readStageCanvasMetrics(page);
+  const chromeBox = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
+  const copyBox = await readElementBox(page, TUTORIAL_COPY_ELEMENT_ID);
+  const nextBox = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+  const skipCount = await page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`).count();
+  const skipBox =
+    skipCount > 0
+      ? roundBox(await readElementBox(page, TUTORIAL_SKIP_BUTTON_ID))
+      : null;
+  return {
+    stage,
+    chromeBox,
+    copyBox,
+    actions: {
+      nextY: Math.round(nextBox.y),
+      nextHeight: Math.round(nextBox.height),
+      nextRight: Math.round(nextBox.x + nextBox.width),
+      nextX: Math.round(nextBox.x),
+      nextWidth: Math.round(nextBox.width),
+      skipBox,
+    },
+  };
+}
+
+/** Asserts Tutorial CTA and Skip button geometry stay stationary. */
+function assertTutorialActionsStable(
+  actual: TutorialStableMetrics,
+  baseline: TutorialStableMetrics,
+  label: string,
+): void {
+  expect(actual.actions.nextY, `${label} next y`).toBe(baseline.actions.nextY);
+  expect(actual.actions.nextHeight, `${label} next height`).toBe(
+    baseline.actions.nextHeight,
+  );
+  expect(actual.actions.nextRight, `${label} next right`).toBe(
+    baseline.actions.nextRight,
+  );
+  const isTwoColumn =
+    baseline.actions.skipBox !== null &&
+    baseline.actions.skipBox.y < baseline.copyBox.y + baseline.copyBox.height;
+  if (actual.actions.skipBox !== null) {
+    expect(actual.actions.skipBox, `${label} skip box`).toEqual(
+      baseline.actions.skipBox,
+    );
+    expect(actual.actions.nextX, `${label} next x`).toBe(
+      baseline.actions.nextX,
+    );
+    expect(actual.actions.nextWidth, `${label} next width`).toBe(
+      baseline.actions.nextWidth,
+    );
+    if (isTwoColumn) {
+      expect(
+        actual.actions.skipBox.x,
+        `${label} skip stays right of copy`,
+      ).toBeGreaterThanOrEqual(
+        Math.floor(actual.copyBox.x + actual.copyBox.width),
+      );
+    }
+    return;
+  }
+  if (isTwoColumn) {
+    expect(actual.actions.nextX, `${label} desktop next x`).toBe(
+      baseline.actions.nextX,
+    );
+    expect(actual.actions.nextWidth, `${label} desktop next width`).toBe(
+      baseline.actions.nextWidth,
+    );
+  }
+}
+
+/** Asserts Tutorial chrome, CTA/Skip boxes, stage, and overflow stay stable. */
+async function assertTutorialStable(
+  page: Page,
+  baseline: TutorialStableMetrics,
+  label: string,
+): Promise<void> {
+  await waitForCanvasStageMatch(page);
+  const actual = await readTutorialStableMetrics(page);
+  expect(actual.stage, `${label} stage`).toEqual(baseline.stage);
+  expect(actual.chromeBox, `${label} chrome`).toEqual(baseline.chromeBox);
+  assertTutorialActionsStable(actual, baseline, label);
+
+  const chromeOverflow = await readElementOverflow(
+    page,
+    TUTORIAL_CHROME_ELEMENT_ID,
+  );
+  expect(
+    chromeOverflow.scrollWidth,
+    `${label} chrome horizontal overflow`,
+  ).toBeLessThanOrEqual(chromeOverflow.clientWidth);
+  expect(
+    chromeOverflow.scrollHeight,
+    `${label} chrome vertical overflow`,
+  ).toBeLessThanOrEqual(chromeOverflow.clientHeight + 1);
+
+  const copyOverflow = await readElementOverflow(
+    page,
+    TUTORIAL_COPY_ELEMENT_ID,
+  );
+  expect(
+    copyOverflow.scrollWidth,
+    `${label} copy horizontal overflow`,
+  ).toBeLessThanOrEqual(copyOverflow.clientWidth);
+  expect(
+    copyOverflow.scrollHeight,
+    `${label} copy vertical overflow`,
+  ).toBeLessThanOrEqual(copyOverflow.clientHeight + 1);
+}
+
+/** Walks all 3 first-run Tutorial boards and feedback asserting stability. */
+async function verifyFirstRunTutorialStability(
+  page: Page,
+  prefix: string,
+): Promise<void> {
+  const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
+  const progress = page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`);
+  const prompt = page.locator(`#${TUTORIAL_PROMPT_ELEMENT_ID}`);
+  const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
+  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  const baseline = await readTutorialStableMetrics(page);
+
+  await swipeStage(page, STAGE_SWIPE_DISTANCE_PX, 0);
+  await expect(feedback).toContainText('Blocked while your number is 3');
+  await assertTutorialStable(page, baseline, `${prefix} B1 locked`);
+
+  await page.keyboard.press(ARROW_UP_KEY);
+  await expect(prompt).toContainText('Outer edges wrap around');
+  await assertTutorialStable(page, baseline, `${prefix} B1 step 2`);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(feedback).toContainText('Your own tail blocks you');
+  await assertTutorialStable(page, baseline, `${prefix} B1 tail block`);
+
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(prompt).toContainText('Your number is 1');
+  await assertTutorialStable(page, baseline, `${prefix} B1 step 3`);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(nextBtn).toBeEnabled();
+  await expect(nextBtn).toBeFocused();
+  await expect(prompt).toContainText('+1 point');
+  await assertTutorialStable(page, baseline, `${prefix} B1 complete`);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(feedback).toContainText('This board is complete');
+  await assertTutorialStable(page, baseline, `${prefix} B1 ignored`);
+
+  await page.keyboard.press(ENTER_KEY);
+  await expect(progress).toHaveText('2 / 3');
+  await assertTutorialStable(page, baseline, `${prefix} B2 step 1`);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(prompt).toContainText('through your own tail to reset');
+  await assertTutorialStable(page, baseline, `${prefix} B2 step 2`);
+  await page.keyboard.press(ARROW_UP_KEY);
+  await expect(feedback).toContainText('Red walls still block even at 0');
+  await assertTutorialStable(page, baseline, `${prefix} B2 wall block`);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(nextBtn).toBeEnabled();
+  await expect(nextBtn).toBeFocused();
+  await assertTutorialStable(page, baseline, `${prefix} B2 complete`);
+
+  await page.keyboard.press(ENTER_KEY);
+  await expect(progress).toHaveText('3 / 3');
+  await expect(nextBtn).toHaveText('Start Playing');
+  await expect(skipBtn).toBeVisible();
+  await assertTutorialStable(page, baseline, `${prefix} B3 step 1`);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(feedback).toContainText('Your own tail blocks you');
+  await assertTutorialStable(page, baseline, `${prefix} B3 tail block`);
+  await page.keyboard.press(ARROW_UP_KEY);
+  await expect(feedback).toContainText('compare 1 with the 0-step reset');
+  await assertTutorialStable(page, baseline, `${prefix} B3 off-path`);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(nextBtn).toBeEnabled();
+  await expect(nextBtn).toBeFocused();
+  await expect(skipBtn).toHaveCount(0);
+  await expect(prompt).toContainText('Trapped at 1 — Game Over!');
+  await assertTutorialStable(page, baseline, `${prefix} B3 complete`);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(feedback).toContainText('Tutorial complete');
+  await assertTutorialStable(page, baseline, `${prefix} B3 ignored`);
+}
+
+/** Completes Boards 1 and 2 via keyboard until Board 3 is shown. */
+async function advanceToTutorialBoard3(page: Page): Promise<void> {
+  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  const progress = page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`);
+  await page.keyboard.press(ARROW_UP_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(nextBtn).toBeFocused();
+  await page.keyboard.press(ENTER_KEY);
+  await expect(progress).toHaveText('2 / 3');
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(nextBtn).toBeFocused();
+  await page.keyboard.press(ENTER_KEY);
+  await expect(progress).toHaveText('3 / 3');
+}
+
+/** Asserts every Leaderboard row separates rank, score, and date cleanly. */
+async function assertLeaderboardCellsSeparated(page: Page): Promise<void> {
+  const rows = await page
+    .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`)
+    .evaluateAll(
+      (items, testIds) =>
+        items.map((item) => {
+          const rank = item.querySelector(`[data-testid="${testIds.rank}"]`);
+          const score = item.querySelector(`[data-testid="${testIds.score}"]`);
+          const date = item.querySelector(`[data-testid="${testIds.date}"]`);
+          if (
+            !(rank instanceof HTMLElement) ||
+            !(score instanceof HTMLElement) ||
+            !(date instanceof HTMLElement)
+          ) {
+            throw new Error('Missing leaderboard row cell');
+          }
+          const rankRect = rank.getBoundingClientRect();
+          const scoreRect = score.getBoundingClientRect();
+          const dateRect = date.getBoundingClientRect();
+          return {
+            rankRight: rankRect.right,
+            scoreLeft: scoreRect.left,
+            scoreRight: scoreRect.right,
+            dateLeft: dateRect.left,
+            scoreScrollWidth: score.scrollWidth,
+            scoreClientWidth: score.clientWidth,
+          };
+        }),
+      {
+        rank: LEADERBOARD_RANK_TEST_ID,
+        score: LEADERBOARD_SCORE_TEST_ID,
+        date: LEADERBOARD_DATE_TEST_ID,
+      },
+    );
+  expect(rows).toHaveLength(10);
+  for (const [index, row] of rows.entries()) {
+    expect(row.rankRight, `row ${index + 1} rank->score`).toBeLessThanOrEqual(
+      row.scoreLeft + 1,
+    );
+    expect(row.scoreRight, `row ${index + 1} score->date`).toBeLessThanOrEqual(
+      row.dateLeft + 1,
+    );
+    expect(
+      row.scoreScrollWidth,
+      `row ${index + 1} score clipped`,
+    ).toBeLessThanOrEqual(row.scoreClientWidth);
+  }
+}
+
+/** Verifies Leaderboard geometry, overflow, and cell separation when seeded. */
+async function verifyLeaderboardStability(
+  page: Page,
+  entries: readonly LeaderboardEntry[],
+  expectedFirstScore: string,
+): Promise<void> {
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
+  await waitForAnimationFrame(page);
+  const emptyListBox = await readElementBox(page, LEADERBOARD_LIST_ELEMENT_ID);
+  const emptyBackBox = await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID);
+  const emptyRowBoxes = await readLeaderboardRowBoxes(page);
+  await page.keyboard.press(ESCAPE_KEY);
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_LEADERBOARD,
+    entries,
+  });
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
+  await expect(
+    page
+      .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`)
+      .first()
+      .getByTestId(LEADERBOARD_SCORE_TEST_ID),
+  ).toHaveText(expectedFirstScore);
+  await waitForAnimationFrame(page);
+
+  const listOverflow = await readElementOverflow(
+    page,
+    LEADERBOARD_LIST_ELEMENT_ID,
+  );
+  expect(listOverflow.scrollWidth).toBeLessThanOrEqual(
+    listOverflow.clientWidth,
+  );
+  expect(await readElementBox(page, LEADERBOARD_LIST_ELEMENT_ID)).toEqual(
+    emptyListBox,
+  );
+  expect(await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID)).toEqual(
+    emptyBackBox,
+  );
+  expect(await readLeaderboardRowBoxes(page)).toEqual(emptyRowBoxes);
+  await assertLeaderboardCellsSeparated(page);
+}
+
+/** Captures all 10 Leaderboard row boxes for shift verification. */
+async function readLeaderboardRowBoxes(
+  page: Page,
+): Promise<readonly BoxRect[]> {
+  const rows = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`);
+  const count = await rows.count();
+  const boxes: BoxRect[] = [];
+  for (let index = 0; index < count; index += 1) {
+    boxes.push(
+      roundBox(
+        requireValue(
+          await rows.nth(index).boundingBox(),
+          `leaderboard row ${index} box`,
+        ),
+      ),
+    );
+  }
+  return boxes;
+}
+
+/** Captures `#stage` and all three Game HUD button boxes for shift checks. */
+async function readHudMetrics(page: Page): Promise<HudStableMetrics> {
+  return {
+    stage: await readStageCanvasMetrics(page),
+    hudBox: await readElementBox(page, HUD_ELEMENT_ID),
+    hintBox: await readElementBox(page, HUD_HINT_BUTTON_ID),
+    menuBox: await readElementBox(page, HUD_MENU_BUTTON_ID),
+    reloadBox: await readElementBox(page, HUD_RELOAD_BUTTON_ID),
+  };
+}
+
+/** Verifies Game HUD and stage stay steady and unclipped at score 9999. */
+async function verifyFourDigitHudStability(page: Page): Promise<void> {
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  const hudBaseline = await readHudMetrics(page);
+
+  await openSeededPlayState(page, {
+    ...E2E_MIDGAME_STATE,
+    score: 9999,
+    round: 10000,
+  });
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('9999');
+  expect(await readHudMetrics(page)).toEqual(hudBaseline);
+
+  const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
+  expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
+  expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
+    hudOverflow.clientHeight,
+  );
+  const scoreOverflow = await readElementOverflow(page, HUD_SCORE_ELEMENT_ID);
+  expect(scoreOverflow.scrollWidth).toBeLessThanOrEqual(
+    scoreOverflow.clientWidth,
+  );
+}
+
+/** Captures all four Main Menu button boxes for layout-shift verification. */
+async function readMenuButtonBoxes(page: Page): Promise<MenuButtonBoxes> {
+  return {
+    newGameBox: await readElementBox(page, MENU_NEW_GAME_BUTTON_ID),
+    continueBox: await readElementBox(page, MENU_CONTINUE_BUTTON_ID),
+    leaderboardBox: await readElementBox(page, MENU_LEADERBOARD_BUTTON_ID),
+    howToPlayBox: await readElementBox(page, MENU_HOW_TO_PLAY_BUTTON_ID),
   };
 }
 
@@ -319,9 +789,7 @@ test('transitions PLAYING to modal Game Over via move without board jump', async
   await page.goto(APP_URL);
   await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
 
-  const canvas = page.locator(`#${GAME_CANVAS_ELEMENT_ID}`);
-  const boxBefore = await canvas.boundingBox();
-  expect(boxBefore).not.toBeNull();
+  const hudBefore = await readHudMetrics(page);
 
   // Focus a HUD button before losing and park pointer away from modal buttons.
   await page.mouse.move(/* x= */ 0, /* y= */ 0);
@@ -337,8 +805,7 @@ test('transitions PLAYING to modal Game Over via move without board jump', async
   expect(hudInert).toBe(true);
 
   await waitForAnimationFrame(page);
-  const boxAfter = await canvas.boundingBox();
-  expect(boxAfter).toEqual(boxBefore);
+  expect(await readHudMetrics(page)).toEqual(hudBefore);
 
   await expect(page).toHaveScreenshot('game-over.png', {
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
@@ -690,22 +1157,22 @@ test('auto-launches Tutorial on first New Game, shows feedback, skips to play, a
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
 
-  // Measure stage geometry and canvas backing store before feedback mounts.
-  const metricsBefore = await readStageCanvasMetrics(page);
+  // Measure stage, chrome, and button geometry before feedback mounts.
+  const tutorialBaseline = await readTutorialStableMetrics(page);
 
   // Real pointer drag right into locked 3 target shows blocked cue with zero board jump.
   await swipeStage(page, STAGE_SWIPE_DISTANCE_PX, 0);
   const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
   await expect(feedback).toBeVisible();
   await expect(feedback).toContainText('Blocked while your number is 3');
-  await waitForCanvasStageMatch(page);
-  expect(await readStageCanvasMetrics(page)).toEqual(metricsBefore);
+  await assertTutorialStable(page, tutorialBaseline, 'First-run B1 locked');
   await expect(page).toHaveScreenshot('tutorial-feedback.png', {
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
 
   await page.keyboard.press(ARROW_LEFT_KEY);
   await expect(feedback).toContainText('Move up first');
+  await assertTutorialStable(page, tutorialBaseline, 'First-run B1 off-path');
 
   // Real pointer drag up advances Board 1, clears feedback, and keeps stage stable.
   await swipeStage(page, 0, -STAGE_SWIPE_DISTANCE_PX);
@@ -713,8 +1180,7 @@ test('auto-launches Tutorial on first New Game, shows feedback, skips to play, a
   await expect(page.locator(`#${TUTORIAL_PROMPT_ELEMENT_ID}`)).toContainText(
     'Outer edges wrap around',
   );
-  await waitForCanvasStageMatch(page);
-  expect(await readStageCanvasMetrics(page)).toEqual(metricsBefore);
+  await assertTutorialStable(page, tutorialBaseline, 'First-run B1 step 2');
 
   // Skip enters a fresh live game and permanently remembers dismissal.
   await skipBtn.click();
@@ -732,26 +1198,385 @@ test('auto-launches Tutorial on first New Game, shows feedback, skips to play, a
 test('keeps Tutorial stage stable and overflow-free at narrow 320x568 viewport', async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(APP_URL);
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
 
-  const chrome = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
-  await expect(chrome).toBeVisible();
+  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
   await waitForCanvasStageMatch(page);
-  const metricsBefore = await readStageCanvasMetrics(page);
+  await verifyFirstRunTutorialStability(page, '320x568');
+});
 
-  await swipeStage(page, STAGE_SWIPE_DISTANCE_PX, 0);
+for (const viewport of TUTORIAL_EDGE_VIEWPORTS) {
+  const sizeLabel = `${viewport.width}x${viewport.height}`;
+  test(`keeps first-run Tutorial stable at ${sizeLabel}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize(viewport);
+    await page.goto(APP_URL);
+    await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+
+    await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+    await waitForCanvasStageMatch(page);
+    await verifyFirstRunTutorialStability(page, sizeLabel);
+  });
+}
+
+for (const viewport of SCALED_TUTORIAL_VIEWPORTS) {
+  const sizeLabel = `${viewport.width}x${viewport.height}`;
+  test(`keeps Tutorial playable without horizontal copy overflow at ${sizeLabel} under 200% text scaling`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize(viewport);
+    await page.goto(APP_URL);
+    await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+    await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    await waitForCanvasStageMatch(page);
+
+    const copyOverflow = await readElementOverflow(
+      page,
+      TUTORIAL_COPY_ELEMENT_ID,
+    );
+    expect(copyOverflow.scrollWidth).toBeLessThanOrEqual(
+      copyOverflow.clientWidth,
+    );
+    const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
+    expect(Math.min(stageBox.width, stageBox.height)).toBeGreaterThanOrEqual(
+      MIN_SCALED_STAGE_SIZE_PX,
+    );
+  });
+}
+
+for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
+  const sizeLabel = `${viewport.width}x${viewport.height}`;
+  test(`keeps landscape Tutorial copy readable, scroll-chained, and stage playable at ${sizeLabel} under 200% text scaling`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize(viewport);
+    await page.goto(APP_URL);
+    await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+    const chromeRegion = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+    await expect(chromeRegion).toBeVisible();
+
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
+    await page.keyboard.press(ARROW_RIGHT_KEY);
+    await expect(feedback).toContainText('Blocked while your number is 3');
+    await waitForCanvasStageMatch(page);
+
+    const copyBox = await readElementBox(page, TUTORIAL_COPY_ELEMENT_ID);
+    expect(copyBox.height).toBeGreaterThanOrEqual(
+      MIN_SCALED_LANDSCAPE_COPY_HEIGHT_PX,
+    );
+    const copyOverflow = await readElementOverflow(
+      page,
+      TUTORIAL_COPY_ELEMENT_ID,
+    );
+    expect(copyOverflow.scrollWidth).toBeLessThanOrEqual(
+      copyOverflow.clientWidth,
+    );
+    expect(copyOverflow.scrollHeight).toBeGreaterThan(
+      copyOverflow.clientHeight,
+    );
+    const chromeOverflow = await readElementOverflow(
+      page,
+      TUTORIAL_CHROME_ELEMENT_ID,
+    );
+    expect(chromeOverflow.scrollWidth).toBeLessThanOrEqual(
+      chromeOverflow.clientWidth,
+    );
+    expect(chromeOverflow.scrollHeight).toBeGreaterThan(
+      chromeOverflow.clientHeight,
+    );
+    const chromeBox = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
+    const nextBox = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+    const nextBottomOffset = nextBox.y + nextBox.height - chromeBox.y;
+    const trailingScrollPad = chromeOverflow.scrollHeight - nextBottomOffset;
+    expect(trailingScrollPad).toBeGreaterThanOrEqual(
+      MIN_FOCUS_RING_CLEARANCE_PX,
+    );
+
+    const stageBefore = await readStageCanvasMetrics(page);
+    const minStageSide = Math.min(
+      stageBefore.stageBox.width,
+      stageBefore.stageBox.height,
+    );
+    expect(minStageSide).toBeGreaterThanOrEqual(MIN_SCALED_STAGE_SIZE_PX);
+
+    // Scrolling past the end of #tutorial-copy chains into #tutorial-chrome.
+    const copyRegion = page.locator(`#${TUTORIAL_COPY_ELEMENT_ID}`);
+    const chromeScroll = await chromeRegion.evaluate(
+      (el: HTMLElement) => el.scrollTop,
+    );
+    expect(chromeScroll).toBe(0);
+    await copyRegion.evaluate((el: HTMLElement) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await waitForAnimationFrame(page);
+    await page.mouse.move(
+      copyBox.x + copyBox.width / 2,
+      copyBox.y + copyBox.height / 2,
+    );
+    await page.mouse.wheel(/* deltaX= */ 0, /* deltaY= */ 300);
+    await expect
+      .poll(() => chromeRegion.evaluate((el: HTMLElement) => el.scrollTop))
+      .toBeGreaterThan(0);
+    expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
+  });
+}
+
+test('keeps compact 320x280 landscape Tutorial free of horizontal overflow under 200% text scaling', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 280 });
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`)).toContainText(
+    'Blocked while your number is 3',
+  );
+  await waitForCanvasStageMatch(page);
+
+  const stageBox = await readElementBox(page, STAGE_ELEMENT_ID);
+  expect(Math.min(stageBox.width, stageBox.height)).toBeGreaterThanOrEqual(
+    MIN_SCALED_STAGE_SIZE_PX,
+  );
+  await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_COPY_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_SKIP_BUTTON_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_NEXT_BUTTON_ID);
+});
+
+for (const {
+  width,
+  height,
+  fontSizePx,
+  minNextHeightPx,
+} of SCALED_BOARD3_COMPLETE_CASES) {
+  test(`keeps stage and chrome steady when finishing Board 3 at ${width}x${height} with ${fontSizePx}px root text`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height });
+    await page.goto(APP_URL);
+    await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+    await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+    }, fontSizePx);
+    const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+    const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
+
+    await advanceToTutorialBoard3(page);
+    await expect(skipBtn).toBeVisible();
+    await waitForCanvasStageMatch(page);
+
+    const stageBefore = await readStageCanvasMetrics(page);
+    const chromeBefore = await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID);
+    const skipBefore = await readElementBox(page, TUTORIAL_SKIP_BUTTON_ID);
+    const nextBefore = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+    expect(skipBefore.y + skipBefore.height).toBeLessThanOrEqual(nextBefore.y);
+    expect(nextBefore.height).toBeGreaterThanOrEqual(minNextHeightPx);
+    await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
+
+    await page.keyboard.press(ARROW_LEFT_KEY);
+    await expect(skipBtn).toHaveCount(0);
+    await expect(nextBtn).toBeEnabled();
+    await waitForCanvasStageMatch(page);
+
+    expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
+    expect(await readElementBox(page, TUTORIAL_CHROME_ELEMENT_ID)).toEqual(
+      chromeBefore,
+    );
+    await assertNoHorizontalOverflow(page, TUTORIAL_CHROME_ELEMENT_ID);
+  });
+}
+
+test('keeps 320x568 Tutorial keyboard-scrollable, resets scroll, and keeps Board 3 unclipped under 200% text scaling', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  const chromeRegion = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+  await expect(chromeRegion).toBeVisible();
+
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  await waitForCanvasStageMatch(page);
+
+  const stageBeforeBoards = await readElementBox(page, STAGE_ELEMENT_ID);
+  const copyRegion = page.locator(`#${TUTORIAL_COPY_ELEMENT_ID}`);
   const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
-  await expect(feedback).toBeVisible();
+  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  await expect(copyRegion).toHaveAttribute('tabindex', '0');
+  await expect
+    .poll(() =>
+      copyRegion.evaluate(
+        (el: HTMLElement) => el.scrollHeight - el.clientHeight,
+      ),
+    )
+    .toBeGreaterThan(0);
+
+  await copyRegion.focus();
+  const scrollEnd = await copyRegion.evaluateHandle((el: HTMLElement) => ({
+    settled: new Promise<void>((resolve) => {
+      el.addEventListener('scrollend', () => resolve(), { once: true });
+    }),
+  }));
+  await page.keyboard.press(PAGE_DOWN_KEY);
+  await scrollEnd.evaluate(({ settled }) => settled);
+  await scrollEnd.dispose();
+  expect(
+    await copyRegion.evaluate((el: HTMLElement) => el.scrollTop),
+  ).toBeGreaterThan(0);
+
+  await chromeRegion.evaluate((el: HTMLElement) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  expect(
+    await chromeRegion.evaluate((el: HTMLElement) => el.scrollTop),
+  ).toBeGreaterThan(0);
+
+  await page.keyboard.press(ARROW_UP_KEY);
+  await expect(page.locator(`#${TUTORIAL_PROMPT_ELEMENT_ID}`)).toContainText(
+    'Outer edges wrap around',
+  );
+  await expect
+    .poll(() => copyRegion.evaluate((el: HTMLElement) => el.scrollTop))
+    .toBe(0);
+  await expect
+    .poll(() => chromeRegion.evaluate((el: HTMLElement) => el.scrollTop))
+    .toBe(0);
+
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(feedback).toContainText('Your own tail blocks you');
+  await expect
+    .poll(() => copyRegion.evaluate((el: HTMLElement) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(feedback).toBeInViewport();
+
+  // Advancing to Board 3 keeps #stage fixed and wraps Start Playing cleanly.
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(nextBtn).toBeFocused();
+  await page.keyboard.press(ENTER_KEY);
+  await expect(page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`)).toHaveText(
+    '2 / 3',
+  );
+  expect(await readElementBox(page, STAGE_ELEMENT_ID)).toEqual(
+    stageBeforeBoards,
+  );
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(nextBtn).toBeFocused();
+  await page.keyboard.press(ENTER_KEY);
+  await expect(page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`)).toHaveText(
+    '3 / 3',
+  );
+  expect(await readElementBox(page, STAGE_ELEMENT_ID)).toEqual(
+    stageBeforeBoards,
+  );
+  const nextOverflow = await readElementOverflow(page, TUTORIAL_NEXT_BUTTON_ID);
+  expect(nextOverflow.scrollWidth).toBeLessThanOrEqual(
+    nextOverflow.clientWidth,
+  );
+  const chromeOverflow = await readElementOverflow(
+    page,
+    TUTORIAL_CHROME_ELEMENT_ID,
+  );
+  expect(chromeOverflow.scrollWidth).toBeLessThanOrEqual(
+    chromeOverflow.clientWidth,
+  );
+
+  // Completing Board 3 keeps the completion prompt visible alongside focused CTA.
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(nextBtn).toBeFocused();
+  await expect(nextBtn).toBeInViewport();
+  expect(await readElementBox(page, STAGE_ELEMENT_ID)).toEqual(
+    stageBeforeBoards,
+  );
+  const chromeAfterComplete = await readElementBox(
+    page,
+    TUTORIAL_CHROME_ELEMENT_ID,
+  );
+  const promptAfterComplete = await readElementBox(
+    page,
+    TUTORIAL_PROMPT_ELEMENT_ID,
+  );
+  expect(promptAfterComplete.y).toBeGreaterThanOrEqual(
+    chromeAfterComplete.y - 1,
+  );
+});
+
+test('keeps heading and Next CTA pinned when ultra-short landscape copy scrolls', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 568, height: 280 });
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+  const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
+
+  await advanceToTutorialBoard3(page);
   await waitForCanvasStageMatch(page);
 
-  const overflow = await chrome.evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-  }));
-  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
-  expect(await readStageCanvasMetrics(page)).toEqual(metricsBefore);
+  const stageBefore = await readStageCanvasMetrics(page);
+  const copyBefore = await readElementBox(page, TUTORIAL_COPY_ELEMENT_ID);
+  expect(copyBefore.height).toBeGreaterThan(0);
+  const titleBefore = roundBox(
+    await readElementBox(page, TUTORIAL_TITLE_ELEMENT_ID),
+  );
+  const nextBefore = roundBox(
+    await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID),
+  );
+
+  const copyRegion = page.locator(`#${TUTORIAL_COPY_ELEMENT_ID}`);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(feedback).toContainText('Your own tail blocks you');
+  await expect
+    .poll(() =>
+      copyRegion.evaluate((el: HTMLElement) => ({
+        overflows: el.scrollHeight > el.clientHeight,
+        scrolled: el.scrollTop > 0,
+      })),
+    )
+    .toEqual({ overflows: true, scrolled: true });
+  await expect(feedback).toBeInViewport();
+  expect(
+    await page
+      .locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)
+      .evaluate((el: HTMLElement) => el.scrollTop),
+  ).toBe(0);
+  await waitForCanvasStageMatch(page);
+
+  const titleAfter = roundBox(
+    await readElementBox(page, TUTORIAL_TITLE_ELEMENT_ID),
+  );
+  const nextAfter = roundBox(
+    await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID),
+  );
+  expect(await readStageCanvasMetrics(page)).toEqual(stageBefore);
+  expect(titleAfter).toEqual(titleBefore);
+  expect(nextAfter).toEqual(nextBefore);
 });
 
 test('replays all 3 Tutorial boards from Main Menu How to Play without modifying saved Continue Game', async ({
@@ -770,6 +1595,7 @@ test('replays all 3 Tutorial boards from Main Menu How to Play without modifying
   await howToPlayBtn.focus();
   await page.keyboard.press(ENTER_KEY);
   const chrome = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+  const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
   const title = page.locator(`#${TUTORIAL_TITLE_ELEMENT_ID}`);
   const progress = page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`);
   const prompt = page.locator(`#${TUTORIAL_PROMPT_ELEMENT_ID}`);
@@ -779,16 +1605,21 @@ test('replays all 3 Tutorial boards from Main Menu How to Play without modifying
   await expect(progress).toHaveText('1 / 3');
   await expect(title).toBeFocused();
   await waitForCanvasStageMatch(page);
+  const tutorialBaseline = await readTutorialStableMetrics(page);
 
-  // Complete Board 1 (UP -> RIGHT wrap -> DOWN capture) and snapshot wall cue.
+  // Complete Board 1 (UP -> RIGHT wrap -> DOWN capture) with zero shift.
   await page.keyboard.press(ARROW_UP_KEY);
+  await expect(prompt).toContainText('Outer edges wrap around');
+  await assertTutorialStable(page, tutorialBaseline, 'Board 1 step 2');
   await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(prompt).toContainText('Your number is 1');
+  await assertTutorialStable(page, tutorialBaseline, 'Board 1 step 3');
   await page.keyboard.press(ARROW_DOWN_KEY);
   await expect(nextBtn).toBeEnabled();
   await expect(nextBtn).toBeFocused();
   await expect(nextBtn).toHaveText('Next');
   await expect(prompt).toContainText('+1 point');
-  await waitForAnimationFrame(page);
+  await assertTutorialStable(page, tutorialBaseline, 'Board 1 complete');
   await expect(page).toHaveScreenshot('tutorial-board-1-complete.png', {
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
   });
@@ -798,10 +1629,14 @@ test('replays all 3 Tutorial boards from Main Menu How to Play without modifying
   await expect(progress).toHaveText('2 / 3');
   await expect(nextBtn).toBeDisabled();
   await expect(title).toBeFocused();
+  await assertTutorialStable(page, tutorialBaseline, 'Board 2 step 1');
   await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(prompt).toContainText('through your own tail to reset');
+  await assertTutorialStable(page, tutorialBaseline, 'Board 2 step 2');
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await expect(nextBtn).toBeEnabled();
   await expect(nextBtn).toBeFocused();
+  await assertTutorialStable(page, tutorialBaseline, 'Board 2 complete');
 
   // Advance via keyboard Enter to Board 3 (trapped at 1); focus moves to heading.
   await page.keyboard.press(ENTER_KEY);
@@ -810,12 +1645,20 @@ test('replays all 3 Tutorial boards from Main Menu How to Play without modifying
   await expect(nextBtn).toBeDisabled();
   await expect(title).toBeFocused();
   await expect(skipBtn).toBeVisible();
+  await assertTutorialStable(page, tutorialBaseline, 'Board 3 step 1');
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(feedback).toContainText('Your own tail blocks you');
+  await assertTutorialStable(page, tutorialBaseline, 'Board 3 tail block');
   await page.keyboard.press(ARROW_LEFT_KEY);
   await expect(nextBtn).toBeEnabled();
   await expect(nextBtn).toBeFocused();
   await expect(skipBtn).toHaveCount(0);
   await expect(prompt).toContainText('Trapped at 1 — Game Over!');
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeHidden();
+  await assertTutorialStable(page, tutorialBaseline, 'Board 3 complete');
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(feedback).toContainText('Tutorial complete');
+  await assertTutorialStable(page, tutorialBaseline, 'Board 3 ignored');
 
   // Back to Menu returns with saved Continue Game intact.
   await nextBtn.click();
@@ -949,4 +1792,158 @@ test('keeps Menu, Leaderboard, Play HUD/stage, and Board Guide inside simulated 
   );
   await guideCloseBtn.click();
   await expect(guideDialog).toBeHidden();
+});
+
+test('keeps Main Menu buttons steady when Continue Game becomes enabled', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(APP_URL);
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeDisabled();
+  await waitForAnimationFrame(page);
+  const menuBoxesDisabled = await readMenuButtonBoxes(page);
+
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_SAVED_GAME,
+    state: E2E_MIDGAME_STATE,
+  });
+  await page.reload();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
+  await page.mouse.move(/* x= */ 0, /* y= */ 0);
+  await waitForAnimationFrame(page);
+
+  expect(await readMenuButtonBoxes(page)).toEqual(menuBoxesDisabled);
+});
+
+test('keeps Leaderboard list, rows, and Back button steady when populated', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(APP_URL);
+  await verifyLeaderboardStability(page, E2E_LEADERBOARD_ENTRIES, '42');
+});
+
+test('keeps 480x360 Leaderboard rows and Back button steady with 10 four-digit scores', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 480, height: 360 });
+  await page.goto(APP_URL);
+  await verifyLeaderboardStability(
+    page,
+    E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES,
+    '9999',
+  );
+});
+
+test('falls back to a single scrollable Leaderboard column at 320x280 without overlap', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 280 });
+  await page.goto(APP_URL);
+  await verifyLeaderboardStability(
+    page,
+    E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES,
+    '9999',
+  );
+  const rowBoxes = await readLeaderboardRowBoxes(page);
+  const firstRow = requireValue(rowBoxes[0] ?? null, 'first row box');
+  const fifthRow = requireValue(rowBoxes[4] ?? null, 'fifth row box');
+  const sixthRow = requireValue(rowBoxes[5] ?? null, 'sixth row box');
+  expect(sixthRow.x).toBe(firstRow.x);
+  expect(sixthRow.y).toBeGreaterThanOrEqual(fifthRow.y + fifthRow.height - 1);
+
+  const list = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID}`);
+  const listOverflow = await readElementOverflow(
+    page,
+    LEADERBOARD_LIST_ELEMENT_ID,
+  );
+  expect(listOverflow.scrollHeight).toBeGreaterThan(listOverflow.clientHeight);
+  const listOverflowY = await list.evaluate(
+    (el: HTMLElement) => getComputedStyle(el).overflowY,
+  );
+  expect(['auto', 'scroll']).toContain(listOverflowY);
+  const fifthBorder = await page
+    .locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`)
+    .nth(4)
+    .evaluate((el: HTMLElement) => getComputedStyle(el).borderBottomStyle);
+  expect(fifthBorder).not.toBe('none');
+
+  const backBefore = await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID);
+  const lastRow = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`).nth(9);
+  await expect(lastRow).not.toBeInViewport();
+  await expect(list).toHaveAttribute('tabindex', '0');
+  await list.focus();
+  await expect(list).toBeFocused();
+  await page.keyboard.press(END_KEY);
+  await expect
+    .poll(() => list.evaluate((el: HTMLElement) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(lastRow).toBeInViewport();
+  expect(await readElementBox(page, LEADERBOARD_BACK_BUTTON_ID)).toEqual(
+    backBefore,
+  );
+});
+
+test('keeps Game HUD and stage steady across Board Guide modal', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  const hudBaseline = await readHudMetrics(page);
+
+  await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
+  await expect(page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`)).toBeVisible();
+  await page.mouse.move(/* x= */ 0, /* y= */ 0);
+  await waitForAnimationFrame(page);
+  expect(await readHudMetrics(page)).toEqual(hudBaseline);
+
+  await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
+  await expect(page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`)).toBeHidden();
+  await page.mouse.move(/* x= */ 0, /* y= */ 0);
+  await waitForAnimationFrame(page);
+  expect(await readHudMetrics(page)).toEqual(hudBaseline);
+});
+
+test('keeps Game HUD steady and score unclipped at 4-digit score', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(APP_URL);
+  await verifyFourDigitHudStability(page);
+});
+
+test('keeps Game HUD steady and contained at 7-digit score', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  const hudBaseline = await readHudMetrics(page);
+
+  await openSeededPlayState(page, {
+    ...E2E_MIDGAME_STATE,
+    score: 9999999,
+    round: 10000000,
+  });
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('9999999');
+  expect(await readHudMetrics(page)).toEqual(hudBaseline);
+
+  const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
+  expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
+  expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
+    hudOverflow.clientHeight,
+  );
+});
+
+test('keeps 320x568 Game HUD steady and unclipped at 4-digit scores', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(APP_URL);
+  await verifyFourDigitHudStability(page);
 });
