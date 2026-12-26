@@ -247,7 +247,9 @@ test('renders aliased and duplicate walls identically to canonical', async ({
  * Verifies omitting `overlays` matches `overlays: []` pixel-for-pixel, and
  * aliased/duplicated overlays render identically to canonical overlays.
  */
-test('renders empty and aliased overlays deterministically', async ({ page }) => {
+test('renders empty and aliased overlays deterministically', async ({
+  page,
+}) => {
   await page.goto(APP_URL);
   await waitForReadyCanvas(page);
 
