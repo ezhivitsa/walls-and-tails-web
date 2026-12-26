@@ -7,10 +7,17 @@
  * 3. Green target circle and interior glyph (`entities/target`)
  * 4. Numbered tail circles and emphasized active head (`entities/tail`)
  */
-import type { TailStep, Target, WallEdge } from '../game';
+import {
+  getHeadStep,
+  getStepPhase,
+  StepPhase,
+  type TailStep,
+  type Target,
+  type WallEdge,
+} from '../game';
 import { drawPaperAndGrid } from './entities/grid';
 import { drawTail } from './entities/tail';
-import { drawTarget } from './entities/target';
+import { drawTarget, TargetVisualState } from './entities/target';
 import { drawWalls } from './entities/wall';
 import type { SketchPen } from './sketch/pen';
 import type { ViewportLayout } from './viewport';
@@ -22,6 +29,33 @@ export interface BoardRenderState {
   readonly target: Target | null;
 }
 
+/**
+ * Derives the target ring visual state from the active head step number.
+ * Boards without steps have no active head and keep the default `CAPTURABLE`
+ * solid ring for standalone previews; non-empty `steps` delegate to
+ * `getHeadStep` and throw `RangeError` on invalid head step/coordinates.
+ */
+function resolveTargetVisualState(
+  steps: readonly TailStep[],
+): TargetVisualState {
+  if (steps.length === 0) {
+    return TargetVisualState.CAPTURABLE;
+  }
+  const phase = getStepPhase(getHeadStep({ steps }).number);
+  switch (phase) {
+    case StepPhase.RESET:
+      return TargetVisualState.PASSIVE;
+    case StepPhase.CAPTURE:
+      return TargetVisualState.CAPTURABLE;
+    case StepPhase.COUNTDOWN:
+      return TargetVisualState.LOCKED;
+    default: {
+      const unexpected: never = phase;
+      throw new RangeError(`Unexpected step phase: ${String(unexpected)}`);
+    }
+  }
+}
+
 /** Orchestrates z-ordered rendering of the 6x6 board onto a SketchPen. */
 export class BoardRenderer {
   private readonly pen: SketchPen;
@@ -31,7 +65,12 @@ export class BoardRenderer {
     this.pen = pen;
   }
 
-  /** Renders paper grain, the 6x6 grid, and any provided board entities. */
+  /**
+   * Renders paper grain, the 6x6 grid, and any provided board entities.
+   * Derives target ring availability from the active head step (defaulting
+   * empty `steps` to `CAPTURABLE`; throws `RangeError` on invalid non-empty
+   * head steps when a target is present).
+   */
   render(layout: ViewportLayout, state?: BoardRenderState): void {
     this.pen.withFrame(layout, () => {
       drawPaperAndGrid(this.pen, layout);
@@ -40,7 +79,10 @@ export class BoardRenderer {
       }
       drawWalls(this.pen, layout, state.activeWalls);
       if (state.target) {
-        drawTarget(this.pen, layout, state.target);
+        drawTarget(this.pen, layout, {
+          target: state.target,
+          visualState: resolveTargetVisualState(state.steps),
+        });
       }
       drawTail(this.pen, layout, state.steps);
     });

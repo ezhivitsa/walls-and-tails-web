@@ -11,6 +11,7 @@ import type { BoardRenderState } from 'src/renderer';
 import {
   DENSE_TRAPPED_BOARD_STATE,
   LATE_ROUND_BOARD_STATE,
+  LOCKED_TARGET_BOARD_STATE,
   MIDGAME_BOARD_STATE,
   OPENING_BOARD_STATE,
   WRAP_CORNER_BOARD_STATE,
@@ -47,6 +48,11 @@ const BOARD_SCENARIOS: readonly BoardSnapshotScenario[] = [
     label: 'mid-game walls, wrap borders, tail, and target glyph',
     snapshot: 'midgame-board.png',
     state: MIDGAME_BOARD_STATE,
+  },
+  {
+    label: 'locked target with head step 3 and dashed green ring',
+    snapshot: 'locked-target-board.png',
+    state: LOCKED_TARGET_BOARD_STATE,
   },
   {
     label: 'corner wrap walls, wrapping tail, and RemoveWall target',
@@ -112,6 +118,86 @@ for (const targetType of TARGET_TYPES) {
     expect(repeatRender).toBe(firstRender);
   });
 }
+
+interface TargetPhaseScenario {
+  readonly label: string;
+  readonly snapshot: string;
+  readonly headNumber: number;
+}
+
+const TARGET_PHASE_SCENARIOS: readonly TargetPhaseScenario[] = [
+  {
+    label: 'locked (head 3) target ring',
+    snapshot: 'target-locked.png',
+    headNumber: 3,
+  },
+  {
+    label: 'passive (head 0) target ring',
+    snapshot: 'target-passive.png',
+    headNumber: 0,
+  },
+];
+
+for (const scenario of TARGET_PHASE_SCENARIOS) {
+  /**
+   * Verifies non-capturable target ring states render deterministic pixels
+   * inside the target cell while keeping the interior glyph readable.
+   */
+  test(`renders ${scenario.label} deterministically`, async ({ page }) => {
+    await page.goto(APP_URL);
+    await waitForReadyCanvas(page);
+
+    const state: BoardRenderState = {
+      ...MIDGAME_BOARD_STATE,
+      steps: [{ cell: { row: 2, col: 1 }, number: scenario.headNumber }],
+    };
+
+    await renderStateOnPage(page, state);
+    const firstRender = await readCanvasDataUrl(page);
+    const clip = await getCellClipRect(page, TARGET_CELL);
+
+    await expect(page).toHaveScreenshot(scenario.snapshot, {
+      clip,
+      maxDiffPixels: MAX_GLYPH_DIFF_PIXELS,
+    });
+
+    await renderStateOnPage(page, state);
+    const repeatRender = await readCanvasDataUrl(page);
+    expect(repeatRender).toBe(firstRender);
+  });
+}
+
+/**
+ * Verifies locked (`>= 3`), capturable (`1` or `2`), and passive (`0`) target
+ * rings produce three distinct deterministic target-cell renderings.
+ */
+test('renders distinct locked, capturable, and passive target rings', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await waitForReadyCanvas(page);
+
+  const captureTargetCell = async (headNumber: number): Promise<string> => {
+    await renderStateOnPage(page, {
+      ...MIDGAME_BOARD_STATE,
+      steps: [{ cell: { row: 2, col: 1 }, number: headNumber }],
+    });
+    const clip = await getCellClipRect(page, TARGET_CELL);
+    return (await page.screenshot({ clip })).toString('base64');
+  };
+
+  const lockedAt3 = await captureTargetCell(/* headNumber= */ 3);
+  const lockedAt4 = await captureTargetCell(/* headNumber= */ 4);
+  const capturableAt2 = await captureTargetCell(/* headNumber= */ 2);
+  const capturableAt1 = await captureTargetCell(/* headNumber= */ 1);
+  const passiveAt0 = await captureTargetCell(/* headNumber= */ 0);
+
+  expect(lockedAt3).toBe(lockedAt4);
+  expect(capturableAt2).toBe(capturableAt1);
+  expect(lockedAt3).not.toBe(capturableAt1);
+  expect(passiveAt0).not.toBe(capturableAt1);
+  expect(passiveAt0).not.toBe(lockedAt3);
+});
 
 /**
  * Verifies wall deduplication and coordinate normalization produce identical

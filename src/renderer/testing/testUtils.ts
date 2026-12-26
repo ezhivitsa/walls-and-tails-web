@@ -2,6 +2,7 @@
  * Reusable layout fixtures, mock 2D canvas context, and recording pen test
  * doubles for `src/renderer/` unit tests (`src/renderer/testing/testUtils.ts`).
  */
+import type { SketchDashedCircleOptions } from '../sketch/circle';
 import type { Circle, Segment, SketchStrokeOptions } from '../sketch/noise';
 import {
   type FrameBounds,
@@ -16,6 +17,7 @@ export enum DrawCallKind {
   PAPER_GRAIN = 'paper_grain',
   LINE = 'line',
   CIRCLE = 'circle',
+  DASHED_CIRCLE = 'dashed_circle',
   TINT = 'tint',
   TEXT = 'text',
 }
@@ -32,6 +34,13 @@ export interface RecordedCircleCall {
   readonly circle: Circle;
   readonly color: string;
   readonly options: SketchStrokeOptions;
+}
+
+/** Captured `SketchPen.drawDashedCircle` call arguments. */
+export interface RecordedDashedCircleCall {
+  readonly circle: Circle;
+  readonly color: string;
+  readonly options: SketchDashedCircleOptions;
 }
 
 /** Captured `SketchPen.fillTintCircle` call arguments. */
@@ -123,6 +132,7 @@ export class RecordingSketchPen extends SketchPen {
   readonly paperGrainCalls: PaperGrainOptions[] = [];
   readonly lineCalls: RecordedLineCall[] = [];
   readonly circleCalls: RecordedCircleCall[] = [];
+  readonly dashedCircleCalls: RecordedDashedCircleCall[] = [];
   readonly tintCalls: RecordedTintCall[] = [];
   readonly textCalls: SketchTextOptions[] = [];
 
@@ -160,6 +170,16 @@ export class RecordingSketchPen extends SketchPen {
   ): void {
     this.drawOrder.push(DrawCallKind.CIRCLE);
     this.circleCalls.push({ circle, color, options });
+  }
+
+  /** Records a hand-drawn dashed circle invocation. */
+  override drawDashedCircle(
+    circle: Circle,
+    color: string,
+    options: SketchDashedCircleOptions,
+  ): void {
+    this.drawOrder.push(DrawCallKind.DASHED_CIRCLE);
+    this.dashedCircleCalls.push({ circle, color, options });
   }
 
   /** Records a solid circular tint fill invocation. */

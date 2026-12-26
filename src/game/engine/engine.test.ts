@@ -34,11 +34,13 @@ import {
   createInitialGameState,
   getHeadStep,
   getResetStartSteps,
+  getStepPhase,
   isGameOver,
   move,
   MoveBlockReason,
   MoveKind,
   type NormalStepMove,
+  StepPhase,
   type ZeroResetMove,
 } from './engine';
 
@@ -106,6 +108,18 @@ describe('initial game state setup', () => {
     expect(() => getResetStartSteps(/* startSteps= */ -1)).toThrow(RangeError);
     expect(() => getResetStartSteps(/* startSteps= */ 1.5)).toThrow(RangeError);
     expect(() => getResetStartSteps(Number.NaN)).toThrow(RangeError);
+  });
+
+  it('classifies valid head numbers into StepPhase and rejects invalid inputs', () => {
+    expect(getStepPhase(/* headNumber= */ 0)).toBe(StepPhase.RESET);
+    expect(getStepPhase(/* headNumber= */ 1)).toBe(StepPhase.CAPTURE);
+    expect(getStepPhase(/* headNumber= */ 2)).toBe(StepPhase.CAPTURE);
+    expect(getStepPhase(/* headNumber= */ 3)).toBe(StepPhase.COUNTDOWN);
+    expect(getStepPhase(/* headNumber= */ 10)).toBe(StepPhase.COUNTDOWN);
+    expect(() => getStepPhase(/* headNumber= */ -1)).toThrow(RangeError);
+    expect(() => getStepPhase(/* headNumber= */ 1.5)).toThrow(RangeError);
+    expect(() => getStepPhase(Number.NaN)).toThrow(RangeError);
+    expect(() => getStepPhase(Number.POSITIVE_INFINITY)).toThrow(RangeError);
   });
 });
 

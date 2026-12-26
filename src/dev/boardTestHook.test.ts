@@ -77,6 +77,16 @@ describe('attachBoardTestHook', () => {
         steps: [{ cell: { row: 1, col: 2 }, number: Number.NaN }],
         target: null,
       },
+      {
+        activeWalls: [],
+        steps: [{ cell: { row: 1, col: 2 }, number: -1 }],
+        target: null,
+      },
+      {
+        activeWalls: [],
+        steps: [{ cell: { row: 1, col: 2 }, number: 2.5 }],
+        target: null,
+      },
     ];
 
     target.dispatchEvent(new Event(BOARD_RENDER_EVENT));

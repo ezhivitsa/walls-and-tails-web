@@ -88,11 +88,11 @@ visible from either side.
 | `src/renderer/boardRenderer.ts`      | Thin z-order orchestrator (`paper -> grid -> walls -> target -> tail`). |
 | `src/renderer/entities/grid/`        | Paper grain backdrop and 5+5 blue interior lines of the 6x6 grid.       |
 | `src/renderer/entities/wall/`        | Red walls, torus wrap mirroring, deduplication, and wall seeds.         |
-| `src/renderer/entities/target/`      | Green target ring, all 4 interior glyphs, and target seeds.             |
+| `src/renderer/entities/target/`      | Green target ring (capturable/locked/passive), 4 glyphs, and seeds.     |
 | `src/renderer/entities/tail/`        | Numbered tail circles, emphasized active head, and tail seeds.          |
 | `src/renderer/sketch/noise/`         | Mulberry32 PRNG, smooth cosine noise, taper, and ink profile.           |
 | `src/renderer/sketch/line/`          | Multi-pass crooked line stroke generator.                               |
-| `src/renderer/sketch/circle/`        | Multi-pass wobbly circle stroke generator.                              |
+| `src/renderer/sketch/circle/`        | Multi-pass wobbly solid and dashed circle stroke generators.            |
 | `src/renderer/sketch/pen/`           | Canvas2D variable-width ribbon filler, tint fill, and text.             |
 | `src/input/index.ts`                 | Public `createInputController` facade and capability-gated contracts.   |
 | `src/input/types.ts`                 | Input event enum and narrow pointer, keyboard, and capability types.    |

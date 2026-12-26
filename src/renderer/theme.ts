@@ -15,6 +15,7 @@ export const BOARD_THEME = {
   headInk: '#232730',
   headTint: 'rgb(47 50 59 / 9%)',
   targetInk: '#2d8a56',
+  targetPassiveInk: 'rgb(45 138 86 / 46%)',
 } as const;
 
 /** Reserved base offsets preventing seed collisions between board layers. */

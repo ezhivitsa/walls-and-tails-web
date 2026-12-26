@@ -6,7 +6,11 @@
  * `SketchStroke` centerlines into left/right ribbon contours and fills them
  * with smooth quadratic curves to achieve a real pen-on-paper ink texture.
  */
-import { buildHandDrawnCircle } from '../circle';
+import {
+  buildHandDrawnCircle,
+  buildHandDrawnDashedCircle,
+  type SketchDashedCircleOptions,
+} from '../circle';
 import { buildHandDrawnLine } from '../line';
 import {
   type Circle,
@@ -201,6 +205,18 @@ export class SketchPen {
     options: SketchStrokeOptions,
   ): void {
     const strokes = buildHandDrawnCircle(circle, options);
+    for (const stroke of strokes) {
+      this.drawStroke(stroke, color);
+    }
+  }
+
+  /** Builds and renders a complete multi-pass hand-drawn dashed circle. */
+  drawDashedCircle(
+    circle: Circle,
+    color: string,
+    options: SketchDashedCircleOptions,
+  ): void {
+    const strokes = buildHandDrawnDashedCircle(circle, options);
     for (const stroke of strokes) {
       this.drawStroke(stroke, color);
     }

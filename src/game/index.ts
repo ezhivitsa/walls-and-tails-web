@@ -20,6 +20,7 @@ export {
   createInitialGameState,
   getHeadStep,
   getResetStartSteps,
+  getStepPhase,
   INITIAL_START_STEPS,
   isGameOver,
   MAX_SEIZABLE_STEP,
@@ -28,6 +29,7 @@ export {
   MoveKind,
   type NormalStepMove,
   type ResolvedBoardState,
+  StepPhase,
   type ZeroResetMove,
 } from './engine';
 export { normalizeCoord, stepCell } from './grid';
