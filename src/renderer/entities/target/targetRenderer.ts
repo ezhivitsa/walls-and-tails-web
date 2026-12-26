@@ -26,10 +26,38 @@ import {
 } from 'src/renderer/viewport';
 
 const TARGET_RADIUS_RATIO = 0.35;
+const LOCKED_RING_DASH_COUNT = 8;
+const LOCKED_RING_DASH_DUTY = 0.56;
+const LOCKED_RING_WIDTH_SCALE = 0.86;
+const LOCKED_RING_WOBBLE_SCALE = 0.85;
+const PASSIVE_RING_WIDTH_SCALE = 0.86;
+
+/** Visual availability state of the green target outer ring. */
+export enum TargetVisualState {
+  /** Active head is in capturable range (`1` or `2`): crisp solid ring. */
+  CAPTURABLE = 'capturable',
+  /** Active head is `>= 3` (`> MAX_SEIZABLE_STEP`): muted dashed ring. */
+  LOCKED = 'locked',
+  /** Active head is `0`: passive, un-highlighted solid reset ring. */
+  PASSIVE = 'passive',
+}
+
+/** Target entity and optional availability state drawn into a board cell. */
+export interface TargetDrawSpec {
+  readonly target: Target;
+  readonly visualState?: TargetVisualState;
+}
 
 enum GlyphTone {
   WALL = 'wall',
   TAIL = 'tail',
+}
+
+interface TargetRingDrawInput {
+  readonly circle: Circle;
+  readonly metrics: TargetMetrics;
+  readonly seed: number;
+  readonly visualState: TargetVisualState;
 }
 
 interface TargetGlyphStroke {
@@ -245,22 +273,62 @@ function buildTargetGlyphStrokes(
   }
 }
 
-/** Draws the green target circle and its color-coded interior glyph. */
+/** Draws the green outer ring styled for the target's availability state. */
+function drawTargetRing(pen: SketchPen, input: TargetRingDrawInput): void {
+  const { circle, metrics, seed, visualState } = input;
+  switch (visualState) {
+    case TargetVisualState.CAPTURABLE:
+      pen.drawCircle(circle, BOARD_THEME.targetInk, {
+        baseWidth: metrics.circleWidth,
+        wobble: metrics.circleWobble,
+        seed,
+        retraceCount: 2,
+      });
+      return;
+    case TargetVisualState.LOCKED:
+      pen.drawDashedCircle(circle, BOARD_THEME.targetLockedInk, {
+        baseWidth: metrics.circleWidth * LOCKED_RING_WIDTH_SCALE,
+        wobble: metrics.circleWobble * LOCKED_RING_WOBBLE_SCALE,
+        seed,
+        dashCount: LOCKED_RING_DASH_COUNT,
+        dashDuty: LOCKED_RING_DASH_DUTY,
+        retraceCount: 1,
+      });
+      return;
+    case TargetVisualState.PASSIVE:
+      pen.drawCircle(circle, BOARD_THEME.targetPassiveInk, {
+        baseWidth: metrics.circleWidth * PASSIVE_RING_WIDTH_SCALE,
+        wobble: metrics.circleWobble,
+        seed,
+        retraceCount: 0,
+      });
+      return;
+    default: {
+      const unexpected: never = visualState;
+      throw new RangeError(
+        `Unexpected target visual state: ${String(unexpected)}`,
+      );
+    }
+  }
+}
+
+/** Draws the green target ring and its color-coded interior glyph. */
 export function drawTarget(
   pen: SketchPen,
   layout: ViewportLayout,
-  target: Target,
+  spec: TargetDrawSpec,
 ): void {
+  const { target, visualState = TargetVisualState.CAPTURABLE } = spec;
   const metrics = computeTargetMetrics(layout.cellSize);
   const { row, col } = normalizeCoord(target.cell);
   const rect = cellToCanvas(layout, row, col);
   const circle = buildTargetCircle(rect);
 
-  pen.drawCircle(circle, BOARD_THEME.targetInk, {
-    baseWidth: metrics.circleWidth,
-    wobble: metrics.circleWobble,
+  drawTargetRing(pen, {
+    circle,
+    metrics,
     seed: targetCircleSeed(target.cell, target.type),
-    retraceCount: 2,
+    visualState,
   });
 
   const glyphStrokes = buildTargetGlyphStrokes(circle, target.type);

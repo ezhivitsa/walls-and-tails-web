@@ -9,7 +9,7 @@ import {
 import { BOARD_THEME } from 'src/renderer/theme';
 import { cellToCanvas } from 'src/renderer/viewport';
 
-import { drawTarget, TEST_ONLY } from './targetRenderer';
+import { drawTarget, TargetVisualState, TEST_ONLY } from './targetRenderer';
 
 const {
   buildTargetCircle,
@@ -185,13 +185,15 @@ describe('buildTargetGlyphStrokes', () => {
 
 describe('drawTarget', () => {
   for (const targetType of TARGET_TYPES) {
-    it(`draws ring, glyph colors, and seeds for ${targetType}`, () => {
+    it(`draws capturable ring, glyph colors, and seeds for ${targetType}`, () => {
       const cell = { row: 1, col: 4 };
       const pen = new RecordingSketchPen();
-      drawTarget(pen, TEST_LAYOUT, { cell, type: targetType });
+      drawTarget(pen, TEST_LAYOUT, { target: { cell, type: targetType } });
 
       expect(pen.circleCalls).toHaveLength(1);
+      expect(pen.dashedCircleCalls).toHaveLength(0);
       expect(pen.circleCalls[0]?.color).toBe(BOARD_THEME.targetInk);
+      expect(pen.circleCalls[0]?.options.retraceCount).toBe(2);
       expect(pen.circleCalls[0]?.options.seed).toBe(
         targetCircleSeed(cell, targetType),
       );
@@ -206,20 +208,104 @@ describe('drawTarget', () => {
     });
   }
 
-  it('normalizes aliased target coordinates identically', () => {
-    const canonicalPen = new RecordingSketchPen();
-    const aliasedPen = new RecordingSketchPen();
+  it('draws a muted dashed ring for locked targets while preserving readable glyphs', () => {
+    const cell = { row: 1, col: 4 };
+    const type = TargetType.ADD_TAIL_REMOVE_TWO_WALL;
+    const capturablePen = new RecordingSketchPen();
+    const lockedPen = new RecordingSketchPen();
 
-    drawTarget(canonicalPen, TEST_LAYOUT, {
-      cell: { row: 1, col: 4 },
-      type: TargetType.ADD_WALL,
+    drawTarget(capturablePen, TEST_LAYOUT, {
+      target: { cell, type },
+      visualState: TargetVisualState.CAPTURABLE,
     });
-    drawTarget(aliasedPen, TEST_LAYOUT, {
-      cell: { row: 7, col: -2 },
-      type: TargetType.ADD_WALL,
+    drawTarget(lockedPen, TEST_LAYOUT, {
+      target: { cell, type },
+      visualState: TargetVisualState.LOCKED,
     });
 
-    expect(aliasedPen.circleCalls).toEqual(canonicalPen.circleCalls);
-    expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
+    expect(lockedPen.circleCalls).toHaveLength(0);
+    expect(lockedPen.dashedCircleCalls).toHaveLength(1);
+    const lockedRing = requireItem(lockedPen.dashedCircleCalls, /* index= */ 0);
+    const capturableRing = requireItem(
+      capturablePen.circleCalls,
+      /* index= */ 0,
+    );
+    expect(lockedRing.color).toBe(BOARD_THEME.targetLockedInk);
+    expect(lockedRing.options.seed).toBe(targetCircleSeed(cell, type));
+    expect(lockedRing.options.dashCount).toBeGreaterThanOrEqual(6);
+    expect(lockedRing.options.baseWidth).toBeLessThan(
+      capturableRing.options.baseWidth,
+    );
+    // Interior glyph colors, geometry, and seeds stay unchanged for legibility.
+    expect(lockedPen.lineCalls).toEqual(capturablePen.lineCalls);
+  });
+
+  it('draws a softer solid ring for passive 0-step targets while keeping glyphs readable', () => {
+    const cell = { row: 1, col: 4 };
+    const type = TargetType.ADD_WALL;
+    const capturablePen = new RecordingSketchPen();
+    const passivePen = new RecordingSketchPen();
+
+    drawTarget(capturablePen, TEST_LAYOUT, {
+      target: { cell, type },
+      visualState: TargetVisualState.CAPTURABLE,
+    });
+    drawTarget(passivePen, TEST_LAYOUT, {
+      target: { cell, type },
+      visualState: TargetVisualState.PASSIVE,
+    });
+
+    expect(passivePen.dashedCircleCalls).toHaveLength(0);
+    expect(passivePen.circleCalls).toHaveLength(1);
+    const passiveRing = requireItem(passivePen.circleCalls, /* index= */ 0);
+    const capturableRing = requireItem(
+      capturablePen.circleCalls,
+      /* index= */ 0,
+    );
+    expect(passiveRing.color).toBe(BOARD_THEME.targetPassiveInk);
+    expect(passiveRing.options.seed).toBe(targetCircleSeed(cell, type));
+    expect(passiveRing.options.retraceCount).toBe(0);
+    expect(passiveRing.options.baseWidth).toBeLessThan(
+      capturableRing.options.baseWidth,
+    );
+    expect(passivePen.lineCalls).toEqual(capturablePen.lineCalls);
+  });
+
+  it('rejects unknown runtime TargetVisualState values with RangeError', () => {
+    const pen = new RecordingSketchPen();
+    const invalidState = 'unknown' as unknown as TargetVisualState;
+
+    expect(() =>
+      drawTarget(pen, TEST_LAYOUT, {
+        target: { cell: { row: 1, col: 4 }, type: TargetType.ADD_WALL },
+        visualState: invalidState,
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it('normalizes aliased target coordinates identically across visual states', () => {
+    for (const visualState of [
+      TargetVisualState.CAPTURABLE,
+      TargetVisualState.LOCKED,
+      TargetVisualState.PASSIVE,
+    ]) {
+      const canonicalPen = new RecordingSketchPen();
+      const aliasedPen = new RecordingSketchPen();
+
+      drawTarget(canonicalPen, TEST_LAYOUT, {
+        target: { cell: { row: 1, col: 4 }, type: TargetType.ADD_WALL },
+        visualState,
+      });
+      drawTarget(aliasedPen, TEST_LAYOUT, {
+        target: { cell: { row: 7, col: -2 }, type: TargetType.ADD_WALL },
+        visualState,
+      });
+
+      expect(aliasedPen.circleCalls).toEqual(canonicalPen.circleCalls);
+      expect(aliasedPen.dashedCircleCalls).toEqual(
+        canonicalPen.dashedCircleCalls,
+      );
+      expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
+    }
   });
 });

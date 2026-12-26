@@ -1,2 +1,6 @@
-/** Public entry point for the multi-pass hand-drawn circle stroke generator. */
-export { buildHandDrawnCircle } from './handDrawnCircle';
+/** Public entry point for hand-drawn solid and dashed circle generators. */
+export {
+  buildHandDrawnCircle,
+  buildHandDrawnDashedCircle,
+  type SketchDashedCircleOptions,
+} from './handDrawnCircle';

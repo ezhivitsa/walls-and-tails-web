@@ -59,13 +59,14 @@ function isWallEdge(value: unknown): value is WallEdge {
   );
 }
 
-/** Checks whether a value is a TailStep with a valid cell and finite number. */
+/** Checks whether a value is a TailStep with a valid cell and step number. */
 function isTailStep(value: unknown): value is TailStep {
   return (
     isRecord(value) &&
     isCellCoord(value.cell) &&
     typeof value.number === 'number' &&
-    Number.isFinite(value.number)
+    Number.isInteger(value.number) &&
+    value.number >= 0
   );
 }
 

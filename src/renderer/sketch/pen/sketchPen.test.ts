@@ -223,6 +223,24 @@ describe('SketchPen', () => {
     });
   });
 
+  describe('drawDashedCircle', () => {
+    it('renders primary and requested overtrace passes for every dash', () => {
+      const mockCtx = createMockCanvasContext();
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.drawDashedCircle({ cx: 30, cy: 30, radius: 14 }, '#222', {
+        baseWidth: 2,
+        wobble: 0.8,
+        seed: 2,
+        dashCount: 6,
+        retraceCount: 1,
+      });
+
+      // 6 dashes * (primary + 1 overtrace) = 12 passes.
+      expect(mockCtx.getFillCalls()).toBe(12);
+    });
+  });
+
   describe('fillTintCircle', () => {
     for (const radius of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
       it(`skips drawing for invalid radius ${radius}`, () => {

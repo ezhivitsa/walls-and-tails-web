@@ -115,7 +115,92 @@ describe('BoardRenderer', () => {
     new BoardRenderer(aliasedPen).render(TEST_LAYOUT, aliasedState);
 
     expect(aliasedPen.circleCalls).toEqual(canonicalPen.circleCalls);
+    expect(aliasedPen.dashedCircleCalls).toEqual(
+      canonicalPen.dashedCircleCalls,
+    );
     expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
     expect(aliasedPen.textCalls).toEqual(canonicalPen.textCalls);
+  });
+
+  describe('target visual state derivation from head step', () => {
+    const TARGET = {
+      cell: { row: 1, col: 4 },
+      type: TargetType.ADD_WALL,
+    } as const;
+
+    function renderWithHead(headNumber: number): RecordingSketchPen {
+      const pen = new RecordingSketchPen();
+      new BoardRenderer(pen).render(TEST_LAYOUT, {
+        activeWalls: [],
+        steps: [
+          { cell: { row: 2, col: 1 }, number: headNumber + 1 },
+          { cell: { row: 2, col: 2 }, number: headNumber },
+        ],
+        target: TARGET,
+      });
+      return pen;
+    }
+
+    for (const headNumber of [3, 4, 8]) {
+      it(`renders a locked dashed target ring when head.number is ${headNumber}`, () => {
+        const pen = renderWithHead(headNumber);
+
+        expect(pen.dashedCircleCalls).toHaveLength(1);
+        expect(pen.dashedCircleCalls[0]?.color).toBe(
+          BOARD_THEME.targetLockedInk,
+        );
+        // Only the 2 tail circles use solid drawCircle calls.
+        expect(pen.circleCalls).toHaveLength(2);
+        expect(pen.drawOrder).toContain(DrawCallKind.DASHED_CIRCLE);
+      });
+    }
+
+    for (const headNumber of [1, 2]) {
+      it(`renders the crisp capturable target ring when head.number is ${headNumber}`, () => {
+        const pen = renderWithHead(headNumber);
+
+        expect(pen.dashedCircleCalls).toHaveLength(0);
+        // Target circle is drawn before the 2 tail circles.
+        expect(pen.circleCalls).toHaveLength(3);
+        expect(pen.circleCalls[0]?.color).toBe(BOARD_THEME.targetInk);
+        expect(pen.circleCalls[0]?.options.retraceCount).toBe(2);
+      });
+    }
+
+    it('renders a passive solid target ring when head.number is 0', () => {
+      const pen = renderWithHead(/* headNumber= */ 0);
+
+      expect(pen.dashedCircleCalls).toHaveLength(0);
+      expect(pen.circleCalls).toHaveLength(3);
+      expect(pen.circleCalls[0]?.color).toBe(BOARD_THEME.targetPassiveInk);
+      expect(pen.circleCalls[0]?.options.retraceCount).toBe(0);
+    });
+
+    it('keeps identical target ring seeds across locked, capturable, and passive phases', () => {
+      const lockedSeed = renderWithHead(/* headNumber= */ 3)
+        .dashedCircleCalls[0]?.options.seed;
+      const capturableSeed = renderWithHead(/* headNumber= */ 2).circleCalls[0]
+        ?.options.seed;
+      const passiveSeed = renderWithHead(/* headNumber= */ 0).circleCalls[0]
+        ?.options.seed;
+
+      expect(lockedSeed).toBeDefined();
+      expect(lockedSeed).toBe(capturableSeed);
+      expect(passiveSeed).toBe(capturableSeed);
+    });
+
+    it('renders a capturable target ring cleanly when steps is empty', () => {
+      const pen = new RecordingSketchPen();
+
+      new BoardRenderer(pen).render(TEST_LAYOUT, {
+        activeWalls: [],
+        steps: [],
+        target: TARGET,
+      });
+
+      expect(pen.dashedCircleCalls).toHaveLength(0);
+      expect(pen.circleCalls).toHaveLength(1);
+      expect(pen.circleCalls[0]?.color).toBe(BOARD_THEME.targetInk);
+    });
   });
 });

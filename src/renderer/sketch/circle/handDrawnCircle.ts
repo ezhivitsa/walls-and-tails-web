@@ -1,8 +1,9 @@
 /**
  * Multi-pass procedural hand-drawn circle stroke generator.
  *
- * Produces a primary full-loop stroke with slight pen overlap, a lighter
- * full-loop over-trace, and localized partial arc retraces.
+ * Produces solid loops (primary pass, lighter full-loop over-trace, and
+ * localized partial arc retraces) as well as hand-drawn dashed circles made
+ * from evenly spaced variable-width arc dashes.
  */
 import {
   type Circle,
@@ -19,6 +20,80 @@ import {
   type StrokeBuildContext,
   type StrokePassConfig,
 } from '../noise';
+
+const DEFAULT_DASH_DUTY = 0.56;
+const DEFAULT_DASHED_SEGMENTS = 64;
+const MIN_DASH_SEGMENTS = 6;
+
+/** Caller configuration controlling hand-drawn dashed circle synthesis. */
+export interface SketchDashedCircleOptions extends SketchStrokeOptions {
+  /** Positive integer number of hand-drawn dashes around the loop. */
+  readonly dashCount: number;
+  /** Fraction of each angular slot covered by ink in `(0, 1)`. */
+  readonly dashDuty?: number;
+}
+
+interface DashArcSpec {
+  readonly start: number;
+  readonly end: number;
+  readonly segments: number;
+}
+
+/** Validates dashed circle count and duty cycle bounds before synthesis. */
+function assertValidDashedOptions(dashCount: number, dashDuty: number): void {
+  if (!Number.isInteger(dashCount) || dashCount < 1) {
+    throw new RangeError(
+      `Expected positive integer dashCount, got ${dashCount}`,
+    );
+  }
+  if (!Number.isFinite(dashDuty) || dashDuty <= 0 || dashDuty >= 1) {
+    throw new RangeError(`Expected dashDuty in (0, 1), got ${dashDuty}`);
+  }
+}
+
+/** Builds primary and optional over-trace ink passes for a single dash arc. */
+function buildDashPasses(
+  circle: Circle,
+  arc: DashArcSpec,
+  context: StrokeBuildContext,
+): readonly SketchStroke[] {
+  const { baseWidth, wobble, retraceCount, rand } = context;
+  const { overtrace, primaryAlpha } = DEFAULT_INK_RECIPE;
+  const safeRetraces = Math.max(0, Math.floor(retraceCount));
+  const passes: SketchStroke[] = [
+    buildSingleCirclePass(
+      circle,
+      {
+        start: arc.start,
+        end: arc.end,
+        baseWidth,
+        wobble,
+        segments: arc.segments,
+        alpha: primaryAlpha,
+      },
+      rand,
+    ),
+  ];
+
+  for (let i = 0; i < safeRetraces; i += 1) {
+    passes.push(
+      buildSingleCirclePass(
+        circle,
+        {
+          start: arc.start,
+          end: arc.end,
+          baseWidth: baseWidth * randomInRange(rand, overtrace.widthScaleRange),
+          wobble: wobble * overtrace.wobbleScale,
+          segments: arc.segments,
+          alpha: overtrace.alpha,
+        },
+        rand,
+      ),
+    );
+  }
+
+  return passes;
+}
 
 /**
  * Builds a single crooked, variable-width pen stroke along an angular span of
@@ -174,4 +249,43 @@ export function buildHandDrawnCircle(
     buildOvertraceCirclePass(circle, context),
     ...buildRetraceCirclePasses(circle, context),
   ];
+}
+
+/**
+ * Generates layered hand-drawn ink dashes evenly spaced around a circle.
+ * Each dash has a primary variable-width pass plus optional over-trace passes.
+ */
+export function buildHandDrawnDashedCircle(
+  circle: Circle,
+  options: SketchDashedCircleOptions,
+): readonly SketchStroke[] {
+  const dashDuty = options.dashDuty ?? DEFAULT_DASH_DUTY;
+  assertValidDashedOptions(options.dashCount, dashDuty);
+
+  const context: StrokeBuildContext = {
+    baseWidth: options.baseWidth,
+    wobble: options.wobble,
+    segments: options.segments ?? DEFAULT_DASHED_SEGMENTS,
+    retraceCount: options.retraceCount ?? 1,
+    rand: createSeededRandom(options.seed),
+  };
+  if (!Number.isFinite(circle.radius) || circle.radius <= 0) {
+    return buildDashPasses(circle, { start: 0, end: 0, segments: 1 }, context);
+  }
+
+  const slotSpan = (Math.PI * 2) / options.dashCount;
+  const dashSpan = slotSpan * dashDuty;
+  const dashSegments = Math.max(
+    MIN_DASH_SEGMENTS,
+    Math.round(context.segments / options.dashCount),
+  );
+  const startOffset = context.rand() * slotSpan;
+  return Array.from({ length: options.dashCount }, (_, i) => {
+    const start = startOffset + i * slotSpan;
+    return buildDashPasses(
+      circle,
+      { start, end: start + dashSpan, segments: dashSegments },
+      context,
+    );
+  }).flat();
 }

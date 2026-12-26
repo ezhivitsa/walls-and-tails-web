@@ -42,6 +42,23 @@ export const MIDGAME_BOARD_STATE: BoardRenderState = {
 };
 
 /**
+ * Mid-game board state with active head numbered 3 (`> MAX_SEIZABLE_STEP`) so
+ * the green target renders its dashed muted locked cue while keeping the dense
+ * multi-symbol interior glyph legible.
+ */
+export const LOCKED_TARGET_BOARD_STATE: BoardRenderState = {
+  activeWalls: MIDGAME_BOARD_STATE.activeWalls,
+  steps: [
+    { cell: { row: 3, col: 1 }, number: 4 },
+    { cell: { row: 2, col: 1 }, number: 3 },
+  ],
+  target: {
+    cell: { row: 1, col: 4 },
+    type: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+  },
+};
+
+/**
  * Torus wrap-around and corner-wall board state with mirrored walls meeting at
  * all four outer corners, a 5-step tail crossing both vertical and horizontal
  * torus boundaries, and a RemoveWall target.

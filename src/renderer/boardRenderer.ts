@@ -7,10 +7,16 @@
  * 3. Green target circle and interior glyph (`entities/target`)
  * 4. Numbered tail circles and emphasized active head (`entities/tail`)
  */
-import type { TailStep, Target, WallEdge } from '../game';
+import {
+  getHeadStep,
+  MAX_SEIZABLE_STEP,
+  type TailStep,
+  type Target,
+  type WallEdge,
+} from '../game';
 import { drawPaperAndGrid } from './entities/grid';
 import { drawTail } from './entities/tail';
-import { drawTarget } from './entities/target';
+import { drawTarget, TargetVisualState } from './entities/target';
 import { drawWalls } from './entities/wall';
 import type { SketchPen } from './sketch/pen';
 import type { ViewportLayout } from './viewport';
@@ -20,6 +26,23 @@ export interface BoardRenderState {
   readonly activeWalls: readonly WallEdge[];
   readonly steps: readonly TailStep[];
   readonly target: Target | null;
+}
+
+/** Derives the target ring visual state from the active head step number. */
+function resolveTargetVisualState(
+  steps: readonly TailStep[],
+): TargetVisualState {
+  if (steps.length === 0) {
+    return TargetVisualState.CAPTURABLE;
+  }
+  const head = getHeadStep({ steps });
+  if (head.number === 0) {
+    return TargetVisualState.PASSIVE;
+  }
+  if (head.number > MAX_SEIZABLE_STEP) {
+    return TargetVisualState.LOCKED;
+  }
+  return TargetVisualState.CAPTURABLE;
 }
 
 /** Orchestrates z-ordered rendering of the 6x6 board onto a SketchPen. */
@@ -40,7 +63,10 @@ export class BoardRenderer {
       }
       drawWalls(this.pen, layout, state.activeWalls);
       if (state.target) {
-        drawTarget(this.pen, layout, state.target);
+        drawTarget(this.pen, layout, {
+          target: state.target,
+          visualState: resolveTargetVisualState(state.steps),
+        });
       }
       drawTail(this.pen, layout, state.steps);
     });
