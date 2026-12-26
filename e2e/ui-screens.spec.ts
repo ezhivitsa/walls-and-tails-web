@@ -128,12 +128,24 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
   const viewport = page.viewportSize();
   const headingBox = await guideHeading.boundingBox();
   const closeBox = await closeButton.boundingBox();
+  const lastLegendBox = await guideDialog.locator('li').last().boundingBox();
   expect(headingBox).not.toBeNull();
   expect(closeBox).not.toBeNull();
-  if (viewport && headingBox && closeBox) {
+  expect(lastLegendBox).not.toBeNull();
+  if (viewport && headingBox && closeBox && lastLegendBox) {
     expect(headingBox.y).toBeGreaterThanOrEqual(0);
     expect(closeBox.y + closeBox.height).toBeLessThanOrEqual(viewport.height);
+    expect(lastLegendBox.y + lastLegendBox.height).toBeLessThanOrEqual(
+      viewport.height,
+    );
   }
+  const bodyOverflow = await guideHeading.evaluate((headingEl: HTMLElement) => {
+    const body = headingEl.parentElement?.nextElementSibling;
+    return body instanceof HTMLElement
+      ? body.scrollHeight - body.clientHeight
+      : 0;
+  });
+  expect(bodyOverflow).toBeLessThanOrEqual(1);
   const hudInert = await page
     .locator(`#${HUD_ELEMENT_ID}`)
     .evaluate((el: HTMLElement) => el.inert);
