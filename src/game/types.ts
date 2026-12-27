@@ -119,3 +119,133 @@ export interface GameState {
   /** Active canonical wall edges currently blocking movement on the torus. */
   readonly activeWalls: readonly WallEdge[];
 }
+
+/** Reason why a cardinal move from the active head is blocked by game rules. */
+export enum MoveBlockReason {
+  WALL = 'wall',
+  TAIL = 'tail',
+  LOCKED_TARGET = 'locked_target',
+}
+
+/** Wall edge blocking a cardinal move (evaluated first, including at step 0). */
+export interface WallMoveBlocker {
+  readonly kind: MoveBlockReason.WALL;
+  readonly wall: WallEdge;
+}
+
+/** Tail circle cell blocking a cardinal move while head number is >= 1. */
+export interface TailMoveBlocker {
+  readonly kind: MoveBlockReason.TAIL;
+  readonly cell: CellCoord;
+}
+
+/** Locked target cell blocking a cardinal move while head number is >= 3. */
+export interface LockedTargetMoveBlocker {
+  readonly kind: MoveBlockReason.LOCKED_TARGET;
+  readonly cell: CellCoord;
+}
+
+/** Discriminated union identifying the exact board entity blocking a move. */
+export type MoveBlocker =
+  WallMoveBlocker | TailMoveBlocker | LockedTargetMoveBlocker;
+
+/** High-level disposition of a player move attempt processed by `resolveMove`. */
+export enum MoveOutcomeStatus {
+  IGNORED = 'ignored',
+  BLOCKED = 'blocked',
+  MOVED = 'moved',
+}
+
+/** Category of an accepted board transition resolved by `resolveMove`. */
+export enum MoveTransitionKind {
+  STEP = 'step',
+  CAPTURE = 'capture',
+  ZERO_STEP_RESET = 'zero_step_reset',
+}
+
+/** Outcome returned when `state.status !== GameStatus.PLAYING`. */
+export interface IgnoredMoveOutcome {
+  readonly status: MoveOutcomeStatus.IGNORED;
+  /** Exact original input `GameState` reference (`nextState === state`). */
+  readonly nextState: GameState;
+}
+
+/** Outcome returned when a move during `PLAYING` is rejected by a blocker. */
+export interface BlockedMoveOutcome {
+  readonly status: MoveOutcomeStatus.BLOCKED;
+  /** Exact original input `GameState` reference (`nextState === state`). */
+  readonly nextState: GameState;
+  /** Canonical `[0..5]` origin cell of the active head. */
+  readonly fromCell: CellCoord;
+  readonly direction: Direction;
+  /** True when stepping in `direction` crosses the outer 6x6 torus border. */
+  readonly wrapped: boolean;
+  /** Canonical wall edge or cell that rejected the move. */
+  readonly blocker: MoveBlocker;
+}
+
+interface MovedMoveOutcomeBase {
+  readonly status: MoveOutcomeStatus.MOVED;
+  readonly nextState: GameState;
+  /** Canonical `[0..5]` origin cell of the active head before the move. */
+  readonly fromCell: CellCoord;
+  /** Canonical `[0..5]` landing cell of the active head after the move. */
+  readonly toCell: CellCoord;
+  readonly direction: Direction;
+  /** True when the step crossed the outer 6x6 torus border. */
+  readonly wrapped: boolean;
+  /**
+   * Canonical wall edges actually added during the transition; empty on non-
+   * capture moves or when a wall-adding capture hits board saturation.
+   */
+  readonly addedWalls: readonly WallEdge[];
+  /**
+   * Distinct canonical wall edges actually removed, in draw order; may contain
+   * fewer edges than the target effect requested when clamped by active walls.
+   */
+  readonly removedWalls: readonly WallEdge[];
+  /**
+   * Canonicalized prior `state.steps` cleared by a capture or 0-step reset in
+   * oldest-to-head order—inclusive of the departing head at `fromCell` (empty
+   * on `STEP`). Renderers fading the old trail alongside a head glide should
+   * account for the final entry being the departing head.
+   */
+  readonly clearedTail: readonly TailStep[];
+  /** True when `nextState.status === GameStatus.GAME_OVER`. */
+  readonly becameGameOver: boolean;
+}
+
+/** Outcome for an ordinary countdown step onto an open non-target cell. */
+export interface StepMoveOutcome extends MovedMoveOutcomeBase {
+  readonly kind: MoveTransitionKind.STEP;
+  readonly capturedTarget: null;
+  readonly spawnedTarget: null;
+}
+
+/** Outcome for capturing the green target at head `1` or `2`. */
+export interface CaptureMoveOutcome extends MovedMoveOutcomeBase {
+  readonly kind: MoveTransitionKind.CAPTURE;
+  /** Canonicalized copy of the target captured at `toCell`. */
+  readonly capturedTarget: Target;
+  /** Newly spawned target for the next round. */
+  readonly spawnedTarget: Target;
+}
+
+/** Outcome for stepping from head `0` to reset the trail without scoring. */
+export interface ZeroStepResetMoveOutcome extends MovedMoveOutcomeBase {
+  readonly kind: MoveTransitionKind.ZERO_STEP_RESET;
+  readonly capturedTarget: null;
+  /**
+   * Replacement target spawned for the next round, populated even when it
+   * respawns on the same cell and type as the previous target.
+   */
+  readonly spawnedTarget: Target;
+}
+
+/** Discriminated union of all accepted board transition outcomes. */
+export type MovedMoveOutcome =
+  StepMoveOutcome | CaptureMoveOutcome | ZeroStepResetMoveOutcome;
+
+/** Full discriminated-union result returned by `resolveMove(state, dir)`. */
+export type MoveOutcome =
+  IgnoredMoveOutcome | BlockedMoveOutcome | MovedMoveOutcome;

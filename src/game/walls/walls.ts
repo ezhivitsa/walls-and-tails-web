@@ -48,6 +48,13 @@ export interface WallSpawnSummary {
   readonly canAddWall: boolean;
 }
 
+/** Result of mutating active walls with exact canonical added/removed edges. */
+export interface WallMutationResult {
+  readonly walls: readonly WallEdge[];
+  readonly addedWalls: readonly WallEdge[];
+  readonly removedWalls: readonly WallEdge[];
+}
+
 interface DfsTraversal {
   readonly blocked: Uint8Array;
   readonly visited: Uint8Array;
@@ -457,39 +464,52 @@ export function getWallSpawnSummary(
 }
 
 /**
- * Adds one uniformly chosen valid wall edge and returns the updated wall list,
- * or returns the existing wall list unchanged when capped or saturated.
+ * Adds one uniformly chosen valid wall edge and returns both the updated wall
+ * list and the exact added canonical edge, or returns `walls` unchanged with
+ * empty deltas when capped or saturated.
  */
-export function addRandomWall(walls: readonly WallEdge[]): readonly WallEdge[] {
+export function addRandomWall(walls: readonly WallEdge[]): WallMutationResult {
   const candidates = getCandidateWalls(walls);
   if (candidates.length === 0) {
-    return walls;
+    return { walls, addedWalls: [], removedWalls: [] };
   }
 
   const chosen = candidates[pickRandomIndex(candidates.length)];
-  return chosen ? [...walls, chosen] : walls;
+  if (!chosen) {
+    return { walls, addedWalls: [], removedWalls: [] };
+  }
+  return {
+    walls: [...walls, chosen],
+    addedWalls: [chosen],
+    removedWalls: [],
+  };
 }
 
 /**
- * Removes up to count distinct active walls uniformly at random without
- * duplicates or errors (fractional counts are floored; non-positive or NaN
- * counts return walls unchanged).
+ * Removes up to `count` distinct active walls uniformly at random, returning
+ * both the remaining walls and the exact removed canonical edges in removal
+ * order (fractional counts are floored; non-positive or NaN counts return
+ * `walls` unchanged with empty deltas).
  */
 export function removeRandomWalls(
   walls: readonly WallEdge[],
   count: number,
-): readonly WallEdge[] {
+): WallMutationResult {
   const requested = Math.max(0, Math.floor(count));
   if (!(requested > 0) || walls.length === 0) {
-    return walls;
+    return { walls, addedWalls: [], removedWalls: [] };
   }
 
   // Deduplicate first so aliased duplicates cannot consume two removal slots.
   const remaining = dedupeCanonicalWalls(walls);
   const removals = Math.min(requested, remaining.length);
+  const removedWalls: WallEdge[] = [];
   for (let i = 0; i < removals; i += 1) {
     const idx = pickRandomIndex(remaining.length);
-    remaining.splice(idx, /* deleteCount= */ 1);
+    const [removed] = remaining.splice(idx, /* deleteCount= */ 1);
+    if (removed) {
+      removedWalls.push(removed);
+    }
   }
-  return remaining;
+  return { walls: remaining, addedWalls: [], removedWalls };
 }

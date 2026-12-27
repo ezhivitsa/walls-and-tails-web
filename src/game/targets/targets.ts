@@ -63,6 +63,12 @@ export interface TargetEffectState {
   readonly startSteps: number;
 }
 
+/** Post-effect board state plus exact canonical walls added or removed. */
+export interface TargetEffectOutcome extends TargetEffectState {
+  readonly addedWalls: readonly WallEdge[];
+  readonly removedWalls: readonly WallEdge[];
+}
+
 /** Inputs controlling target-type probability weights for the next round. */
 export interface TargetWeightOptions {
   /** Deduplicated count of unique active walls after any capture mutation. */
@@ -275,27 +281,32 @@ export function getNextStartSteps(
 }
 
 /**
- * Applies a captured target's wall mutations and clamped startSteps change,
- * returning the updated wall list and next round's displayed startSteps.
- * Callers should apply this effect before calling spawnTarget with the
- * resulting deduplicated active wall count, startSteps, and candidate status.
+ * Applies a captured target's wall mutations and clamped `startSteps` change,
+ * returning the updated wall list, next round's `startSteps`, and the exact
+ * canonical walls added or removed.
+ * Callers should apply this effect before calling `spawnTarget` with the
+ * resulting deduplicated active wall count, `startSteps`, and candidate status.
  */
 export function applyTargetEffect(
   state: TargetEffectState,
   targetType: TargetType,
-): TargetEffectState {
+): TargetEffectOutcome {
   const effect = getTargetEffect(targetType);
   const startSteps = applyStartStepsDelta(
     state.startSteps,
     effect.startStepsDelta,
   );
-
-  const walls =
+  const wallResult =
     effect.wallDelta > 0
       ? addRandomWall(state.walls)
       : removeRandomWalls(state.walls, -effect.wallDelta);
 
-  return { walls, startSteps };
+  return {
+    walls: wallResult.walls,
+    startSteps,
+    addedWalls: wallResult.addedWalls,
+    removedWalls: wallResult.removedWalls,
+  };
 }
 
 /**

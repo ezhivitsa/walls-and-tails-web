@@ -1,6 +1,7 @@
 /**
  * Narrow barrel for turn-based game state transitions (`src/game/engine/`).
  */
+export { MoveBlockReason } from '../types';
 export {
   applyCaptureOutcome,
   applyNormalStep,
@@ -20,10 +21,10 @@ export {
   isGameOver,
   MAX_SEIZABLE_STEP,
   move,
-  MoveBlockReason,
   MoveKind,
   type NormalStepMove,
   type ResolvedBoardState,
+  resolveMove,
   StepPhase,
   type ZeroResetMove,
 } from './engine';

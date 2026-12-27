@@ -17,4 +17,5 @@ export {
   removeRandomWalls,
   wallForStep,
   wallKey,
+  type WallMutationResult,
 } from './walls';

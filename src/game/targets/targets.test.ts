@@ -170,8 +170,18 @@ describe('target effects and startSteps floor clamping', () => {
       TargetType.ADD_TAIL_REMOVE_TWO_WALL,
     );
 
-    expect(removeOne).toEqual({ walls: [], startSteps: 3 });
-    expect(removeTwo).toEqual({ walls: [], startSteps: 4 });
+    expect(removeOne).toEqual({
+      walls: [],
+      startSteps: 3,
+      addedWalls: [],
+      removedWalls: [],
+    });
+    expect(removeTwo).toEqual({
+      walls: [],
+      startSteps: 4,
+      addedWalls: [],
+      removedWalls: [],
+    });
     expect(randomSpy).not.toHaveBeenCalled();
   });
 
@@ -239,6 +249,49 @@ describe('target effects and startSteps floor clamping', () => {
     expect(normal.startSteps).toBe(3);
     expect(onSaturated.walls).toBe(saturated);
     expect(onSaturated.startSteps).toBe(3);
+  });
+
+  it('reports exact addedWalls on AddWall', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+
+    const added = applyTargetEffect(
+      { walls: [], startSteps: 3 },
+      TargetType.ADD_WALL,
+    );
+
+    expect(added.addedWalls).toHaveLength(1);
+    expect(added.walls).toEqual(added.addedWalls);
+    expect(added.removedWalls).toEqual([]);
+  });
+
+  it('reports empty wall deltas on saturated RemoveTailAddWall while clamping startSteps', () => {
+    const saturated = buildSaturatedConnectedWalls();
+    const randomSpy = spyOn(Math, 'random');
+
+    const noOp = applyTargetEffect(
+      { walls: saturated, startSteps: 4 },
+      TargetType.REMOVE_TAIL_ADD_WALL,
+    );
+
+    expect(noOp.walls).toBe(saturated);
+    expect(noOp.addedWalls).toEqual([]);
+    expect(noOp.removedWalls).toEqual([]);
+    expect(noOp.startSteps).toBe(3);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('reports clamped removedWalls on AddTailRemoveTwoWall with 1 active wall', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+
+    const clamped = applyTargetEffect(
+      { walls: [FOUR_WALLS[0]], startSteps: 3 },
+      TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+    );
+
+    expect(clamped.walls).toEqual([]);
+    expect(clamped.addedWalls).toEqual([]);
+    expect(clamped.removedWalls).toEqual([FOUR_WALLS[0]]);
+    expect(clamped.startSteps).toBe(4);
   });
 });
 
