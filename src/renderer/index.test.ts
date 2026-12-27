@@ -106,23 +106,70 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
   };
 }
 
+interface FakeOffscreenCanvas {
+  width: number;
+  height: number;
+  readonly getContext: (type: string) => CanvasRenderingContext2D | null;
+}
+
+interface DomDoublesOptions {
+  readonly offscreenCtx?: CanvasRenderingContext2D | null;
+  readonly initialWidth?: number;
+  readonly initialHeight?: number;
+}
+
 /** Creates minimal canvas and stage doubles backed by a mock 2D context. */
-function createDomDoubles(ctx: CanvasRenderingContext2D | null) {
+function createDomDoubles(
+  ctx: CanvasRenderingContext2D | null,
+  options: DomDoublesOptions = {},
+) {
   let rectReads = 0;
+  let stageWidth = options.initialWidth ?? 600;
+  let stageHeight = options.initialHeight ?? 600;
+  const offscreenCanvases: FakeOffscreenCanvas[] = [];
+
   const stage = {
     getBoundingClientRect: () => {
       rectReads += 1;
-      return { width: 600, height: 600 };
+      return { width: stageWidth, height: stageHeight };
     },
   } as unknown as HTMLElement;
+  const ownerDocument =
+    options.offscreenCtx === undefined
+      ? undefined
+      : {
+          createElement: (tag: string) => {
+            if (tag !== 'canvas') {
+              return null;
+            }
+            const created: FakeOffscreenCanvas = {
+              width: 0,
+              height: 0,
+              getContext: (type: string) =>
+                type === '2d' ? (options.offscreenCtx ?? null) : null,
+            };
+            offscreenCanvases.push(created);
+            return created;
+          },
+        };
   const canvas = {
     width: 0,
     height: 0,
     style: { width: '', height: '' },
+    ownerDocument,
     getContext: () => ctx,
   } as unknown as HTMLCanvasElement;
 
-  return { canvas, stage, getRectReads: () => rectReads };
+  return {
+    canvas,
+    stage,
+    getRectReads: () => rectReads,
+    getOffscreenCanvases: () => offscreenCanvases,
+    setStageSize: (width: number, height: number) => {
+      stageWidth = width;
+      stageHeight = height;
+    },
+  };
 }
 
 let activeFakes: BrowserFakeEnv | null = null;
@@ -194,6 +241,56 @@ describe('createBoardCanvas', () => {
     activeFakes.triggerResize();
     board.render(OPENING_BOARD_STATE);
     expect(mockCtx.getClearRectCalls()).toBe(clearsAfterDestroy);
+  });
+
+  it('caches paper/grid offscreen, rebuilds on resize, and releases on destroy', () => {
+    activeFakes = installBrowserFakes();
+    const mainCtx = createMockCanvasContext();
+    const offscreenCtx = createMockCanvasContext();
+    const { canvas, stage, getOffscreenCanvases, setStageSize } =
+      createDomDoubles(mainCtx.ctx, { offscreenCtx: offscreenCtx.ctx });
+
+    const board = createBoardCanvas(canvas, stage);
+    const offscreen = getOffscreenCanvases()[0];
+    expect(offscreen).toBeDefined();
+    expect(offscreen?.width).toBe(1200);
+    expect(offscreen?.height).toBe(1200);
+    expect(offscreenCtx.getClearRectCalls()).toBe(1);
+    expect(mainCtx.getDrawImageCalls()).toBe(1);
+
+    // Consecutive state render reuses the cached offscreen bitmap.
+    board.render(OPENING_BOARD_STATE);
+    expect(offscreenCtx.getClearRectCalls()).toBe(1);
+    expect(mainCtx.getDrawImageCalls()).toBe(2);
+
+    // Viewport resize invalidates and repaints the offscreen bitmap.
+    setStageSize(/* width= */ 400, /* height= */ 500);
+    activeFakes.triggerResize();
+    expect(offscreen?.width).toBe(800);
+    expect(offscreen?.height).toBe(1000);
+    expect(offscreenCtx.getClearRectCalls()).toBe(2);
+    expect(mainCtx.getDrawImageCalls()).toBe(3);
+
+    // Destroy releases the offscreen backing store (width = 0, height = 0).
+    board.destroy();
+    expect(offscreen?.width).toBe(0);
+    expect(offscreen?.height).toBe(0);
+  });
+
+  it('falls back to direct paper/grid drawing when offscreen 2D context is null', () => {
+    activeFakes = installBrowserFakes();
+    const mainCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mainCtx.ctx, {
+      offscreenCtx: null,
+    });
+
+    const board = createBoardCanvas(canvas, stage);
+    board.render(OPENING_BOARD_STATE);
+
+    expect(mainCtx.getDrawImageCalls()).toBe(0);
+    expect(mainCtx.getArcCalls()).toBeGreaterThan(0);
+    expect(mainCtx.getFillTextCalls()).toBe(1);
+    board.destroy();
   });
 });
 

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 
 import { FIELD_COLS } from '../game';
+import { createMockCanvasContext } from './testing/testUtils';
 import {
   calculateViewportLayout,
   cellToCanvas,
+  createOffscreenBackdropSurface,
   MAX_DEVICE_PIXEL_RATIO,
   MAX_FIELD_SIZE_PX,
 } from './viewport';
@@ -19,6 +21,8 @@ describe('calculateViewportLayout', () => {
     expect(layout.width).toBe(390);
     expect(layout.height).toBe(760);
     expect(layout.dpr).toBe(2);
+    expect(layout.pixelWidth).toBe(780);
+    expect(layout.pixelHeight).toBe(1520);
     expect(layout.fieldSize % FIELD_COLS).toBe(0);
     expect(layout.fieldSize).toBeLessThan(layout.width);
     expect(layout.fieldX).toBe(
@@ -64,7 +68,20 @@ describe('calculateViewportLayout', () => {
     );
 
     expect(clampedHigh.dpr).toBe(MAX_DEVICE_PIXEL_RATIO);
+    expect(clampedHigh.pixelWidth).toBe(500 * MAX_DEVICE_PIXEL_RATIO);
     expect(clampedLow.dpr).toBe(1);
+    expect(clampedLow.pixelWidth).toBe(500);
+  });
+
+  it('rounds physical pixel dimensions for fractional DPR values', () => {
+    const layout = calculateViewportLayout(
+      /* rawWidth= */ 391,
+      /* rawHeight= */ 761,
+      /* rawDpr= */ 1.5,
+    );
+
+    expect(layout.pixelWidth).toBe(Math.round(391 * 1.5));
+    expect(layout.pixelHeight).toBe(Math.round(761 * 1.5));
   });
 
   const degenerateCases = [
@@ -143,5 +160,59 @@ describe('cellToCanvas', () => {
 
     expect(nextCell.x).toBe(layout.fieldX + 3 * layout.cellSize);
     expect(nextCell.y).toBe(layout.fieldY + 2 * layout.cellSize);
+  });
+});
+
+describe('createOffscreenBackdropSurface', () => {
+  it('creates, resizes, and releases a detached canvas from ownerDocument', () => {
+    const mockCtx = createMockCanvasContext();
+    const detachedCanvas = {
+      width: 0,
+      height: 0,
+      getContext: (type: string) => (type === '2d' ? mockCtx.ctx : null),
+    };
+    const ownerCanvas = {
+      ownerDocument: {
+        createElement: (tag: string) =>
+          tag === 'canvas' ? detachedCanvas : null,
+      },
+    } as unknown as HTMLCanvasElement;
+
+    const surface = createOffscreenBackdropSurface(ownerCanvas);
+
+    expect(surface).not.toBeNull();
+    if (!surface) {
+      return;
+    }
+    expect(surface.image).toBe(detachedCanvas as unknown as CanvasImageSource);
+    expect(surface.ctx).toBe(mockCtx.ctx);
+
+    surface.resize(/* pixelWidth= */ 780, /* pixelHeight= */ 1520);
+    expect(detachedCanvas.width).toBe(780);
+    expect(detachedCanvas.height).toBe(1520);
+
+    surface.release();
+    expect(detachedCanvas.width).toBe(0);
+    expect(detachedCanvas.height).toBe(0);
+  });
+
+  it('returns null when offscreen 2D context is unavailable', () => {
+    const ownerCanvas = {
+      ownerDocument: {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: () => null,
+        }),
+      },
+    } as unknown as HTMLCanvasElement;
+
+    expect(createOffscreenBackdropSurface(ownerCanvas)).toBeNull();
+  });
+
+  it('returns null when no document is available', () => {
+    const ownerCanvas = {} as unknown as HTMLCanvasElement;
+
+    expect(createOffscreenBackdropSurface(ownerCanvas)).toBeNull();
   });
 });

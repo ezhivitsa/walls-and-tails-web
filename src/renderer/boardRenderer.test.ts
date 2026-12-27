@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { Direction, TargetType, WallSide } from '../game';
+import { BackdropCache } from './backdropCache';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
 import { BoardOverlayKind } from './entities/overlay';
 import {
@@ -14,6 +15,7 @@ import {
   OVERLAY_BOARD_STATE,
 } from './testing/testData';
 import {
+  createMockCanvasContext,
   createTestLayout,
   DrawCallKind,
   RecordingSketchPen,
@@ -356,6 +358,49 @@ describe('BoardRenderer', () => {
         canonicalPen.dashedCircleCalls,
       );
       expect(aliasedPen.tintCalls).toEqual(canonicalPen.tintCalls);
+    });
+  });
+
+  describe('static backdrop caching', () => {
+    it('blits cached backdrop before entities and avoids repainting on cache hit', () => {
+      const offscreenCtx = createMockCanvasContext();
+      const fakeImage = {} as CanvasImageSource;
+      let released = false;
+      const cache = new BackdropCache(() => ({
+        image: fakeImage,
+        ctx: offscreenCtx.ctx,
+        resize: () => undefined,
+        release: () => {
+          released = true;
+        },
+      }));
+      const pen = new RecordingSketchPen();
+      const renderer = new BoardRenderer(pen, cache);
+
+      renderer.render(TEST_LAYOUT, MIDGAME_BOARD_STATE);
+      const offscreenFillsAfterFirst = offscreenCtx.getFillCalls();
+      renderer.render(TEST_LAYOUT, MIDGAME_BOARD_STATE);
+
+      expect(pen.paperGrainCalls).toHaveLength(0);
+      expect(pen.blitCalls).toEqual([fakeImage, fakeImage]);
+      expect(pen.drawOrder[0]).toBe(DrawCallKind.BLIT_IMAGE);
+      expect(offscreenFillsAfterFirst).toBeGreaterThan(0);
+      expect(offscreenCtx.getFillCalls()).toBe(offscreenFillsAfterFirst);
+
+      renderer.destroy();
+      expect(released).toBe(true);
+    });
+
+    it('falls back to direct drawPaperAndGrid when backdrop cache returns null', () => {
+      const cache = new BackdropCache(() => null);
+      const pen = new RecordingSketchPen();
+      const renderer = new BoardRenderer(pen, cache);
+
+      renderer.render(TEST_LAYOUT);
+
+      expect(pen.blitCalls).toHaveLength(0);
+      expect(pen.paperGrainCalls).toHaveLength(1);
+      expect(pen.lineCalls).toHaveLength(INTERIOR_GRID_LINES);
     });
   });
 });

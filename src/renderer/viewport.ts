@@ -22,10 +22,22 @@ export interface ViewportLayout {
   readonly width: number;
   readonly height: number;
   readonly dpr: number;
+  readonly pixelWidth: number;
+  readonly pixelHeight: number;
   readonly fieldX: number;
   readonly fieldY: number;
   readonly fieldSize: number;
   readonly cellSize: number;
+}
+
+/** Physical-pixel offscreen bitmap backing surface and its 2D context. */
+export interface BackdropSurface {
+  readonly image: CanvasImageSource;
+  readonly ctx: CanvasRenderingContext2D;
+  /** Resizes the offscreen backing buffer in physical pixels. */
+  resize(pixelWidth: number, pixelHeight: number): void;
+  /** Releases the offscreen GPU/RAM backing store (`width = 0; height = 0`). */
+  release(): void;
 }
 
 /** Logical bounding box and center coordinates for one 6x6 board cell. */
@@ -52,6 +64,8 @@ export function calculateViewportLayout(
   const width = Math.max(1, Math.round(safeWidth));
   const height = Math.max(1, Math.round(safeHeight));
   const dpr = clamp(safeDpr, /* min= */ 1, MAX_DEVICE_PIXEL_RATIO);
+  const pixelWidth = Math.max(1, Math.round(width * dpr));
+  const pixelHeight = Math.max(1, Math.round(height * dpr));
 
   // Reserve breathing room around the 6x6 field for grid overhangs and
   // mirrored outer torus wrap walls so strokes never clip at canvas edges.
@@ -79,10 +93,47 @@ export function calculateViewportLayout(
     width,
     height,
     dpr,
+    pixelWidth,
+    pixelHeight,
     fieldX,
     fieldY,
     fieldSize,
     cellSize,
+  };
+}
+
+/**
+ * Allocates a detached `<canvas>` surface for static backdrop caching, or
+ * returns `null` when DOM canvas creation or 2D contexts are unavailable
+ * (for example in Happy DOM unit tests).
+ */
+export function createOffscreenBackdropSurface(
+  ownerCanvas?: HTMLCanvasElement,
+): BackdropSurface | null {
+  const doc =
+    ownerCanvas?.ownerDocument ??
+    (typeof document !== 'undefined' ? document : null);
+  if (!doc || typeof doc.createElement !== 'function') {
+    return null;
+  }
+
+  const offscreen = doc.createElement('canvas');
+  const ctx = offscreen.getContext('2d');
+  if (!ctx) {
+    return null;
+  }
+
+  return {
+    image: offscreen,
+    ctx,
+    resize(pixelWidth: number, pixelHeight: number): void {
+      offscreen.width = pixelWidth;
+      offscreen.height = pixelHeight;
+    },
+    release(): void {
+      offscreen.width = 0;
+      offscreen.height = 0;
+    },
   };
 }
 
@@ -185,15 +236,12 @@ export class CanvasViewport {
     // Scale the backing buffer by DPR for sharp HiDPI output while keeping CSS
     // dimensions in logical pixels. Only touch canvas.width/height on actual
     // changes because assigning them clears and reallocates the GPU buffer.
-    const backingWidth = Math.round(layout.width * layout.dpr);
-    const backingHeight = Math.round(layout.height * layout.dpr);
-
     if (
-      this.canvas.width !== backingWidth ||
-      this.canvas.height !== backingHeight
+      this.canvas.width !== layout.pixelWidth ||
+      this.canvas.height !== layout.pixelHeight
     ) {
-      this.canvas.width = backingWidth;
-      this.canvas.height = backingHeight;
+      this.canvas.width = layout.pixelWidth;
+      this.canvas.height = layout.pixelHeight;
       this.canvas.style.width = `${layout.width}px`;
       this.canvas.style.height = `${layout.height}px`;
     }
