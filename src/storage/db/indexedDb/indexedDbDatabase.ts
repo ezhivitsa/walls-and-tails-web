@@ -266,6 +266,8 @@ export class IndexedDbDatabase implements ManagedDatabase {
   private readonly indexedDb: IDBFactory;
   private readonly dbName: string;
   private db: IDBDatabase | null = null;
+  private openPromise: Promise<IDBDatabase> | null = null;
+  private openGeneration = 0;
 
   /** Creates a lazy IndexedDB database bound to an IDBFactory. */
   constructor(options: IndexedDbDatabaseOptions) {
@@ -330,23 +332,56 @@ export class IndexedDbDatabase implements ManagedDatabase {
     );
   }
 
-  /** Closes any open IndexedDB connection handle cleanly. */
+  /** Closes any open IndexedDB handle and invalidates in-flight opens. */
   close(): void {
+    this.openGeneration += 1;
+    this.openPromise = null;
     if (this.db !== null) {
       this.db.close();
       this.db = null;
     }
   }
 
-  /** Opens and caches the IndexedDB handle lazily until close/versionchange. */
-  private async openConnection(): Promise<IDBDatabase> {
+  /** Opens and caches one coalesced IndexedDB handle until close/upgrade. */
+  private openConnection(): Promise<IDBDatabase> {
     if (this.db !== null) {
-      return this.db;
+      return Promise.resolve(this.db);
     }
-    const db = await openIdbConnection(this.indexedDb, this.dbName, () => {
-      this.db = null;
-    });
+    if (this.openPromise !== null) {
+      return this.openPromise;
+    }
+    const generation = this.openGeneration;
+    const pending = openIdbConnection(this.indexedDb, this.dbName, () => {
+      if (this.openGeneration === generation) {
+        this.db = null;
+      }
+    }).then(
+      (db) => this.finalizeOpenedConnection(db, generation),
+      (error: unknown) => {
+        if (this.openGeneration === generation) {
+          this.openPromise = null;
+        }
+        throw error;
+      },
+    );
+    this.openPromise = pending;
+    return pending;
+  }
+
+  /** Caches a resolved IDBDatabase, or closes it if `close()` raced open. */
+  private finalizeOpenedConnection(
+    db: IDBDatabase,
+    generation: number,
+  ): IDBDatabase {
+    if (this.openGeneration !== generation) {
+      db.close();
+      throw new DOMException(
+        'IndexedDB closed while opening',
+        DomExceptionName.ABORT_ERROR,
+      );
+    }
     this.db = db;
+    this.openPromise = null;
     return db;
   }
 }

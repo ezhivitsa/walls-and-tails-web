@@ -19,8 +19,10 @@ import { LocalStorageDatabase } from './localStorage';
 import {
   ALL_OBJECT_STORES,
   DbTransactionMode,
+  DomExceptionName,
   LocalStorageKey,
   ObjectStoreName,
+  SYNC_META_RECORD_KEY,
 } from './types';
 
 describe('FallbackDatabase and createDatabase', () => {
@@ -148,7 +150,7 @@ describe('FallbackDatabase and createDatabase', () => {
     db.close();
   });
 
-  it('rethrows caller errors without demoting from IndexedDB', async () => {
+  it('rethrows caller errors without mutating any tier and replicates valid writes', async () => {
     const indexedDb = createTestIndexedDb();
     const localHandle = createFaultyLocalStorage();
     const db = createDatabase({
@@ -171,7 +173,9 @@ describe('FallbackDatabase and createDatabase', () => {
       ),
     ).rejects.toThrow(RangeError);
 
-    // Must still be writing to IndexedDB, not localStorage.
+    // Caller error rolls back cleanly without mutating either durable tier.
+    expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+
     await db.transaction(
       {
         stores: [ObjectStoreName.GAME_STATE],
@@ -183,10 +187,11 @@ describe('FallbackDatabase and createDatabase', () => {
           .put({ score: 4 }, GameStateRecordKey.ACTIVE);
       },
     );
-    expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+    expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).not.toBeNull();
 
     const directIdb = new IndexedDbDatabase({ indexedDb });
-    const persisted = await directIdb.transaction(
+    const directLocal = new LocalStorageDatabase(localHandle.storage);
+    const persistedIdb = await directIdb.transaction(
       {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_ONLY,
@@ -194,8 +199,18 @@ describe('FallbackDatabase and createDatabase', () => {
       (tx) =>
         tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
     );
-    expect(persisted).toEqual({ score: 4 });
+    const persistedLocal = await directLocal.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+    );
+    expect(persistedIdb).toEqual({ score: 4 });
+    expect(persistedLocal).toEqual({ score: 4 });
     directIdb.close();
+    directLocal.close();
     db.close();
   });
 
@@ -408,7 +423,8 @@ describe('FallbackDatabase and createDatabase', () => {
     expect(preserved).toEqual({ score: 4, runId: 'run-1' });
     firstCheck.close();
 
-    // Once the lower tier actually mutates ACTIVE, deferred cleanup evicts IDB.
+    // While quota persists, mutating ACTIVE evicts stale IDB ACTIVE.
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
     await db.transaction(
       {
         stores: [ObjectStoreName.GAME_STATE],
@@ -420,6 +436,7 @@ describe('FallbackDatabase and createDatabase', () => {
           .put({ score: 8, runId: 'run-2' }, GameStateRecordKey.ACTIVE),
     );
 
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
     const secondCheck = new IndexedDbDatabase({
       indexedDb: idbHandle.indexedDb,
     });
@@ -696,5 +713,230 @@ describe('FallbackDatabase and createDatabase', () => {
 
     checkLocal.close();
     db.close();
+  });
+
+  it('heals IDB from newer localStorage on reload after transient IDB failure', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localHandle = createFaultyLocalStorage();
+    const session1 = createDatabase({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localHandle.storage,
+    });
+
+    await session1.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 3 }, GameStateRecordKey.ACTIVE);
+        await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 15 });
+      },
+    );
+
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    await session1.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 12 }, GameStateRecordKey.ACTIVE),
+    );
+    session1.close();
+
+    // Reload after IDB recovers: newer localStorage wins and heals IDB.
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    const session2 = createDatabase({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localHandle.storage,
+    });
+    const loaded = await session2.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_ONLY },
+      async (tx) => ({
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
+        rows: await tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+      }),
+    );
+    expect(loaded.active).toEqual({ score: 12 });
+    expect(loaded.rows).toHaveLength(1);
+    session2.close();
+
+    const directIdb = new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb });
+    const healedIdb = await directIdb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+    );
+    expect(healedIdb).toEqual({ score: 12 });
+    directIdb.close();
+  });
+
+  it('does not resurrect deleted ACTIVE when unreachable IDB recovers on reload', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localHandle = createFaultyLocalStorage();
+    const session1 = createDatabase({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localHandle.storage,
+    });
+
+    await session1.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put({ score: 7 }, GameStateRecordKey.ACTIVE);
+        await store.put(
+          { version: 1, dismissed: true },
+          GameStateRecordKey.TUTORIAL,
+        );
+      },
+    );
+
+    // IDB becomes completely unreachable so stale ACTIVE remains stuck in IDB.
+    idbHandle.setFaultMode(StorageFaultMode.FAIL_OPEN_SYNC);
+    await session1.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .delete(GameStateRecordKey.ACTIVE);
+        await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 7 });
+      },
+    );
+    session1.close();
+
+    // Reload after IDB recovers: higher revision in localStorage purges IDB.
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    const session2 = createDatabase({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localHandle.storage,
+    });
+    const loaded = await session2.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_ONLY },
+      async (tx) => ({
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
+        tutorial: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.TUTORIAL),
+        rows: await tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+      }),
+    );
+    expect(loaded.active).toBeUndefined();
+    expect(loaded.tutorial).toEqual({ version: 1, dismissed: true });
+    expect(loaded.rows).toHaveLength(1);
+    session2.close();
+
+    const directIdb = new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb });
+    const idbActive = await directIdb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+    );
+    expect(idbActive).toBeUndefined();
+    directIdb.close();
+  });
+
+  it('reads fresh sibling-tab writes instead of serving a stale memory mirror', async () => {
+    const indexedDb = createTestIndexedDb();
+    const localStorage = createTestLocalStorage();
+    const tabA = createDatabase({ indexedDb, localStorage });
+    const tabB = createDatabase({ indexedDb, localStorage });
+
+    await tabA.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ runId: 'run-a', score: 3 }, GameStateRecordKey.ACTIVE),
+    );
+
+    await tabB.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ runId: 'run-b', score: 0 }, GameStateRecordKey.ACTIVE);
+        await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 3 });
+      },
+    );
+
+    const seenByTabA = await tabA.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_ONLY },
+      async (tx) => ({
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
+        rows: await tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+      }),
+    );
+    expect(seenByTabA.active).toEqual({ runId: 'run-b', score: 0 });
+    expect(seenByTabA.rows).toHaveLength(1);
+
+    tabA.close();
+    tabB.close();
+  });
+
+  it('hides internal SYNC_META from callers and enforces transaction store scope', async () => {
+    const db = createDatabase({
+      indexedDb: createTestIndexedDb(),
+      localStorage: createTestLocalStorage(),
+    });
+    try {
+      await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .put({ score: 5 }, GameStateRecordKey.ACTIVE),
+      );
+
+      const visible = await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        async (tx) => ({
+          meta: await tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(SYNC_META_RECORD_KEY),
+          all: await tx.store(ObjectStoreName.GAME_STATE).getAll(),
+        }),
+      );
+      expect(visible.meta).toBeUndefined();
+      expect(visible.all).toEqual([{ score: 5 }]);
+
+      await expect(
+        db.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_WRITE,
+          },
+          (tx) =>
+            tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+        ),
+      ).rejects.toMatchObject({ name: DomExceptionName.NOT_FOUND_ERROR });
+    } finally {
+      db.close();
+    }
   });
 });

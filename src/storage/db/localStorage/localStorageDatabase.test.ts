@@ -16,6 +16,7 @@ import {
   DbTransactionMode,
   LocalStorageKey,
   ObjectStoreName,
+  SYNC_META_RECORD_KEY,
 } from '../types';
 import { LocalStorageDatabase } from './localStorageDatabase';
 
@@ -370,5 +371,59 @@ describe('LocalStorageDatabase', () => {
 
     expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBe(previousRaw);
     expect(handle.getRaw(LocalStorageKey.TUTORIAL)).toBeNull();
+  });
+
+  it('isolates SYNC_META under its own key and rolls back sibling writes on failure', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+    const meta = {
+      __wallsAndTailsSyncMeta: true,
+      version: 1,
+      stores: { game_state: 2, leaderboard: 0 },
+    };
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put(
+          { score: 5, padding: '01234567890123456789' },
+          GameStateRecordKey.ACTIVE,
+        );
+        await store.put(
+          { version: 1, dismissed: true },
+          GameStateRecordKey.TUTORIAL,
+        );
+        await store.put(meta, SYNC_META_RECORD_KEY);
+      },
+    );
+
+    expect(handle.getRaw(LocalStorageKey.SYNC_META)).not.toBeNull();
+
+    // Deleting ACTIVE succeeds via removeItem under QUOTA_ON_WRITE while keeping
+    // both TUTORIAL and SYNC_META intact.
+    handle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).delete(GameStateRecordKey.ACTIVE),
+    );
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+    expect(handle.getRaw(LocalStorageKey.TUTORIAL)).not.toBeNull();
+    expect(handle.getRaw(LocalStorageKey.SYNC_META)).not.toBeNull();
+
+    // Corrupt SYNC_META key preserves valid TUTORIAL.
+    handle.setFaultMode(LocalStorageFaultMode.NONE);
+    handle.setRaw(LocalStorageKey.SYNC_META, '{corrupt');
+    const snapshot = await db.snapshotAll();
+    expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+    });
   });
 });

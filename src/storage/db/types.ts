@@ -28,6 +28,9 @@ export enum GameStateRecordKey {
   TUTORIAL = 'tutorial',
 }
 
+/** Internal `game_state` key storing per-store sync revisions across tiers. */
+export const SYNC_META_RECORD_KEY = '__walls_and_tails_sync_meta__';
+
 /** Store-and-key target deleted best-effort when demoting a failing tier. */
 export interface DemoteCleanupTarget {
   readonly store: ObjectStoreName;
@@ -55,10 +58,11 @@ export enum DomExceptionName {
   UNKNOWN_ERROR = 'UnknownError',
 }
 
-/** Namespaced `localStorage` keys backing logical stores and tutorial state. */
+/** Namespaced `localStorage` keys backing logical stores and metadata. */
 export enum LocalStorageKey {
   GAME_STATE = 'walls_and_tails:game_state',
   TUTORIAL = 'walls_and_tails:tutorial',
+  SYNC_META = 'walls_and_tails:sync_meta',
   LEADERBOARD = 'walls_and_tails:leaderboard',
 }
 
@@ -75,12 +79,16 @@ export interface KeyValueStorage {
   removeItem(key: string): void;
 }
 
-/** Operations available on one object store inside an active transaction. */
-export interface DatabaseStore {
+/** Read-only operations available on one object store inside a transaction. */
+export interface ReadOnlyDatabaseStore {
   /** Reads a record by out-of-line key, or `undefined` when absent. */
   get(key: string): Promise<unknown>;
   /** Returns all records currently stored in this object store. */
   getAll(): Promise<readonly unknown[]>;
+}
+
+/** Operations available on one object store inside an active transaction. */
+export interface DatabaseStore extends ReadOnlyDatabaseStore {
   /** Inserts or replaces a record at the given out-of-line key. */
   put(value: unknown, key: string): Promise<void>;
   /** Appends an auto-keyed row to this object store. */
@@ -91,8 +99,14 @@ export interface DatabaseStore {
   clear(): Promise<void>;
 }
 
+/** Read-only scoped unit of work across one or more logical object stores. */
+export interface ReadOnlyDatabaseTransaction {
+  /** Returns a read-only handle for one store included in transaction scope. */
+  store(name: ObjectStoreName): ReadOnlyDatabaseStore;
+}
+
 /** Scoped unit of work across one or more logical object stores. */
-export interface DatabaseTransaction {
+export interface DatabaseTransaction extends ReadOnlyDatabaseTransaction {
   /** Returns a handle for one store included in the transaction scope. */
   store(name: ObjectStoreName): DatabaseStore;
 }

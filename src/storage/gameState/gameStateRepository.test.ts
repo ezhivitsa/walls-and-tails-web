@@ -274,7 +274,7 @@ describe('GameStateRepository tutorial short-circuits', () => {
 });
 
 describe('GameStateRepository RunConflictError on FallbackDatabase', () => {
-  it('rethrows RunConflictError without demoting IndexedDB to localStorage', async () => {
+  it('rethrows RunConflictError without mutating either replicated tier', async () => {
     const localHandle = createFaultyLocalStorage();
     const db = createDatabase({
       indexedDb: createTestIndexedDb(),
@@ -283,6 +283,8 @@ describe('GameStateRepository RunConflictError on FallbackDatabase', () => {
     try {
       const repo = createGameStateRepository(db);
       await repo.save(VALID_MIDGAME_STATE, 'tok-live');
+      const rawBeforeConflict = localHandle.getRaw(LocalStorageKey.GAME_STATE);
+      expect(rawBeforeConflict).not.toBeNull();
 
       await expect(
         repo.saveForRun({
@@ -295,7 +297,9 @@ describe('GameStateRepository RunConflictError on FallbackDatabase', () => {
         RunConflictError,
       );
 
-      expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+      expect(localHandle.getRaw(LocalStorageKey.GAME_STATE)).toBe(
+        rawBeforeConflict,
+      );
       expect(await repo.findActiveRun()).toEqual({
         state: VALID_MIDGAME_STATE,
         runId: 'tok-live',

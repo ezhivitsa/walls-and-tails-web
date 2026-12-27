@@ -3,10 +3,10 @@
  * (`src/storage/db/localStorage/`).
  *
  * Persists logical object stores as versioned JSON envelopes (routing
- * `game_state.tutorial` to its own `LocalStorageKey.TUTORIAL` key so active
- * runs can be evicted via `removeItem` under write quota), using copy-on-write
- * staging and best-effort rollback of `LocalStorageKey.GAME_STATE` if the
- * sibling tutorial write fails during commit.
+ * `game_state.tutorial` to `LocalStorageKey.TUTORIAL` and internal sync
+ * revision metadata to `LocalStorageKey.SYNC_META` so active runs can be
+ * evicted via `removeItem` under write quota), using copy-on-write staging
+ * and best-effort rollback across sibling keys if a later write fails.
  */
 import {
   createEmptyStoreData,
@@ -26,6 +26,7 @@ import {
   LocalStorageKey,
   type ManagedDatabase,
   ObjectStoreName,
+  SYNC_META_RECORD_KEY,
 } from '../types';
 
 /** Commit order writes leaderboard before active game_state on multi-store tx. */
@@ -33,6 +34,33 @@ const COMMIT_ORDER: readonly ObjectStoreName[] = [
   ObjectStoreName.LEADERBOARD,
   ObjectStoreName.GAME_STATE,
 ];
+
+interface IsolatedGameStateKey {
+  readonly storageKey: LocalStorageKey;
+  readonly recordKey: string;
+}
+
+/** Out-of-line `game_state` keys persisted under dedicated physical keys. */
+const ISOLATED_GAME_STATE_KEYS: readonly IsolatedGameStateKey[] = [
+  {
+    storageKey: LocalStorageKey.TUTORIAL,
+    recordKey: GameStateRecordKey.TUTORIAL,
+  },
+  {
+    storageKey: LocalStorageKey.SYNC_META,
+    recordKey: SYNC_META_RECORD_KEY,
+  },
+];
+
+interface PhysicalKeySegment {
+  readonly storageKey: LocalStorageKey;
+  readonly data: MutableStoreData;
+}
+
+interface RollbackEntry {
+  readonly storageKey: LocalStorageKey;
+  readonly previousRaw: string | null;
+}
 
 /** Maps each logical ObjectStoreName to its namespaced localStorage key. */
 function storageKeyForStore(name: ObjectStoreName): LocalStorageKey {
@@ -119,27 +147,68 @@ function restoreRawKey(
   }
 }
 
-/** Splits `GAME_STATE` so `TUTORIAL` persists under its own physical key. */
-function splitGameStateStore(data: MutableStoreData): {
-  readonly primary: MutableStoreData;
-  readonly tutorial: MutableStoreData;
-} {
+/** Splits `GAME_STATE` across its primary, tutorial, and sync-meta keys. */
+function splitGameStateStore(
+  data: MutableStoreData,
+): readonly PhysicalKeySegment[] {
   const primaryKeyed: Record<string, unknown> = {};
-  const tutorialKeyed: Record<string, unknown> = {};
+  const isolatedMaps = new Map<LocalStorageKey, Record<string, unknown>>();
+  for (const entry of ISOLATED_GAME_STATE_KEYS) {
+    isolatedMaps.set(entry.storageKey, {});
+  }
   for (const [key, value] of Object.entries(data.keyed)) {
-    if (key === GameStateRecordKey.TUTORIAL) {
-      tutorialKeyed[key] = value;
+    const isolated = ISOLATED_GAME_STATE_KEYS.find(
+      (entry) => entry.recordKey === key,
+    );
+    if (isolated !== undefined) {
+      isolatedMaps.get(isolated.storageKey)![key] = value;
     } else {
       primaryKeyed[key] = value;
     }
   }
-  return {
-    primary: { keyed: primaryKeyed, rows: data.rows },
-    tutorial: { keyed: tutorialKeyed, rows: [] },
-  };
+  const segments: PhysicalKeySegment[] = [
+    {
+      storageKey: LocalStorageKey.GAME_STATE,
+      data: { keyed: primaryKeyed, rows: data.rows },
+    },
+  ];
+  for (const entry of ISOLATED_GAME_STATE_KEYS) {
+    segments.push({
+      storageKey: entry.storageKey,
+      data: { keyed: isolatedMaps.get(entry.storageKey)!, rows: [] },
+    });
+  }
+  return segments;
 }
 
-/** Writes a store envelope to `localStorage`, splitting `TUTORIAL` out. */
+/** Writes all `GAME_STATE` physical segments with reverse rollback on error. */
+function writeGameStateSegments(
+  storage: KeyValueStorage,
+  segments: readonly PhysicalKeySegment[],
+): void {
+  const written: RollbackEntry[] = [];
+  try {
+    for (const segment of segments) {
+      const previousRaw = storage.getItem(segment.storageKey);
+      const changed = writeKeyEnvelopeIfChanged(
+        storage,
+        segment.storageKey,
+        segment.data,
+      );
+      if (changed) {
+        written.push({ storageKey: segment.storageKey, previousRaw });
+      }
+    }
+  } catch (error) {
+    for (let index = written.length - 1; index >= 0; index -= 1) {
+      const entry = written[index]!;
+      restoreRawKey(storage, entry.storageKey, entry.previousRaw);
+    }
+    throw error;
+  }
+}
+
+/** Writes a store envelope to `localStorage`, isolating `TUTORIAL` & meta. */
 function writeStoreEnvelope(
   storage: KeyValueStorage,
   name: ObjectStoreName,
@@ -149,21 +218,7 @@ function writeStoreEnvelope(
     writeKeyEnvelopeIfChanged(storage, storageKeyForStore(name), data);
     return;
   }
-  const { primary, tutorial } = splitGameStateStore(data);
-  const previousPrimary = storage.getItem(LocalStorageKey.GAME_STATE);
-  const primaryChanged = writeKeyEnvelopeIfChanged(
-    storage,
-    LocalStorageKey.GAME_STATE,
-    primary,
-  );
-  try {
-    writeKeyEnvelopeIfChanged(storage, LocalStorageKey.TUTORIAL, tutorial);
-  } catch (error) {
-    if (primaryChanged) {
-      restoreRawKey(storage, LocalStorageKey.GAME_STATE, previousPrimary);
-    }
-    throw error;
-  }
+  writeGameStateSegments(storage, splitGameStateStore(data));
 }
 
 /** `localStorage`-backed implementation of `ManagedDatabase`. */
@@ -233,12 +288,13 @@ export class LocalStorageDatabase implements ManagedDatabase {
     if (name !== ObjectStoreName.GAME_STATE) {
       return data;
     }
-    const tutorialStore = parseStoreEnvelope(
-      this.storage.getItem(LocalStorageKey.TUTORIAL),
-    );
-    if (Object.hasOwn(tutorialStore.keyed, GameStateRecordKey.TUTORIAL)) {
-      data.keyed[GameStateRecordKey.TUTORIAL] =
-        tutorialStore.keyed[GameStateRecordKey.TUTORIAL];
+    for (const entry of ISOLATED_GAME_STATE_KEYS) {
+      const isolatedStore = parseStoreEnvelope(
+        this.storage.getItem(entry.storageKey),
+      );
+      if (Object.hasOwn(isolatedStore.keyed, entry.recordKey)) {
+        data.keyed[entry.recordKey] = isolatedStore.keyed[entry.recordKey];
+      }
     }
     return data;
   }

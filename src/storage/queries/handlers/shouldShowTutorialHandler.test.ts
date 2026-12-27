@@ -6,6 +6,8 @@ import { describe, expect, it } from 'bun:test';
 
 import {
   ALL_OBJECT_STORES,
+  type Database,
+  type DatabaseTransactionOptions,
   DbTransactionMode,
   MemoryDatabase,
   ObjectStoreName,
@@ -17,17 +19,33 @@ import {
   VALID_MIDGAME_STATE,
   VALID_ZERO_SCORE_STATE,
 } from 'src/storage/testing/testData';
-import { GameStateRecordKey } from 'src/storage/types';
+import { GameStateRecordKey, type ReadOnlyDatabase } from 'src/storage/types';
 
 import { ShouldShowTutorialHandler } from './shouldShowTutorialHandler';
 
+/** Creates a ReadOnlyDatabase facade over any test Database instance. */
+function toReadOnlyDb(db: Database): ReadOnlyDatabase {
+  return {
+    readTransaction: (stores, work) =>
+      db.transaction({ stores, mode: DbTransactionMode.READ_ONLY }, work),
+  };
+}
+
+/** Wires a ShouldShowTutorialHandler and its repositories over `db`. */
+function createHandlerFixture(db: Database) {
+  const gameStateRepo = createGameStateRepository(db);
+  const leaderboardRepo = createLeaderboardRepository(db);
+  const handler = new ShouldShowTutorialHandler({
+    readOnlyDb: toReadOnlyDb(db),
+    gameStateRepo,
+    leaderboardRepo,
+  });
+  return { handler, gameStateRepo, leaderboardRepo };
+}
+
 describe('ShouldShowTutorialHandler', () => {
   it('returns true on a clean profile with no dismissal, run, or leaderboard', async () => {
-    const db = new MemoryDatabase();
-    const handler = new ShouldShowTutorialHandler({
-      gameStateRepo: createGameStateRepository(db),
-      leaderboardRepo: createLeaderboardRepository(db),
-    });
+    const { handler } = createHandlerFixture(new MemoryDatabase());
 
     expect(await handler.handle()).toBe(true);
   });
@@ -48,21 +66,15 @@ describe('ShouldShowTutorialHandler', () => {
           .add({ version: 99, score: -1 });
       },
     );
-    const handler = new ShouldShowTutorialHandler({
-      gameStateRepo: createGameStateRepository(db),
-      leaderboardRepo: createLeaderboardRepository(db),
-    });
+    const { handler } = createHandlerFixture(db);
 
     expect(await handler.handle()).toBe(true);
   });
 
   it('returns false when an active score-0 or midgame saved run exists', async () => {
-    const db = new MemoryDatabase();
-    const gameStateRepo = createGameStateRepository(db);
-    const handler = new ShouldShowTutorialHandler({
-      gameStateRepo,
-      leaderboardRepo: createLeaderboardRepository(db),
-    });
+    const { handler, gameStateRepo } = createHandlerFixture(
+      new MemoryDatabase(),
+    );
 
     await gameStateRepo.save(VALID_ZERO_SCORE_STATE);
     expect(await handler.handle()).toBe(false);
@@ -72,24 +84,18 @@ describe('ShouldShowTutorialHandler', () => {
   });
 
   it('returns false when the local leaderboard has any valid entry', async () => {
-    const db = new MemoryDatabase();
-    const leaderboardRepo = createLeaderboardRepository(db);
+    const { handler, leaderboardRepo } = createHandlerFixture(
+      new MemoryDatabase(),
+    );
     await leaderboardRepo.replaceAll([SAMPLE_LEADERBOARD_ENTRIES[0]!]);
-    const handler = new ShouldShowTutorialHandler({
-      gameStateRepo: createGameStateRepository(db),
-      leaderboardRepo,
-    });
 
     expect(await handler.handle()).toBe(false);
   });
 
   it('returns false when explicitly dismissed and true again if cleared', async () => {
-    const db = new MemoryDatabase();
-    const gameStateRepo = createGameStateRepository(db);
-    const handler = new ShouldShowTutorialHandler({
-      gameStateRepo,
-      leaderboardRepo: createLeaderboardRepository(db),
-    });
+    const { handler, gameStateRepo } = createHandlerFixture(
+      new MemoryDatabase(),
+    );
 
     await gameStateRepo.setTutorialDismissed(/* dismissed= */ true);
     expect(await handler.handle()).toBe(false);
@@ -100,7 +106,7 @@ describe('ShouldShowTutorialHandler', () => {
 
   it('returns false when TUTORIAL is corrupt but a valid score-0 ACTIVE run exists', async () => {
     const db = new MemoryDatabase();
-    const gameStateRepo = createGameStateRepository(db);
+    const { handler, gameStateRepo } = createHandlerFixture(db);
     await gameStateRepo.save(VALID_ZERO_SCORE_STATE);
     await db.transaction(
       {
@@ -112,10 +118,6 @@ describe('ShouldShowTutorialHandler', () => {
           .store(ObjectStoreName.GAME_STATE)
           .put({ version: 99, dismissed: true }, GameStateRecordKey.TUTORIAL),
     );
-    const handler = new ShouldShowTutorialHandler({
-      gameStateRepo,
-      leaderboardRepo: createLeaderboardRepository(db),
-    });
 
     expect(await gameStateRepo.isTutorialDismissed()).toBe(false);
     expect(await handler.handle()).toBe(false);
@@ -123,8 +125,7 @@ describe('ShouldShowTutorialHandler', () => {
 
   it('returns false when ACTIVE and TUTORIAL are corrupt but leaderboard has an entry', async () => {
     const db = new MemoryDatabase();
-    const gameStateRepo = createGameStateRepository(db);
-    const leaderboardRepo = createLeaderboardRepository(db);
+    const { handler, leaderboardRepo } = createHandlerFixture(db);
     await leaderboardRepo.replaceAll([SAMPLE_LEADERBOARD_ENTRIES[0]!]);
     await db.transaction(
       {
@@ -140,11 +141,45 @@ describe('ShouldShowTutorialHandler', () => {
         );
       },
     );
-    const handler = new ShouldShowTutorialHandler({
-      gameStateRepo,
-      leaderboardRepo,
-    });
 
     expect(await handler.handle()).toBe(false);
+  });
+
+  it('reads all stores inside a single atomic READ_ONLY transaction and short-circuits', async () => {
+    const inner = new MemoryDatabase();
+    const openedTxs: DatabaseTransactionOptions[] = [];
+    const accessedStores: ObjectStoreName[] = [];
+    const spyDb: Database = {
+      transaction(options, work) {
+        openedTxs.push(options);
+        return inner.transaction(options, (realTx) =>
+          work({
+            store(name) {
+              accessedStores.push(name);
+              return realTx.store(name);
+            },
+          }),
+        );
+      },
+      close: () => inner.close(),
+    };
+    const { handler, gameStateRepo } = createHandlerFixture(spyDb);
+
+    expect(await handler.handle()).toBe(true);
+    expect(openedTxs).toEqual([
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_ONLY },
+    ]);
+    expect(accessedStores).toContain(ObjectStoreName.GAME_STATE);
+    expect(accessedStores).toContain(ObjectStoreName.LEADERBOARD);
+
+    await gameStateRepo.setTutorialDismissed(/* dismissed= */ true);
+    openedTxs.length = 0;
+    accessedStores.length = 0;
+
+    expect(await handler.handle()).toBe(false);
+    expect(openedTxs).toEqual([
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_ONLY },
+    ]);
+    expect(accessedStores).toEqual([ObjectStoreName.GAME_STATE]);
   });
 });

@@ -779,6 +779,27 @@ describe('CQRS 3-tier fallback (IDB -> localStorage -> Memory)', () => {
       await idbOnly.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
     ).toBeNull();
     idbOnly.close();
+
+    // Reloading with both tiers recovers newer localStorage state and heals IDB.
+    const bothRecovered = createGameStorage({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localStore,
+    });
+    const healedState = await bothRecovered.queryBus.execute({
+      type: QueryType.GET_SAVED_GAME,
+    });
+    expect(healedState?.score).toBe(5);
+    bothRecovered.close();
+
+    const idbAfterHeal = createGameStorage({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: null,
+    });
+    const persistedIdb = await idbAfterHeal.queryBus.execute({
+      type: QueryType.GET_SAVED_GAME,
+    });
+    expect(persistedIdb?.score).toBe(5);
+    idbAfterHeal.close();
   });
 
   it('cascades IDB -> localStorage -> Memory when both fill', async () => {

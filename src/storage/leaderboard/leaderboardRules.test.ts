@@ -122,27 +122,36 @@ describe('validateLeaderboardRecords and toLeaderboardRecords', () => {
     });
   });
 
-  it('falls back cleanly to [] if any row is malformed', () => {
+  it('skips malformed rows while preserving valid entries', () => {
     const validRow = { score: 10, endedAt: SAMPLE_TIMESTAMPS[0]! };
+    const secondValid = { score: 25, endedAt: SAMPLE_TIMESTAMPS[1]! };
     for (const bad of NON_RECORD_VALUES) {
-      expect(validateLeaderboardRecords([validRow, bad])).toEqual([]);
+      expect(validateLeaderboardRecords([validRow, bad])).toEqual([validRow]);
     }
     expect(
       validateLeaderboardRecords([
         validRow,
         { score: 0, endedAt: SAMPLE_TIMESTAMPS[1]! },
+        secondValid,
       ]),
-    ).toEqual([]);
+    ).toEqual([secondValid, validRow]);
     expect(
       validateLeaderboardRecords([
         validRow,
         { score: 1e308, endedAt: SAMPLE_TIMESTAMPS[1]! },
       ]),
-    ).toEqual([]);
+    ).toEqual([validRow]);
     expect(
       validateLeaderboardRecords([
         validRow,
         { score: 5, endedAt: '2026-02-31T10:00:00.000Z' },
+      ]),
+    ).toEqual([validRow]);
+    expect(
+      validateLeaderboardRecords([
+        null,
+        { score: 0, endedAt: SAMPLE_TIMESTAMPS[0]! },
+        { score: 5, endedAt: 'bad-timestamp' },
       ]),
     ).toEqual([]);
   });
