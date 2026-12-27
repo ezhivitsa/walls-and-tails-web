@@ -885,9 +885,7 @@ describe('createBoardCanvas', () => {
     const expireSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
       throw new Error('expiring resize boom');
     });
-    activeFakes.setNowMs(
-      /* nowMs= */ 1040 + ANIMATION_TIMING.headGlideMs + 50,
-    );
+    activeFakes.setNowMs(/* nowMs= */ 1040 + ANIMATION_TIMING.headGlideMs + 50);
     setStageSize(/* width= */ 460, /* height= */ 460);
     activeFakes.triggerResize();
     expireSpy.mockRestore();
@@ -958,9 +956,7 @@ describe('createBoardCanvas', () => {
     expect(activeFakes.getPendingRafCount()).toBe(1);
 
     // Past duration: NaN rAF falls back to driver.now() and settles cleanly.
-    activeFakes.setNowMs(
-      /* nowMs= */ 1000 + ANIMATION_TIMING.headGlideMs + 10,
-    );
+    activeFakes.setNowMs(/* nowMs= */ 1000 + ANIMATION_TIMING.headGlideMs + 10);
     activeFakes.flushNextRaf(Number.NaN);
     expect(activeFakes.getPendingRafCount()).toBe(0);
     nanBoard.destroy();
