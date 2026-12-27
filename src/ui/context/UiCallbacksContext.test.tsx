@@ -30,7 +30,7 @@ function CallbackConsumer() {
 }
 
 describe('UiCallbacksContext', () => {
-  it('forwards all 12 callbacks, supports rebinding and clearing, and keeps reference stable', () => {
+  it('forwards all 13 callbacks, supports rebinding and clearing, and keeps reference stable', () => {
     const first = createRecordingCallbacks();
     const second = createRecordingCallbacks();
     const bridge = createUiCallbacksBridge();
@@ -39,6 +39,7 @@ describe('UiCallbacksContext', () => {
     // Unbound bridge safely no-ops before bind().
     bridge.callbacks.onNewGame();
     bridge.callbacks.onCloseHint();
+    bridge.callbacks.onToggleSound();
     expect(first.calls).toEqual([]);
 
     bridge.bind(first.callbacks);
@@ -56,6 +57,7 @@ describe('UiCallbacksContext', () => {
     bridge.callbacks.onOpenMenu();
     bridge.callbacks.onTryAgain();
     bridge.callbacks.onBackToMenu();
+    bridge.callbacks.onToggleSound();
 
     expect(first.calls).toEqual([
       'new',
@@ -70,12 +72,13 @@ describe('UiCallbacksContext', () => {
       'open-menu',
       'try-again',
       'back-to-menu',
+      'toggle-sound',
     ]);
 
     bridge.bind(second.callbacks);
     expect(bridge.callbacks).toBe(stableRef);
     bridge.callbacks.onNewGame();
-    expect(first.calls).toHaveLength(12);
+    expect(first.calls).toHaveLength(13);
     expect(second.calls).toEqual(['new']);
 
     bridge.clear();

@@ -237,6 +237,7 @@ export interface InputTestHarness {
   readonly controller: InputController;
   readonly moves: Direction[];
   getEscapeCount(): number;
+  getToggleSoundCount(): number;
   setMoveEnabled(enabled: boolean): void;
   setEscapeEnabled(enabled: boolean): void;
   swipe(start: PointerEventLike, end: PointerEventLike): void;
@@ -272,6 +273,7 @@ function createHarnessDispatchers(
 function createHarnessState(options: InputHarnessOptions) {
   const moves: Direction[] = [];
   let escapeCount = 0;
+  let toggleSoundCount = 0;
   let moveEnabled = options.initialMoveEnabled ?? true;
   let escapeEnabled = options.initialEscapeEnabled ?? true;
   return {
@@ -284,7 +286,11 @@ function createHarnessState(options: InputHarnessOptions) {
     onEscape: () => {
       escapeCount += 1;
     },
+    onToggleSound: () => {
+      toggleSoundCount += 1;
+    },
     getEscapeCount: () => escapeCount,
+    getToggleSoundCount: () => toggleSoundCount,
     setMoveEnabled: (enabled: boolean) => {
       moveEnabled = enabled;
     },
@@ -310,6 +316,7 @@ export function createInputTestHarness(
     isEscapeEnabled: state.isEscapeEnabled,
     onMove: state.onMove,
     onEscape: state.onEscape,
+    onToggleSound: state.onToggleSound,
     swipeConfig: options.swipeConfig,
   });
 
@@ -323,6 +330,7 @@ export function createInputTestHarness(
     controller,
     moves: state.moves,
     getEscapeCount: state.getEscapeCount,
+    getToggleSoundCount: state.getToggleSoundCount,
     setMoveEnabled: state.setMoveEnabled,
     setEscapeEnabled: state.setEscapeEnabled,
     ...createHarnessDispatchers(stage, windowTarget),

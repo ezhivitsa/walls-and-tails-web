@@ -1,6 +1,6 @@
 /**
  * React Main Menu screen (`New Game`, `Continue Game`, `Leaderboard`, and
- * compact `How to Play` tutorial replay entry) (`src/ui/components/menu/`).
+ * in-flow `How to Play` + Sound utility row) (`src/ui/components/menu/`).
  */
 import { type RefObject, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
@@ -11,6 +11,7 @@ import {
   MENU_HOW_TO_PLAY_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  MENU_SOUND_BUTTON_ID,
 } from 'src/domIds';
 import { useUiCallbacks } from 'src/ui/context';
 import {
@@ -19,10 +20,12 @@ import {
   selectMenuFocusToken,
   selectMenuInert,
   selectMenuVisible,
+  selectSoundEnabled,
 } from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import { MenuEmblem } from '../menuEmblem';
+import { SOUND_TOGGLE_LABEL, SoundIcon } from '../soundIcon';
 import styles from './MainMenu.module.css';
 
 interface MenuFocusOptions {
@@ -84,18 +87,32 @@ function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
   );
 }
 
-/** Renders the subtle `How to Play` tutorial replay button. */
-function HowToPlayButton() {
-  const { onOpenTutorial } = useUiCallbacks();
+/** Renders the in-flow utility row pairing `How to Play` with Sound toggle. */
+function MenuUtility() {
+  const { onOpenTutorial, onToggleSound } = useUiCallbacks();
+  const soundEnabled = useSelector(selectSoundEnabled);
   return (
-    <SketchButton
-      id={MENU_HOW_TO_PLAY_BUTTON_ID}
-      variant={SketchButtonVariant.SUBTLE}
-      className={styles['menu__subtle-button']}
-      onClick={onOpenTutorial}
-    >
-      How to Play
-    </SketchButton>
+    <div className={styles.menu__utility}>
+      <SketchButton
+        id={MENU_HOW_TO_PLAY_BUTTON_ID}
+        variant={SketchButtonVariant.SUBTLE}
+        className={styles['menu__subtle-button']}
+        onClick={onOpenTutorial}
+      >
+        How to Play
+      </SketchButton>
+      <SketchButton
+        id={MENU_SOUND_BUTTON_ID}
+        variant={SketchButtonVariant.ICON}
+        className={styles['menu__sound-button']}
+        aria-label={SOUND_TOGGLE_LABEL}
+        aria-pressed={soundEnabled}
+        title={SOUND_TOGGLE_LABEL}
+        onClick={onToggleSound}
+      >
+        <SoundIcon enabled={soundEnabled} />
+      </SketchButton>
+    </div>
   );
 }
 
@@ -125,7 +142,6 @@ function MenuActions({
       >
         Leaderboard
       </SketchButton>
-      <HowToPlayButton />
     </nav>
   );
 }
@@ -176,11 +192,14 @@ export function MainMenu() {
     >
       <div className={styles.menu__panel}>
         <MenuBrand />
-        <MenuActions
-          canContinue={canContinue}
-          newGameRef={newGameRef}
-          continueRef={continueRef}
-        />
+        <div className={styles.menu__controls}>
+          <MenuActions
+            canContinue={canContinue}
+            newGameRef={newGameRef}
+            continueRef={continueRef}
+          />
+          <MenuUtility />
+        </div>
       </div>
     </section>
   );

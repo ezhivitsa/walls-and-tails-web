@@ -6,6 +6,7 @@
  * keeping React components, context, and Redux store internals private to
  * `src/ui/`.
  */
+export { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from './components';
 export { mountReactGameUi } from './gameUi';
 export {
   ActiveModal,
@@ -20,6 +21,7 @@ export {
   type LeaderboardView,
   type MainMenuView,
   type MountedGameUiHost,
+  type MountReactGameUiOptions,
   TutorialFeedbackTone,
   type TutorialView,
   type TutorialViewState,

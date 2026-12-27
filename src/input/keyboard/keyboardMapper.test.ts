@@ -118,8 +118,34 @@ describe('resolveKeyboardEvent', () => {
     });
   }
 
+  for (const capabilities of [
+    BOTH_ENABLED,
+    MOVE_ONLY,
+    ESCAPE_ONLY,
+    BOTH_DISABLED,
+  ]) {
+    it(`maps KeyM to TOGGLE_SOUND and suppresses repeats regardless of gates (move=${capabilities.moveEnabled}, escape=${capabilities.escapeEnabled})`, () => {
+      expect(
+        resolveKeyboardEvent(
+          createKeyboardEvent({ code: 'KeyM' }),
+          capabilities,
+        ),
+      ).toEqual({
+        preventDefault: true,
+        action: { type: KeyboardActionType.TOGGLE_SOUND },
+      });
+
+      expect(
+        resolveKeyboardEvent(
+          createKeyboardEvent({ code: 'KeyM', repeat: true }),
+          capabilities,
+        ),
+      ).toEqual({ preventDefault: true, action: null });
+    });
+  }
+
   for (const modifier of ['ctrlKey', 'metaKey', 'altKey'] as const) {
-    it(`ignores movement and Escape shortcuts when ${modifier} is held`, () => {
+    it(`ignores movement, Escape, and KeyM shortcuts when ${modifier} is held`, () => {
       expect(
         resolveKeyboardEvent(
           createKeyboardEvent({ code: 'KeyW', [modifier]: true }),
@@ -130,6 +156,13 @@ describe('resolveKeyboardEvent', () => {
       expect(
         resolveKeyboardEvent(
           createKeyboardEvent({ code: 'Escape', [modifier]: true }),
+          BOTH_ENABLED,
+        ),
+      ).toEqual({ preventDefault: false, action: null });
+
+      expect(
+        resolveKeyboardEvent(
+          createKeyboardEvent({ code: 'KeyM', [modifier]: true }),
           BOTH_ENABLED,
         ),
       ).toEqual({ preventDefault: false, action: null });
@@ -147,6 +180,20 @@ describe('resolveKeyboardEvent', () => {
     expect(
       resolveKeyboardEvent(
         createKeyboardEvent({ code: 'ArrowUp', isComposing: true }),
+        BOTH_ENABLED,
+      ),
+    ).toEqual({ preventDefault: false, action: null });
+
+    expect(
+      resolveKeyboardEvent(
+        createKeyboardEvent({ code: 'KeyM', defaultPrevented: true }),
+        BOTH_ENABLED,
+      ),
+    ).toEqual({ preventDefault: false, action: null });
+
+    expect(
+      resolveKeyboardEvent(
+        createKeyboardEvent({ code: 'KeyM', isComposing: true }),
         BOTH_ENABLED,
       ),
     ).toEqual({ preventDefault: false, action: null });

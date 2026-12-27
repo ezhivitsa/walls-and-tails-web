@@ -34,6 +34,7 @@ import {
   selectMenuInert,
   selectMenuVisible,
   selectPlayingLayout,
+  selectSoundEnabled,
   selectStageCovered,
   selectTutorialCovered,
   selectTutorialFocusToken,
@@ -258,6 +259,29 @@ describe('Redux Toolkit UI store', () => {
 
     ui.hud.setScore(12);
     expect(selectUiState(store.getState())).toBe(updated);
+  });
+
+  it('initializes soundEnabled synchronously and updates via setSoundEnabled', () => {
+    const defaultStore = createGameUiStore();
+    const defaultUi = createGameUiAdapter(defaultStore);
+    const initial = selectUiState(defaultStore.getState());
+    expect(selectSoundEnabled(defaultStore.getState())).toBe(true);
+
+    defaultUi.setSoundEnabled(true);
+    expect(selectUiState(defaultStore.getState())).toBe(initial);
+
+    defaultUi.setSoundEnabled(false);
+    const muted = selectUiState(defaultStore.getState());
+    expect(selectSoundEnabled(defaultStore.getState())).toBe(false);
+    expect(muted).not.toBe(initial);
+
+    defaultUi.setSoundEnabled(false);
+    expect(selectUiState(defaultStore.getState())).toBe(muted);
+
+    const preloadedMutedStore = createGameUiStore({
+      initialSoundEnabled: false,
+    });
+    expect(selectSoundEnabled(preloadedMutedStore.getState())).toBe(false);
   });
 
   for (const expected of VIEW_SELECTOR_CASES) {

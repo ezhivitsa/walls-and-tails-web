@@ -1,6 +1,6 @@
 /**
  * React Game HUD component rendering the live `SCORE: <N>` readout and
- * hand-drawn Board Guide (`?`), Main Menu, and Restart icon buttons
+ * hand-drawn Sound, Board Guide (`?`), Main Menu, and Restart icon buttons
  * (`src/ui/components/hud/`).
  */
 import type { ReactElement, ReactNode, RefObject } from 'react';
@@ -12,6 +12,7 @@ import {
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
+  HUD_SOUND_BUTTON_ID,
 } from 'src/domIds';
 import { useUiCallbacks } from 'src/ui/context';
 import {
@@ -19,12 +20,14 @@ import {
   selectHudInert,
   selectHudScore,
   selectHudVisible,
+  selectSoundEnabled,
 } from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import { HintIcon } from '../hintIcon';
 import { MenuIcon } from '../menuIcon';
 import { ReloadIcon } from '../reloadIcon';
+import { SOUND_TOGGLE_LABEL, SoundIcon } from '../soundIcon';
 import styles from './GameHud.module.css';
 
 /** Props accepted by the live `GameHud` component. */
@@ -37,6 +40,7 @@ interface HudIconButtonProps {
   readonly id: string;
   readonly label: string;
   readonly title?: string;
+  readonly pressed?: boolean;
   readonly buttonRef?: RefObject<HTMLButtonElement | null>;
   readonly onClick: () => void;
   readonly children: ReactNode;
@@ -47,6 +51,7 @@ function HudIconButton({
   id,
   label,
   title = label,
+  pressed,
   buttonRef,
   onClick,
   children,
@@ -58,6 +63,7 @@ function HudIconButton({
       variant={SketchButtonVariant.ICON}
       className={styles.hud__button}
       aria-label={label}
+      aria-pressed={pressed}
       title={title}
       onClick={onClick}
     >
@@ -66,11 +72,28 @@ function HudIconButton({
   );
 }
 
-/** Renders the Board Guide, Main Menu, divider, and Restart HUD controls. */
+/** Renders the circular HUD Sound toggle button bound to `soundEnabled`. */
+function HudSoundButton() {
+  const { onToggleSound } = useUiCallbacks();
+  const soundEnabled = useSelector(selectSoundEnabled);
+  return (
+    <HudIconButton
+      id={HUD_SOUND_BUTTON_ID}
+      label={SOUND_TOGGLE_LABEL}
+      pressed={soundEnabled}
+      onClick={onToggleSound}
+    >
+      <SoundIcon enabled={soundEnabled} />
+    </HudIconButton>
+  );
+}
+
+/** Renders the Sound, Board Guide, Main Menu, divider, and Restart controls. */
 function HudActions({ hintButtonRef }: GameHudProps) {
   const { onOpenHint, onOpenMenu, onReloadGame } = useUiCallbacks();
   return (
     <div className={styles.hud__actions}>
+      <HudSoundButton />
       <HudIconButton
         id={HUD_HINT_BUTTON_ID}
         label="Open board guide"
@@ -99,7 +122,7 @@ function HudActions({ hintButtonRef }: GameHudProps) {
   );
 }
 
-/** Renders the live score readout and Board Guide, Menu, and Restart buttons. */
+/** Renders the live score readout and Sound, Guide, Menu, Restart buttons. */
 export function GameHud({ hintButtonRef }: GameHudProps = {}): ReactElement {
   const visible = useSelector(selectHudVisible);
   const score = useSelector(selectHudScore);

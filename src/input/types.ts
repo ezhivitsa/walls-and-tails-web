@@ -123,6 +123,11 @@ export interface InputControllerOptions {
   readonly onMove: (direction: Direction) => void;
   /** Called when Escape is pressed while `isEscapeEnabled()` returns true. */
   readonly onEscape: () => void;
+  /**
+   * Called on non-repeat `KeyM` without Ctrl, Meta, or Alt outside editable
+   * targets (`INPUT`, `TEXTAREA`, `SELECT`, or `contentEditable`).
+   */
+  readonly onToggleSound: () => void;
   /** Optional overrides for CSS-pixel deadzone and edge-guard thresholds. */
   readonly swipeConfig?: Partial<SwipeConfig>;
 }

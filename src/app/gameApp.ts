@@ -65,8 +65,12 @@ class WallsAndTailsApp implements GameApp {
   private readonly openMainMenuAction = (): void => {
     void this.openMainMenu();
   };
+  private readonly toggleSoundAction = (): void => {
+    this.handleToggleSound();
+  };
   private baseScreen: BaseScreen = BaseScreen.MAIN_MENU;
   private activeModal: ActiveModal | null = null;
+  private soundEnabled: boolean;
   private initPromise: Promise<void> | null = null;
   private transitionPending = false;
   private conflictDuringTransition = false;
@@ -77,6 +81,7 @@ class WallsAndTailsApp implements GameApp {
     this.board = options.board;
     this.storage = options.storage;
     this.onError = options.onError;
+    this.soundEnabled = options.initialSoundEnabled ?? true;
     this.ui = options.createUi(this.createUiCallbacks());
     this.playSession = this.createPlaySession();
     this.tutorial = this.createTutorialController();
@@ -95,6 +100,7 @@ class WallsAndTailsApp implements GameApp {
           this.getBaseScreenPolicy(this.baseScreen).onEscape?.();
         }
       },
+      onToggleSound: this.toggleSoundAction,
     });
   }
 
@@ -189,7 +195,7 @@ class WallsAndTailsApp implements GameApp {
     });
   }
 
-  /** Builds UI button callbacks routed through transition-guarded handlers. */
+  /** Builds UI callbacks; all but `onToggleSound` use transition guards. */
   private createUiCallbacks(): GameUiCallbacks {
     const startRun = (): void => {
       void this.startFreshRun();
@@ -223,6 +229,7 @@ class WallsAndTailsApp implements GameApp {
       onOpenMenu: this.openMainMenuAction,
       onTryAgain: startRun,
       onBackToMenu: this.openMainMenuAction,
+      onToggleSound: this.toggleSoundAction,
     };
   }
 
@@ -268,6 +275,15 @@ class WallsAndTailsApp implements GameApp {
       return;
     }
     this.playSession.handleMove(direction);
+  }
+
+  /** Toggles UI sound state optimistically outside transition locking. */
+  private handleToggleSound(): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.soundEnabled = !this.soundEnabled;
+    this.ui.setSoundEnabled(this.soundEnabled);
   }
 
   /** Records conflicts occurring during a pending drain or returns to menu. */

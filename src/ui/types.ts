@@ -84,6 +84,7 @@ export interface GameUiCallbacks {
   readonly onCloseHint: () => void;
   readonly onReloadGame: () => void;
   readonly onOpenMenu: () => void;
+  readonly onToggleSound: () => void;
   readonly onTryAgain: () => void;
   readonly onBackToMenu: () => void;
 }
@@ -136,6 +137,7 @@ export interface GameUi {
    */
   setView(baseScreen: BaseScreen, activeModal?: ActiveModal | null): void;
   setBusy(busy: boolean): void;
+  setSoundEnabled(enabled: boolean): void;
   destroy(): void;
 }
 
@@ -144,6 +146,7 @@ export interface GameUiState {
   readonly baseScreen: BaseScreen;
   readonly activeModal: ActiveModal | null;
   readonly busy: boolean;
+  readonly soundEnabled: boolean;
   readonly hudScore: number;
   readonly canContinue: boolean;
   readonly menuFocusToken: number;
@@ -153,6 +156,17 @@ export interface GameUiState {
   readonly gameOverScore: number;
   readonly leaderboardEntries: readonly LeaderboardEntryDto[];
   readonly leaderboardFocusToken: number;
+}
+
+/** Optional mount-time state overrides for `mountReactGameUi`. */
+export interface MountReactGameUiOptions {
+  /**
+   * Initial sound-effects toggle state rendered synchronously on frame 1.
+   * Callers passing `false` must pass the matching `initialSoundEnabled` to
+   * `createGameApp` so runtime toggling stays aligned (sourced once from
+   * `SoundPreferenceStore` in #48).
+   */
+  readonly initialSoundEnabled?: boolean;
 }
 
 /** Mounted React UI host exposing the stable canvas/stage DOM elements. */

@@ -20,6 +20,7 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   baseScreen: BaseScreen.MAIN_MENU,
   activeModal: null,
   busy: false,
+  soundEnabled: true,
   hudScore: 0,
   canContinue: false,
   menuFocusToken: 0,
@@ -47,6 +48,9 @@ const uiSlice = createSlice({
     },
     setBusy(state, action: PayloadAction<boolean>) {
       state.busy = action.payload;
+    },
+    setSoundEnabled(state, action: PayloadAction<boolean>) {
+      state.soundEnabled = action.payload;
     },
     setHudScore(state, action: PayloadAction<number>) {
       state.hudScore = action.payload;

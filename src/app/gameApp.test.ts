@@ -1277,4 +1277,96 @@ describe('createGameApp', () => {
     getUi().callbacks.onTutorialSkip();
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
   });
+
+  it('toggles sound optimistically via UI or KeyM across screens without blocking and stops after destroy', async () => {
+    const db = new MemoryDatabase();
+    const { app, getUi, getInput } = mountTestApp(db);
+    await app.init();
+
+    const busyCountBefore = getUi().state.busyHistory.length;
+    expect(getUi().state.soundEnabled).toBe(true);
+
+    // Toggle from Main Menu UI button.
+    getUi().callbacks.onToggleSound();
+    expect(getUi().state.soundEnabled).toBe(false);
+    expect(getUi().state.busyHistory).toHaveLength(busyCountBefore);
+
+    // Toggle from KeyM across screens (PLAYING and BOARD_GUIDE modal).
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    getUi().callbacks.onTutorialSkip();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+
+    getInput().triggerToggleSound();
+    expect(getUi().state.soundEnabled).toBe(true);
+
+    getUi().callbacks.onOpenHint();
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
+    getInput().triggerToggleSound();
+    expect(getUi().state.soundEnabled).toBe(false);
+
+    // Destroyed app ignores subsequent sound toggles.
+    app.destroy();
+    getUi().callbacks.onToggleSound();
+    getInput().triggerToggleSound();
+    expect(getUi().state.soundEnabled).toBe(false);
+    expect(getUi().state.soundHistory).toEqual([false, true, false]);
+  });
+
+  it('toggles sound while a screen transition is pending without resetting input', async () => {
+    const db = new MemoryDatabase();
+    const { app, getUi, getInput } = mountTestApp(db);
+    await app.init();
+
+    getUi().callbacks.onNewGame();
+    expect(getUi().state.busy).toBe(true);
+    const resetCountBefore = getInput().getResetCount();
+
+    getInput().triggerToggleSound();
+    expect(getUi().state.soundEnabled).toBe(false);
+    expect(getUi().state.busy).toBe(true);
+    expect(getInput().getResetCount()).toBe(resetCountBefore);
+
+    await flushAsyncWork();
+    expect(getUi().state.soundEnabled).toBe(false);
+    app.destroy();
+  });
+
+  it('honors initialSoundEnabled false so the first toggle immediately unmutes', async () => {
+    const db = new MemoryDatabase();
+    const board = createMockBoard();
+    const storage = createGameStorage({ database: db });
+    let uiHarness: MockUiHarness | null = null;
+    let inputHarness: MockInputHarness | null = null;
+    const app = createGameApp({
+      board: board.board,
+      storage,
+      initialSoundEnabled: false,
+      createUi: (callbacks) => {
+        uiHarness = createMockUi(callbacks, /* initialSoundEnabled= */ false);
+        return uiHarness.ui;
+      },
+      createInput: (callbacks) => {
+        inputHarness = createMockInput(callbacks);
+        return inputHarness.controller;
+      },
+    });
+    await app.init();
+
+    if (!uiHarness || !inputHarness) {
+      throw new Error('Expected UI and input harnesses to initialize.');
+    }
+    const ui: MockUiHarness = uiHarness;
+    const input: MockInputHarness = inputHarness;
+    expect(ui.state.soundEnabled).toBe(false);
+
+    ui.callbacks.onToggleSound();
+    expect(ui.state.soundEnabled).toBe(true);
+
+    input.triggerToggleSound();
+    expect(ui.state.soundEnabled).toBe(false);
+    expect(ui.state.soundHistory).toEqual([true, false]);
+    app.destroy();
+  });
 });

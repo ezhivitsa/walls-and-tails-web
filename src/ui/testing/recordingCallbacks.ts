@@ -24,35 +24,22 @@ export function createRecordingCallbacks(
   readonly calls: string[];
 } {
   const calls: string[] = [];
+  const bind = (label: string, override?: () => void) =>
+    bindCallback(calls, label, override);
   const callbacks: GameUiCallbacks = {
-    onNewGame: bindCallback(calls, 'new', overrides.onNewGame),
-    onContinueGame: bindCallback(calls, 'continue', overrides.onContinueGame),
-    onOpenLeaderboard: bindCallback(
-      calls,
-      'leaderboard',
-      overrides.onOpenLeaderboard,
-    ),
-    onOpenTutorial: bindCallback(
-      calls,
-      'open-tutorial',
-      overrides.onOpenTutorial,
-    ),
-    onTutorialProceed: bindCallback(
-      calls,
-      'tutorial-proceed',
-      overrides.onTutorialProceed,
-    ),
-    onTutorialSkip: bindCallback(
-      calls,
-      'tutorial-skip',
-      overrides.onTutorialSkip,
-    ),
-    onOpenHint: bindCallback(calls, 'open-hint', overrides.onOpenHint),
-    onCloseHint: bindCallback(calls, 'close-hint', overrides.onCloseHint),
-    onReloadGame: bindCallback(calls, 'reload', overrides.onReloadGame),
-    onOpenMenu: bindCallback(calls, 'open-menu', overrides.onOpenMenu),
-    onTryAgain: bindCallback(calls, 'try-again', overrides.onTryAgain),
-    onBackToMenu: bindCallback(calls, 'back-to-menu', overrides.onBackToMenu),
+    onNewGame: bind('new', overrides.onNewGame),
+    onContinueGame: bind('continue', overrides.onContinueGame),
+    onOpenLeaderboard: bind('leaderboard', overrides.onOpenLeaderboard),
+    onOpenTutorial: bind('open-tutorial', overrides.onOpenTutorial),
+    onTutorialProceed: bind('tutorial-proceed', overrides.onTutorialProceed),
+    onTutorialSkip: bind('tutorial-skip', overrides.onTutorialSkip),
+    onOpenHint: bind('open-hint', overrides.onOpenHint),
+    onCloseHint: bind('close-hint', overrides.onCloseHint),
+    onReloadGame: bind('reload', overrides.onReloadGame),
+    onOpenMenu: bind('open-menu', overrides.onOpenMenu),
+    onTryAgain: bind('try-again', overrides.onTryAgain),
+    onBackToMenu: bind('back-to-menu', overrides.onBackToMenu),
+    onToggleSound: bind('toggle-sound', overrides.onToggleSound),
   };
   return { callbacks, calls };
 }

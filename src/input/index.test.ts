@@ -76,6 +76,7 @@ describe('src/input public facade', () => {
     const stage = new FakeStageTarget();
     const moves: Direction[] = [];
     let escapePresses = 0;
+    let toggleSoundPresses = 0;
 
     const controller = createInputController({
       stage,
@@ -86,6 +87,9 @@ describe('src/input public facade', () => {
       },
       onEscape: () => {
         escapePresses += 1;
+      },
+      onToggleSound: () => {
+        toggleSoundPresses += 1;
       },
     });
 
@@ -109,9 +113,14 @@ describe('src/input public facade', () => {
       InputEventType.KEY_DOWN,
       createKeyboardEvent({ code: 'Escape' }),
     );
+    fakeWindow.dispatch(
+      InputEventType.KEY_DOWN,
+      createKeyboardEvent({ code: 'KeyM' }),
+    );
 
     expect(moves).toEqual([Direction.RIGHT, Direction.UP]);
     expect(escapePresses).toBe(1);
+    expect(toggleSoundPresses).toBe(1);
 
     controller.detach();
     expect(stage.listenerCount()).toBe(0);

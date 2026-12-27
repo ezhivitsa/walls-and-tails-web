@@ -26,6 +26,8 @@ export interface MockUiHarness {
     activeModal: ActiveModal | null;
     busy: boolean;
     busyHistory: boolean[];
+    soundEnabled: boolean;
+    soundHistory: boolean[];
     hudScore: number;
     canContinue: boolean;
     menuFocusCount: number;
@@ -58,6 +60,7 @@ export interface MockInputHarness {
   readonly isAttached: () => boolean;
   triggerMove(direction: Direction): void;
   triggerEscape(): void;
+  triggerToggleSound(): void;
 }
 
 /** Creates a mock BoardCanvas recording every rendered BoardRenderState. */
@@ -84,12 +87,16 @@ export function createMockBoard(): MockBoardHarness {
 }
 
 /** Builds initial default state for a mock GameUi harness. */
-function createInitialMockUiState(): MockUiHarness['state'] {
+function createInitialMockUiState(
+  initialSoundEnabled: boolean,
+): MockUiHarness['state'] {
   return {
     baseScreen: BaseScreen.MAIN_MENU,
     activeModal: null,
     busy: false,
     busyHistory: [],
+    soundEnabled: initialSoundEnabled,
+    soundHistory: [],
     hudScore: 0,
     canContinue: false,
     menuFocusCount: 0,
@@ -169,8 +176,11 @@ function createMockSecondaryViews(
 }
 
 /** Creates a mock GameUi capturing all view state updates and callbacks. */
-export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
-  const state = createInitialMockUiState();
+export function createMockUi(
+  callbacks: GameUiCallbacks,
+  initialSoundEnabled = true,
+): MockUiHarness {
+  const state = createInitialMockUiState(initialSoundEnabled);
   const ui: GameUi = {
     ...createMockPrimaryViews(state),
     ...createMockSecondaryViews(state),
@@ -188,6 +198,10 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
     setBusy: (busy) => {
       state.busy = busy;
       state.busyHistory.push(busy);
+    },
+    setSoundEnabled: (enabled) => {
+      state.soundEnabled = enabled;
+      state.soundHistory.push(enabled);
     },
     destroy: () => {
       state.destroyed = true;
@@ -217,6 +231,11 @@ export function createMockInput(
     triggerEscape: () => {
       if (attached && callbacks.isEscapeEnabled()) {
         callbacks.onEscape();
+      }
+    },
+    triggerToggleSound: () => {
+      if (attached) {
+        callbacks.onToggleSound();
       }
     },
     controller: {

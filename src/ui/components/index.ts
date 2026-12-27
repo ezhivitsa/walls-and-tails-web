@@ -18,5 +18,12 @@ export { MenuEmblem } from './menuEmblem';
 export { MenuIcon } from './menuIcon';
 export { ReloadIcon } from './reloadIcon';
 export { GameUiShell, type GameUiShellProps } from './shell';
+export {
+  SOUND_GEOMETRY_ATTRIBUTE,
+  SOUND_TOGGLE_LABEL,
+  SoundIcon,
+  SoundIconGeometry,
+  type SoundIconProps,
+} from './soundIcon';
 export { TargetGlyphIcon, type TargetGlyphIconProps } from './targetGlyphIcon';
 export { TutorialChrome } from './tutorial';

@@ -143,7 +143,7 @@ class DomInputController implements InputController {
     this.swipeTracker.reset();
   };
 
-  /** Routes Arrow/WASD movement and Escape via boolean capability gates. */
+  /** Routes gated Arrow/WASD and Escape keys plus the ungated `KeyM` toggle. */
   private readonly onKeyDown = (event: KeyboardEventLike): void => {
     if (isEditableTarget(event.target)) {
       return;
@@ -174,6 +174,9 @@ class DomInputController implements InputController {
         // returning to play before pointerup cannot emit a stale move.
         this.swipeTracker.reset();
         this.options.onEscape();
+        return;
+      case KeyboardActionType.TOGGLE_SOUND:
+        this.options.onToggleSound();
         return;
       default: {
         const unexpected: never = action;

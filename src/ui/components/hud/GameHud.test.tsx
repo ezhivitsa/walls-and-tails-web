@@ -12,6 +12,7 @@ import {
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
+  HUD_SOUND_BUTTON_ID,
 } from 'src/domIds';
 import {
   getRequiredElement,
@@ -19,8 +20,12 @@ import {
 } from 'src/ui/testing/testUtils';
 import { ActiveModal, BaseScreen } from 'src/ui/types';
 
+import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../soundIcon';
 import { GameHud } from './GameHud';
 import styles from './GameHud.module.css';
+
+const WAVES_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.WAVES}"]`;
+const SLASH_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.SLASH}"]`;
 
 describe('GameHud', () => {
   it('toggles visibility, hidden modifier, and inert state across views', () => {
@@ -89,7 +94,7 @@ describe('GameHud', () => {
     expect(scoreEl.getAttribute('title')).toBe('19');
   });
 
-  it('renders Board Guide, Menu, divider, and Restart in touch-safe order and invokes callbacks', () => {
+  it('renders Sound, Board Guide, Menu, divider, and Restart in touch-safe order and invokes callbacks', () => {
     const hintButtonRef = createRef<HTMLButtonElement>();
     const { container, ui, calls } = renderWithUiStore(
       <GameHud hintButtonRef={hintButtonRef} />,
@@ -98,12 +103,17 @@ describe('GameHud', () => {
       ui.setView(BaseScreen.PLAYING);
     });
 
+    const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
     const guideBtn = screen.getByRole('button', { name: 'Open board guide' });
     const menuBtn = screen.getByRole('button', { name: 'Open main menu' });
     const restartBtn = screen.getByRole('button', { name: 'Restart game' });
     expect(hintButtonRef.current).toBe(
       getRequiredElement<HTMLButtonElement>(container, HUD_HINT_BUTTON_ID),
     );
+    expect(soundBtn.id).toBe(HUD_SOUND_BUTTON_ID);
+    expect(soundBtn.getAttribute('title')).toBe('Sound effects');
+    expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(soundBtn.querySelector(WAVES_SELECTOR)).not.toBeNull();
     expect(guideBtn.id).toBe(HUD_HINT_BUTTON_ID);
     expect(guideBtn.getAttribute('title')).toBe('Board guide');
     expect(menuBtn.getAttribute('title')).toBe('Open main menu');
@@ -112,25 +122,51 @@ describe('GameHud', () => {
     const actions = container.querySelector(`.${styles.hud__actions}`);
     const children = Array.from(actions?.children ?? []);
     expect(children.map((el) => el.id || el.className)).toEqual([
+      HUD_SOUND_BUTTON_ID,
       HUD_HINT_BUTTON_ID,
       HUD_MENU_BUTTON_ID,
       styles.hud__separator,
       HUD_RELOAD_BUTTON_ID,
     ]);
-    expect(children[2]?.getAttribute('aria-hidden')).toBe('true');
+    expect(children[3]?.getAttribute('aria-hidden')).toBe('true');
 
+    fireEvent.click(soundBtn);
     fireEvent.click(guideBtn);
     fireEvent.click(menuBtn);
     fireEvent.click(restartBtn);
 
-    expect(calls).toEqual(['open-hint', 'open-menu', 'reload']);
+    expect(calls).toEqual(['toggle-sound', 'open-hint', 'open-menu', 'reload']);
+  });
+
+  it('syncs Sound button aria-pressed and icon geometry without changing aria-label', () => {
+    const { ui } = renderWithUiStore(<GameHud />, {
+      storeOptions: { initialSoundEnabled: false },
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+
+    const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
+    expect(soundBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(soundBtn.querySelector(SLASH_SELECTOR)).not.toBeNull();
+    expect(soundBtn.querySelector(WAVES_SELECTOR)).toBeNull();
+
+    act(() => {
+      ui.setSoundEnabled(true);
+    });
+    expect(soundBtn.getAttribute('aria-label')).toBe('Sound effects');
+    expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(soundBtn.querySelector(WAVES_SELECTOR)).not.toBeNull();
+    expect(soundBtn.querySelector(SLASH_SELECTOR)).toBeNull();
   });
 
   it('records calls while also running custom renderWithUiStore overrides', () => {
     let customReloads = 0;
     const { ui, calls } = renderWithUiStore(<GameHud />, {
-      onReloadGame: () => {
-        customReloads += 1;
+      overrides: {
+        onReloadGame: () => {
+          customReloads += 1;
+        },
       },
     });
     act(() => {
