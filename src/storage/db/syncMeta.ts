@@ -409,9 +409,13 @@ function selectWinningLeaderboard(
 }
 
 /** Serializes an untrusted non-entry leaderboard row into a fallback key. */
-function serializeRawRowKey(row: unknown): string | null {
+function serializeRawRowKey(
+  row: Readonly<Record<string, unknown>>,
+): string | null {
+  const copy: Record<string, unknown> = { ...row };
+  delete copy.id;
   try {
-    const serialized = JSON.stringify(row);
+    const serialized = JSON.stringify(copy);
     return serialized === undefined ? null : `raw:${serialized}`;
   } catch {
     return null;
@@ -420,11 +424,12 @@ function serializeRawRowKey(row: unknown): string | null {
 
 /** Builds a deduplication signature for a candidate leaderboard row. */
 function leaderboardRowKey(row: unknown): string | null {
-  if (isRecord(row)) {
-    const { score, endedAt } = row;
-    if (typeof score === 'number' && typeof endedAt === 'string') {
-      return `entry:${score}:${endedAt}`;
-    }
+  if (!isRecord(row)) {
+    return null;
+  }
+  const { score, endedAt } = row;
+  if (typeof score === 'number' && typeof endedAt === 'string') {
+    return `entry:${score}:${endedAt}`;
   }
   return serializeRawRowKey(row);
 }

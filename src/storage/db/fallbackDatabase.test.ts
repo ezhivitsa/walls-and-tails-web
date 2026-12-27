@@ -2073,7 +2073,10 @@ describe('FallbackDatabase and createDatabase', () => {
     const seedLocal = new LocalStorageDatabase(localHandle.storage);
     await seedLocal.restoreAll({
       [ObjectStoreName.GAME_STATE]: { keyed: {}, rows: [] },
-      [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: [null] },
+      [ObjectStoreName.LEADERBOARD]: {
+        keyed: {},
+        rows: [null, { broken: true }],
+      },
     });
     seedLocal.close();
 
@@ -2102,7 +2105,7 @@ describe('FallbackDatabase and createDatabase', () => {
       },
       (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
     );
-    // The null row is merged at most once (total 2), never duplicated per read.
+    // Non-record null is skipped; { broken: true } merges once (total 2).
     expect(rawRows).toHaveLength(2);
     directIdb.close();
   });
