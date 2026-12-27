@@ -244,9 +244,24 @@ describe('SketchPen', () => {
   describe('blitImage', () => {
     it('sets identity transform, draws source at (0, 0), and restores state', () => {
       const mockCtx = createMockCanvasContext();
-      const transformSpy = spyOn(mockCtx.ctx, 'setTransform');
-      const drawImageSpy = spyOn(mockCtx.ctx, 'drawImage');
-      const restoreSpy = spyOn(mockCtx.ctx, 'restore');
+      const events: string[] = [];
+      spyOn(mockCtx.ctx, 'save').mockImplementation(() => {
+        events.push('save');
+      });
+      const transformSpy = spyOn(
+        mockCtx.ctx,
+        'setTransform',
+      ).mockImplementation(() => {
+        events.push('setTransform');
+      });
+      const drawImageSpy = spyOn(mockCtx.ctx, 'drawImage').mockImplementation(
+        () => {
+          events.push('drawImage');
+        },
+      );
+      spyOn(mockCtx.ctx, 'restore').mockImplementation(() => {
+        events.push('restore');
+      });
       const fakeSource = {} as CanvasImageSource;
       const pen = new SketchPen(mockCtx.ctx);
 
@@ -254,7 +269,7 @@ describe('SketchPen', () => {
 
       expect(transformSpy).toHaveBeenCalledWith(1, 0, 0, 1, 0, 0);
       expect(drawImageSpy).toHaveBeenCalledWith(fakeSource, 0, 0);
-      expect(restoreSpy).toHaveBeenCalledTimes(1);
+      expect(events).toEqual(['save', 'setTransform', 'drawImage', 'restore']);
     });
 
     it('restores canvas state even when drawImage throws', () => {
@@ -341,6 +356,30 @@ describe('SketchPen', () => {
       );
 
       expect(capturedAlpha).toBeCloseTo(0.4, /* numDigits= */ 6);
+      expect(mockCtx.ctx.globalAlpha).toBe(0.5);
+    });
+
+    it('clamps stroke alpha above 1 when multiplying into active globalAlpha', () => {
+      const mockCtx = createMockCanvasContext();
+      mockCtx.ctx.globalAlpha = 0.5;
+      let capturedAlpha = -1;
+      spyOn(mockCtx.ctx, 'fill').mockImplementation(() => {
+        capturedAlpha = mockCtx.ctx.globalAlpha;
+      });
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.drawStroke(
+        {
+          points: [
+            { x: 0, y: 0, width: 2 },
+            { x: 10, y: 0, width: 2 },
+          ],
+          alpha: 1.5,
+        },
+        TEST_INK_COLOR,
+      );
+
+      expect(capturedAlpha).toBeCloseTo(0.5, /* numDigits= */ 6);
       expect(mockCtx.ctx.globalAlpha).toBe(0.5);
     });
 

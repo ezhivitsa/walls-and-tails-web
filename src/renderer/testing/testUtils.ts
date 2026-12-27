@@ -5,7 +5,6 @@
 import type { SketchDashedCircleOptions } from '../sketch/circle';
 import type { Circle, Segment, SketchStrokeOptions } from '../sketch/noise';
 import {
-  type ClipRect,
   type FrameBounds,
   type PaperGrainOptions,
   SketchPen,
@@ -60,7 +59,6 @@ export interface MockCanvasContextResult {
   readonly getDrawImageCalls: () => number;
   readonly getFillCalls: () => number;
   readonly getFillTextCalls: () => number;
-  readonly getRectCalls: () => number;
 }
 
 /** Creates a standard 800x800 @2x ViewportLayout for deterministic unit tests. */
@@ -96,7 +94,6 @@ interface CanvasCallCounters {
   drawImage: number;
   fill: number;
   fillText: number;
-  rect: number;
 }
 
 /** Builds the default mutable Canvas2D style properties and stack methods. */
@@ -139,9 +136,10 @@ function buildCanvasContextStub(
     setTransform: noop,
     clearRect: count('clearRect'),
     beginPath: noop,
-    rect: count('rect'),
+    rect: noop,
     clip: count('clip'),
     drawImage: count('drawImage'),
+    isContextLost: () => false,
     moveTo: noop,
     lineTo: noop,
     quadraticCurveTo: noop,
@@ -150,6 +148,8 @@ function buildCanvasContextStub(
     arc: count('arc'),
     fill: count('fill'),
   });
+  // Partial stub implementing only the Canvas2D members invoked by SketchPen
+  // and renderer unit tests; full CanvasRenderingContext2D is DOM-owned.
   return stub as unknown as CanvasRenderingContext2D;
 }
 
@@ -165,7 +165,6 @@ export function createMockCanvasContext(): MockCanvasContextResult {
     drawImage: 0,
     fill: 0,
     fillText: 0,
-    rect: 0,
   };
 
   return {
@@ -176,7 +175,6 @@ export function createMockCanvasContext(): MockCanvasContextResult {
     getDrawImageCalls: () => counters.drawImage,
     getFillCalls: () => counters.fill,
     getFillTextCalls: () => counters.fillText,
-    getRectCalls: () => counters.rect,
   };
 }
 
@@ -187,8 +185,6 @@ export function createMockCanvasContext(): MockCanvasContextResult {
 export class RecordingSketchPen extends SketchPen {
   readonly drawOrder: DrawCallKind[] = [];
   readonly blitCalls: CanvasImageSource[] = [];
-  readonly alphaCalls: number[] = [];
-  readonly clipRectCalls: ClipRect[] = [];
   readonly paperGrainCalls: PaperGrainOptions[] = [];
   readonly lineCalls: RecordedLineCall[] = [];
   readonly circleCalls: RecordedCircleCall[] = [];
@@ -204,18 +200,6 @@ export class RecordingSketchPen extends SketchPen {
   /** Invokes the frame draw callback directly without DOM transforms. */
   override withFrame(_frame: FrameBounds, draw: () => void): void {
     draw();
-  }
-
-  /** Records an alpha scope and delegates to `SketchPen.withAlpha`. */
-  override withAlpha(alpha: number, draw: () => void): void {
-    this.alphaCalls.push(alpha);
-    super.withAlpha(alpha, draw);
-  }
-
-  /** Records a clip-rect scope and delegates to `SketchPen.withClipRect`. */
-  override withClipRect(rect: ClipRect, draw: () => void): void {
-    this.clipRectCalls.push(rect);
-    super.withClipRect(rect, draw);
   }
 
   /** Records a 1:1 bitmap blit invocation. */

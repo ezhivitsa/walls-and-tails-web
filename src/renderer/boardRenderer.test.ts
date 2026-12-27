@@ -2,12 +2,13 @@
  * Unit tests for `BoardRenderer` layer z-order, wall deduplication, and
  * coordinate normalization (`src/renderer/boardRenderer.ts`).
  */
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { Direction, TargetType, WallSide } from '../game';
 import { BackdropCache } from './backdropCache';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
 import { BoardOverlayKind } from './entities/overlay';
+import { SketchPen } from './sketch/pen';
 import {
   LATE_ROUND_BOARD_STATE,
   LOCKED_TARGET_BOARD_STATE,
@@ -362,17 +363,21 @@ describe('BoardRenderer', () => {
   });
 
   describe('static backdrop caching', () => {
+    afterEach(() => {
+      mock.restore();
+    });
+
     it('blits cached backdrop before entities and avoids repainting on cache hit', () => {
       const offscreenCtx = createMockCanvasContext();
       const fakeImage = {} as CanvasImageSource;
-      let released = false;
+      const release = mock(() => undefined);
       const cache = new BackdropCache(() => ({
         image: fakeImage,
         ctx: offscreenCtx.ctx,
+        isContextLost: () => false,
+        isInvalidated: () => false,
         resize: () => undefined,
-        release: () => {
-          released = true;
-        },
+        release,
       }));
       const pen = new RecordingSketchPen();
       const renderer = new BoardRenderer(pen, cache);
@@ -386,9 +391,10 @@ describe('BoardRenderer', () => {
       expect(pen.drawOrder[0]).toBe(DrawCallKind.BLIT_IMAGE);
       expect(offscreenFillsAfterFirst).toBeGreaterThan(0);
       expect(offscreenCtx.getFillCalls()).toBe(offscreenFillsAfterFirst);
+      expect(release).not.toHaveBeenCalled();
 
       renderer.destroy();
-      expect(released).toBe(true);
+      expect(release).toHaveBeenCalledTimes(1);
     });
 
     it('falls back to direct drawPaperAndGrid when backdrop cache returns null', () => {
@@ -401,6 +407,28 @@ describe('BoardRenderer', () => {
       expect(pen.blitCalls).toHaveLength(0);
       expect(pen.paperGrainCalls).toHaveLength(1);
       expect(pen.lineCalls).toHaveLength(INTERIOR_GRID_LINES);
+    });
+
+    it('does not clear the visible canvas when offscreen backdrop rebuild throws', () => {
+      const mainCtx = createMockCanvasContext();
+      const offscreenCtx = createMockCanvasContext();
+      spyOn(offscreenCtx.ctx, 'fill').mockImplementation(() => {
+        throw new Error('offscreen rebuild failed');
+      });
+      const cache = new BackdropCache(() => ({
+        image: {} as CanvasImageSource,
+        ctx: offscreenCtx.ctx,
+        isContextLost: () => false,
+        isInvalidated: () => false,
+        resize: () => undefined,
+        release: () => undefined,
+      }));
+      const renderer = new BoardRenderer(new SketchPen(mainCtx.ctx), cache);
+
+      expect(() => renderer.render(TEST_LAYOUT, MIDGAME_BOARD_STATE)).toThrow(
+        'offscreen rebuild failed',
+      );
+      expect(mainCtx.getClearRectCalls()).toBe(0);
     });
   });
 });

@@ -96,8 +96,11 @@ export class BoardRenderer {
    * head steps when a target is present).
    */
   render(layout: ViewportLayout, state?: BoardRenderState): void {
+    // Prepare the cached backdrop before clearing the visible canvas so a
+    // throwing offscreen rebuild preserves the previous rendered frame.
+    const backdrop = this.backdropCache?.getOrRender(layout) ?? null;
     this.pen.withFrame(layout, () => {
-      this.drawBackdrop(layout);
+      this.drawBackdrop(layout, backdrop);
       if (!state) {
         return;
       }
@@ -126,8 +129,10 @@ export class BoardRenderer {
   }
 
   /** Blits the cached backdrop bitmap or paints paper and grid directly. */
-  private drawBackdrop(layout: ViewportLayout): void {
-    const backdrop = this.backdropCache?.getOrRender(layout) ?? null;
+  private drawBackdrop(
+    layout: ViewportLayout,
+    backdrop: CanvasImageSource | null,
+  ): void {
     if (backdrop) {
       this.pen.blitImage(backdrop);
       return;

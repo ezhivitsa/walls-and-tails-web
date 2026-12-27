@@ -16,6 +16,8 @@ export const MAX_DEVICE_PIXEL_RATIO = 3;
  */
 export const MAX_FIELD_SIZE_PX = 600;
 const RESIZE_EVENT = 'resize';
+const CONTEXT_LOST_EVENT = 'contextlost';
+const CONTEXT_RESTORED_EVENT = 'contextrestored';
 
 /** Centered square 6x6 board geometry and HiDPI scaling for one viewport. */
 export interface ViewportLayout {
@@ -34,9 +36,22 @@ export interface ViewportLayout {
 export interface BackdropSurface {
   readonly image: CanvasImageSource;
   readonly ctx: CanvasRenderingContext2D;
-  /** Resizes the offscreen backing buffer in physical pixels. */
+  /**
+   * Reports whether the underlying 2D context is currently lost and cannot be
+   * painted or blitted reliably.
+   */
+  isContextLost(): boolean;
+  /**
+   * Reports whether the cached backing store was invalidated externally (for
+   * example by `contextlost` or `contextrestored`) since the last `resize()`.
+   */
+  isInvalidated(): boolean;
+  /**
+   * Resizes the offscreen backing buffer in physical pixels, or clears the
+   * full physical buffer in place when dimensions are unchanged.
+   */
   resize(pixelWidth: number, pixelHeight: number): void;
-  /** Releases the offscreen GPU/RAM backing store (`width = 0; height = 0`). */
+  /** Detaches context listeners and releases the offscreen backing store. */
   release(): void;
 }
 
@@ -102,35 +117,121 @@ export function calculateViewportLayout(
   };
 }
 
+interface PhysicalSize {
+  readonly pixelWidth: number;
+  readonly pixelHeight: number;
+}
+
+interface ContextLossTracker {
+  readonly isContextLost: () => boolean;
+  readonly isInvalidated: () => boolean;
+  readonly clearInvalidated: () => void;
+  readonly detach: () => void;
+}
+
+/** Clears the entire physical backing buffer under an identity transform. */
+function clearPhysicalBuffer(
+  ctx: CanvasRenderingContext2D,
+  size: PhysicalSize,
+): void {
+  ctx.save();
+  try {
+    ctx.setTransform(
+      /* a= */ 1,
+      /* b= */ 0,
+      /* c= */ 0,
+      /* d= */ 1,
+      /* e= */ 0,
+      /* f= */ 0,
+    );
+    ctx.clearRect(/* x= */ 0, /* y= */ 0, size.pixelWidth, size.pixelHeight);
+  } finally {
+    ctx.restore();
+  }
+}
+
 /**
- * Allocates a detached `<canvas>` surface for static backdrop caching, or
- * returns `null` when DOM canvas creation or 2D contexts are unavailable
+ * Updates only changed offscreen canvas dimensions, or clears the full
+ * physical buffer in place so equal-size cache misses avoid GPU reallocation
+ * and leave no stale fractional-DPR fringe pixels.
+ */
+function resizeOffscreenCanvas(
+  offscreen: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  size: PhysicalSize,
+): void {
+  const widthChanged = offscreen.width !== size.pixelWidth;
+  const heightChanged = offscreen.height !== size.pixelHeight;
+  if (widthChanged) {
+    offscreen.width = size.pixelWidth;
+  }
+  if (heightChanged) {
+    offscreen.height = size.pixelHeight;
+  }
+  if (!widthChanged && !heightChanged) {
+    clearPhysicalBuffer(ctx, size);
+  }
+}
+
+/** Tracks `contextlost` / `contextrestored` lifecycle events on a canvas. */
+function attachContextLossTracker(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+): ContextLossTracker {
+  let contextLost = false;
+  let invalidated = false;
+  const handleContextLost = (event: Event): void => {
+    event.preventDefault();
+    contextLost = true;
+    invalidated = true;
+  };
+  const handleContextRestored = (): void => {
+    contextLost = false;
+    invalidated = true;
+  };
+  canvas.addEventListener(CONTEXT_LOST_EVENT, handleContextLost);
+  canvas.addEventListener(CONTEXT_RESTORED_EVENT, handleContextRestored);
+
+  return {
+    isContextLost: () => contextLost || ctx.isContextLost(),
+    isInvalidated: () => invalidated,
+    clearInvalidated: () => {
+      invalidated = false;
+    },
+    detach: () => {
+      canvas.removeEventListener(CONTEXT_LOST_EVENT, handleContextLost);
+      canvas.removeEventListener(CONTEXT_RESTORED_EVENT, handleContextRestored);
+      invalidated = true;
+    },
+  };
+}
+
+/**
+ * Allocates a detached `<canvas>` surface from `ownerCanvas.ownerDocument` for
+ * static backdrop caching, or returns `null` when 2D contexts are unavailable
  * (for example in Happy DOM unit tests).
  */
 export function createOffscreenBackdropSurface(
-  ownerCanvas?: HTMLCanvasElement,
+  ownerCanvas: HTMLCanvasElement,
 ): BackdropSurface | null {
-  const doc =
-    ownerCanvas?.ownerDocument ??
-    (typeof document !== 'undefined' ? document : null);
-  if (!doc || typeof doc.createElement !== 'function') {
-    return null;
-  }
-
-  const offscreen = doc.createElement('canvas');
+  const offscreen = ownerCanvas.ownerDocument.createElement('canvas');
   const ctx = offscreen.getContext('2d');
   if (!ctx) {
     return null;
   }
 
+  const contextTracker = attachContextLossTracker(offscreen, ctx);
   return {
     image: offscreen,
     ctx,
+    isContextLost: contextTracker.isContextLost,
+    isInvalidated: contextTracker.isInvalidated,
     resize(pixelWidth: number, pixelHeight: number): void {
-      offscreen.width = pixelWidth;
-      offscreen.height = pixelHeight;
+      resizeOffscreenCanvas(offscreen, ctx, { pixelWidth, pixelHeight });
+      contextTracker.clearInvalidated();
     },
     release(): void {
+      contextTracker.detach();
       offscreen.width = 0;
       offscreen.height = 0;
     },

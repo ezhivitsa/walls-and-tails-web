@@ -33,7 +33,10 @@ export {
 export interface BoardCanvas {
   /** Renders the next board state and remembers it for resize redraws. */
   render(state: BoardRenderState): void;
-  /** Detaches resize listeners and ignores any subsequent render() calls. */
+  /**
+   * Detaches resize listeners, releases the cached backdrop bitmap, and
+   * ignores any subsequent render() calls.
+   */
   destroy(): void;
 }
 

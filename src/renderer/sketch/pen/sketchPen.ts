@@ -63,6 +63,14 @@ interface RibbonEdges {
 
 const TEXT_FONT_FAMILY = "'Avenir Next', 'Segoe UI', system-ui, sans-serif";
 
+/** Clamps a finite positive alpha to `[0, 1]`, or returns `null` to skip. */
+function normalizeAlpha(alpha: number): number | null {
+  if (!Number.isFinite(alpha) || alpha <= 0) {
+    return null;
+  }
+  return clamp(alpha, /* min= */ 0, /* max= */ 1);
+}
+
 /** Reports whether a clip rectangle has finite bounds and positive area. */
 function isValidClipRect(rect: ClipRect): boolean {
   return (
@@ -160,13 +168,14 @@ export class SketchPen {
    * invoking `draw` when `alpha` is non-finite or `<= 0`.
    */
   withAlpha(alpha: number, draw: () => void): void {
-    if (!Number.isFinite(alpha) || alpha <= 0) {
+    const normalized = normalizeAlpha(alpha);
+    if (normalized === null) {
       return;
     }
 
     this.ctx.save();
     try {
-      this.ctx.globalAlpha *= clamp(alpha, /* min= */ 0, /* max= */ 1);
+      this.ctx.globalAlpha *= normalized;
       draw();
     } finally {
       this.ctx.restore();
@@ -242,17 +251,16 @@ export class SketchPen {
   /**
    * Renders a single variable-width SketchStroke as a smooth filled ink ribbon
    * so stroke thickness varies naturally along its path. Multiplies the
-   * stroke's `alpha` into any active outer `globalAlpha`.
+   * stroke's `alpha` (clamped to `[0, 1]`) into any active outer `globalAlpha`,
+   * skipping drawing when `points` is empty or `alpha` is non-finite or `<= 0`.
    */
   drawStroke(stroke: SketchStroke, color: string): void {
     const { points, alpha } = stroke;
-    if (points.length === 0 || !Number.isFinite(alpha) || alpha <= 0) {
+    if (points.length === 0) {
       return;
     }
 
-    this.ctx.save();
-    try {
-      this.ctx.globalAlpha *= clamp(alpha, /* min= */ 0, /* max= */ 1);
+    this.withAlpha(alpha, () => {
       this.ctx.fillStyle = color;
       if (points.length === 1) {
         const only = points[0];
@@ -263,9 +271,7 @@ export class SketchPen {
       }
 
       this.fillRibbon(buildRibbonEdges(points));
-    } finally {
-      this.ctx.restore();
-    }
+    });
   }
 
   /** Builds and renders a complete multi-pass hand-drawn line segment. */

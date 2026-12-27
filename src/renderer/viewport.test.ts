@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { FIELD_COLS } from '../game';
 import { createMockCanvasContext } from './testing/testUtils';
@@ -80,8 +80,8 @@ describe('calculateViewportLayout', () => {
       /* rawDpr= */ 1.5,
     );
 
-    expect(layout.pixelWidth).toBe(Math.round(391 * 1.5));
-    expect(layout.pixelHeight).toBe(Math.round(761 * 1.5));
+    expect(layout.pixelWidth).toBe(587);
+    expect(layout.pixelHeight).toBe(1142);
   });
 
   const degenerateCases = [
@@ -163,56 +163,195 @@ describe('cellToCanvas', () => {
   });
 });
 
+interface FakeDetachedCanvasDouble {
+  readonly ownerCanvas: HTMLCanvasElement;
+  readonly canvas: HTMLCanvasElement;
+  readonly getWidthWrites: () => number;
+  readonly getHeightWrites: () => number;
+  readonly getListenerCount: (type: string) => number;
+  readonly dispatch: (type: string, event?: Partial<Event>) => void;
+}
+
+/** Creates a detached-canvas ownerDocument double tracking dimension writes and listeners. */
+function createDetachedCanvasDouble(
+  ctx: CanvasRenderingContext2D | null,
+): FakeDetachedCanvasDouble {
+  let width = 0;
+  let height = 0;
+  let widthWrites = 0;
+  let heightWrites = 0;
+  const listeners = new Map<string, Set<(event: Event) => void>>();
+
+  const detachedCanvas = {
+    get width(): number {
+      return width;
+    },
+    set width(value: number) {
+      widthWrites += 1;
+      width = value;
+    },
+    get height(): number {
+      return height;
+    },
+    set height(value: number) {
+      heightWrites += 1;
+      height = value;
+    },
+    getContext: (type: string) => (type === '2d' ? ctx : null),
+    addEventListener: (type: string, listener: (event: Event) => void) => {
+      const set = listeners.get(type) ?? new Set<(event: Event) => void>();
+      set.add(listener);
+      listeners.set(type, set);
+    },
+    removeEventListener: (type: string, listener: (event: Event) => void) => {
+      listeners.get(type)?.delete(listener);
+    },
+  };
+
+  const ownerCanvas = {
+    ownerDocument: {
+      createElement: (tag: string) =>
+        tag === 'canvas' ? detachedCanvas : null,
+    },
+  } as unknown as HTMLCanvasElement;
+
+  return {
+    ownerCanvas,
+    canvas: detachedCanvas as unknown as HTMLCanvasElement,
+    getWidthWrites: () => widthWrites,
+    getHeightWrites: () => heightWrites,
+    getListenerCount: (type: string) => listeners.get(type)?.size ?? 0,
+    dispatch: (type: string, event: Partial<Event> = {}) => {
+      const fakeEvent = {
+        preventDefault: () => undefined,
+        ...event,
+      } as Event;
+      for (const listener of listeners.get(type) ?? []) {
+        listener(fakeEvent);
+      }
+    },
+  };
+}
+
 describe('createOffscreenBackdropSurface', () => {
+  afterEach(() => {
+    mock.restore();
+  });
+
   it('creates, resizes, and releases a detached canvas from ownerDocument', () => {
     const mockCtx = createMockCanvasContext();
-    const detachedCanvas = {
-      width: 0,
-      height: 0,
-      getContext: (type: string) => (type === '2d' ? mockCtx.ctx : null),
-    };
-    const ownerCanvas = {
-      ownerDocument: {
-        createElement: (tag: string) =>
-          tag === 'canvas' ? detachedCanvas : null,
-      },
-    } as unknown as HTMLCanvasElement;
+    const fake = createDetachedCanvasDouble(mockCtx.ctx);
 
-    const surface = createOffscreenBackdropSurface(ownerCanvas);
+    const surface = createOffscreenBackdropSurface(fake.ownerCanvas);
 
     expect(surface).not.toBeNull();
     if (!surface) {
       return;
     }
-    expect(surface.image).toBe(detachedCanvas as unknown as CanvasImageSource);
+    expect(surface.image).toBe(fake.canvas as unknown as CanvasImageSource);
     expect(surface.ctx).toBe(mockCtx.ctx);
+    expect(fake.getListenerCount('contextlost')).toBe(1);
+    expect(fake.getListenerCount('contextrestored')).toBe(1);
 
     surface.resize(/* pixelWidth= */ 780, /* pixelHeight= */ 1520);
-    expect(detachedCanvas.width).toBe(780);
-    expect(detachedCanvas.height).toBe(1520);
+    expect(fake.canvas.width).toBe(780);
+    expect(fake.canvas.height).toBe(1520);
+    expect(fake.getWidthWrites()).toBe(1);
+    expect(fake.getHeightWrites()).toBe(1);
+    expect(mockCtx.getClearRectCalls()).toBe(0);
 
     surface.release();
-    expect(detachedCanvas.width).toBe(0);
-    expect(detachedCanvas.height).toBe(0);
+    expect(fake.canvas.width).toBe(0);
+    expect(fake.canvas.height).toBe(0);
+    expect(fake.getListenerCount('contextlost')).toBe(0);
+    expect(fake.getListenerCount('contextrestored')).toBe(0);
   });
 
-  it('returns null when offscreen 2D context is unavailable', () => {
-    const ownerCanvas = {
-      ownerDocument: {
-        createElement: () => ({
-          width: 0,
-          height: 0,
-          getContext: () => null,
-        }),
+  it('writes only changed dimensions on partial resize and clears in place on equal-size miss', () => {
+    const mockCtx = createMockCanvasContext();
+    const fake = createDetachedCanvasDouble(mockCtx.ctx);
+    const surface = createOffscreenBackdropSurface(fake.ownerCanvas);
+    expect(surface).not.toBeNull();
+    if (!surface) {
+      return;
+    }
+
+    // Initial 587x587 @1x sizing writes both dimensions once.
+    surface.resize(/* pixelWidth= */ 587, /* pixelHeight= */ 587);
+    expect(fake.getWidthWrites()).toBe(1);
+    expect(fake.getHeightWrites()).toBe(1);
+
+    // Equal-size miss (e.g. 587x587 @1x -> 391x391 @1.5x, also 587x587)
+    // skips canvas reallocation and clears the full physical buffer in place.
+    const events: string[] = [];
+    spyOn(mockCtx.ctx, 'save').mockImplementation(() => {
+      events.push('save');
+    });
+    const setTransformSpy = spyOn(
+      mockCtx.ctx,
+      'setTransform',
+    ).mockImplementation(() => {
+      events.push('setTransform');
+    });
+    const clearRectSpy = spyOn(mockCtx.ctx, 'clearRect').mockImplementation(
+      () => {
+        events.push('clearRect');
       },
-    } as unknown as HTMLCanvasElement;
+    );
+    spyOn(mockCtx.ctx, 'restore').mockImplementation(() => {
+      events.push('restore');
+    });
 
-    expect(createOffscreenBackdropSurface(ownerCanvas)).toBeNull();
+    surface.resize(/* pixelWidth= */ 587, /* pixelHeight= */ 587);
+
+    expect(fake.getWidthWrites()).toBe(1);
+    expect(fake.getHeightWrites()).toBe(1);
+    expect(setTransformSpy).toHaveBeenCalledWith(1, 0, 0, 1, 0, 0);
+    expect(clearRectSpy).toHaveBeenCalledWith(0, 0, 587, 587);
+    expect(events).toEqual(['save', 'setTransform', 'clearRect', 'restore']);
+
+    // Height-only resize writes height without resetting the unchanged width.
+    clearRectSpy.mockClear();
+    surface.resize(/* pixelWidth= */ 587, /* pixelHeight= */ 700);
+    expect(fake.getWidthWrites()).toBe(1);
+    expect(fake.getHeightWrites()).toBe(2);
+    expect(clearRectSpy).not.toHaveBeenCalled();
   });
 
-  it('returns null when no document is available', () => {
-    const ownerCanvas = {} as unknown as HTMLCanvasElement;
+  it('tracks contextlost, contextrestored, and ctx.isContextLost() signals', () => {
+    const mockCtx = createMockCanvasContext();
+    const fake = createDetachedCanvasDouble(mockCtx.ctx);
+    const surface = createOffscreenBackdropSurface(fake.ownerCanvas);
+    expect(surface).not.toBeNull();
+    if (!surface) {
+      return;
+    }
 
-    expect(createOffscreenBackdropSurface(ownerCanvas)).toBeNull();
+    expect(surface.isContextLost()).toBe(false);
+    expect(surface.isInvalidated()).toBe(false);
+
+    const preventDefault = mock(() => undefined);
+    fake.dispatch('contextlost', { preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(surface.isContextLost()).toBe(true);
+    expect(surface.isInvalidated()).toBe(true);
+
+    fake.dispatch('contextrestored');
+    expect(surface.isContextLost()).toBe(false);
+    expect(surface.isInvalidated()).toBe(true);
+
+    surface.resize(/* pixelWidth= */ 400, /* pixelHeight= */ 400);
+    expect(surface.isInvalidated()).toBe(false);
+
+    spyOn(mockCtx.ctx, 'isContextLost').mockReturnValue(true);
+    expect(surface.isContextLost()).toBe(true);
+  });
+
+  it('returns null without registering listeners when offscreen 2D context is unavailable', () => {
+    const fake = createDetachedCanvasDouble(/* ctx= */ null);
+
+    expect(createOffscreenBackdropSurface(fake.ownerCanvas)).toBeNull();
+    expect(fake.getListenerCount('contextlost')).toBe(0);
+    expect(fake.getListenerCount('contextrestored')).toBe(0);
   });
 });

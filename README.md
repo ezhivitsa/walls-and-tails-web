@@ -84,7 +84,8 @@ visible from either side.
 | `src/tutorial/`                      | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
 | `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade and layout API.        |
 | `src/renderer/theme.ts`              | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
-| `src/renderer/viewport.ts`           | Responsive square 6x6 layout math and HiDPI `ResizeObserver`.           |
+| `src/renderer/viewport.ts`           | Responsive square 6x6 layout math, offscreen surface, & ResizeObserver. |
+| `src/renderer/backdropCache.ts`      | Static physical-pixel offscreen bitmap cache for paper grain & grid.    |
 | `src/renderer/wallGeometry.ts`       | Shared canonical and mirrored torus wrap wall segment geometry.         |
 | `src/renderer/boardRenderer.ts`      | Z-order orchestrator (grid, walls, target, tail, and static overlays).  |
 | `src/renderer/entities/grid/`        | Paper grain backdrop and 5+5 blue interior lines of the 6x6 grid.       |
@@ -95,7 +96,7 @@ visible from either side.
 | `src/renderer/sketch/noise/`         | Mulberry32 PRNG, smooth cosine noise, taper, and ink profile.           |
 | `src/renderer/sketch/line/`          | Multi-pass crooked line stroke generator.                               |
 | `src/renderer/sketch/circle/`        | Multi-pass wobbly solid and dashed circle stroke generators.            |
-| `src/renderer/sketch/pen/`           | Canvas2D variable-width ribbon filler, tint fill, and text.             |
+| `src/renderer/sketch/pen/`           | Canvas2D ink ribbons, alpha/clip scopes, bitmap blit, tint, & text.     |
 | `src/input/index.ts`                 | Public `createInputController` facade and capability-gated contracts.   |
 | `src/input/types.ts`                 | Input event enum and narrow pointer, keyboard, and capability types.    |
 | `src/input/inputController.ts`       | DOM listener lifecycle (`attach`/`detach`) and capability gating.       |
