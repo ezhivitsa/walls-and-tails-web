@@ -6,7 +6,7 @@ import { render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { Provider } from 'react-redux';
 
-import { createUiCallbacksBridge, UiCallbacksProvider } from '../context';
+import { UiCallbacksProvider } from '../context';
 import {
   createGameUiAdapter,
   createGameUiStore,
@@ -43,11 +43,10 @@ export function renderWithUiStore(
 ): RenderedUiHarness {
   const recorded = createRecordingCallbacks(overrides);
   const store = createGameUiStore();
-  const callbacksBridge = createUiCallbacksBridge(recorded.callbacks);
   const ui = createGameUiAdapter(store);
   const rendered = render(
     <Provider store={store}>
-      <UiCallbacksProvider callbacks={callbacksBridge.callbacks}>
+      <UiCallbacksProvider callbacks={recorded.callbacks}>
         {element}
       </UiCallbacksProvider>
     </Provider>,
