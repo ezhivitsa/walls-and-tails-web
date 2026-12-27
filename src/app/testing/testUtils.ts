@@ -2,11 +2,7 @@
  * Mock BoardCanvas, GameUi, and InputController harness for testing `GameApp`
  * in pure Bun without DOM or canvas dependencies (`src/app/testing/`).
  */
-import type {
-  SoundEvent,
-  SoundPlayer,
-  SoundPreferenceStore,
-} from 'src/audio';
+import type { SoundEvent, SoundPlayer, SoundPreferenceStore } from 'src/audio';
 import type { Direction, MoveOutcome } from 'src/game';
 import type { InputController } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
