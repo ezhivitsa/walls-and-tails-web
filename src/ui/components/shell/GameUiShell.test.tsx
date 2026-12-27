@@ -29,13 +29,13 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
-import { UiScreen } from 'src/ui/types';
+import { ActiveModal, BaseScreen } from 'src/ui/types';
 
 import { GameUiShell } from './GameUiShell';
 import styles from './GameUiShell.module.css';
 
 describe('GameUiShell', () => {
-  it('derives playing layout, busy state, stage isolation, and intents from UiScreen', () => {
+  it('derives playing layout, busy state, stage isolation, and callbacks from BaseScreen and ActiveModal', () => {
     const stageRef = createRef<HTMLDivElement>();
     const canvasRef = createRef<HTMLCanvasElement>();
 
@@ -52,7 +52,7 @@ describe('GameUiShell', () => {
     expect(stageRef.current?.inert).toBe(true);
 
     act(() => {
-      ui.setScreen(UiScreen.PLAYING);
+      ui.setView(BaseScreen.PLAYING);
       ui.hud.setScore(14);
     });
     expect(root.classList.contains(styles['game--playing'])).toBe(true);
@@ -64,7 +64,7 @@ describe('GameUiShell', () => {
     expect(canvasRef.current).toBe(initialCanvas);
 
     act(() => {
-      ui.setScreen(UiScreen.HINT);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
       ui.setBusy(true);
     });
     expect(root.classList.contains(styles['game--playing'])).toBe(true);
@@ -74,7 +74,7 @@ describe('GameUiShell', () => {
     expect(hud.inert).toBe(true);
 
     act(() => {
-      ui.setScreen(UiScreen.MAIN_MENU);
+      ui.setView(BaseScreen.MAIN_MENU);
       ui.setBusy(false);
     });
     fireEvent.click(getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID));
@@ -102,14 +102,14 @@ describe('GameUiShell', () => {
     );
 
     act(() => {
-      ui.setScreen(UiScreen.PLAYING);
+      ui.setView(BaseScreen.PLAYING);
     });
     fireEvent.click(hintBtn);
     expect(calls).toEqual(['open-hint']);
 
     act(() => {
       ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
-      ui.setScreen(UiScreen.HINT);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     });
     expect(guideDialog.open).toBe(true);
     expect(document.activeElement).toBe(guideCloseBtn);
@@ -118,7 +118,7 @@ describe('GameUiShell', () => {
     expect(calls).toEqual(['open-hint', 'close-hint']);
 
     act(() => {
-      ui.setScreen(UiScreen.PLAYING);
+      ui.setView(BaseScreen.PLAYING);
     });
     expect(guideDialog.open).toBe(false);
     expect(document.activeElement).toBe(hintBtn);
@@ -126,7 +126,7 @@ describe('GameUiShell', () => {
     // RunConflictError flow: busy -> MAIN_MENU -> !busy + focusPrimary().
     act(() => {
       ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
-      ui.setScreen(UiScreen.HINT);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     });
     expect(guideDialog.open).toBe(true);
     act(() => {
@@ -134,7 +134,7 @@ describe('GameUiShell', () => {
     });
     act(() => {
       ui.menu.setCanContinue(true);
-      ui.setScreen(UiScreen.MAIN_MENU);
+      ui.setView(BaseScreen.MAIN_MENU);
     });
     expect(guideDialog.open).toBe(false);
     act(() => {
@@ -166,7 +166,7 @@ describe('GameUiShell', () => {
 
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
-      ui.setScreen(UiScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL);
     });
 
     expect(root.classList.contains(styles['game--playing'])).toBe(true);

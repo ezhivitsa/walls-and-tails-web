@@ -3,27 +3,16 @@
  * phase, active target pickup, wrap-around behavior, and 4-glyph legend
  * without suggesting moves (`src/ui/components/boardGuide/`).
  */
-import {
-  type ReactElement,
-  type RefObject,
-  useCallback,
-  useMemo,
-  useRef,
-} from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { type ReactElement, type RefObject, useMemo, useRef } from 'react';
+import { useSelector } from 'react-redux';
 
 import {
   BOARD_GUIDE_CLOSE_BUTTON_ID,
   BOARD_GUIDE_ELEMENT_ID,
   BOARD_GUIDE_HEADING_ID,
 } from 'src/domIds';
-import {
-  selectBusy,
-  selectHintContext,
-  selectHintVisible,
-  type UiDispatch,
-  uiIntentActions,
-} from 'src/ui/state';
+import { useUiCallbacks } from 'src/ui/context';
+import { selectBusy, selectHintContext, selectHintVisible } from 'src/ui/state';
 import {
   type ActiveTargetHint,
   type BoardHintViewModel,
@@ -228,16 +217,13 @@ export function BoardGuideDialog({
   const visible = useSelector(selectHintVisible);
   const context = useSelector(selectHintContext);
   const busy = useSelector(selectBusy);
-  const dispatch = useDispatch<UiDispatch>();
+  const { onCloseHint } = useUiCallbacks();
   const closeRef = useRef<HTMLButtonElement>(null);
 
   const viewModel = useMemo(
     () => (context !== null ? projectBoardHint(context) : null),
     [context],
   );
-  const handleClose = useCallback(() => {
-    dispatch(uiIntentActions.closeHintRequested());
-  }, [dispatch]);
 
   return (
     <SketchDialog
@@ -249,11 +235,11 @@ export function BoardGuideDialog({
       initialFocusRef={closeRef}
       returnFocusRef={returnFocusRef}
       restoreFocusOnClose
-      onCancel={handleClose}
+      onCancel={onCloseHint}
     >
       <BoardGuideHeader />
       {viewModel !== null && <BoardGuideBody viewModel={viewModel} />}
-      <BoardGuideFooter closeRef={closeRef} onClose={handleClose} />
+      <BoardGuideFooter closeRef={closeRef} onClose={onCloseHint} />
     </SketchDialog>
   );
 }

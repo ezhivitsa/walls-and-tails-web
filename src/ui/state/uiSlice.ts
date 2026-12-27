@@ -1,21 +1,24 @@
 /**
- * Redux Toolkit slice owning all non-canvas UI state (active `UiScreen`,
- * busy flag, HUD score, leaderboard rows, and focus tokens) (`src/ui/state/`).
+ * Redux Toolkit slice owning all non-canvas UI state (`baseScreen`,
+ * `activeModal`, busy flag, HUD score, leaderboard rows, and focus tokens)
+ * (`src/ui/state/`).
  */
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
-import type { LeaderboardEntry } from 'src/storage';
-
 import {
+  ActiveModal,
+  BaseScreen,
   type BoardHintContext,
   type GameUiState,
+  type LeaderboardEntryDto,
   type TutorialViewState,
-  UiScreen,
+  type UiViewState,
 } from '../types';
 
 /** Initial Main Menu state rendered synchronously on mount before `init()`. */
 export const INITIAL_GAME_UI_STATE: GameUiState = {
-  screen: UiScreen.MAIN_MENU,
+  baseScreen: BaseScreen.MAIN_MENU,
+  activeModal: null,
   busy: false,
   hudScore: 0,
   canContinue: false,
@@ -32,12 +35,13 @@ const uiSlice = createSlice({
   name: 'ui',
   initialState: INITIAL_GAME_UI_STATE,
   reducers: {
-    setScreen(state, action: PayloadAction<UiScreen>) {
-      state.screen = action.payload;
-      if (action.payload !== UiScreen.HINT) {
+    setView(state, action: PayloadAction<UiViewState>) {
+      state.baseScreen = action.payload.baseScreen;
+      state.activeModal = action.payload.activeModal;
+      if (action.payload.activeModal !== ActiveModal.BOARD_GUIDE) {
         state.hintContext = null;
       }
-      if (action.payload !== UiScreen.TUTORIAL) {
+      if (action.payload.baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
       }
     },
@@ -67,7 +71,7 @@ const uiSlice = createSlice({
     },
     setLeaderboardEntries(
       state,
-      action: PayloadAction<readonly LeaderboardEntry[]>,
+      action: PayloadAction<readonly LeaderboardEntryDto[]>,
     ) {
       state.leaderboardEntries = action.payload.map((entry) => ({ ...entry }));
     },

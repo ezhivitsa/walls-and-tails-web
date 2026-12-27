@@ -21,7 +21,7 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
-import { UiScreen } from 'src/ui/types';
+import { ActiveModal, BaseScreen } from 'src/ui/types';
 import {
   DATE_PLACEHOLDER,
   LEADERBOARD_ROW_COUNT,
@@ -62,12 +62,14 @@ describe('LeaderboardScreen', () => {
     );
 
     act(() => {
-      ui.setScreen(UiScreen.LEADERBOARD);
+      ui.setView(BaseScreen.LEADERBOARD);
     });
     expect(section.hidden).toBe(false);
     expect(section.classList.contains(styles['leaderboard--hidden'])).toBe(
       false,
     );
+    expect(section.inert).toBe(false);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
 
     const list = getRequiredElement(container, LEADERBOARD_LIST_ELEMENT_ID);
     expect(list.tabIndex).toBe(0);
@@ -85,12 +87,19 @@ describe('LeaderboardScreen', () => {
       scoreTitle: null,
       date: DATE_PLACEHOLDER,
     });
+
+    // Modal overlay over Leaderboard marks background inert and aria-hidden.
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD, ActiveModal.BOARD_GUIDE);
+    });
+    expect(section.inert).toBe(true);
+    expect(section.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('renders ranked scores, invalid-date fallback, and trailing placeholders', () => {
     const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
     act(() => {
-      ui.setScreen(UiScreen.LEADERBOARD);
+      ui.setView(BaseScreen.LEADERBOARD);
       ui.leaderboard.setEntries([
         ...UI_LEADERBOARD_ENTRIES,
         UI_INVALID_DATE_LEADERBOARD_ENTRY,
@@ -120,10 +129,10 @@ describe('LeaderboardScreen', () => {
     expect(readRow(rows, /* index= */ 9).rank).toBe('10.');
   });
 
-  it('dispatches Back intent and focuses Back once visible and non-busy', () => {
+  it('invokes Back callback and focuses Back once visible and non-busy', () => {
     const { container, ui, calls } = renderWithUiStore(<LeaderboardScreen />);
     act(() => {
-      ui.setScreen(UiScreen.LEADERBOARD);
+      ui.setView(BaseScreen.LEADERBOARD);
       ui.setBusy(true);
       ui.leaderboard.focusBack();
     });

@@ -4,7 +4,7 @@
  * (`src/ui/components/hud/`).
  */
 import type { ReactElement, ReactNode, RefObject } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useSelector } from 'react-redux';
 
 import {
   HUD_ELEMENT_ID,
@@ -13,13 +13,12 @@ import {
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
 } from 'src/domIds';
+import { useUiCallbacks } from 'src/ui/context';
 import {
   selectHudCovered,
   selectHudInert,
   selectHudScore,
   selectHudVisible,
-  type UiDispatch,
-  uiIntentActions,
 } from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
@@ -69,7 +68,7 @@ function HudIconButton({
 
 /** Renders the Board Guide, Main Menu, divider, and Restart HUD controls. */
 function HudActions({ hintButtonRef }: GameHudProps) {
-  const dispatch = useDispatch<UiDispatch>();
+  const { onOpenHint, onOpenMenu, onReloadGame } = useUiCallbacks();
   return (
     <div className={styles.hud__actions}>
       <HudIconButton
@@ -77,18 +76,14 @@ function HudActions({ hintButtonRef }: GameHudProps) {
         label="Open board guide"
         title="Board guide"
         buttonRef={hintButtonRef}
-        onClick={() => {
-          dispatch(uiIntentActions.openHintRequested());
-        }}
+        onClick={onOpenHint}
       >
         <HintIcon />
       </HudIconButton>
       <HudIconButton
         id={HUD_MENU_BUTTON_ID}
         label="Open main menu"
-        onClick={() => {
-          dispatch(uiIntentActions.openMenuRequested());
-        }}
+        onClick={onOpenMenu}
       >
         <MenuIcon />
       </HudIconButton>
@@ -96,9 +91,7 @@ function HudActions({ hintButtonRef }: GameHudProps) {
       <HudIconButton
         id={HUD_RELOAD_BUTTON_ID}
         label="Restart game"
-        onClick={() => {
-          dispatch(uiIntentActions.reloadGameRequested());
-        }}
+        onClick={onReloadGame}
       >
         <ReloadIcon />
       </HudIconButton>

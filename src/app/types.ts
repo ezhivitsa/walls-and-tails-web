@@ -6,7 +6,7 @@ import type { GameState } from '../game';
 import type { InputController, InputControllerOptions } from '../input';
 import type { BoardCanvas } from '../renderer';
 import type { GameStorage } from '../storage';
-import type { GameUi, GameUiCallbacks, UiScreen } from '../ui';
+import type { ActiveModal, BaseScreen, GameUi, GameUiCallbacks } from '../ui';
 
 /** Input capability predicates and callbacks wired into `InputController`. */
 export type AppInputCallbacks = Pick<
@@ -28,8 +28,10 @@ export interface GameAppOptions {
 export interface GameApp {
   /** Attaches input, shows Main Menu immediately, and refreshes Continue. */
   init(): Promise<void>;
-  /** Returns the currently active screen (`UiScreen`). */
-  getScreen(): UiScreen;
+  /** Returns the currently active full-viewport `BaseScreen`. */
+  getBaseScreen(): BaseScreen;
+  /** Returns the currently open top-layer `ActiveModal`, or `null`. */
+  getActiveModal(): ActiveModal | null;
   /** Returns the active `GameState` when playing/game-over, or `null`. */
   getActiveState(): GameState | null;
   /** Detaches listeners, destroys UI & board, and closes storage. */

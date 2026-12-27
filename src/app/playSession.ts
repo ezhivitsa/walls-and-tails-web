@@ -6,6 +6,7 @@
  * handling so `gameApp.ts` stays a thin screen and transition router.
  */
 import {
+  canContinueSavedGame,
   countUniqueWalls,
   createInitialGameState,
   type Direction,
@@ -22,12 +23,7 @@ import {
   QueryType,
   RunConflictError,
 } from '../storage';
-import {
-  type BoardHintContext,
-  canContinueSavedGame,
-  type GameHudView,
-  type GameOverOverlayView,
-} from '../ui';
+import type { BoardHintContext, GameHudView, GameOverOverlayView } from '../ui';
 
 let fallbackRunCounter = 0;
 

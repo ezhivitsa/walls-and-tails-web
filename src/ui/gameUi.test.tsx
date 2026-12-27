@@ -1,7 +1,7 @@
 /**
  * Integration tests for `mountReactGameUi` verifying synchronous canvas host
- * mounting, modal close order, focus recovery, intent routing, and teardown
- * (`src/ui/gameUi.tsx`).
+ * mounting, modal close order, focus recovery, context callback routing, and
+ * teardown (`src/ui/gameUi.tsx`).
  */
 import { describe, expect, it } from 'bun:test';
 import { act, fireEvent } from '@testing-library/react';
@@ -35,7 +35,7 @@ import {
   createRecordingCallbacks,
   getRequiredElement,
 } from './testing/testUtils';
-import { type MountedGameUiHost, UiScreen } from './types';
+import { ActiveModal, BaseScreen, type MountedGameUiHost } from './types';
 
 describe('mountReactGameUi and GameUiShell', () => {
   it('mounts #stage and #game-canvas synchronously and preserves canvas node across score updates', () => {
@@ -54,7 +54,7 @@ describe('mountReactGameUi and GameUiShell', () => {
       expect(initialCanvas.tagName).toBe('CANVAS');
 
       act(() => {
-        ui.setScreen(UiScreen.PLAYING);
+        ui.setView(BaseScreen.PLAYING);
         ui.hud.setScore(14);
       });
 
@@ -72,7 +72,7 @@ describe('mountReactGameUi and GameUiShell', () => {
     }
   });
 
-  it('syncs background isolation, busy inertness, modal close order, and Redux intent routing', () => {
+  it('syncs background isolation, busy inertness, modal close order, and context callback routing', () => {
     const mountNode = document.createElement('div');
     document.body.append(mountNode);
     let host!: MountedGameUiHost;
@@ -86,7 +86,7 @@ describe('mountReactGameUi and GameUiShell', () => {
       act(() => {
         ui.setBusy(true);
         ui.gameOver.setFinalScore(12);
-        ui.setScreen(UiScreen.GAME_OVER);
+        ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
       });
 
       const root = getRequiredElement(mountNode, GAME_ROOT_ELEMENT_ID);
@@ -105,7 +105,7 @@ describe('mountReactGameUi and GameUiShell', () => {
       // Closing Game Over and opening Main Menu closes <dialog> before focus.
       act(() => {
         ui.menu.setCanContinue(true);
-        ui.setScreen(UiScreen.MAIN_MENU);
+        ui.setView(BaseScreen.MAIN_MENU);
         ui.setBusy(false);
         ui.menu.focusPrimary();
       });
@@ -126,7 +126,7 @@ describe('mountReactGameUi and GameUiShell', () => {
       );
       act(() => {
         ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
-        ui.setScreen(UiScreen.TUTORIAL);
+        ui.setView(BaseScreen.TUTORIAL);
       });
       fireEvent.click(getRequiredElement(mountNode, TUTORIAL_SKIP_BUTTON_ID));
       act(() => {

@@ -3,7 +3,7 @@
  * compact `How to Play` tutorial replay entry) (`src/ui/components/menu/`).
  */
 import { type RefObject, useEffect, useRef } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useSelector } from 'react-redux';
 
 import {
   MAIN_MENU_ELEMENT_ID,
@@ -12,13 +12,13 @@ import {
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
 } from 'src/domIds';
+import { useUiCallbacks } from 'src/ui/context';
 import {
   selectBusy,
   selectCanContinue,
+  selectHasActiveModal,
   selectMenuFocusToken,
   selectMenuVisible,
-  type UiDispatch,
-  uiIntentActions,
 } from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
@@ -27,7 +27,7 @@ import styles from './MainMenu.module.css';
 
 interface MenuFocusOptions {
   readonly visible: boolean;
-  readonly busy: boolean;
+  readonly inert: boolean;
   readonly canContinue: boolean;
   readonly focusToken: number;
   readonly continueRef: RefObject<HTMLButtonElement | null>;
@@ -47,12 +47,12 @@ interface MenuActionsProps {
 
 /** Focuses Continue when enabled (else New Game) once the menu is non-inert. */
 function useMenuFocus(options: MenuFocusOptions): void {
-  const { visible, busy, canContinue, focusToken, continueRef, newGameRef } =
+  const { visible, inert, canContinue, focusToken, continueRef, newGameRef } =
     options;
   const lastFocusTokenRef = useRef(0);
 
   useEffect(() => {
-    if (focusToken <= lastFocusTokenRef.current || !visible || busy) {
+    if (focusToken <= lastFocusTokenRef.current || !visible || inert) {
       return;
     }
     lastFocusTokenRef.current = focusToken;
@@ -61,12 +61,12 @@ function useMenuFocus(options: MenuFocusOptions): void {
     } else {
       newGameRef.current?.focus();
     }
-  }, [focusToken, visible, busy, canContinue, continueRef, newGameRef]);
+  }, [focusToken, visible, inert, canContinue, continueRef, newGameRef]);
 }
 
 /** Renders the Continue Game button with disabled guard. */
 function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
-  const dispatch = useDispatch<UiDispatch>();
+  const { onContinueGame } = useUiCallbacks();
   return (
     <SketchButton
       id={MENU_CONTINUE_BUTTON_ID}
@@ -75,7 +75,7 @@ function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
       disabled={!canContinue}
       onClick={() => {
         if (canContinue) {
-          dispatch(uiIntentActions.continueGameRequested());
+          onContinueGame();
         }
       }}
     >
@@ -86,15 +86,13 @@ function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
 
 /** Renders the subtle `How to Play` tutorial replay button. */
 function HowToPlayButton() {
-  const dispatch = useDispatch<UiDispatch>();
+  const { onOpenTutorial } = useUiCallbacks();
   return (
     <SketchButton
       id={MENU_HOW_TO_PLAY_BUTTON_ID}
       variant={SketchButtonVariant.SUBTLE}
       className={styles['menu__subtle-button']}
-      onClick={() => {
-        dispatch(uiIntentActions.openTutorialRequested());
-      }}
+      onClick={onOpenTutorial}
     >
       How to Play
     </SketchButton>
@@ -107,7 +105,7 @@ function MenuActions({
   newGameRef,
   continueRef,
 }: MenuActionsProps) {
-  const dispatch = useDispatch<UiDispatch>();
+  const { onNewGame, onOpenLeaderboard } = useUiCallbacks();
   return (
     <nav className={styles.menu__actions} aria-label="Primary actions">
       <SketchButton
@@ -115,9 +113,7 @@ function MenuActions({
         ref={newGameRef}
         variant={SketchButtonVariant.PRIMARY}
         className={styles.menu__button}
-        onClick={() => {
-          dispatch(uiIntentActions.newGameRequested());
-        }}
+        onClick={onNewGame}
       >
         New Game
       </SketchButton>
@@ -125,9 +121,7 @@ function MenuActions({
       <SketchButton
         id={MENU_LEADERBOARD_BUTTON_ID}
         className={styles.menu__button}
-        onClick={() => {
-          dispatch(uiIntentActions.openLeaderboardRequested());
-        }}
+        onClick={onOpenLeaderboard}
       >
         Leaderboard
       </SketchButton>
@@ -147,35 +141,39 @@ function MenuBrand() {
   );
 }
 
+/** Builds BEM class names for the outer Main Menu overlay section. */
+function buildMenuClass(visible: boolean): string {
+  return visible ? styles.menu : `${styles.menu} ${styles['menu--hidden']}`;
+}
+
 /** Renders the hand-drawn notebook Main Menu overlay. */
 export function MainMenu() {
   const visible = useSelector(selectMenuVisible);
   const canContinue = useSelector(selectCanContinue);
   const busy = useSelector(selectBusy);
+  const covered = useSelector(selectHasActiveModal) && visible;
+  const inert = busy || covered;
   const focusToken = useSelector(selectMenuFocusToken);
   const newGameRef = useRef<HTMLButtonElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
 
   useMenuFocus({
     visible,
-    busy,
+    inert,
     canContinue,
     focusToken,
     continueRef,
     newGameRef,
   });
 
-  const menuClass = visible
-    ? styles.menu
-    : `${styles.menu} ${styles['menu--hidden']}`;
-
   return (
     <section
       id={MAIN_MENU_ELEMENT_ID}
-      className={menuClass}
+      className={buildMenuClass(visible)}
       aria-label="Main menu"
       hidden={!visible}
-      inert={busy}
+      inert={inert}
+      aria-hidden={covered || undefined}
     >
       <div className={styles.menu__panel}>
         <MenuBrand />

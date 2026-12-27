@@ -22,19 +22,19 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
-import { type BoardHintContext, UiScreen } from 'src/ui/types';
+import { ActiveModal, BaseScreen, type BoardHintContext } from 'src/ui/types';
 
 import { BoardGuideDialog } from './BoardGuideDialog';
 import styles from './BoardGuideDialog.module.css';
 
 const CANCEL_EVENT = 'cancel';
 
-/** Renders `BoardGuideDialog`, loads `context`, and opens `UiScreen.HINT`. */
+/** Renders `BoardGuideDialog`, loads `context`, and opens `BOARD_GUIDE`. */
 function renderOpenedGuide(context: BoardHintContext) {
   const harness = renderWithUiStore(<BoardGuideDialog />);
   act(() => {
     harness.ui.hint.setContext(context);
-    harness.ui.setScreen(UiScreen.HINT);
+    harness.ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
   });
   const dialog = getRequiredElement<HTMLDialogElement>(
     harness.container,
@@ -102,13 +102,13 @@ describe('BoardGuideDialog', () => {
     );
 
     act(() => {
-      ui.setScreen(UiScreen.MAIN_MENU);
+      ui.setView(BaseScreen.MAIN_MENU);
     });
     expect(dialog.open).toBe(false);
 
     act(() => {
       ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
-      ui.setScreen(UiScreen.HINT);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     });
     expect(dialog.open).toBe(true);
     unmount();
@@ -152,7 +152,7 @@ describe('BoardGuideDialog', () => {
     expect(dialog.querySelectorAll('svg')).toHaveLength(TARGET_TYPES.length);
   });
 
-  it('stays closed on HINT screen when hintContext is null', () => {
+  it('stays closed on BOARD_GUIDE modal when hintContext is null', () => {
     const { container, ui } = renderWithUiStore(<BoardGuideDialog />);
     const dialog = getRequiredElement<HTMLDialogElement>(
       container,
@@ -160,12 +160,12 @@ describe('BoardGuideDialog', () => {
     );
 
     act(() => {
-      ui.setScreen(UiScreen.HINT);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     });
     expect(dialog.open).toBe(false);
   });
 
-  it('dispatches closeHintRequested on Close click and native cancel event', () => {
+  it('invokes onCloseHint on Close click and native cancel event', () => {
     const { dialog, closeBtn, calls } = renderOpenedGuide(
       UI_HINT_CONTEXT_CAPTURE,
     );
@@ -201,7 +201,7 @@ describe('BoardGuideDialog', () => {
     act(() => {
       ui.setBusy(true);
       ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
-      ui.setScreen(UiScreen.HINT);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     });
     expect(dialog.open).toBe(true);
     expect(dialog.inert).toBe(true);
@@ -213,7 +213,7 @@ describe('BoardGuideDialog', () => {
     expect(document.activeElement).toBe(closeBtn);
 
     act(() => {
-      ui.setScreen(UiScreen.PLAYING);
+      ui.setView(BaseScreen.PLAYING);
     });
     expect(dialog.open).toBe(false);
     expect(document.activeElement).toBe(triggerRef.current);

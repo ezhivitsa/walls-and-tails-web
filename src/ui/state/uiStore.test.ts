@@ -1,21 +1,23 @@
 /**
- * Unit tests for the Redux Toolkit UI slice, intent listener middleware,
- * derived 6-screen selectors, and `GameUi` dispatch adapter (`src/ui/state/`).
+ * Unit tests for the Redux Toolkit UI slice, derived `BaseScreen`/`ActiveModal`
+ * selectors, and `GameUi` dispatch adapter (`src/ui/state/`).
  */
 import { describe, expect, it } from 'bun:test';
 
-import { createRecordingCallbacks } from '../testing/recordingCallbacks';
 import {
   UI_HINT_CONTEXT_CAPTURE,
   UI_LEADERBOARD_ENTRIES,
   UI_TUTORIAL_AWAITING_STATE,
 } from '../testing/testData';
-import { UiScreen } from '../types';
+import { ActiveModal, BaseScreen } from '../types';
 import {
+  selectActiveModal,
+  selectBaseScreen,
   selectBusy,
   selectCanContinue,
   selectGameOverScore,
   selectGameOverVisible,
+  selectHasActiveModal,
   selectHintContext,
   selectHintVisible,
   selectHudCovered,
@@ -28,19 +30,20 @@ import {
   selectMenuFocusToken,
   selectMenuVisible,
   selectPlayingLayout,
-  selectScreen,
   selectStageCovered,
   selectTutorialFocusToken,
   selectTutorialState,
   selectTutorialVisible,
   selectUiState,
 } from './selectors';
-import { uiIntentActions } from './uiIntents';
 import { INITIAL_GAME_UI_STATE } from './uiSlice';
 import { createGameUiAdapter, createGameUiStore } from './uiStore';
 
-interface ScreenSelectorExpectation {
-  readonly screen: UiScreen;
+interface ViewSelectorExpectation {
+  readonly label: string;
+  readonly baseScreen: BaseScreen;
+  readonly activeModal: ActiveModal | null;
+  readonly hasActiveModal: boolean;
   readonly playingLayout: boolean;
   readonly hudVisible: boolean;
   readonly hudCovered: boolean;
@@ -53,9 +56,12 @@ interface ScreenSelectorExpectation {
   readonly tutorialVisible: boolean;
 }
 
-const SCREEN_SELECTOR_CASES: readonly ScreenSelectorExpectation[] = [
+const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
   {
-    screen: UiScreen.MAIN_MENU,
+    label: 'MAIN_MENU (no modal)',
+    baseScreen: BaseScreen.MAIN_MENU,
+    activeModal: null,
+    hasActiveModal: false,
     playingLayout: false,
     hudVisible: false,
     hudCovered: false,
@@ -68,7 +74,10 @@ const SCREEN_SELECTOR_CASES: readonly ScreenSelectorExpectation[] = [
     tutorialVisible: false,
   },
   {
-    screen: UiScreen.PLAYING,
+    label: 'PLAYING (no modal)',
+    baseScreen: BaseScreen.PLAYING,
+    activeModal: null,
+    hasActiveModal: false,
     playingLayout: true,
     hudVisible: true,
     hudCovered: false,
@@ -81,7 +90,10 @@ const SCREEN_SELECTOR_CASES: readonly ScreenSelectorExpectation[] = [
     tutorialVisible: false,
   },
   {
-    screen: UiScreen.HINT,
+    label: 'PLAYING + BOARD_GUIDE modal',
+    baseScreen: BaseScreen.PLAYING,
+    activeModal: ActiveModal.BOARD_GUIDE,
+    hasActiveModal: true,
     playingLayout: true,
     hudVisible: true,
     hudCovered: true,
@@ -94,7 +106,10 @@ const SCREEN_SELECTOR_CASES: readonly ScreenSelectorExpectation[] = [
     tutorialVisible: false,
   },
   {
-    screen: UiScreen.GAME_OVER,
+    label: 'PLAYING + GAME_OVER modal',
+    baseScreen: BaseScreen.PLAYING,
+    activeModal: ActiveModal.GAME_OVER,
+    hasActiveModal: true,
     playingLayout: true,
     hudVisible: true,
     hudCovered: true,
@@ -107,7 +122,10 @@ const SCREEN_SELECTOR_CASES: readonly ScreenSelectorExpectation[] = [
     tutorialVisible: false,
   },
   {
-    screen: UiScreen.LEADERBOARD,
+    label: 'LEADERBOARD (no modal)',
+    baseScreen: BaseScreen.LEADERBOARD,
+    activeModal: null,
+    hasActiveModal: false,
     playingLayout: false,
     hudVisible: false,
     hudCovered: false,
@@ -120,7 +138,10 @@ const SCREEN_SELECTOR_CASES: readonly ScreenSelectorExpectation[] = [
     tutorialVisible: false,
   },
   {
-    screen: UiScreen.TUTORIAL,
+    label: 'TUTORIAL (no modal)',
+    baseScreen: BaseScreen.TUTORIAL,
+    activeModal: null,
+    hasActiveModal: false,
     playingLayout: true,
     hudVisible: false,
     hudCovered: false,
@@ -132,17 +153,33 @@ const SCREEN_SELECTOR_CASES: readonly ScreenSelectorExpectation[] = [
     hintVisible: false,
     tutorialVisible: true,
   },
+  {
+    label: 'MAIN_MENU + BOARD_GUIDE modal',
+    baseScreen: BaseScreen.MAIN_MENU,
+    activeModal: ActiveModal.BOARD_GUIDE,
+    hasActiveModal: true,
+    playingLayout: false,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: true,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    hintVisible: true,
+    tutorialVisible: false,
+  },
 ];
 
 describe('Redux Toolkit UI store', () => {
   it('starts with INITIAL_GAME_UI_STATE and preserves reference on no-op writes', () => {
-    const { store } = createGameUiStore();
+    const store = createGameUiStore();
     const ui = createGameUiAdapter(store);
 
     const initial = selectUiState(store.getState());
     expect(initial).toEqual(INITIAL_GAME_UI_STATE);
 
-    ui.setScreen(UiScreen.MAIN_MENU);
+    ui.setView(BaseScreen.MAIN_MENU);
     ui.hud.setScore(0);
     expect(selectUiState(store.getState())).toBe(initial);
 
@@ -155,15 +192,17 @@ describe('Redux Toolkit UI store', () => {
     expect(selectUiState(store.getState())).toBe(updated);
   });
 
-  for (const expected of SCREEN_SELECTOR_CASES) {
-    it(`derives layout and visibility selectors cleanly for ${expected.screen}`, () => {
-      const { store } = createGameUiStore();
+  for (const expected of VIEW_SELECTOR_CASES) {
+    it(`derives layout and visibility selectors cleanly for ${expected.label}`, () => {
+      const store = createGameUiStore();
       const ui = createGameUiAdapter(store);
 
-      ui.setScreen(expected.screen);
+      ui.setView(expected.baseScreen, expected.activeModal);
       const idleState = store.getState();
 
-      expect(selectScreen(idleState)).toBe(expected.screen);
+      expect(selectBaseScreen(idleState)).toBe(expected.baseScreen);
+      expect(selectActiveModal(idleState)).toBe(expected.activeModal);
+      expect(selectHasActiveModal(idleState)).toBe(expected.hasActiveModal);
       expect(selectPlayingLayout(idleState)).toBe(expected.playingLayout);
       expect(selectHudVisible(idleState)).toBe(expected.hudVisible);
       expect(selectHudCovered(idleState)).toBe(expected.hudCovered);
@@ -186,26 +225,32 @@ describe('Redux Toolkit UI store', () => {
     });
   }
 
-  it('throws RangeError from derived layout selectors for an unknown UiScreen', () => {
-    const { store } = createGameUiStore();
+  it('throws RangeError from derived layout selectors for unknown baseScreen or activeModal', () => {
+    const store = createGameUiStore();
     const ui = createGameUiAdapter(store);
 
-    ui.setScreen('unknown' as UiScreen);
+    ui.setView('unknown' as BaseScreen);
     expect(() => selectPlayingLayout(store.getState())).toThrow(RangeError);
     expect(() => selectStageCovered(store.getState())).toThrow(RangeError);
     expect(() => selectHudVisible(store.getState())).toThrow(RangeError);
     expect(() => selectHudCovered(store.getState())).toThrow(RangeError);
     expect(() => selectHudInert(store.getState())).toThrow(RangeError);
+
+    ui.setView(BaseScreen.PLAYING, 'unknown' as ActiveModal);
+    expect(() => selectHasActiveModal(store.getState())).toThrow(RangeError);
+    expect(() => selectStageCovered(store.getState())).toThrow(RangeError);
+    expect(() => selectHudCovered(store.getState())).toThrow(RangeError);
+    expect(() => selectHudInert(store.getState())).toThrow(RangeError);
   });
 
   it('tracks scores, continue eligibility, leaderboard clones, focus tokens, and destroy', () => {
-    const { store } = createGameUiStore();
+    const store = createGameUiStore();
     let destroyed = false;
     const ui = createGameUiAdapter(store, () => {
       destroyed = true;
     });
 
-    ui.setScreen(UiScreen.HINT);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
     ui.setBusy(true);
     ui.hud.setScore(18);
@@ -227,23 +272,23 @@ describe('Redux Toolkit UI store', () => {
     expect(selectLeaderboardEntries(state)).not.toBe(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardFocusToken(state)).toBe(1);
 
-    // Leaving HINT clears stale hintContext automatically.
-    ui.setScreen(UiScreen.PLAYING);
+    // Leaving BOARD_GUIDE clears stale hintContext automatically.
+    ui.setView(BaseScreen.PLAYING);
     expect(selectHintContext(store.getState())).toBeNull();
 
-    // Setting context before entering HINT preserves it until leaving HINT.
+    // Setting context before entering BOARD_GUIDE preserves it until closing.
     ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
-    ui.setScreen(UiScreen.HINT);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     expect(selectHintContext(store.getState())).toEqual(
       UI_HINT_CONTEXT_CAPTURE,
     );
-    ui.setScreen(UiScreen.MAIN_MENU);
+    ui.setView(BaseScreen.MAIN_MENU);
     expect(selectHintContext(store.getState())).toBeNull();
 
     // Setting tutorial state before entering TUTORIAL preserves it until exit.
     ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
     ui.tutorial.focusProceed();
-    ui.setScreen(UiScreen.TUTORIAL);
+    ui.setView(BaseScreen.TUTORIAL);
     expect(selectTutorialState(store.getState())).toEqual(
       UI_TUTORIAL_AWAITING_STATE,
     );
@@ -251,54 +296,10 @@ describe('Redux Toolkit UI store', () => {
       UI_TUTORIAL_AWAITING_STATE,
     );
     expect(selectTutorialFocusToken(store.getState())).toBe(1);
-    ui.setScreen(UiScreen.PLAYING);
+    ui.setView(BaseScreen.PLAYING);
     expect(selectTutorialState(store.getState())).toBeNull();
 
     ui.destroy();
     expect(destroyed).toBe(true);
-  });
-
-  it('routes intent actions to bound callbacks and supports re-binding and clearing', () => {
-    const first = createRecordingCallbacks();
-    const second = createRecordingCallbacks();
-    const { store, bindIntentCallbacks, clearIntentCallbacks } =
-      createGameUiStore(first.callbacks);
-
-    store.dispatch(uiIntentActions.newGameRequested());
-    store.dispatch(uiIntentActions.continueGameRequested());
-    store.dispatch(uiIntentActions.openLeaderboardRequested());
-    store.dispatch(uiIntentActions.openTutorialRequested());
-    store.dispatch(uiIntentActions.tutorialProceedRequested());
-    store.dispatch(uiIntentActions.tutorialSkipRequested());
-    store.dispatch(uiIntentActions.openHintRequested());
-    store.dispatch(uiIntentActions.closeHintRequested());
-    store.dispatch(uiIntentActions.reloadGameRequested());
-    store.dispatch(uiIntentActions.openMenuRequested());
-    store.dispatch(uiIntentActions.tryAgainRequested());
-    store.dispatch(uiIntentActions.backToMenuRequested());
-
-    expect(first.calls).toEqual([
-      'new',
-      'continue',
-      'leaderboard',
-      'open-tutorial',
-      'tutorial-proceed',
-      'tutorial-skip',
-      'open-hint',
-      'close-hint',
-      'reload',
-      'open-menu',
-      'try-again',
-      'back-to-menu',
-    ]);
-
-    bindIntentCallbacks(second.callbacks);
-    store.dispatch(uiIntentActions.newGameRequested());
-    expect(first.calls).toHaveLength(12);
-    expect(second.calls).toEqual(['new']);
-
-    clearIntentCallbacks();
-    store.dispatch(uiIntentActions.openMenuRequested());
-    expect(second.calls).toEqual(['new']);
   });
 });

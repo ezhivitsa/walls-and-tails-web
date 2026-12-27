@@ -1,68 +1,69 @@
 /**
- * Pure Redux selectors reading fine-grained fields and screen-derived layout
- * invariants from the UI store root state (`src/ui/state/`).
+ * Pure Redux selectors reading fine-grained fields and layout invariants
+ * derived from `BaseScreen` and `ActiveModal` (`src/ui/state/`).
  */
-import type { LeaderboardEntry } from 'src/storage';
-
 import {
+  ActiveModal,
+  BaseScreen,
   type BoardHintContext,
   type GameUiState,
+  type LeaderboardEntryDto,
   type TutorialViewState,
-  UiScreen,
 } from '../types';
 import type { UiRootState } from './uiStore';
 
-interface UiScreenLayout {
+interface BaseScreenLayout {
   readonly playingLayout: boolean;
   readonly hudVisible: boolean;
-  readonly hudCovered: boolean;
-  readonly stageCovered: boolean;
+  readonly stageHiddenByBase: boolean;
 }
 
-const FULL_OVERLAY_LAYOUT: UiScreenLayout = {
+const FULL_OVERLAY_LAYOUT: BaseScreenLayout = {
   playingLayout: false,
   hudVisible: false,
-  hudCovered: false,
-  stageCovered: true,
+  stageHiddenByBase: true,
 };
 
-const PLAYING_LAYOUT: UiScreenLayout = {
+const PLAYING_LAYOUT: BaseScreenLayout = {
   playingLayout: true,
   hudVisible: true,
-  hudCovered: false,
-  stageCovered: false,
+  stageHiddenByBase: false,
 };
 
-const MODAL_OVER_BOARD_LAYOUT: UiScreenLayout = {
-  playingLayout: true,
-  hudVisible: true,
-  hudCovered: true,
-  stageCovered: true,
-};
-
-const TUTORIAL_LAYOUT: UiScreenLayout = {
+const TUTORIAL_LAYOUT: BaseScreenLayout = {
   playingLayout: true,
   hudVisible: false,
-  hudCovered: false,
-  stageCovered: false,
+  stageHiddenByBase: false,
 };
 
-/** Exhaustively resolves derived layout and isolation flags for `screen`. */
-function getScreenLayout(screen: UiScreen): UiScreenLayout {
-  switch (screen) {
-    case UiScreen.MAIN_MENU:
-    case UiScreen.LEADERBOARD:
+/** Exhaustively resolves derived layout flags for a `BaseScreen`. */
+function getBaseScreenLayout(baseScreen: BaseScreen): BaseScreenLayout {
+  switch (baseScreen) {
+    case BaseScreen.MAIN_MENU:
+    case BaseScreen.LEADERBOARD:
       return FULL_OVERLAY_LAYOUT;
-    case UiScreen.PLAYING:
+    case BaseScreen.PLAYING:
       return PLAYING_LAYOUT;
-    case UiScreen.HINT:
-    case UiScreen.GAME_OVER:
-      return MODAL_OVER_BOARD_LAYOUT;
-    case UiScreen.TUTORIAL:
+    case BaseScreen.TUTORIAL:
       return TUTORIAL_LAYOUT;
     default: {
-      const unexpected: never = screen;
-      throw new RangeError(`Unexpected UI screen: ${String(unexpected)}`);
+      const unexpected: never = baseScreen;
+      throw new RangeError(`Unexpected base screen: ${String(unexpected)}`);
+    }
+  }
+}
+
+/** Exhaustively validates `activeModal` and reports whether one is open. */
+function hasValidActiveModal(activeModal: ActiveModal | null): boolean {
+  switch (activeModal) {
+    case null:
+      return false;
+    case ActiveModal.BOARD_GUIDE:
+    case ActiveModal.GAME_OVER:
+      return true;
+    default: {
+      const unexpected: never = activeModal;
+      throw new RangeError(`Unexpected active modal: ${String(unexpected)}`);
     }
   }
 }
@@ -72,19 +73,32 @@ export function selectUiState(state: UiRootState): GameUiState {
   return state.ui;
 }
 
-/** Selects the single active `UiScreen` value. */
-export function selectScreen(state: UiRootState): UiScreen {
-  return state.ui.screen;
+/** Selects the active full-viewport `BaseScreen`. */
+export function selectBaseScreen(state: UiRootState): BaseScreen {
+  return state.ui.baseScreen;
 }
 
-/** Selects whether the playing (HUD/board) layout modifier is active. */
+/** Selects the active top-layer `ActiveModal`, or `null` when none is open. */
+export function selectActiveModal(state: UiRootState): ActiveModal | null {
+  return state.ui.activeModal;
+}
+
+/** Selects whether any top-layer modal `<dialog>` is currently open. */
+export function selectHasActiveModal(state: UiRootState): boolean {
+  return hasValidActiveModal(state.ui.activeModal);
+}
+
+/** Selects whether the playing (HUD/tutorial + board) layout is active. */
 export function selectPlayingLayout(state: UiRootState): boolean {
-  return getScreenLayout(state.ui.screen).playingLayout;
+  return getBaseScreenLayout(state.ui.baseScreen).playingLayout;
 }
 
 /** Selects whether the Canvas2D stage is covered by an overlay or modal. */
 export function selectStageCovered(state: UiRootState): boolean {
-  return getScreenLayout(state.ui.screen).stageCovered;
+  return (
+    getBaseScreenLayout(state.ui.baseScreen).stageHiddenByBase ||
+    hasValidActiveModal(state.ui.activeModal)
+  );
 }
 
 /** Selects whether an async screen transition holds the UI busy/inert. */
@@ -94,7 +108,7 @@ export function selectBusy(state: UiRootState): boolean {
 
 /** Selects whether the live Game HUD is visible. */
 export function selectHudVisible(state: UiRootState): boolean {
-  return getScreenLayout(state.ui.screen).hudVisible;
+  return getBaseScreenLayout(state.ui.baseScreen).hudVisible;
 }
 
 /** Selects the current score displayed in the live Game HUD. */
@@ -102,19 +116,22 @@ export function selectHudScore(state: UiRootState): number {
   return state.ui.hudScore;
 }
 
-/** Selects whether the Game HUD is covered by a modal overlay. */
+/** Selects whether the live Game HUD is covered by an active modal dialog. */
 export function selectHudCovered(state: UiRootState): boolean {
-  return getScreenLayout(state.ui.screen).hudCovered;
+  return (
+    getBaseScreenLayout(state.ui.baseScreen).hudVisible &&
+    hasValidActiveModal(state.ui.activeModal)
+  );
 }
 
 /** Selects whether the Game HUD is inert (either busy or behind a modal). */
 export function selectHudInert(state: UiRootState): boolean {
-  return state.ui.busy || getScreenLayout(state.ui.screen).hudCovered;
+  return state.ui.busy || selectHudCovered(state);
 }
 
 /** Selects whether the Main Menu overlay is visible. */
 export function selectMenuVisible(state: UiRootState): boolean {
-  return state.ui.screen === UiScreen.MAIN_MENU;
+  return state.ui.baseScreen === BaseScreen.MAIN_MENU;
 }
 
 /** Selects whether Main Menu `Continue Game` is currently enabled. */
@@ -129,7 +146,7 @@ export function selectMenuFocusToken(state: UiRootState): number {
 
 /** Selects whether the modal Game Over dialog is visible. */
 export function selectGameOverVisible(state: UiRootState): boolean {
-  return state.ui.screen === UiScreen.GAME_OVER;
+  return state.ui.activeModal === ActiveModal.GAME_OVER;
 }
 
 /** Selects the final score shown inside the Game Over dialog. */
@@ -139,13 +156,13 @@ export function selectGameOverScore(state: UiRootState): number {
 
 /** Selects whether the Top-10 Leaderboard overlay is visible. */
 export function selectLeaderboardVisible(state: UiRootState): boolean {
-  return state.ui.screen === UiScreen.LEADERBOARD;
+  return state.ui.baseScreen === BaseScreen.LEADERBOARD;
 }
 
-/** Selects the persisted Top-10 leaderboard entries for rendering. */
+/** Selects the leaderboard entries for rendering. */
 export function selectLeaderboardEntries(
   state: UiRootState,
-): readonly LeaderboardEntry[] {
+): readonly LeaderboardEntryDto[] {
   return state.ui.leaderboardEntries;
 }
 
@@ -154,9 +171,9 @@ export function selectLeaderboardFocusToken(state: UiRootState): number {
   return state.ui.leaderboardFocusToken;
 }
 
-/** Selects whether the contextual Board Guide (`HINT`) modal is visible. */
+/** Selects whether the contextual Board Guide modal is visible. */
 export function selectHintVisible(state: UiRootState): boolean {
-  return state.ui.screen === UiScreen.HINT;
+  return state.ui.activeModal === ActiveModal.BOARD_GUIDE;
 }
 
 /** Selects the coordinate-free context rendered by `BoardGuideDialog`. */
@@ -166,7 +183,7 @@ export function selectHintContext(state: UiRootState): BoardHintContext | null {
 
 /** Selects whether the interactive `TUTORIAL` chrome is visible. */
 export function selectTutorialVisible(state: UiRootState): boolean {
-  return state.ui.screen === UiScreen.TUTORIAL;
+  return state.ui.baseScreen === BaseScreen.TUTORIAL;
 }
 
 /** Selects the active UI-owned snapshot rendered by `TutorialChrome`. */

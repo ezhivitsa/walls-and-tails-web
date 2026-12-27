@@ -2,8 +2,8 @@
  * React modal Game Over `<dialog>` component keeping the trapped 6x6 board
  * visible underneath (`src/ui/components/gameOver/`).
  */
-import { type RefObject, useCallback, useRef } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { type RefObject, useRef } from 'react';
+import { useSelector } from 'react-redux';
 
 import {
   GAME_OVER_ELEMENT_ID,
@@ -12,12 +12,11 @@ import {
   GAME_OVER_SCORE_ELEMENT_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
 } from 'src/domIds';
+import { useUiCallbacks } from 'src/ui/context';
 import {
   selectBusy,
   selectGameOverScore,
   selectGameOverVisible,
-  type UiDispatch,
-  uiIntentActions,
 } from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
@@ -30,7 +29,7 @@ interface GameOverActionsProps {
 
 /** Renders Try Again and Go to Menu buttons inside the Game Over card. */
 function GameOverActions({ tryAgainRef }: GameOverActionsProps) {
-  const dispatch = useDispatch<UiDispatch>();
+  const { onTryAgain, onBackToMenu } = useUiCallbacks();
   return (
     <div className={styles['game-over__actions']}>
       <SketchButton
@@ -38,18 +37,14 @@ function GameOverActions({ tryAgainRef }: GameOverActionsProps) {
         ref={tryAgainRef}
         variant={SketchButtonVariant.PRIMARY}
         className={styles['game-over__button']}
-        onClick={() => {
-          dispatch(uiIntentActions.tryAgainRequested());
-        }}
+        onClick={onTryAgain}
       >
         Try Again
       </SketchButton>
       <SketchButton
         id={GAME_OVER_MENU_BUTTON_ID}
         className={styles['game-over__button']}
-        onClick={() => {
-          dispatch(uiIntentActions.backToMenuRequested());
-        }}
+        onClick={onBackToMenu}
       >
         Go to Menu
       </SketchButton>
@@ -77,12 +72,8 @@ export function GameOverDialog() {
   const visible = useSelector(selectGameOverVisible);
   const finalScore = useSelector(selectGameOverScore);
   const busy = useSelector(selectBusy);
-  const dispatch = useDispatch<UiDispatch>();
+  const { onBackToMenu } = useUiCallbacks();
   const tryAgainRef = useRef<HTMLButtonElement>(null);
-
-  const handleCancel = useCallback(() => {
-    dispatch(uiIntentActions.backToMenuRequested());
-  }, [dispatch]);
 
   return (
     <SketchDialog
@@ -92,7 +83,7 @@ export function GameOverDialog() {
       inert={busy}
       cardClassName={styles['game-over__card']}
       initialFocusRef={tryAgainRef}
-      onCancel={handleCancel}
+      onCancel={onBackToMenu}
     >
       <h2 id={GAME_OVER_HEADING_ID} className={styles['game-over__title']}>
         Game over

@@ -3,16 +3,31 @@
  * (`src/ui/`).
  */
 import type { TargetType } from 'src/game';
-import type { LeaderboardEntry } from 'src/storage';
 
-/** Active UI screen across all product views and overlays. */
-export enum UiScreen {
+/** Full-viewport base screen underlying any optional modal `<dialog>`. */
+export enum BaseScreen {
   MAIN_MENU = 'main_menu',
   PLAYING = 'playing',
-  HINT = 'hint',
-  GAME_OVER = 'game_over',
   LEADERBOARD = 'leaderboard',
   TUTORIAL = 'tutorial',
+}
+
+/** Top-layer modal `<dialog>` overlaid on top of the active `BaseScreen`. */
+export enum ActiveModal {
+  BOARD_GUIDE = 'board_guide',
+  GAME_OVER = 'game_over',
+}
+
+/** Composite view state pairing the active `BaseScreen` with any open modal. */
+export interface UiViewState {
+  readonly baseScreen: BaseScreen;
+  readonly activeModal: ActiveModal | null;
+}
+
+/** UI-owned display DTO for a single ranked leaderboard row. */
+export interface LeaderboardEntryDto {
+  readonly score: number;
+  readonly endedAt: string;
 }
 
 /** Non-spatial snapshot of the current board state for contextual rule help. */
@@ -102,11 +117,11 @@ export interface GameOverOverlayView {
 
 /** Mounted Top-10 Leaderboard view controller. */
 export interface LeaderboardView {
-  setEntries(entries: readonly LeaderboardEntry[]): void;
+  setEntries(entries: readonly LeaderboardEntryDto[]): void;
   focusBack(): void;
 }
 
-/** Unified UI facade controlled by `GameApp` across all 6 game screens. */
+/** Unified UI facade controlled by `GameApp` across base screens and modals. */
 export interface GameUi {
   readonly hud: GameHudView;
   readonly menu: MainMenuView;
@@ -114,14 +129,15 @@ export interface GameUi {
   readonly tutorial: TutorialView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
-  setScreen(screen: UiScreen): void;
+  setView(baseScreen: BaseScreen, activeModal?: ActiveModal | null): void;
   setBusy(busy: boolean): void;
   destroy(): void;
 }
 
 /** Immutable snapshot of all non-canvas UI state rendered by React. */
 export interface GameUiState {
-  readonly screen: UiScreen;
+  readonly baseScreen: BaseScreen;
+  readonly activeModal: ActiveModal | null;
   readonly busy: boolean;
   readonly hudScore: number;
   readonly canContinue: boolean;
@@ -130,7 +146,7 @@ export interface GameUiState {
   readonly tutorialState: TutorialViewState | null;
   readonly tutorialFocusToken: number;
   readonly gameOverScore: number;
-  readonly leaderboardEntries: readonly LeaderboardEntry[];
+  readonly leaderboardEntries: readonly LeaderboardEntryDto[];
   readonly leaderboardFocusToken: number;
 }
 

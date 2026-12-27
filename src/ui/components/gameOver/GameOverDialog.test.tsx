@@ -15,7 +15,7 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
-import { UiScreen } from 'src/ui/types';
+import { ActiveModal, BaseScreen } from 'src/ui/types';
 
 import { GameOverDialog } from './GameOverDialog';
 
@@ -41,7 +41,7 @@ describe('GameOverDialog', () => {
 
     act(() => {
       ui.gameOver.setFinalScore(27);
-      ui.setScreen(UiScreen.GAME_OVER);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
     });
 
     expect(dialog.open).toBe(true);
@@ -51,23 +51,23 @@ describe('GameOverDialog', () => {
     ).toBe('27');
 
     act(() => {
-      ui.setScreen(UiScreen.MAIN_MENU);
+      ui.setView(BaseScreen.MAIN_MENU);
     });
     expect(dialog.open).toBe(false);
 
     act(() => {
-      ui.setScreen(UiScreen.GAME_OVER);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
     });
     expect(dialog.open).toBe(true);
     unmount();
     expect(dialog.open).toBe(false);
   });
 
-  it('dispatches Try Again, Go to Menu, and native cancel intents', () => {
+  it('invokes Try Again, Go to Menu, and native cancel callbacks', () => {
     const { container, ui, calls } = renderWithUiStore(<GameOverDialog />);
     act(() => {
       ui.gameOver.setFinalScore(9);
-      ui.setScreen(UiScreen.GAME_OVER);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
     });
 
     const dialog = getRequiredElement<HTMLDialogElement>(
@@ -108,7 +108,7 @@ describe('GameOverDialog', () => {
     act(() => {
       ui.setBusy(true);
       ui.gameOver.setFinalScore(15);
-      ui.setScreen(UiScreen.GAME_OVER);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
     });
     expect(dialog.open).toBe(true);
     expect(dialog.inert).toBe(true);
@@ -135,7 +135,7 @@ describe('GameOverDialog', () => {
     );
 
     act(() => {
-      ui.setScreen(UiScreen.GAME_OVER);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
     });
     expect(document.activeElement).toBe(tryAgainBtn);
 
@@ -162,12 +162,12 @@ describe('GameOverDialog', () => {
 
     // Re-focuses Try Again on a fresh open cycle.
     act(() => {
-      ui.setScreen(UiScreen.MAIN_MENU);
+      ui.setView(BaseScreen.MAIN_MENU);
       tryAgainBtn.blur();
     });
     expect(document.activeElement).not.toBe(tryAgainBtn);
     act(() => {
-      ui.setScreen(UiScreen.GAME_OVER);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
     });
     expect(document.activeElement).toBe(tryAgainBtn);
   });

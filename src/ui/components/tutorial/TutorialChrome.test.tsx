@@ -25,7 +25,7 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
-import { UiScreen } from 'src/ui/types';
+import { BaseScreen } from 'src/ui/types';
 
 import { TutorialChrome } from './TutorialChrome';
 import styles from './TutorialChrome.module.css';
@@ -46,7 +46,7 @@ describe('TutorialChrome', () => {
 
     // TUTORIAL screen with no state yet stays safely hidden.
     act(() => {
-      ui.setScreen(UiScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL);
     });
     expect(section.hidden).toBe(true);
 
@@ -68,7 +68,7 @@ describe('TutorialChrome', () => {
 
     act(() => {
       ui.setBusy(false);
-      ui.setScreen(UiScreen.PLAYING);
+      ui.setView(BaseScreen.PLAYING);
     });
     expect(section.hidden).toBe(true);
   });
@@ -78,7 +78,7 @@ describe('TutorialChrome', () => {
 
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
-      ui.setScreen(UiScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL);
     });
 
     const progress = getRequiredElement(
@@ -141,7 +141,7 @@ describe('TutorialChrome', () => {
     act(() => {
       ui.setBusy(true);
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
-      ui.setScreen(UiScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL);
     });
 
     const title = getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID);
@@ -164,7 +164,7 @@ describe('TutorialChrome', () => {
     expect(nextBtn.textContent).toBe('Next');
     expect(nextBtn.disabled).toBe(true);
 
-    // Clicking disabled Next does not dispatch proceed.
+    // Clicking disabled Next does not invoke proceed callback.
     fireEvent.click(nextBtn);
     expect(calls).toEqual([]);
 
@@ -210,11 +210,11 @@ describe('TutorialChrome', () => {
 
     // Re-opening the tutorial after hiding focuses Board 1's heading again.
     act(() => {
-      ui.setScreen(UiScreen.MAIN_MENU);
+      ui.setView(BaseScreen.MAIN_MENU);
     });
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
-      ui.setScreen(UiScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL);
     });
     expect(document.activeElement).toBe(
       getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID),
@@ -226,7 +226,7 @@ describe('TutorialChrome', () => {
 
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
-      ui.setScreen(UiScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL);
     });
 
     const copyRegion = getRequiredElement(container, TUTORIAL_COPY_ELEMENT_ID);
@@ -239,7 +239,7 @@ describe('TutorialChrome', () => {
     const { container, ui } = renderWithUiStore(<TutorialChrome />);
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
-      ui.setScreen(UiScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL);
     });
     const chrome = getRequiredElement(container, TUTORIAL_CHROME_ELEMENT_ID);
     const copyRegion = getRequiredElement(container, TUTORIAL_COPY_ELEMENT_ID);
@@ -265,7 +265,7 @@ describe('TutorialChrome', () => {
     ).mockImplementation(() => undefined);
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
-      ui.setScreen(UiScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL);
     });
     const skipBtn = getRequiredElement(container, TUTORIAL_SKIP_BUTTON_ID);
     skipBtn.focus();
@@ -287,7 +287,7 @@ describe('TutorialChrome', () => {
     ).mockImplementation(() => undefined);
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_BLOCKED_STATE);
-      ui.setScreen(UiScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL);
     });
     scrollIntoViewSpy.mockClear();
 

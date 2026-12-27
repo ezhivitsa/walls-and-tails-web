@@ -1,21 +1,36 @@
 /**
- * Pure UTC date formatter turning persisted ISO-8601 UTC timestamps into
- * `MM/dd/yyyy` labels (`src/ui/utils/`).
- *
- * Reuses `isIsoUtcTimestamp` from `src/storage` so persisted timestamp rules
- * have a single source of truth, and falls back to `DATE_PLACEHOLDER`.
+ * Pure UTC date formatter turning ISO-8601 UTC timestamps into `MM/dd/yyyy`
+ * labels (`src/ui/utils/`), falling back to `DATE_PLACEHOLDER`.
  */
-import { isIsoUtcTimestamp } from 'src/storage';
 
 /** Placeholder shown for unfilled leaderboard date slots or invalid dates. */
 export const DATE_PLACEHOLDER = '--/--/----';
+
+const ISO_UTC_TIMESTAMP_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const ISO_DATE_SECOND_PREFIX_LENGTH = 19;
+
+/** Validates a strict, calendar-valid ISO-8601 UTC timestamp string. */
+function isValidIsoUtcTimestamp(value: string): boolean {
+  if (!ISO_UTC_TIMESTAMP_PATTERN.test(value)) {
+    return false;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+  // Reject calendar rollovers (e.g. 2026-02-31 -> 2026-03-03).
+  return parsed
+    .toISOString()
+    .startsWith(value.slice(/* start= */ 0, ISO_DATE_SECOND_PREFIX_LENGTH));
+}
 
 /**
  * Formats a calendar-valid ISO-8601 UTC timestamp string as `MM/dd/yyyy`.
  * Returns `DATE_PLACEHOLDER` (`--/--/----`) for non-ISO or rolled-over dates.
  */
 export function formatIsoDateMmDdYyyy(isoTimestamp: string): string {
-  if (!isIsoUtcTimestamp(isoTimestamp)) {
+  if (!isValidIsoUtcTimestamp(isoTimestamp)) {
     return DATE_PLACEHOLDER;
   }
   const year = isoTimestamp.slice(/* start= */ 0, /* end= */ 4);

@@ -1,11 +1,12 @@
 /**
- * Shared DOM query and Redux store harness helpers for React UI tests
- * (`src/ui/testing/`).
+ * Shared DOM query, Redux store, and `UiCallbacksProvider` harness helpers for
+ * React UI tests (`src/ui/testing/`).
  */
 import { render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { Provider } from 'react-redux';
 
+import { createUiCallbacksBridge, UiCallbacksProvider } from '../context';
 import {
   createGameUiAdapter,
   createGameUiStore,
@@ -21,8 +22,8 @@ export type RenderedUiHarness = ReturnType<typeof render> & {
   readonly store: GameUiStore;
   readonly ui: GameUi;
   readonly calls: string[];
-  readonly bindIntentCallbacks: (callbacks: GameUiCallbacks) => void;
-  readonly clearIntentCallbacks: () => void;
+  readonly bindCallbacks: (callbacks: GameUiCallbacks) => void;
+  readonly clearCallbacks: () => void;
 };
 
 /** Looks up an element by ID inside `root` or fails the test loudly. */
@@ -37,22 +38,28 @@ export function getRequiredElement<T extends Element = HTMLElement>(
   return element as T;
 }
 
-/** Renders `element` inside a Redux UI `Provider` with recording spies. */
+/** Renders `element` inside Redux and `UiCallbacksProvider` with spies. */
 export function renderWithUiStore(
   element: ReactElement,
   overrides?: Partial<GameUiCallbacks>,
 ): RenderedUiHarness {
   const recorded = createRecordingCallbacks(overrides);
-  const { store, bindIntentCallbacks, clearIntentCallbacks } =
-    createGameUiStore(recorded.callbacks);
+  const store = createGameUiStore();
+  const callbacksBridge = createUiCallbacksBridge(recorded.callbacks);
   const ui = createGameUiAdapter(store);
-  const rendered = render(<Provider store={store}>{element}</Provider>);
+  const rendered = render(
+    <Provider store={store}>
+      <UiCallbacksProvider callbacks={callbacksBridge.callbacks}>
+        {element}
+      </UiCallbacksProvider>
+    </Provider>,
+  );
   return {
     ...rendered,
     store,
     ui,
     calls: recorded.calls,
-    bindIntentCallbacks,
-    clearIntentCallbacks,
+    bindCallbacks: callbacksBridge.bind,
+    clearCallbacks: callbacksBridge.clear,
   };
 }
