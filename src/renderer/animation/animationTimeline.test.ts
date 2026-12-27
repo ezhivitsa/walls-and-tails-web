@@ -24,6 +24,7 @@ import {
 import {
   ANIMATION_TIMING,
   BlockerHighlightKind,
+  type BoardAnimationFrame,
   BoardAnimationTimeline,
   clamp01,
   computeTrackProgress,
@@ -31,6 +32,35 @@ import {
   highlightEnvelope,
   recoilEnvelope,
 } from './index';
+
+/** Samples a non-null animation frame at `nowMs`, throwing if already idle. */
+function requireFrame(
+  timeline: BoardAnimationTimeline,
+  nowMs: number,
+): BoardAnimationFrame {
+  const frame = timeline.sample(nowMs);
+  if (!frame) {
+    throw new Error(`Expected active animation frame at ${nowMs}ms`);
+  }
+  return frame;
+}
+
+/** Returns the first element of a non-empty array or throws in tests. */
+function requireFirst<T>(items: readonly T[]): T {
+  const first = items[0];
+  if (first === undefined) {
+    throw new Error('Expected at least one sampled animation item');
+  }
+  return first;
+}
+
+/** Asserts that a sampled value is non-null and returns it narrowed. */
+function requirePresent<T>(value: T | null | undefined, label: string): T {
+  if (value === null || value === undefined) {
+    throw new Error(`Expected ${label} to be present`);
+  }
+  return value;
+}
 
 /** Builds a minimal valid `GameState` fixture for animation track tests. */
 function makeState(overrides: Partial<GameState> = {}): GameState {
@@ -266,9 +296,9 @@ describe('BoardAnimationTimeline', () => {
       /* nowMs= */ 0,
       /* reducedMotion= */ false,
     );
-    const midDraw = timeline.sample(/* nowMs= */ 120);
-    expect(midDraw?.wallDrawIns).toHaveLength(1);
-    const partialProgress = midDraw?.wallDrawIns[0]?.progress ?? 0;
+    const midDraw = requireFrame(timeline, /* nowMs= */ 120);
+    expect(midDraw.wallDrawIns).toHaveLength(1);
+    const partialProgress = requireFirst(midDraw.wallDrawIns).progress;
     expect(partialProgress).toBeGreaterThan(0);
     expect(partialProgress).toBeLessThan(1);
 
@@ -279,15 +309,16 @@ describe('BoardAnimationTimeline', () => {
       /* nowMs= */ 120,
       /* reducedMotion= */ false,
     );
-    const handoff = timeline.sample(/* nowMs= */ 150);
-    expect(handoff?.wallDrawIns).toEqual([]);
-    expect(handoff?.wallFadeOuts).toHaveLength(1);
-    expect(handoff?.wallFadeOuts[0]?.key).toBe(key);
-    expect(handoff?.wallFadeOuts[0]?.clipProgress).toBeCloseTo(
+    const handoff = requireFrame(timeline, /* nowMs= */ 150);
+    expect(handoff.wallDrawIns).toEqual([]);
+    expect(handoff.wallFadeOuts).toHaveLength(1);
+    const fadedWall = requireFirst(handoff.wallFadeOuts);
+    expect(fadedWall.key).toBe(key);
+    expect(fadedWall.clipProgress).toBeCloseTo(
       partialProgress,
       /* numDigits= */ 5,
     );
-    expect(handoff?.wallFadeOuts[0]?.alpha).toBeLessThan(1);
+    expect(fadedWall.alpha).toBeLessThan(1);
 
     // Re-add the same wall at t=160 -> replaces fade-out with fresh draw-in.
     timeline.applyOutcome(
@@ -295,10 +326,10 @@ describe('BoardAnimationTimeline', () => {
       /* nowMs= */ 160,
       /* reducedMotion= */ false,
     );
-    const readded = timeline.sample(/* nowMs= */ 240);
-    expect(readded?.wallFadeOuts).toEqual([]);
-    expect(readded?.wallDrawIns).toHaveLength(1);
-    expect(readded?.wallDrawIns[0]?.key).toBe(key);
+    const readded = requireFrame(timeline, /* nowMs= */ 240);
+    expect(readded.wallFadeOuts).toEqual([]);
+    expect(readded.wallDrawIns).toHaveLength(1);
+    expect(requireFirst(readded.wallDrawIns).key).toBe(key);
   });
 
   it('drops an added wall silently if removed before its draw-in delay begins', () => {
@@ -353,22 +384,22 @@ describe('BoardAnimationTimeline', () => {
 
     // At t=30ms: head gliding, captured target popping, cleared tail fading,
     // while added wall and spawned target wait at progress=0 during stagger.
-    const early = timeline.sample(/* nowMs= */ 30);
-    expect(early?.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
-    expect(early?.capturedTargets).toHaveLength(1);
-    expect(early?.clearedTails).toHaveLength(1);
-    expect(early?.wallDrawIns[0]?.progress).toBe(0);
-    expect(early?.targetSpawn?.progress).toBe(0);
+    const early = requireFrame(timeline, /* nowMs= */ 30);
+    expect(early.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
+    expect(early.capturedTargets).toHaveLength(1);
+    expect(early.clearedTails).toHaveLength(1);
+    expect(requireFirst(early.wallDrawIns).progress).toBe(0);
+    expect(early.targetSpawn?.progress).toBe(0);
 
     // At t=130ms: head/pop/tail completed; wall draw-in, wall fade-out, and
     // spawned target sweep are actively progressing.
-    const late = timeline.sample(/* nowMs= */ 130);
-    expect(late?.headMotion).toBeNull();
-    expect(late?.capturedTargets).toEqual([]);
-    expect(late?.clearedTails).toEqual([]);
-    expect(late?.wallDrawIns[0]?.progress).toBeGreaterThan(0);
-    expect(late?.wallFadeOuts[0]?.alpha).toBeLessThan(1);
-    expect(late?.targetSpawn?.progress).toBeGreaterThan(0);
+    const late = requireFrame(timeline, /* nowMs= */ 130);
+    expect(late.headMotion).toBeNull();
+    expect(late.capturedTargets).toEqual([]);
+    expect(late.clearedTails).toEqual([]);
+    expect(requireFirst(late.wallDrawIns).progress).toBeGreaterThan(0);
+    expect(requireFirst(late.wallFadeOuts).alpha).toBeLessThan(1);
+    expect(late.targetSpawn?.progress).toBeGreaterThan(0);
 
     // At t=250ms: every capture track has settled cleanly to resting state.
     expect(timeline.sample(/* nowMs= */ 250)).toBeNull();
@@ -406,17 +437,18 @@ describe('BoardAnimationTimeline', () => {
       /* reducedMotion= */ false,
     );
 
-    const early = timeline.sample(/* nowMs= */ 40);
-    expect(early?.capturedTargets).toEqual([]);
-    expect(early?.clearedTails).toHaveLength(1);
-    expect(early?.clearedTails[0]?.steps).toHaveLength(2);
-    expect(early?.clearedTails[0]?.alpha).toBeGreaterThan(0);
-    expect(early?.clearedTails[0]?.alpha).toBeLessThan(1);
+    const early = requireFrame(timeline, /* nowMs= */ 40);
+    expect(early.capturedTargets).toEqual([]);
+    expect(early.clearedTails).toHaveLength(1);
+    const tailGhost = requireFirst(early.clearedTails);
+    expect(tailGhost.steps).toHaveLength(2);
+    expect(tailGhost.alpha).toBeGreaterThan(0);
+    expect(tailGhost.alpha).toBeLessThan(1);
 
-    const spawnMid = timeline.sample(/* nowMs= */ 150);
-    expect(spawnMid?.targetSpawn?.target).toEqual(sameTarget);
-    expect(spawnMid?.targetSpawn?.progress).toBeGreaterThan(0);
-    expect(spawnMid?.targetSpawn?.progress).toBeLessThan(1);
+    const spawnMid = requireFrame(timeline, /* nowMs= */ 150);
+    expect(spawnMid.targetSpawn?.target).toEqual(sameTarget);
+    expect(spawnMid.targetSpawn?.progress).toBeGreaterThan(0);
+    expect(spawnMid.targetSpawn?.progress).toBeLessThan(1);
   });
 
   it('tracks recoil and blocker highlights for wall, tail, and locked_target blockers and invalidates stale cues', () => {
@@ -439,18 +471,23 @@ describe('BoardAnimationTimeline', () => {
       /* nowMs= */ 0,
       /* reducedMotion= */ false,
     );
-    const peak = timeline.sample(/* nowMs= */ 35);
-    expect(peak?.headMotion?.kind).toBe(HeadMotionKind.RECOIL);
-    if (peak?.headMotion?.kind === HeadMotionKind.RECOIL) {
-      expect(peak.headMotion.position.row).toBeLessThan(0);
+    const peak = requireFrame(timeline, /* nowMs= */ 35);
+    const recoil = requirePresent(peak.headMotion, 'recoil headMotion');
+    expect(recoil.kind).toBe(HeadMotionKind.RECOIL);
+    if (recoil.kind === HeadMotionKind.RECOIL) {
+      expect(recoil.position.row).toBeLessThan(0);
     }
-    expect(peak?.blockerHighlight).toMatchObject({
+    const wallBlocker = requirePresent(
+      peak.blockerHighlight,
+      'wall blockerHighlight',
+    );
+    expect(wallBlocker).toMatchObject({
       kind: BlockerHighlightKind.WALL,
       wall,
       direction: Direction.UP,
       reducedMotion: false,
     });
-    expect(peak?.blockerHighlight?.intensity).toBeGreaterThan(0.5);
+    expect(wallBlocker.intensity).toBeGreaterThan(0.5);
 
     // Removing the highlighted wall clears the stale wall highlight immediately.
     timeline.applyOutcome(
@@ -458,7 +495,7 @@ describe('BoardAnimationTimeline', () => {
       /* nowMs= */ 50,
       /* reducedMotion= */ false,
     );
-    expect(timeline.sample(/* nowMs= */ 60)?.blockerHighlight).toBeNull();
+    expect(requireFrame(timeline, /* nowMs= */ 60).blockerHighlight).toBeNull();
 
     // Tail blocker highlight clears on capture/reset that clears the tail.
     const tailBlocked: BlockedMoveOutcome = {
@@ -474,7 +511,9 @@ describe('BoardAnimationTimeline', () => {
       /* nowMs= */ 300,
       /* reducedMotion= */ false,
     );
-    expect(timeline.sample(/* nowMs= */ 340)?.blockerHighlight).toMatchObject({
+    expect(
+      requireFrame(timeline, /* nowMs= */ 340).blockerHighlight,
+    ).toMatchObject({
       kind: BlockerHighlightKind.TAIL,
       cell: { row: 2, col: 1 },
     });
@@ -483,7 +522,9 @@ describe('BoardAnimationTimeline', () => {
       /* nowMs= */ 360,
       /* reducedMotion= */ false,
     );
-    expect(timeline.sample(/* nowMs= */ 370)?.blockerHighlight).toBeNull();
+    expect(
+      requireFrame(timeline, /* nowMs= */ 370).blockerHighlight,
+    ).toBeNull();
 
     // Locked target blocker records both targetCell and headCell, and clears
     // once a step drops head number into capturable range (< 3).
@@ -505,7 +546,9 @@ describe('BoardAnimationTimeline', () => {
       /* nowMs= */ 600,
       /* reducedMotion= */ false,
     );
-    expect(timeline.sample(/* nowMs= */ 640)?.blockerHighlight).toMatchObject({
+    expect(
+      requireFrame(timeline, /* nowMs= */ 640).blockerHighlight,
+    ).toMatchObject({
       kind: BlockerHighlightKind.LOCKED_TARGET,
       targetCell: { row: 2, col: 3 },
       headCell: { row: 2, col: 2 },
@@ -520,7 +563,9 @@ describe('BoardAnimationTimeline', () => {
       /* nowMs= */ 660,
       /* reducedMotion= */ false,
     );
-    expect(timeline.sample(/* nowMs= */ 670)?.blockerHighlight).toBeNull();
+    expect(
+      requireFrame(timeline, /* nowMs= */ 670).blockerHighlight,
+    ).toBeNull();
   });
 
   it('suppresses slides/sweeps/recoil under reducedMotion while retaining stationary soft-fade blocker highlight', () => {
@@ -548,17 +593,20 @@ describe('BoardAnimationTimeline', () => {
     };
     timeline.applyOutcome(blocked, /* nowMs= */ 100, /* reducedMotion= */ true);
 
-    const peak = timeline.sample(/* nowMs= */ 130);
-    expect(peak?.headMotion).toBeNull();
-    expect(peak?.blockerHighlight?.reducedMotion).toBe(true);
-    const mid = timeline.sample(/* nowMs= */ 200);
-    const late = timeline.sample(/* nowMs= */ 260);
-    expect(peak?.blockerHighlight?.intensity ?? 0).toBeGreaterThan(
-      mid?.blockerHighlight?.intensity ?? 0,
+    const peak = requireFrame(timeline, /* nowMs= */ 130);
+    expect(peak.headMotion).toBeNull();
+    const peakBlocker = requirePresent(peak.blockerHighlight, 'peak blocker');
+    const midBlocker = requirePresent(
+      requireFrame(timeline, /* nowMs= */ 200).blockerHighlight,
+      'mid blocker',
     );
-    expect(mid?.blockerHighlight?.intensity ?? 0).toBeGreaterThan(
-      late?.blockerHighlight?.intensity ?? 0,
+    const lateBlocker = requirePresent(
+      requireFrame(timeline, /* nowMs= */ 260).blockerHighlight,
+      'late blocker',
     );
+    expect(peakBlocker.reducedMotion).toBe(true);
+    expect(peakBlocker.intensity).toBeGreaterThan(midBlocker.intensity);
+    expect(midBlocker.intensity).toBeGreaterThan(lateBlocker.intensity);
     expect(
       timeline.sample(
         /* nowMs= */ 100 + ANIMATION_TIMING.blockerReducedHighlightMs,

@@ -144,6 +144,11 @@ interface LockedTargetBlockerTrack {
 type BlockerTrack =
   WallBlockerTrack | TailBlockerTrack | LockedTargetBlockerTrack;
 
+/** Returns a normalized canonical copy of a target pickup. */
+function canonicalizeTarget(target: Target): Target {
+  return { cell: normalizeCoord(target.cell), type: target.type };
+}
+
 /** Returns a normalized canonical copy of a wall edge. */
 function canonicalizeWall(wall: WallEdge): WallEdge {
   const { row, col } = normalizeCoord(wall);
@@ -599,14 +604,10 @@ export class BoardAnimationTimeline {
       );
     }
     if (outcome.capturedTarget) {
-      const target = {
-        cell: normalizeCoord(outcome.capturedTarget.cell),
-        type: outcome.capturedTarget.type,
-      };
       pushCappedTrack(
         this.capturedTargets,
         {
-          target,
+          target: canonicalizeTarget(outcome.capturedTarget),
           startMs: nowMs,
           durationMs: ANIMATION_TIMING.capturedTargetPopMs,
         },
@@ -615,10 +616,7 @@ export class BoardAnimationTimeline {
     }
     if (outcome.spawnedTarget) {
       this.targetSpawn = {
-        target: {
-          cell: normalizeCoord(outcome.spawnedTarget.cell),
-          type: outcome.spawnedTarget.type,
-        },
+        target: canonicalizeTarget(outcome.spawnedTarget),
         startMs: nowMs + ANIMATION_TIMING.targetSpawnDelayMs,
         durationMs: ANIMATION_TIMING.targetSpawnDurationMs,
       };
