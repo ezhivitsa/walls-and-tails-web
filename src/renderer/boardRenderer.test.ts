@@ -799,6 +799,45 @@ describe('BoardRenderer', () => {
         '0',
         '3',
       ]);
+
+      // Rapid follow-up step keeps ghost numeral '1' suppressed behind resting new-round step '3' at (2, 3).
+      const followUpPen = new RecordingSketchPen();
+      new BoardRenderer(followUpPen).render(
+        TEST_LAYOUT,
+        {
+          activeWalls: [],
+          steps: [
+            { cell: { row: 2, col: 3 }, number: 3 },
+            { cell: { row: 2, col: 4 }, number: 2 },
+          ],
+          target: null,
+        },
+        {
+          headMotion: {
+            kind: HeadMotionKind.GLIDE,
+            position: { row: 2, col: 3 },
+            numeralAlpha: 0,
+          },
+          wallDrawIns: [],
+          wallFadeOuts: [],
+          targetSpawn: null,
+          capturedTargets: [],
+          clearedTails: [
+            {
+              steps: [
+                { cell: { row: 2, col: 3 }, number: 1 },
+                { cell: { row: 2, col: 2 }, number: 0 },
+              ],
+              alpha: 0.25,
+            },
+          ],
+          blockerHighlight: null,
+        },
+      );
+      expect(followUpPen.textCalls.map((call) => call.text)).toEqual([
+        '0',
+        '3',
+      ]);
     });
   });
 });

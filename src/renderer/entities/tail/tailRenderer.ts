@@ -47,8 +47,8 @@ export interface HeadNumeralHighlight {
 export interface TailGhostLayerSpec {
   readonly steps: readonly TailStep[];
   readonly alpha: number;
-  /** Optional cell whose fading ghost numeral is suppressed (e.g. landing head). */
-  readonly suppressNumeralCell?: CellCoord;
+  /** Optional cells whose fading ghost numerals are suppressed (occupied steps). */
+  readonly suppressNumeralCells?: readonly CellCoord[];
 }
 
 /** Inputs for rendering tail circles with animated head positions/highlights. */
@@ -153,8 +153,10 @@ function resolveStepFontSize(
 function drawStepNumeral(
   context: TailDrawContext,
   spec: SingleStepDrawSpec,
-  center: { readonly cx: number; readonly cy: number },
-  inkColor: string,
+  style: {
+    readonly center: { readonly cx: number; readonly cy: number };
+    readonly inkColor: string;
+  },
 ): void {
   const { numeralAlpha } = spec;
   if (
@@ -166,14 +168,14 @@ function drawStepNumeral(
   const paintText = (): void => {
     context.pen.drawCenteredText({
       text: String(spec.step.number),
-      x: center.cx,
-      y: center.cy,
+      x: style.center.cx,
+      y: style.center.cy,
       fontSize: resolveStepFontSize(
         context.layout.cellSize,
         spec.step.number,
         spec.numeralHighlight,
       ),
-      color: inkColor,
+      color: style.inkColor,
       bold: spec.isHead || (spec.highlightIntensity ?? 0) > 0,
     });
   };
@@ -209,7 +211,7 @@ function drawSingleStep(
     seed: tailCircleSeed(step.cell),
     retraceCount: isHead ? 3 : 2,
   });
-  drawStepNumeral(context, spec, rect, inkColor);
+  drawStepNumeral(context, spec, { center: rect, inkColor });
 }
 
 /** Draws numbered charcoal tail circles, emphasizing the active head step. */
@@ -256,8 +258,9 @@ export function drawTailGhostLayer(
   pen.withAlpha(spec.alpha, () => {
     for (const step of spec.steps) {
       const suppressNumeral =
-        spec.suppressNumeralCell !== undefined &&
-        cellsEqual(step.cell, spec.suppressNumeralCell);
+        spec.suppressNumeralCells?.some((cell) =>
+          cellsEqual(step.cell, cell),
+        ) ?? false;
       drawSingleStep(context, {
         step,
         position: normalizeCoord(step.cell),

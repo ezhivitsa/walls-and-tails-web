@@ -103,7 +103,7 @@ describe('tailCircleSeed and drawTail', () => {
     expect(partialPen.alphaCalls).toContain(0.5);
   });
 
-  it('suppresses cleared-tail ghost numeral at the landing cell while keeping other numerals', () => {
+  it('suppresses cleared-tail ghost numerals at occupied cells while keeping other numerals', () => {
     const pen = new RecordingSketchPen();
 
     drawTailGhostLayer(pen, TEST_LAYOUT, {
@@ -113,7 +113,7 @@ describe('tailCircleSeed and drawTail', () => {
       ],
       alpha: 0.7,
       // Canonical torus alias of (2, 2).
-      suppressNumeralCell: { row: 8, col: -4 },
+      suppressNumeralCells: [{ row: 8, col: -4 }],
     });
 
     expect(pen.circleCalls).toHaveLength(2);

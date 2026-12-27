@@ -104,24 +104,28 @@ function isSameTarget(a: Target, b: Target): boolean {
   return a.type === b.type && cellsEqual(a.cell, b.cell);
 }
 
-/** Returns the head cell whose fading ghost numeral should be suppressed. */
-function resolveSuppressedGhostCell(
+/** Returns all occupied step cells whose fading ghost numerals should hide. */
+function resolveSuppressedGhostCells(
   steps: readonly TailStep[],
   animation: BoardAnimationFrame,
-): CellCoord | undefined {
+): readonly CellCoord[] {
+  if (steps.length === 0) {
+    return [];
+  }
+  const suppressed = steps.slice(0, -1).map((step) => step.cell);
   const head = steps[steps.length - 1];
   if (!head) {
-    return undefined;
+    return suppressed;
   }
   const { headMotion } = animation;
-  if (
+  const hideHeadAtOrigin =
     (headMotion?.kind === HeadMotionKind.GLIDE ||
       headMotion?.kind === HeadMotionKind.WRAP_GLIDE) &&
-    headMotion.numeralAlpha <= 0
-  ) {
-    return undefined;
+    headMotion.numeralAlpha <= 0;
+  if (!hideHeadAtOrigin) {
+    suppressed.push(head.cell);
   }
-  return head.cell;
+  return suppressed;
 }
 
 /** Resolves head render positions, numeral opacity, and field-clipping flag. */
@@ -266,14 +270,14 @@ export class BoardRenderer {
     state: BoardRenderState,
     animation: BoardAnimationFrame,
   ): void {
-    const suppressNumeralCell = resolveSuppressedGhostCell(
+    const suppressNumeralCells = resolveSuppressedGhostCells(
       state.steps,
       animation,
     );
     for (const ghost of animation.clearedTails) {
       drawTailGhostLayer(this.pen, layout, {
         ...ghost,
-        suppressNumeralCell,
+        suppressNumeralCells,
       });
     }
     this.drawAnimatedWallsLayer(layout, state.activeWalls, animation);

@@ -787,7 +787,9 @@ describe('SketchPen', () => {
         const mockCtx = createMockCanvasContext();
         const xs: number[] = [];
         spyOn(mockCtx.ctx, 'lineTo').mockImplementation((x) => {
-          xs.push(x);
+          if (mockCtx.getClipCalls() === 0) {
+            xs.push(x);
+          }
         });
         new SketchPen(mockCtx.ctx).drawLineReveal(segment, TEST_INK_COLOR, {
           ...baseOpts,
@@ -800,11 +802,10 @@ describe('SketchPen', () => {
       for (const progress of [0.2, 0.6]) {
         const mockCtx = createMockCanvasContext();
         let span = 0;
-        spyOn(mockCtx.ctx, 'arc').mockImplementation(
-          (_x, _y, _r, startAngle, endAngle) => {
-            span = endAngle - startAngle;
-          },
-        );
+        spyOn(mockCtx.ctx, 'arc').mockImplementation((...args) => {
+          const [, , , startAngle, endAngle] = args;
+          span = endAngle - startAngle;
+        });
         new SketchPen(mockCtx.ctx).drawCircleReveal(circle, TEST_INK_COLOR, {
           ...baseOpts,
           progress,
@@ -812,6 +813,7 @@ describe('SketchPen', () => {
         arcSpans.push(span);
       }
 
+      expect(lineXs[0]).toBeGreaterThan(segment.from.x);
       expect(lineXs[1]).toBeGreaterThan(lineXs[0] ?? 0);
       expect(arcSpans[0]).toBeCloseTo(Math.PI * 2 * 0.2, /* numDigits= */ 6);
       expect(arcSpans[1]).toBeCloseTo(Math.PI * 2 * 0.6, /* numDigits= */ 6);

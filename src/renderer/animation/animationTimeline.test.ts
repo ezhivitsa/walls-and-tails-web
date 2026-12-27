@@ -506,11 +506,9 @@ describe('BoardAnimationTimeline', () => {
 
     // At 40ms the old spawn had 0 reveal, so its pop is skipped while clearedTail & next spawn proceed.
     const zeroFrame = requireFrame(zeroTimeline, /* nowMs= */ 50);
-    expect(
-      zeroFrame.capturedTargets.some(
-        (pop) => pop.target.cell.row === spawned.cell.row,
-      ),
-    ).toBe(false);
+    expect(zeroFrame.capturedTargets.map((pop) => pop.target.cell)).toEqual([
+      { row: 2, col: 3 },
+    ]);
     expect(zeroFrame.clearedTails).toHaveLength(2);
     expect(zeroFrame.targetSpawn?.target.cell).toEqual({ row: 5, col: 5 });
   });
