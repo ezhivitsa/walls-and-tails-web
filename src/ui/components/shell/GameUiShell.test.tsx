@@ -327,10 +327,24 @@ describe('GameUiShell', () => {
     });
     expect(shellStatus.textContent).toBe('');
     expect(gameOverStatus?.textContent).toBe('Sound effects on');
+  });
 
-    // Toggling while busy closing Game Over suppresses inert/aria-busy writes
-    // and announces on the destination shell once busy clears.
+  it('defers busy-time sound announcements until dialog inert and main aria-busy clear', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const shellStatus = getRequiredElement(container, SOUND_STATUS_ELEMENT_ID);
+    const gameOverDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+    const gameOverStatus = gameOverDialog.querySelector('[role="status"]');
+
     act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
       ui.setBusy(true);
       ui.setSoundEnabled(false);
     });

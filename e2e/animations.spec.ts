@@ -31,7 +31,6 @@ import {
   TUTORIAL_FEEDBACK_ELEMENT_ID,
   TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
-
 import {
   FIELD_COLS,
   FIELD_ROWS,
