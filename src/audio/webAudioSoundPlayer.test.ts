@@ -96,12 +96,15 @@ describe('WebAudioSoundPlayer', () => {
     expect(harness.ctx.buffers[0]?.length).toBe(harness.ctx.sampleRate);
     expect(harness.ctx.gains).toHaveLength(1);
     expect(harness.ctx.compressors).toHaveLength(1);
-    expect(harness.ctx.gains[0]?.connectedTo).toEqual([
-      harness.ctx.compressors[0],
-    ]);
-    expect(harness.ctx.compressors[0]?.connectedTo).toEqual([
-      harness.ctx.destination,
-    ]);
+    const masterGain = harness.ctx.gains[0];
+    const compressor = harness.ctx.compressors[0];
+    expect(masterGain).toBeDefined();
+    expect(compressor).toBeDefined();
+    if (!masterGain || !compressor) {
+      return;
+    }
+    expect(masterGain.connectedTo).toEqual([compressor]);
+    expect(compressor.connectedTo).toEqual([harness.ctx.destination]);
     expect(harness.ctx.resumeCalls).toBe(1);
     expect(harness.onError).not.toHaveBeenCalled();
   });
