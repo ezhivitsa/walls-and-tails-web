@@ -3,12 +3,14 @@
  * (`1.` through `10.`) with explicit placeholders for unfilled slots
  * (`src/ui/utils/`).
  */
-import { type LeaderboardEntry, MAX_LEADERBOARD_ENTRIES } from 'src/storage';
-
+import type { LeaderboardEntryDto } from '../types';
 import { DATE_PLACEHOLDER, formatIsoDateMmDdYyyy } from './formatDate';
 
-/** Fixed number of rows always rendered in the Top-10 leaderboard screen. */
-export const LEADERBOARD_ROW_COUNT = MAX_LEADERBOARD_ENTRIES;
+/**
+ * Fixed number of rows always rendered in the Top-10 leaderboard screen.
+ * Keep in sync with `MAX_LEADERBOARD_ENTRIES` in `src/storage/types.ts`.
+ */
+export const LEADERBOARD_ROW_COUNT = 10;
 
 /** Placeholder text rendered in the score column for unfilled slots. */
 export const SCORE_PLACEHOLDER = '-------';
@@ -23,11 +25,11 @@ export interface LeaderboardRowViewModel {
 }
 
 /**
- * Projects 0..10 persisted `LeaderboardEntry` records into exactly 10 numbered
- * rows (`1.`–`10.`), filling missing slots with `-------` and `--/--/----`.
+ * Projects 0..10 `LeaderboardEntryDto` records into exactly 10 numbered rows
+ * (`1.`–`10.`), filling missing slots with `-------` and `--/--/----`.
  */
 export function projectLeaderboardRows(
-  entries: readonly LeaderboardEntry[],
+  entries: readonly LeaderboardEntryDto[],
 ): readonly LeaderboardRowViewModel[] {
   const rows: LeaderboardRowViewModel[] = [];
   for (let index = 0; index < LEADERBOARD_ROW_COUNT; index += 1) {

@@ -15,34 +15,46 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
-import { UiScreen } from 'src/ui/types';
+import { ActiveModal, BaseScreen } from 'src/ui/types';
 
 import { MainMenu } from './MainMenu';
 import styles from './MainMenu.module.css';
 
 describe('MainMenu', () => {
-  it('shows on MAIN_MENU, hides on other screens, and reflects busy inertness', () => {
+  it('shows on MAIN_MENU, hides on other screens, and reflects busy or modal inertness', () => {
     const { container, ui } = renderWithUiStore(<MainMenu />);
 
     const section = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
     expect(section.getAttribute('aria-label')).toBe('Main menu');
     expect(section.hidden).toBe(false);
     expect(section.classList.contains(styles['menu--hidden'])).toBe(false);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
-      ui.setScreen(UiScreen.PLAYING);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     });
     expect(section.hidden).toBe(true);
     expect(section.classList.contains(styles['menu--hidden'])).toBe(true);
+    expect(section.inert).toBe(false);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
-      ui.setScreen(UiScreen.MAIN_MENU);
+      ui.setView(BaseScreen.MAIN_MENU);
       ui.setBusy(true);
     });
 
     expect(section.hidden).toBe(false);
     expect(section.classList.contains(styles['menu--hidden'])).toBe(false);
     expect(section.inert).toBe(true);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
+
+    act(() => {
+      ui.setBusy(false);
+      ui.setView(BaseScreen.MAIN_MENU, ActiveModal.BOARD_GUIDE);
+    });
+    expect(section.hidden).toBe(false);
+    expect(section.inert).toBe(true);
+    expect(section.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('suppresses Continue clicks when disabled and enables them when active', () => {
@@ -66,7 +78,7 @@ describe('MainMenu', () => {
     expect(calls).toEqual(['continue']);
   });
 
-  it('dispatches New Game, Leaderboard, and subtle How to Play intents on click', () => {
+  it('invokes New Game, Leaderboard, and subtle How to Play callbacks on click', () => {
     const { container, calls } = renderWithUiStore(<MainMenu />);
 
     const howToPlayBtn = getRequiredElement(
@@ -88,7 +100,7 @@ describe('MainMenu', () => {
   it('focuses New Game or Continue once visible and no longer busy', () => {
     const { container, ui } = renderWithUiStore(<MainMenu />);
     act(() => {
-      ui.setScreen(UiScreen.MAIN_MENU);
+      ui.setView(BaseScreen.MAIN_MENU);
       ui.setBusy(true);
       ui.menu.focusPrimary();
     });
@@ -107,5 +119,21 @@ describe('MainMenu', () => {
       ui.menu.focusPrimary();
     });
     expect(document.activeElement).toBe(continueBtn);
+  });
+
+  it('defers primary focus while covered by a modal with busy false and restores it on close', () => {
+    const { container, ui } = renderWithUiStore(<MainMenu />);
+    const newGameBtn = getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID);
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU, ActiveModal.BOARD_GUIDE);
+      ui.menu.focusPrimary();
+    });
+    expect(document.activeElement).not.toBe(newGameBtn);
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU);
+    });
+    expect(document.activeElement).toBe(newGameBtn);
   });
 });

@@ -33,6 +33,7 @@ import {
   applyCaptureOutcome,
   applyNormalStep,
   applyZeroResetOutcome,
+  canContinueSavedGame,
   canMove,
   CAPTURE_SCORE_DELTA,
   type CaptureMove,
@@ -2134,5 +2135,31 @@ describe('resolveMove() transition outcomes and move() parity', () => {
         expect(moved).not.toBe(state);
       });
     }
+  });
+});
+
+describe('canContinueSavedGame', () => {
+  it('returns true for a PLAYING run with active steps (even at score 0)', () => {
+    const zeroScoreState = createTestGameState({
+      score: 0,
+      steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+    });
+    const midgameState = createTestGameState({
+      score: 7,
+      steps: [
+        { cell: { row: 5, col: 4 }, number: 4 },
+        { cell: { row: 5, col: 5 }, number: 3 },
+      ],
+    });
+    expect(canContinueSavedGame(zeroScoreState)).toBe(true);
+    expect(canContinueSavedGame(midgameState)).toBe(true);
+  });
+
+  it('returns false when null, steps empty, or GAME_OVER', () => {
+    const emptySteps = createTestGameState({ steps: [] });
+    const ended = createTestGameState({ status: GameStatus.GAME_OVER });
+    expect(canContinueSavedGame(null)).toBe(false);
+    expect(canContinueSavedGame(emptySteps)).toBe(false);
+    expect(canContinueSavedGame(ended)).toBe(false);
   });
 });

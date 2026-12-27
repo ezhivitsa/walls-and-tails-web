@@ -11,6 +11,7 @@ export {
   applyNormalStep,
   applyZeroResetOutcome,
   type BlockedMove,
+  canContinueSavedGame,
   canMove,
   CAPTURE_SCORE_DELTA,
   type CaptureMove,

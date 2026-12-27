@@ -14,7 +14,7 @@ import {
   MemoryDatabase,
   QueryType,
 } from '../storage';
-import { TutorialFeedbackTone, UiScreen } from '../ui';
+import { ActiveModal, BaseScreen, TutorialFeedbackTone } from '../ui';
 import { createGameApp } from './gameApp';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
@@ -136,8 +136,10 @@ describe('createGameApp', () => {
 
     const initPromise = app.init();
     // Main Menu is already visible synchronously before storage resolves.
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
-    expect(getUi().state.screen).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.baseScreen).toBe(BaseScreen.MAIN_MENU);
+    expect(getUi().state.activeModal).toBeNull();
     expect(getUi().state.canContinue).toBe(false);
     expect(board.renders).toHaveLength(0);
 
@@ -145,7 +147,7 @@ describe('createGameApp', () => {
     expect(getInput().isAttached()).toBe(true);
     expect(getInput().isMoveEnabled()).toBe(false);
     expect(getInput().isEscapeEnabled()).toBe(false);
-    expect(getUi().state.screen).toBe(UiScreen.MAIN_MENU);
+    expect(getUi().state.baseScreen).toBe(BaseScreen.MAIN_MENU);
     expect(app.getActiveState()).toBeNull();
     app.destroy();
   });
@@ -165,9 +167,10 @@ describe('createGameApp', () => {
     getUi().callbacks.onContinueGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
     expect(app.getActiveState()).toEqual(APP_ZERO_SCORE_STATE);
-    expect(getUi().state.screen).toBe(UiScreen.PLAYING);
+    expect(getUi().state.baseScreen).toBe(BaseScreen.PLAYING);
     expect(getUi().state.hudScore).toBe(0);
     app.destroy();
   });
@@ -187,7 +190,8 @@ describe('createGameApp', () => {
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
     expect(app.getActiveState()?.score).toBe(0);
     expect(getUi().state.hudScore).toBe(0);
     expect(
@@ -215,7 +219,8 @@ describe('createGameApp', () => {
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
     expect(app.getActiveState()?.score).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
@@ -247,7 +252,7 @@ describe('createGameApp', () => {
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     expect(app.getActiveState()?.score).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
@@ -255,7 +260,7 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('transitions to Game Over on trapping move with HUD inert and single log', async () => {
+  it('transitions to Game Over modal on trapping move, ceding Escape to dialog, with single log', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
       Date.parse(APP_SAMPLE_TIMESTAMP),
     );
@@ -270,10 +275,13 @@ describe('createGameApp', () => {
     getInput().triggerMove(Direction.RIGHT);
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(UiScreen.GAME_OVER);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBe(ActiveModal.GAME_OVER);
     expect(getInput().isMoveEnabled()).toBe(false);
-    expect(getInput().isEscapeEnabled()).toBe(true);
-    expect(getUi().state.screen).toBe(UiScreen.GAME_OVER);
+    // Native <dialog> owns Escape while a modal is active.
+    expect(getInput().isEscapeEnabled()).toBe(false);
+    expect(getUi().state.baseScreen).toBe(BaseScreen.PLAYING);
+    expect(getUi().state.activeModal).toBe(ActiveModal.GAME_OVER);
     expect(getUi().state.gameOverScore).toBe(6);
     expect(board.renders.length).toBeGreaterThan(rendersBeforeMove);
     expect(
@@ -286,15 +294,17 @@ describe('createGameApp', () => {
     // Try Again starts a new run without double-logging score 6.
     getUi().callbacks.onTryAgain();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
-    expect(getUi().state.screen).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.baseScreen).toBe(BaseScreen.PLAYING);
+    expect(getUi().state.activeModal).toBeNull();
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toHaveLength(1);
     app.destroy();
   });
 
-  it('routes Escape on Game Over back to Main Menu without double-logging', async () => {
+  it('suppresses InputController Escape on Game Over and dismisses via dialog cancel callback without double-logging', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
       Date.parse(APP_SAMPLE_TIMESTAMP),
     );
@@ -307,12 +317,21 @@ describe('createGameApp', () => {
 
     getInput().triggerMove(Direction.RIGHT);
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.GAME_OVER);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBe(ActiveModal.GAME_OVER);
+    expect(getInput().isEscapeEnabled()).toBe(false);
 
+    // InputController Escape is disabled so SketchDialog owns modal cancel.
     getInput().triggerEscape();
     await flushAsyncWork();
+    expect(app.getActiveModal()).toBe(ActiveModal.GAME_OVER);
 
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    // SketchDialog native cancel invokes onBackToMenu.
+    getUi().callbacks.onBackToMenu();
+    await flushAsyncWork();
+
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(app.getActiveModal()).toBeNull();
     expect(app.getActiveState()).toBeNull();
     expect(getUi().state.canContinue).toBe(false);
     expect(getUi().state.menuFocusCount).toBe(1);
@@ -351,7 +370,8 @@ describe('createGameApp', () => {
     expect(
       await tabB.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
-    expect(tabA.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(tabA.app.getActiveModal()).toBeNull();
     expect(tabA.getUi().state.canContinue).toBe(true);
 
     tabA.app.destroy();
@@ -377,7 +397,7 @@ describe('createGameApp', () => {
     expect(
       await tabA.storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
     ).toEqual(tabAState);
-    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabB.getUi().state.menuFocusCount).toBe(1);
     tabA.app.destroy();
     tabB.app.destroy();
@@ -409,7 +429,8 @@ describe('createGameApp', () => {
         type: QueryType.GET_LEADERBOARD,
       }),
     ).toEqual([]);
-    expect(stale.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(stale.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(stale.app.getActiveModal()).toBeNull();
     runner.app.destroy();
     stale.app.destroy();
   });
@@ -444,7 +465,7 @@ describe('createGameApp', () => {
     expect(
       await tabA.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([]);
-    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabB.app.getActiveState()).toBeNull();
     expect(tabB.getUi().state.canContinue).toBe(true);
     expect(tabB.getUi().state.menuFocusCount).toBe(1);
@@ -475,13 +496,13 @@ describe('createGameApp', () => {
     // Ordinary moves inside PLAYING must not reset the input controller.
     getInput().triggerMove(Direction.UP);
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     expect(app.getActiveState()?.steps).toHaveLength(4);
     expect(getInput().getResetCount()).toBe(1);
 
     getInput().triggerEscape();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getInput().isMoveEnabled()).toBe(false);
     expect(getInput().isEscapeEnabled()).toBe(false);
     expect(app.getActiveState()).toBeNull();
@@ -491,7 +512,7 @@ describe('createGameApp', () => {
 
     getUi().callbacks.onOpenLeaderboard();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.LEADERBOARD);
+    expect(app.getBaseScreen()).toBe(BaseScreen.LEADERBOARD);
     expect(getInput().isMoveEnabled()).toBe(false);
     expect(getInput().isEscapeEnabled()).toBe(true);
     expect(app.getActiveState()).toBeNull();
@@ -503,7 +524,7 @@ describe('createGameApp', () => {
 
     getInput().triggerEscape();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getInput().getResetCount()).toBe(4);
 
     app.destroy();
@@ -542,15 +563,15 @@ describe('createGameApp', () => {
     await app.init();
 
     // Failed startup read still leaves Main Menu usable with Continue disabled.
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
-    expect(getUi().state.screen).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(getUi().state.baseScreen).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(false);
     expect(errors).toHaveLength(1);
 
     // Continue when storage has no saved run disables Continue & refocuses.
     getUi().callbacks.onContinueGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(false);
     expect(getUi().state.menuFocusCount).toBe(1);
     expect(getUi().state.busyHistory).toEqual([true, false]);
@@ -562,11 +583,11 @@ describe('createGameApp', () => {
     });
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     app.destroy();
   });
 
-  it('lazily opens Board Guide, blocks moves, closes on Close or Escape, and guards non-PLAYING screens', async () => {
+  it('lazily opens Board Guide modal, blocks moves/InputController Escape, closes via callback, and guards non-PLAYING screens', async () => {
     const db = new MemoryDatabase();
     const { app, board, getUi, getInput } = await seedAndContinue(
       db,
@@ -586,11 +607,13 @@ describe('createGameApp', () => {
     const rendersAfterMove = board.renders.length;
     expect(rendersAfterMove).toBeGreaterThan(rendersBefore);
 
-    // Clicking ? transitions PLAYING -> HINT with projected context & resets input.
+    // Clicking ? opens BOARD_GUIDE modal over PLAYING and resets input.
     const resetsBeforeOpen = getInput().getResetCount();
     getUi().callbacks.onOpenHint();
-    expect(app.getScreen()).toBe(UiScreen.HINT);
-    expect(getUi().state.screen).toBe(UiScreen.HINT);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
+    expect(getUi().state.baseScreen).toBe(BaseScreen.PLAYING);
+    expect(getUi().state.activeModal).toBe(ActiveModal.BOARD_GUIDE);
     expect(getUi().state.hintSetContextCount).toBe(1);
     expect(getUi().state.hintContext).toEqual({
       headNumber: 1,
@@ -601,11 +624,15 @@ describe('createGameApp', () => {
     });
     expect(getInput().getResetCount()).toBe(resetsBeforeOpen + 1);
     expect(getInput().isMoveEnabled()).toBe(false);
-    expect(getInput().isEscapeEnabled()).toBe(true);
+    // InputController disables Escape so SketchDialog owns modal cancel.
+    expect(getInput().isEscapeEnabled()).toBe(false);
     expect(app.getActiveState()).toEqual(activeAfterMove);
 
-    // Directional moves while Board Guide is open are completely blocked.
+    // Directional moves and InputController Escape while modal is open no-op.
     getInput().triggerMove(Direction.RIGHT);
+    getInput().triggerEscape();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
     expect(app.getActiveState()).toEqual(activeAfterMove);
     expect(board.renders).toHaveLength(rendersAfterMove);
 
@@ -613,33 +640,28 @@ describe('createGameApp', () => {
     getUi().callbacks.onOpenHint();
     expect(getUi().state.hintSetContextCount).toBe(1);
 
-    // Close button returns cleanly to PLAYING and clears hint context.
+    // Close button or dialog cancel (onCloseHint) returns to PLAYING.
     getUi().callbacks.onCloseHint();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
-    expect(getUi().state.screen).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.baseScreen).toBe(BaseScreen.PLAYING);
+    expect(getUi().state.activeModal).toBeNull();
     expect(getUi().state.hintContext).toBeNull();
     expect(getInput().isMoveEnabled()).toBe(true);
-    expect(app.getActiveState()).toEqual(activeAfterMove);
-
-    // Escape from HINT returns to PLAYING (never booting to Main Menu).
-    getUi().callbacks.onOpenHint();
-    expect(app.getScreen()).toBe(UiScreen.HINT);
-    expect(getUi().state.hintSetContextCount).toBe(2);
-    getInput().triggerEscape();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
-    expect(getUi().state.screen).toBe(UiScreen.PLAYING);
-    expect(getUi().state.hintContext).toBeNull();
+    expect(getInput().isEscapeEnabled()).toBe(true);
     expect(app.getActiveState()).toEqual(activeAfterMove);
 
     // Opening or closing hint outside its valid screen is ignored.
     getUi().callbacks.onCloseHint();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
     getUi().callbacks.onOpenMenu();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     getUi().callbacks.onOpenHint();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
-    expect(getUi().state.hintSetContextCount).toBe(2);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.hintSetContextCount).toBe(1);
     app.destroy();
   });
 
@@ -662,13 +684,16 @@ describe('createGameApp', () => {
     // Tab B makes a stale move and opens Board Guide before persistence settles.
     tabB.getInput().triggerMove(Direction.LEFT);
     tabB.getUi().callbacks.onOpenHint();
-    expect(tabB.app.getScreen()).toBe(UiScreen.HINT);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(tabB.app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
     expect(tabB.getUi().state.hintContext).not.toBeNull();
 
     // In-flight RunConflictError returns Tab B cleanly to Main Menu.
     await flushAsyncWork();
-    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
-    expect(tabB.getUi().state.screen).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(tabB.app.getActiveModal()).toBeNull();
+    expect(tabB.getUi().state.baseScreen).toBe(BaseScreen.MAIN_MENU);
+    expect(tabB.getUi().state.activeModal).toBeNull();
     expect(tabB.getUi().state.hintContext).toBeNull();
     expect(tabB.app.getActiveState()).toBeNull();
     expect(tabB.getUi().state.canContinue).toBe(true);
@@ -678,7 +703,7 @@ describe('createGameApp', () => {
     tabB.app.destroy();
   });
 
-  it('ignores openHint, closeHint, and Escape while transitions are pending', async () => {
+  it('ignores openHint and closeHint while transitions are pending', async () => {
     const sharedDb = new MemoryDatabase();
     const tabA = await seedAndContinue(
       sharedDb,
@@ -722,16 +747,17 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(tabB.getUi().state.busy).toBe(true);
     tabB.getUi().callbacks.onOpenHint();
-    expect(tabB.app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(tabB.app.getActiveModal()).toBeNull();
     expect(tabB.getUi().state.hintSetContextCount).toBe(0);
 
     activeGate = null;
     menuGate.release();
     await flushAsyncWork();
-    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
 
     // Resume Tab B, advance Tab A to stale Tab B's CAS token, then gate
-    // recovery GET_SAVED_GAME while Tab B enters HINT.
+    // recovery GET_SAVED_GAME while Tab B opens BOARD_GUIDE.
     tabB.getUi().callbacks.onContinueGame();
     await flushAsyncWork();
     tabA.getInput().triggerMove(Direction.RIGHT);
@@ -742,19 +768,20 @@ describe('createGameApp', () => {
     tabB.getInput().triggerMove(Direction.LEFT);
     tabB.getUi().callbacks.onOpenHint();
     await flushAsyncWork();
-    expect(tabB.app.getScreen()).toBe(UiScreen.HINT);
+    expect(tabB.app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
     expect(tabB.getUi().state.busy).toBe(true);
 
-    // Close and Escape must stay suppressed while conflict recovery is pending.
+    // Close and Escape stay suppressed while conflict recovery is pending.
     tabB.getUi().callbacks.onCloseHint();
     tabB.getInput().triggerEscape();
-    expect(tabB.app.getScreen()).toBe(UiScreen.HINT);
+    expect(tabB.app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
     expect(tabB.getInput().isMoveEnabled()).toBe(false);
 
     activeGate = null;
     conflictGate.release();
     await flushAsyncWork();
-    expect(tabB.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(tabB.app.getActiveModal()).toBeNull();
     expect(tabB.getUi().state.busy).toBe(false);
 
     tabA.app.destroy();
@@ -771,14 +798,14 @@ describe('createGameApp', () => {
     const { onOpenHint, onCloseHint } = getUi().callbacks;
 
     onOpenHint();
-    expect(app.getScreen()).toBe(UiScreen.HINT);
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
     const resetsBeforeDestroy = getInput().getResetCount();
     const setsBeforeDestroy = getUi().state.hintSetContextCount;
 
     app.destroy();
     onCloseHint();
 
-    expect(app.getScreen()).toBe(UiScreen.HINT);
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
     expect(getInput().getResetCount()).toBe(resetsBeforeDestroy);
     expect(getUi().state.hintSetContextCount).toBe(setsBeforeDestroy);
 
@@ -791,7 +818,8 @@ describe('createGameApp', () => {
     const playingResets = playing.getInput().getResetCount();
     playing.app.destroy();
     playing.getUi().callbacks.onOpenHint();
-    expect(playing.app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(playing.app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(playing.app.getActiveModal()).toBeNull();
     expect(playing.getInput().getResetCount()).toBe(playingResets);
     expect(playing.getUi().state.hintSetContextCount).toBe(0);
   });
@@ -847,7 +875,8 @@ describe('createGameApp', () => {
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(UiScreen.TUTORIAL);
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+    expect(app.getActiveModal()).toBeNull();
     expect(app.getActiveState()).toBeNull();
     expect(getInput().isMoveEnabled()).toBe(true);
     expect(getInput().isEscapeEnabled()).toBe(true);
@@ -862,7 +891,8 @@ describe('createGameApp', () => {
 
     // Completing all 3 boards (including Board 3's trapped state) never enters GAME_OVER.
     completeAllTutorialBoards(getInput(), getUi());
-    expect(app.getScreen()).toBe(UiScreen.TUTORIAL);
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+    expect(app.getActiveModal()).toBeNull();
     expect(getUi().state.tutorialState?.boardNumber).toBe(3);
     expect(getUi().state.tutorialState?.canProceed).toBe(true);
     expect(getUi().state.tutorialState?.proceedLabel).toBe('Start Playing');
@@ -881,7 +911,8 @@ describe('createGameApp', () => {
     // Clicking Start Playing dismisses tutorial permanently and starts a fresh run.
     getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
     expect(app.getActiveState()?.score).toBe(0);
     expect(getUi().state.tutorialState).toBeNull();
     expect(
@@ -895,7 +926,7 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     app.destroy();
   });
 
@@ -907,11 +938,11 @@ describe('createGameApp', () => {
     // First New Game enters tutorial; Escape returns to Main Menu without dismissing.
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.TUTORIAL);
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
 
     getInput().triggerEscape();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(false);
     expect(getUi().state.tutorialState).toBeNull();
     expect(
@@ -923,11 +954,11 @@ describe('createGameApp', () => {
     // Next New Game still opens tutorial; Skip dismisses and enters PLAYING.
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.TUTORIAL);
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
 
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     expect(
       await storage.queryBus.execute({
         type: QueryType.GET_TUTORIAL_DISMISSED,
@@ -971,7 +1002,7 @@ describe('createGameApp', () => {
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
 
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     expect(queries).toEqual([QueryType.SHOULD_SHOW_TUTORIAL]);
     expect(commands).toEqual([CommandType.START_NEW_RUN]);
     expect(
@@ -998,13 +1029,13 @@ describe('createGameApp', () => {
     // Full replay ending via Back to Menu preserves saved run and leaderboard.
     getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.TUTORIAL);
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
     completeAllTutorialBoards(getInput(), getUi());
     expect(getUi().state.tutorialState?.proceedLabel).toBe('Back to Menu');
 
     getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
@@ -1015,7 +1046,7 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
 
     // Escape on MENU_REPLAY also returns to Main Menu with Continue intact.
@@ -1023,7 +1054,7 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     getInput().triggerEscape();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
@@ -1041,7 +1072,7 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(
       await storage.queryBus.execute({
         type: QueryType.GET_TUTORIAL_DISMISSED,
@@ -1053,7 +1084,7 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     getInput().triggerEscape();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(
       await storage.queryBus.execute({
         type: QueryType.GET_TUTORIAL_DISMISSED,
@@ -1066,7 +1097,7 @@ describe('createGameApp', () => {
     completeAllTutorialBoards(getInput(), getUi());
     getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(
       await storage.queryBus.execute({
         type: QueryType.GET_TUTORIAL_DISMISSED,
@@ -1075,7 +1106,7 @@ describe('createGameApp', () => {
 
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     app.destroy();
   });
 
@@ -1093,14 +1124,14 @@ describe('createGameApp', () => {
     tabB.getUi().callbacks.onNewGame();
     tabC.getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    expect(tabA.app.getScreen()).toBe(UiScreen.TUTORIAL);
-    expect(tabB.app.getScreen()).toBe(UiScreen.TUTORIAL);
-    expect(tabC.app.getScreen()).toBe(UiScreen.TUTORIAL);
+    expect(tabA.app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+    expect(tabC.app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
 
     // Tab B skips and starts playing first.
     tabB.getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(tabB.app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     const tabBSavedRun = await tabB.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
@@ -1110,7 +1141,7 @@ describe('createGameApp', () => {
     const focusBeforeA = tabA.getUi().state.menuFocusCount;
     tabA.getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(tabA.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabA.getUi().state.canContinue).toBe(true);
     expect(tabA.getUi().state.menuFocusCount).toBe(focusBeforeA + 1);
     expect(errorsA).toEqual([]);
@@ -1120,7 +1151,7 @@ describe('createGameApp', () => {
     const focusBeforeC = tabC.getUi().state.menuFocusCount;
     tabC.getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
-    expect(tabC.app.getScreen()).toBe(UiScreen.MAIN_MENU);
+    expect(tabC.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabC.getUi().state.canContinue).toBe(true);
     expect(tabC.getUi().state.menuFocusCount).toBe(focusBeforeC + 1);
     expect(errorsC).toEqual([]);
@@ -1161,11 +1192,11 @@ describe('createGameApp', () => {
 
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.TUTORIAL);
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
 
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     expect(errors).toHaveLength(1);
     app.destroy();
   });
@@ -1181,7 +1212,7 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
 
     await storage.commandBus.dispatch({ type: CommandType.CLEAR_SAVED_GAME });
     await gameStateRepo.setTutorialDismissed(false);
@@ -1191,7 +1222,11 @@ describe('createGameApp', () => {
 
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
+    ).toBe(true);
 
     // Wipe again before Try Again to confirm it also bypasses tutorial eligibility.
     await storage.commandBus.dispatch({ type: CommandType.CLEAR_SAVED_GAME });
@@ -1202,7 +1237,11 @@ describe('createGameApp', () => {
 
     getUi().callbacks.onTryAgain();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
+    ).toBe(true);
     app.destroy();
   });
 
@@ -1216,26 +1255,26 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     const activeBefore = app.getActiveState();
 
     // Proceed and Skip while settled in PLAYING (transitionPending === false) must no-op.
     getUi().callbacks.onTutorialProceed();
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     expect(app.getActiveState()).toEqual(activeBefore);
 
     // Opening replay outside MAIN_MENU must also no-op.
     getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     expect(app.getActiveState()).toEqual(activeBefore);
 
     app.destroy();
     getUi().callbacks.onOpenTutorial();
     getUi().callbacks.onTutorialProceed();
     getUi().callbacks.onTutorialSkip();
-    expect(app.getScreen()).toBe(UiScreen.PLAYING);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
   });
 });

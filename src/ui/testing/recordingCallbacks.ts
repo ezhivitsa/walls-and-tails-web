@@ -1,5 +1,5 @@
 /**
- * Pure React-free callback spy recorder shared by Redux UI store tests and
+ * Pure React-free callback spy recorder shared by UI context tests and
  * React component test harnesses (`src/ui/testing/recordingCallbacks.ts`).
  */
 import type { GameUiCallbacks } from '../types';

@@ -4,7 +4,7 @@
  * (`src/ui/components/tutorial/`).
  */
 import { type ReactElement, type RefObject, useEffect, useRef } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useSelector } from 'react-redux';
 
 import {
   TUTORIAL_CHROME_ELEMENT_ID,
@@ -16,13 +16,13 @@ import {
   TUTORIAL_SKIP_BUTTON_ID,
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
+import { useUiCallbacks } from 'src/ui/context';
 import {
-  selectBusy,
+  selectTutorialCovered,
   selectTutorialFocusToken,
+  selectTutorialInert,
   selectTutorialState,
   selectTutorialVisible,
-  type UiDispatch,
-  uiIntentActions,
 } from 'src/ui/state';
 import { TutorialFeedbackTone, type TutorialViewState } from 'src/ui/types';
 
@@ -31,14 +31,14 @@ import styles from './TutorialChrome.module.css';
 
 interface TutorialHeadingFocusOptions {
   readonly visible: boolean;
-  readonly busy: boolean;
+  readonly inert: boolean;
   readonly boardNumber: number | null;
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
 }
 
 interface TutorialFocusOptions {
   readonly visible: boolean;
-  readonly busy: boolean;
+  readonly inert: boolean;
   readonly canProceed: boolean;
   readonly focusToken: number;
   readonly proceedRef: RefObject<HTMLButtonElement | null>;
@@ -53,7 +53,7 @@ const FEEDBACK_TONE_CLASS: Readonly<Record<TutorialFeedbackTone, string>> = {
 
 /** Focuses the board heading once per board when visible and non-inert. */
 function useTutorialHeadingFocus(options: TutorialHeadingFocusOptions): void {
-  const { visible, busy, boardNumber, headingRef } = options;
+  const { visible, inert, boardNumber, headingRef } = options;
   const lastFocusedBoardRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -62,7 +62,7 @@ function useTutorialHeadingFocus(options: TutorialHeadingFocusOptions): void {
       return;
     }
     if (
-      busy ||
+      inert ||
       boardNumber === null ||
       lastFocusedBoardRef.current === boardNumber
     ) {
@@ -70,31 +70,31 @@ function useTutorialHeadingFocus(options: TutorialHeadingFocusOptions): void {
     }
     lastFocusedBoardRef.current = boardNumber;
     headingRef.current?.focus();
-  }, [visible, busy, boardNumber, headingRef]);
+  }, [visible, inert, boardNumber, headingRef]);
 }
 
 /** Focuses the primary Next/Start Playing CTA once enabled and non-inert. */
 function useTutorialProceedFocus(options: TutorialFocusOptions): void {
-  const { visible, busy, canProceed, focusToken, proceedRef } = options;
+  const { visible, inert, canProceed, focusToken, proceedRef } = options;
   const lastFocusTokenRef = useRef(0);
 
   useEffect(() => {
     if (
       focusToken <= lastFocusTokenRef.current ||
       !visible ||
-      busy ||
+      inert ||
       !canProceed
     ) {
       return;
     }
     lastFocusTokenRef.current = focusToken;
     proceedRef.current?.focus();
-  }, [focusToken, visible, busy, canProceed, proceedRef]);
+  }, [focusToken, visible, inert, canProceed, proceedRef]);
 }
 
 interface TutorialChromeFocusOptions {
   readonly visible: boolean;
-  readonly busy: boolean;
+  readonly inert: boolean;
   readonly state: TutorialViewState | null;
   readonly focusToken: number;
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
@@ -103,16 +103,16 @@ interface TutorialChromeFocusOptions {
 
 /** Coordinates heading focus on entry/advance and primary CTA focus on done. */
 function useTutorialFocus(options: TutorialChromeFocusOptions): void {
-  const { visible, busy, state, focusToken, headingRef, proceedRef } = options;
+  const { visible, inert, state, focusToken, headingRef, proceedRef } = options;
   useTutorialHeadingFocus({
     visible,
-    busy,
+    inert,
     boardNumber: state?.boardNumber ?? null,
     headingRef,
   });
   useTutorialProceedFocus({
     visible,
-    busy,
+    inert,
     canProceed: state?.canProceed ?? false,
     focusToken,
     proceedRef,
@@ -239,7 +239,7 @@ interface TutorialActionsProps {
 
 /** Renders the subtle `Skip` and primary `Next` / completion CTA buttons. */
 function TutorialActions({ state, proceedRef }: TutorialActionsProps) {
-  const dispatch = useDispatch<UiDispatch>();
+  const { onTutorialSkip, onTutorialProceed } = useUiCallbacks();
   const isComplete = state.boardNumber >= state.totalBoards && state.canProceed;
   const proceedVariant = state.canProceed
     ? SketchButtonVariant.PRIMARY
@@ -252,9 +252,7 @@ function TutorialActions({ state, proceedRef }: TutorialActionsProps) {
           id={TUTORIAL_SKIP_BUTTON_ID}
           variant={SketchButtonVariant.SUBTLE}
           className={styles.tutorial__skip}
-          onClick={() => {
-            dispatch(uiIntentActions.tutorialSkipRequested());
-          }}
+          onClick={onTutorialSkip}
         >
           {SKIP_BUTTON_LABEL}
         </SketchButton>
@@ -267,7 +265,7 @@ function TutorialActions({ state, proceedRef }: TutorialActionsProps) {
         disabled={!state.canProceed}
         onClick={() => {
           if (state.canProceed) {
-            dispatch(uiIntentActions.tutorialProceedRequested());
+            onTutorialProceed();
           }
         }}
       >
@@ -284,23 +282,30 @@ function buildTutorialChromeClass(shown: boolean): string {
     : `${styles.tutorial} ${styles['tutorial--hidden']}`;
 }
 
+/** Reads Redux visibility, modal coverage, and focus state for tutorial UI. */
+function useTutorialChromeState() {
+  const visible = useSelector(selectTutorialVisible);
+  const state = useSelector(selectTutorialState);
+  const covered = useSelector(selectTutorialCovered);
+  const inert = useSelector(selectTutorialInert);
+  const focusToken = useSelector(selectTutorialFocusToken);
+  const shown = visible && state !== null;
+  return { state, shown, covered, inert, focusToken };
+}
+
 /**
  * Renders the responsive interactive tutorial header/sidebar in `GameHud`'s
  * exact `.game--playing` flex sibling slot outside `#stage`.
  */
 export function TutorialChrome(): ReactElement {
-  const visible = useSelector(selectTutorialVisible);
-  const state = useSelector(selectTutorialState);
-  const busy = useSelector(selectBusy);
-  const focusToken = useSelector(selectTutorialFocusToken);
+  const { state, shown, covered, inert, focusToken } = useTutorialChromeState();
   const chromeRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const proceedRef = useRef<HTMLButtonElement>(null);
-  const shown = visible && state !== null;
 
   useTutorialFocus({
     visible: shown,
-    busy,
+    inert,
     state,
     focusToken,
     headingRef,
@@ -315,7 +320,8 @@ export function TutorialChrome(): ReactElement {
       aria-labelledby={state !== null ? TUTORIAL_TITLE_ELEMENT_ID : undefined}
       aria-label={state === null ? 'Interactive tutorial' : undefined}
       hidden={!shown}
-      inert={busy}
+      inert={inert}
+      aria-hidden={covered || undefined}
     >
       {state !== null && (
         <div className={styles.tutorial__inner}>

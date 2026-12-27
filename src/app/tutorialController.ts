@@ -51,7 +51,7 @@ export interface TutorialControllerOptions {
   readonly view: TutorialView;
   /** Resets in-flight swipe gestures on tutorial start, completion, or step. */
   readonly resetInput: () => void;
-  /** Transitions the top-level screen router into `UiScreen.TUTORIAL`. */
+  /** Transitions the top-level screen router into `BaseScreen.TUTORIAL`. */
   readonly onEnterTutorial: () => void;
   /** Invoked when the player completes Board 3 and clicks the final CTA. */
   readonly onCompleteTutorial: (origin: TutorialOrigin) => void;

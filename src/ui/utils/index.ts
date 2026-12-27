@@ -20,4 +20,3 @@ export {
   projectLeaderboardRows,
   SCORE_PLACEHOLDER,
 } from './leaderboardProjection';
-export { canContinueSavedGame } from './menuState';

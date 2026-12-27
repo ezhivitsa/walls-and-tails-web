@@ -4,7 +4,7 @@
  * (`src/ui/components/leaderboard/`).
  */
 import { type RefObject, useEffect, useRef } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useSelector } from 'react-redux';
 
 import {
   LEADERBOARD_BACK_BUTTON_ID,
@@ -15,13 +15,13 @@ import {
   LEADERBOARD_RANK_TEST_ID,
   LEADERBOARD_SCORE_TEST_ID,
 } from 'src/domIds';
+import { useUiCallbacks } from 'src/ui/context';
 import {
-  selectBusy,
+  selectLeaderboardCovered,
   selectLeaderboardEntries,
   selectLeaderboardFocusToken,
+  selectLeaderboardInert,
   selectLeaderboardVisible,
-  type UiDispatch,
-  uiIntentActions,
 } from 'src/ui/state';
 import {
   type LeaderboardRowViewModel,
@@ -34,23 +34,23 @@ import styles from './LeaderboardScreen.module.css';
 
 interface LeaderboardFocusOptions {
   readonly visible: boolean;
-  readonly busy: boolean;
+  readonly inert: boolean;
   readonly focusToken: number;
   readonly backButtonRef: RefObject<HTMLButtonElement | null>;
 }
 
 /** Focuses the Back button once the Leaderboard is visible and non-inert. */
 function useLeaderboardFocus(options: LeaderboardFocusOptions): void {
-  const { visible, busy, focusToken, backButtonRef } = options;
+  const { visible, inert, focusToken, backButtonRef } = options;
   const lastFocusTokenRef = useRef(0);
 
   useEffect(() => {
-    if (focusToken <= lastFocusTokenRef.current || !visible || busy) {
+    if (focusToken <= lastFocusTokenRef.current || !visible || inert) {
       return;
     }
     lastFocusTokenRef.current = focusToken;
     backButtonRef.current?.focus();
-  }, [focusToken, visible, busy, backButtonRef]);
+  }, [focusToken, visible, inert, backButtonRef]);
 }
 
 /** Renders the Leaderboard heading and subtitle header block. */
@@ -115,28 +115,34 @@ function LeaderboardList({
   );
 }
 
+/** Builds BEM class names for the outer Leaderboard overlay section. */
+function buildLeaderboardClass(visible: boolean): string {
+  return visible
+    ? styles.leaderboard
+    : `${styles.leaderboard} ${styles['leaderboard--hidden']}`;
+}
+
 /** Renders the hand-drawn notebook Top-10 Leaderboard screen. */
 export function LeaderboardScreen() {
   const visible = useSelector(selectLeaderboardVisible);
   const entries = useSelector(selectLeaderboardEntries);
-  const busy = useSelector(selectBusy);
+  const covered = useSelector(selectLeaderboardCovered);
+  const inert = useSelector(selectLeaderboardInert);
   const focusToken = useSelector(selectLeaderboardFocusToken);
-  const dispatch = useDispatch<UiDispatch>();
+  const { onBackToMenu } = useUiCallbacks();
   const backButtonRef = useRef<HTMLButtonElement>(null);
 
-  useLeaderboardFocus({ visible, busy, focusToken, backButtonRef });
+  useLeaderboardFocus({ visible, inert, focusToken, backButtonRef });
   const rows = projectLeaderboardRows(entries);
-  const screenClass = visible
-    ? styles.leaderboard
-    : `${styles.leaderboard} ${styles['leaderboard--hidden']}`;
 
   return (
     <section
       id={LEADERBOARD_ELEMENT_ID}
-      className={screenClass}
+      className={buildLeaderboardClass(visible)}
       aria-labelledby={LEADERBOARD_HEADING_ID}
       hidden={!visible}
-      inert={busy}
+      inert={inert}
+      aria-hidden={covered || undefined}
     >
       <div className={styles.leaderboard__panel}>
         <LeaderboardHeader />
@@ -145,9 +151,7 @@ export function LeaderboardScreen() {
           id={LEADERBOARD_BACK_BUTTON_ID}
           ref={backButtonRef}
           className={styles.leaderboard__back}
-          onClick={() => {
-            dispatch(uiIntentActions.backToMenuRequested());
-          }}
+          onClick={onBackToMenu}
         >
           <BackArrowIcon />
           <span>Main Menu</span>

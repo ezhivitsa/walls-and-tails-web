@@ -1,110 +1,37 @@
 /**
- * Redux Toolkit store factory, intent-listener middleware binder, and `GameUi`
- * dispatch adapter bridging `GameApp` and React UI (`src/ui/state/`).
+ * Redux Toolkit store factory and `GameUi` dispatch adapter bridging
+ * `GameApp` and React UI (`src/ui/state/`).
  */
-import {
-  configureStore,
-  createListenerMiddleware,
-  type ListenerMiddlewareInstance,
-} from '@reduxjs/toolkit';
+import { configureStore } from '@reduxjs/toolkit';
 
 import type {
   BoardGuideView,
   GameHudView,
   GameOverOverlayView,
   GameUi,
-  GameUiCallbacks,
   LeaderboardView,
   MainMenuView,
   TutorialView,
 } from '../types';
-import { uiIntentActions } from './uiIntents';
 import { uiActions, uiReducer } from './uiSlice';
 
-/** Redux Toolkit store plus intent-callback registration lifecycle. */
-export interface GameUiStoreHandle {
-  readonly store: GameUiStore;
-  bindIntentCallbacks(callbacks: GameUiCallbacks): void;
-  clearIntentCallbacks(): void;
-}
-
-/** Creates the Redux Toolkit store wired with a listener middleware. */
-function buildConfiguredStore(listenerMiddleware: ListenerMiddlewareInstance) {
+/** Creates a fresh Redux Toolkit store holding the `ui` state slice. */
+export function createGameUiStore() {
   return configureStore({
     reducer: {
       ui: uiReducer,
     },
-    middleware: (getDefaultMiddleware) =>
-      getDefaultMiddleware().prepend(listenerMiddleware.middleware),
   });
 }
 
-/** Concrete Redux Toolkit store type returned inside `GameUiStoreHandle`. */
-export type GameUiStore = ReturnType<typeof buildConfiguredStore>;
+/** Concrete Redux Toolkit store type returned by `createGameUiStore`. */
+export type GameUiStore = ReturnType<typeof createGameUiStore>;
 
 /** Root state shape of the UI Redux store. */
 export type UiRootState = ReturnType<GameUiStore['getState']>;
 
 /** Typed dispatch function for the UI Redux store. */
 export type UiDispatch = GameUiStore['dispatch'];
-
-/** Registers `GameUiCallbacks` against Redux intent actions on `middleware`. */
-function registerIntentListeners(
-  middleware: ListenerMiddlewareInstance,
-  callbacks: GameUiCallbacks,
-): void {
-  const bindings: ReadonlyArray<readonly [string, () => void]> = [
-    [uiIntentActions.newGameRequested.type, callbacks.onNewGame],
-    [uiIntentActions.continueGameRequested.type, callbacks.onContinueGame],
-    [
-      uiIntentActions.openLeaderboardRequested.type,
-      callbacks.onOpenLeaderboard,
-    ],
-    [uiIntentActions.openTutorialRequested.type, callbacks.onOpenTutorial],
-    [
-      uiIntentActions.tutorialProceedRequested.type,
-      callbacks.onTutorialProceed,
-    ],
-    [uiIntentActions.tutorialSkipRequested.type, callbacks.onTutorialSkip],
-    [uiIntentActions.openHintRequested.type, callbacks.onOpenHint],
-    [uiIntentActions.closeHintRequested.type, callbacks.onCloseHint],
-    [uiIntentActions.reloadGameRequested.type, callbacks.onReloadGame],
-    [uiIntentActions.openMenuRequested.type, callbacks.onOpenMenu],
-    [uiIntentActions.tryAgainRequested.type, callbacks.onTryAgain],
-    [uiIntentActions.backToMenuRequested.type, callbacks.onBackToMenu],
-  ];
-
-  for (const [type, handler] of bindings) {
-    middleware.startListening({
-      type,
-      effect: () => {
-        handler();
-      },
-    });
-  }
-}
-
-/** Creates a fresh Redux Toolkit UI store handle with optional callbacks. */
-export function createGameUiStore(
-  initialCallbacks?: GameUiCallbacks,
-): GameUiStoreHandle {
-  const listenerMiddleware = createListenerMiddleware();
-  const store = buildConfiguredStore(listenerMiddleware);
-
-  const bindIntentCallbacks = (callbacks: GameUiCallbacks): void => {
-    listenerMiddleware.clearListeners();
-    registerIntentListeners(listenerMiddleware, callbacks);
-  };
-  const clearIntentCallbacks = (): void => {
-    listenerMiddleware.clearListeners();
-  };
-
-  if (initialCallbacks) {
-    bindIntentCallbacks(initialCallbacks);
-  }
-
-  return { store, bindIntentCallbacks, clearIntentCallbacks };
-}
 
 interface PrimaryControllers {
   readonly hud: GameHudView;
@@ -180,8 +107,8 @@ export function createGameUiAdapter(
   return {
     ...createPrimaryControllers(dispatch),
     ...createSecondaryControllers(dispatch),
-    setScreen: (screen) => {
-      dispatch(uiActions.setScreen(screen));
+    setView: (baseScreen, activeModal = null) => {
+      dispatch(uiActions.setView({ baseScreen, activeModal }));
     },
     setBusy: (busy) => {
       dispatch(uiActions.setBusy(busy));

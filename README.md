@@ -80,7 +80,7 @@ visible from either side.
 | `src/game/grid/`                     | 6x6 torus coordinates, stepping, and Manhattan distance.                |
 | `src/game/walls/`                    | 72-edge wall graph, degree-2 & 30-wall caps, Tarjan 2VC, add/remove.    |
 | `src/game/targets/`                  | Target effects, `[2, 18, 24, 30]` curve, pressure valve, and spawning.  |
-| `src/game/engine/`                   | Pure move primitives (`classifyMove`, step/capture/reset) & `move`.     |
+| `src/game/engine/`                   | Pure move primitives, `canContinueSavedGame`, `resolveMove`, & `move`.  |
 | `src/tutorial/`                      | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
 | `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade and layout API.        |
 | `src/renderer/theme.ts`              | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
@@ -114,8 +114,9 @@ visible from either side.
 | `src/storage/db/memory/`             | In-memory last-resort database engine (Map-backed, staged rollback).    |
 | `src/storage/gameState/`             | `GameStateRepository`, tutorial dismissal flag, & wall-graph validator. |
 | `src/storage/leaderboard/`           | `LeaderboardRepository` and Top-10 stable ranking rules.                |
-| `src/ui/index.ts`                    | Public React UI host (`mountReactGameUi`), view contracts, and helpers. |
-| `src/ui/types.ts`                    | `GameUi`, `GameUiState`, `MountedGameUiHost`, and callback contracts.   |
+| `src/ui/index.ts`                    | Public React UI host (`mountReactGameUi`), view contracts, and DTOs.    |
+| `src/ui/types.ts`                    | `BaseScreen`, `ActiveModal`, `GameUi`, `LeaderboardEntryDto`, & views.  |
+| `src/ui/context/`                    | React `UiCallbacksProvider`, `useUiCallbacks`, and callback bridge.     |
 | `src/ui/components/`                 | One folder per React component with colocated typed `*.module.css`.     |
 | `src/ui/components/boardGuide/`      | Contextual Board Guide modal `<dialog>` (`?`) and scoped CSS Module.    |
 | `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
@@ -129,8 +130,8 @@ visible from either side.
 | `src/ui/components/shell/`           | Root `GameUiShell` + CSS Module rendering overlays around the canvas.   |
 | `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
 | `src/ui/components/*Icon/`           | Folders for `BackArrowIcon`, `HintIcon`, `MenuIcon`, and `ReloadIcon`.  |
-| `src/ui/state/`                      | Redux Toolkit UI slice, intent middleware, selectors, and `GameUi` API. |
-| `src/ui/utils/`                      | Pure date, leaderboard, `Continue`, and `BoardHintContext` projections. |
+| `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
+| `src/ui/utils/`                      | Pure UTC date, Top-10 leaderboard, and `BoardHintContext` projections.  |
 | `src/app/index.ts`                   | Public `createGameApp` screen/transition router and app types.          |
 | `src/app/playSession.ts`             | Live run controller owning active state, CAS `runId`, & persist queue.  |
 | `src/app/tutorialController.ts`      | Storage-blind 3-board tutorial controller & overlay projection.         |

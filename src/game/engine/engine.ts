@@ -724,6 +724,18 @@ export function createInitialGameState(): GameState {
   };
 }
 
+/**
+ * Reports whether a persisted game state represents an active, resumable run
+ * (`PLAYING` with at least one recorded step, even at score `0`).
+ */
+export function canContinueSavedGame(savedGame: GameState | null): boolean {
+  return (
+    savedGame !== null &&
+    savedGame.status === GameStatus.PLAYING &&
+    savedGame.steps.length > 0
+  );
+}
+
 /** Reports whether the player can legally move in direction right now. */
 export function canMove(state: GameState, direction: Direction): boolean {
   const head = getHeadStep(state);

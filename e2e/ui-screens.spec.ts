@@ -899,7 +899,7 @@ test('supports full New Game, reload persistence, Continue, and Reload flow', as
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 });
 
-test('Game Over Try Again and Go to Menu transitions work cleanly', async ({
+test('Game Over Try Again, Go to Menu, and Escape transitions work cleanly', async ({
   page,
 }) => {
   await page.goto(APP_URL);
@@ -920,6 +920,17 @@ test('Game Over Try Again and Go to Menu transitions work cleanly', async ({
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeHidden();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
+
+  // Reach Game Over once more and verify native dialog Escape returns to Main
+  // Menu with Continue disabled and New Game focused.
+  await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
+  await page.keyboard.press(ESCAPE_KEY);
+  await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeHidden();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeDisabled();
+  await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toBeFocused();
 });
 
 test('keeps Leaderboard Back button reachable on 520px medium-height viewports', async ({

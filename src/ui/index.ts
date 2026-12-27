@@ -1,28 +1,27 @@
 /**
  * Public entry point for the React UI layer (`src/ui/`).
  *
- * Exposes `mountReactGameUi`, UI view contracts, `BoardHintContext`, the
- * Continue predicate, and leaderboard placeholders while keeping React
- * components and Redux store internals private to `src/ui/`.
+ * Exposes `mountReactGameUi`, UI view contracts, `BaseScreen`/`ActiveModal`,
+ * `BoardHintContext`, UI-owned DTOs, and leaderboard placeholders while
+ * keeping React components, context, and Redux store internals private to
+ * `src/ui/`.
  */
 export { mountReactGameUi } from './gameUi';
 export {
+  ActiveModal,
+  BaseScreen,
   type BoardGuideView,
   type BoardHintContext,
   type GameHudView,
   type GameOverOverlayView,
   type GameUi,
   type GameUiCallbacks,
+  type LeaderboardEntryDto,
   type LeaderboardView,
   type MainMenuView,
   type MountedGameUiHost,
   TutorialFeedbackTone,
   type TutorialView,
   type TutorialViewState,
-  UiScreen,
 } from './types';
-export {
-  canContinueSavedGame,
-  DATE_PLACEHOLDER,
-  SCORE_PLACEHOLDER,
-} from './utils';
+export { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from './utils';

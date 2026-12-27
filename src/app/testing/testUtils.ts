@@ -5,13 +5,14 @@
 import type { Direction } from 'src/game';
 import type { InputController } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
-import type { LeaderboardEntry } from 'src/storage';
 import {
+  ActiveModal,
+  BaseScreen,
   type BoardHintContext,
   type GameUi,
   type GameUiCallbacks,
+  type LeaderboardEntryDto,
   type TutorialViewState,
-  UiScreen,
 } from 'src/ui';
 
 import type { AppInputCallbacks } from '../types';
@@ -21,7 +22,8 @@ export interface MockUiHarness {
   readonly ui: GameUi;
   readonly callbacks: GameUiCallbacks;
   readonly state: {
-    screen: UiScreen;
+    baseScreen: BaseScreen;
+    activeModal: ActiveModal | null;
     busy: boolean;
     busyHistory: boolean[];
     hudScore: number;
@@ -33,7 +35,7 @@ export interface MockUiHarness {
     tutorialSetStateCount: number;
     tutorialFocusCount: number;
     gameOverScore: number;
-    leaderboardEntries: readonly LeaderboardEntry[];
+    leaderboardEntries: readonly LeaderboardEntryDto[];
     leaderboardFocusCount: number;
     destroyed: boolean;
   };
@@ -78,7 +80,8 @@ export function createMockBoard(): MockBoardHarness {
 /** Builds initial default state for a mock GameUi harness. */
 function createInitialMockUiState(): MockUiHarness['state'] {
   return {
-    screen: UiScreen.MAIN_MENU,
+    baseScreen: BaseScreen.MAIN_MENU,
+    activeModal: null,
     busy: false,
     busyHistory: [],
     hudScore: 0,
@@ -165,13 +168,14 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
   const ui: GameUi = {
     ...createMockPrimaryViews(state),
     ...createMockSecondaryViews(state),
-    setScreen: (screen) => {
-      state.screen = screen;
-      // Mirrors uiSlice.setScreen clearing verified in uiStore.test.ts.
-      if (screen !== UiScreen.HINT) {
+    setView: (baseScreen, activeModal = null) => {
+      state.baseScreen = baseScreen;
+      state.activeModal = activeModal;
+      // Mirrors uiSlice.setView clearing verified in uiStore.test.ts.
+      if (activeModal !== ActiveModal.BOARD_GUIDE) {
         state.hintContext = null;
       }
-      if (screen !== UiScreen.TUTORIAL) {
+      if (baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
       }
     },

@@ -3,7 +3,7 @@
  *
  * Centralizes plain-object, safe-integer, negative-zero, and strict ISO-8601
  * UTC timestamp checks across the state validator, leaderboard rules, database
- * repositories, CQRS handlers, and UI date formatting.
+ * repositories, and CQRS handlers.
  */
 const ISO_UTC_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
@@ -41,6 +41,7 @@ export function assertNonNegativeSafeScore(score: number): void {
 /**
  * Validates that value is a strict, calendar-valid ISO-8601 UTC timestamp
  * (rejecting locale strings, non-UTC offsets, and rollovers like Feb 31).
+ * Keep in sync with `isValidIsoUtcTimestamp` in `src/ui/utils/formatDate.ts`.
  */
 export function isIsoUtcTimestamp(value: unknown): value is string {
   if (typeof value !== 'string' || !ISO_UTC_TIMESTAMP_PATTERN.test(value)) {
