@@ -1,0 +1,705 @@
+/**
+ * Stateless transaction recording, reserved-key guards, mutation replay, and
+ * transactional conditional-sync helpers for `FallbackDatabase`
+ * (`src/storage/db/`).
+ */
+import {
+  createSyncMetaRecord,
+  effectiveGameKeyRevision,
+  effectiveLeaderboardRevision,
+  getTrackedKeyRevision,
+  hasTrackedRevisions,
+  isSyncMetaRecord,
+  mergeMaxRevisions,
+  parseSyncMeta,
+  type PartitionMutations,
+  type SyncPartitionScope,
+  type SyncRevisions,
+} from './syncMeta';
+import {
+  ALL_OBJECT_STORES,
+  type DatabaseSnapshot,
+  type DatabaseStore,
+  type DatabaseTransaction,
+  type DatabaseTransactionOptions,
+  DbTransactionMode,
+  type DemoteCleanupTarget,
+  DomExceptionName,
+  type ManagedDatabase,
+  ObjectStoreName,
+  SYNC_META_RECORD_KEY,
+} from './types';
+
+/** Recorded mutation kind captured from a `READ_WRITE` callback. */
+export enum MutationKind {
+  PUT = 'put',
+  ADD = 'add',
+  DELETE = 'delete',
+  CLEAR = 'clear',
+}
+
+/** Single recorded store mutation from a `READ_WRITE` transaction. */
+export type RecordedMutation =
+  | {
+      readonly kind: MutationKind.PUT;
+      readonly store: ObjectStoreName;
+      readonly key: string;
+      readonly value: unknown;
+    }
+  | {
+      readonly kind: MutationKind.ADD;
+      readonly store: ObjectStoreName;
+      readonly value: unknown;
+    }
+  | {
+      readonly kind: MutationKind.DELETE;
+      readonly store: ObjectStoreName;
+      readonly key: string;
+    }
+  | {
+      readonly kind: MutationKind.CLEAR;
+      readonly store: ObjectStoreName;
+    };
+
+/** Mutable per-partition mutation accumulator for one transaction. */
+export interface MutablePartitionMutations extends PartitionMutations {
+  readonly mutatedGameKeys: Set<string>;
+  clearedGameState: boolean;
+  mutatedLeaderboard: boolean;
+}
+
+/** Mutation and fault-detection state recorded during one transaction. */
+export interface RecordingState {
+  readonly ops: RecordedMutation[];
+  readonly mutations: MutablePartitionMutations;
+  readonly clearedStores: Set<ObjectStoreName>;
+  readonly attemptedKeys: Set<string>;
+  hasPutOrAdd: boolean;
+  storageFailed: boolean;
+}
+
+/** Evidence determining whether an absent key still needs a tombstone delete. */
+export interface DeletePresenceContext {
+  readonly hasUnreadableDurable: boolean;
+  readonly durablePresentTargets: ReadonlySet<string>;
+}
+
+/** Committed values captured inside a native `attemptPrimaryTx` transaction. */
+export interface CommittedPatch {
+  readonly clearedGameState: boolean;
+  readonly gameKeys: ReadonlyMap<
+    string,
+    { readonly present: boolean; readonly value: unknown }
+  >;
+  readonly leaderboardRows: readonly unknown[] | null;
+}
+
+/** Outcome status of one transactional `conditionalSyncTier` call. */
+export enum SyncStatus {
+  FULL = 'full',
+  UP_TO_DATE = 'up_to_date',
+  CONFLICT = 'conflict',
+  FAILED = 'failed',
+}
+
+/** Result returned by `conditionalSyncTier`. */
+export type ConditionalSyncOutcome =
+  | {
+      readonly status:
+        | SyncStatus.FULL
+        | SyncStatus.UP_TO_DATE
+        | SyncStatus.CONFLICT;
+    }
+  | { readonly status: SyncStatus.FAILED; readonly error: unknown };
+
+/** Sibling-tab conflict check applied inside a staged write sync tx. */
+export interface SyncConflictCheck {
+  readonly expectedBaseRevs: SyncRevisions;
+  readonly watchedStores: readonly ObjectStoreName[];
+}
+
+/** Parameters for one transactional conditional tier sync. */
+export interface ConditionalSyncRequest {
+  readonly tier: ManagedDatabase;
+  readonly clean: DatabaseSnapshot;
+  readonly revisions: SyncRevisions;
+  readonly scope: SyncPartitionScope;
+  readonly conflictCheck?: SyncConflictCheck;
+}
+
+/** Creates an empty mutation and write-intent recorder for one transaction. */
+export function createRecordingState(): RecordingState {
+  return {
+    ops: [],
+    mutations: {
+      mutatedGameKeys: new Set<string>(),
+      clearedGameState: false,
+      mutatedLeaderboard: false,
+    },
+    clearedStores: new Set<ObjectStoreName>(),
+    attemptedKeys: new Set<string>(),
+    hasPutOrAdd: false,
+    storageFailed: false,
+  };
+}
+
+/** Reports whether any partition was mutated in `mutations`. */
+export function hasAnyMutation(mutations: PartitionMutations): boolean {
+  return (
+    mutations.clearedGameState ||
+    mutations.mutatedLeaderboard ||
+    mutations.mutatedGameKeys.size > 0
+  );
+}
+
+/** Builds a composite key identifying a store and out-of-line record key. */
+export function targetId(store: ObjectStoreName, key: string): string {
+  return `${store}:${key}`;
+}
+
+/** Reports whether `state` attempted to mutate or clear `target`. */
+export function isTargetAttempted(
+  target: DemoteCleanupTarget,
+  state: RecordingState,
+): boolean {
+  return (
+    state.clearedStores.has(target.store) ||
+    state.attemptedKeys.has(targetId(target.store, target.key))
+  );
+}
+
+/** Reports whether an error from a store call indicates a caller misuse bug. */
+export function isCallerContractError(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    (error.name === DomExceptionName.READ_ONLY_ERROR ||
+      error.name === DomExceptionName.NOT_FOUND_ERROR)
+  );
+}
+
+/** Reports whether `error` is a `QuotaExceededError` DOMException. */
+export function isQuotaError(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    error.name === DomExceptionName.QUOTA_EXCEEDED_ERROR
+  );
+}
+
+/** Reports whether `state` performed only `delete`/`clear` mutations. */
+export function isDeleteOnlyWrite(state: RecordingState): boolean {
+  return !state.hasPutOrAdd && state.ops.length > 0;
+}
+
+/** Builds underlying transaction store list widened with `GAME_STATE`. */
+export function widenStoresWithGameState(
+  stores: readonly ObjectStoreName[],
+): readonly ObjectStoreName[] {
+  if (stores.includes(ObjectStoreName.GAME_STATE)) {
+    return stores;
+  }
+  return [...stores, ObjectStoreName.GAME_STATE];
+}
+
+/** Throws `RangeError` if a caller attempts to mutate internal `SYNC_META`. */
+function assertNotReservedSyncMetaKey(
+  storeName: ObjectStoreName,
+  key: string,
+): void {
+  if (
+    storeName === ObjectStoreName.GAME_STATE &&
+    key === SYNC_META_RECORD_KEY
+  ) {
+    throw new RangeError('Cannot mutate internal sync metadata record');
+  }
+}
+
+/** Runs a store operation, flagging non-contract errors as storage failures. */
+async function trackStoreCall<T>(
+  state: RecordingState,
+  action: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (!isCallerContractError(error)) {
+      state.storageFailed = true;
+    }
+    throw error;
+  }
+}
+
+/** Reads `get(key)` while hiding internal sync metadata from callers. */
+function readCallerKey(
+  storeName: ObjectStoreName,
+  realStore: DatabaseStore,
+  key: string,
+): Promise<unknown> {
+  if (
+    storeName === ObjectStoreName.GAME_STATE &&
+    key === SYNC_META_RECORD_KEY
+  ) {
+    return Promise.resolve(undefined);
+  }
+  return realStore.get(key);
+}
+
+/** Reads `getAll()` while filtering out internal sync metadata records. */
+async function readCallerAll(
+  storeName: ObjectStoreName,
+  realStore: DatabaseStore,
+): Promise<readonly unknown[]> {
+  const rows = await realStore.getAll();
+  if (storeName !== ObjectStoreName.GAME_STATE) {
+    return rows;
+  }
+  return rows.filter((item) => !isSyncMetaRecord(item));
+}
+
+/** Records a key mutation on `state.mutations`. */
+function recordKeyMutation(
+  state: RecordingState,
+  storeName: ObjectStoreName,
+  key: string,
+): void {
+  if (storeName === ObjectStoreName.GAME_STATE) {
+    state.mutations.mutatedGameKeys.add(key);
+  } else {
+    state.mutations.mutatedLeaderboard = true;
+  }
+}
+
+/** Records a store `clear()` mutation on `state.mutations`. */
+function recordClearMutation(
+  state: RecordingState,
+  storeName: ObjectStoreName,
+): void {
+  if (storeName === ObjectStoreName.GAME_STATE) {
+    state.mutations.clearedGameState = true;
+    state.mutations.mutatedGameKeys.clear();
+  } else {
+    state.mutations.mutatedLeaderboard = true;
+  }
+}
+
+/** Wraps a read-only DatabaseStore to hide internal sync metadata records. */
+export function wrapCleanReadStore(
+  storeName: ObjectStoreName,
+  realStore: DatabaseStore,
+): DatabaseStore {
+  return {
+    get: (key) => readCallerKey(storeName, realStore, key),
+    getAll: () => readCallerAll(storeName, realStore),
+    put: (value, key) => realStore.put(value, key),
+    add: (value) => realStore.add(value),
+    delete: (key) => realStore.delete(key),
+    clear: () => realStore.clear(),
+  };
+}
+
+interface RecordingContext {
+  readonly state: RecordingState;
+  readonly deleteContext: DeletePresenceContext;
+}
+
+/** Executes a guarded `delete(key)` skipping no-op deletes when safe. */
+async function executeRecordedDelete(
+  storeName: ObjectStoreName,
+  realStore: DatabaseStore,
+  args: { readonly key: string; readonly context: RecordingContext },
+): Promise<void> {
+  assertNotReservedSyncMetaKey(storeName, args.key);
+  const { state, deleteContext } = args.context;
+  const existing = await trackStoreCall(state, () => realStore.get(args.key));
+  const id = targetId(storeName, args.key);
+  const mayExistElsewhere =
+    deleteContext.hasUnreadableDurable ||
+    deleteContext.durablePresentTargets.has(id);
+  if (existing === undefined && !mayExistElsewhere) {
+    return;
+  }
+  state.attemptedKeys.add(id);
+  await trackStoreCall(state, () => realStore.delete(args.key));
+  recordKeyMutation(state, storeName, args.key);
+  state.ops.push({
+    kind: MutationKind.DELETE,
+    store: storeName,
+    key: args.key,
+  });
+}
+
+/** Wraps a DatabaseStore to guard reserved keys, detect faults, and record. */
+function wrapRecordingStore(
+  storeName: ObjectStoreName,
+  realStore: DatabaseStore,
+  context: RecordingContext,
+): DatabaseStore {
+  const { state } = context;
+  return {
+    get: (key) =>
+      trackStoreCall(state, () => readCallerKey(storeName, realStore, key)),
+    getAll: () =>
+      trackStoreCall(state, () => readCallerAll(storeName, realStore)),
+    put: async (value, key) => {
+      assertNotReservedSyncMetaKey(storeName, key);
+      state.attemptedKeys.add(targetId(storeName, key));
+      state.hasPutOrAdd = true;
+      await trackStoreCall(state, () => realStore.put(value, key));
+      recordKeyMutation(state, storeName, key);
+      state.ops.push({ kind: MutationKind.PUT, store: storeName, key, value });
+    },
+    add: async (value) => {
+      state.hasPutOrAdd = true;
+      await trackStoreCall(state, () => realStore.add(value));
+      state.mutations.mutatedLeaderboard = true;
+      state.ops.push({ kind: MutationKind.ADD, store: storeName, value });
+    },
+    delete: (key) =>
+      executeRecordedDelete(storeName, realStore, { key, context }),
+    clear: async () => {
+      state.clearedStores.add(storeName);
+      await trackStoreCall(state, () => realStore.clear());
+      recordClearMutation(state, storeName);
+      state.ops.push({ kind: MutationKind.CLEAR, store: storeName });
+    },
+  };
+}
+
+/** Wraps a transaction restricting store access strictly to `allowedStores`. */
+export function createScopedRecordingTx(
+  realTx: DatabaseTransaction,
+  allowedStores: ReadonlySet<ObjectStoreName>,
+  context: RecordingContext,
+): DatabaseTransaction {
+  return {
+    store(name) {
+      if (!allowedStores.has(name)) {
+        throw new DOMException(
+          `Store "${name}" is not in transaction scope`,
+          DomExceptionName.NOT_FOUND_ERROR,
+        );
+      }
+      return wrapRecordingStore(name, realTx.store(name), context);
+    },
+  };
+}
+
+/** Captures exact post-work values for mutated partitions inside an open tx. */
+export async function captureCommittedPatch(
+  realTx: DatabaseTransaction,
+  mutations: PartitionMutations,
+): Promise<CommittedPatch> {
+  const gameKeys = new Map<
+    string,
+    { readonly present: boolean; readonly value: unknown }
+  >();
+  if (mutations.mutatedGameKeys.size > 0) {
+    const gameStore = realTx.store(ObjectStoreName.GAME_STATE);
+    for (const key of mutations.mutatedGameKeys) {
+      const value = await gameStore.get(key);
+      gameKeys.set(key, { present: value !== undefined, value });
+    }
+  }
+  const leaderboardRows = mutations.mutatedLeaderboard
+    ? await realTx.store(ObjectStoreName.LEADERBOARD).getAll()
+    : null;
+  return {
+    clearedGameState: mutations.clearedGameState,
+    gameKeys,
+    leaderboardRows,
+  };
+}
+
+/** Applies a `CommittedPatch` onto `baseClean` to form a post-commit view. */
+export function applyCommittedPatch(
+  baseClean: DatabaseSnapshot,
+  patch: CommittedPatch,
+): DatabaseSnapshot {
+  const nextKeyed: Record<string, unknown> = patch.clearedGameState
+    ? {}
+    : { ...baseClean[ObjectStoreName.GAME_STATE].keyed };
+  for (const [key, entry] of patch.gameKeys.entries()) {
+    if (entry.present) {
+      nextKeyed[key] = entry.value;
+    } else {
+      delete nextKeyed[key];
+    }
+  }
+  const nextRows =
+    patch.leaderboardRows ?? baseClean[ObjectStoreName.LEADERBOARD].rows;
+  return {
+    [ObjectStoreName.GAME_STATE]: { keyed: nextKeyed, rows: [] },
+    [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: nextRows },
+  };
+}
+
+/** Replays recorded mutations from a committed tx onto a target database. */
+export async function replayMutations(
+  target: ManagedDatabase,
+  options: DatabaseTransactionOptions,
+  ops: readonly RecordedMutation[],
+): Promise<void> {
+  if (ops.length === 0) {
+    return;
+  }
+  await target.transaction(options, async (tx) => {
+    for (const op of ops) {
+      const store = tx.store(op.store);
+      switch (op.kind) {
+        case MutationKind.PUT:
+          await store.put(op.value, op.key);
+          break;
+        case MutationKind.ADD:
+          await store.add(op.value);
+          break;
+        case MutationKind.DELETE:
+          await store.delete(op.key);
+          break;
+        case MutationKind.CLEAR:
+          await store.clear();
+          break;
+      }
+    }
+  });
+}
+
+/** Checks whether any watched store advanced past `expectedBaseRevs`. */
+function hasLiveConflict(
+  liveRevs: SyncRevisions,
+  check: SyncConflictCheck,
+): boolean {
+  const expected = check.expectedBaseRevs;
+  if (check.watchedStores.includes(ObjectStoreName.GAME_STATE)) {
+    if (liveRevs.gameStateClearRev > expected.gameStateClearRev) {
+      return true;
+    }
+    for (const [key, rev] of Object.entries(liveRevs.gameStateKeys)) {
+      if (rev > getTrackedKeyRevision(expected, key)) {
+        return true;
+      }
+    }
+  }
+  if (
+    check.watchedStores.includes(ObjectStoreName.LEADERBOARD) &&
+    liveRevs.leaderboard > expected.leaderboard
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Collects target `game_state` keys to inspect during conditional sync. */
+function collectSyncGameKeys(
+  request: ConditionalSyncRequest,
+): readonly string[] {
+  if (!request.scope.allGameKeys) {
+    return [...request.scope.gameKeys];
+  }
+  return [
+    ...new Set([
+      ...Object.keys(request.clean[ObjectStoreName.GAME_STATE].keyed),
+      ...Object.keys(request.revisions.gameStateKeys),
+    ]),
+  ];
+}
+
+interface GameStateSyncResult {
+  readonly changed: boolean;
+  readonly appliedClearRev: number;
+  readonly appliedKeys: Readonly<Record<string, number>>;
+}
+
+/** Reads live keys whose revision exceeds `incomingClearRev` and incoming. */
+async function collectPreservedLiveKeys(
+  gameStore: DatabaseStore,
+  liveRevs: SyncRevisions,
+  request: ConditionalSyncRequest,
+): Promise<Map<string, unknown>> {
+  const incomingClearRev = request.revisions.gameStateClearRev;
+  const incomingKeyed = request.clean[ObjectStoreName.GAME_STATE].keyed;
+  const preserved = new Map<string, unknown>();
+  for (const [key, rev] of Object.entries(liveRevs.gameStateKeys)) {
+    const incomingEff = effectiveGameKeyRevision(
+      incomingKeyed,
+      request.revisions,
+      key,
+    );
+    if (rev > incomingClearRev && rev >= incomingEff) {
+      const value = await gameStore.get(key);
+      if (value !== undefined) {
+        preserved.set(key, value);
+      }
+    }
+  }
+  return preserved;
+}
+
+/** Applies a newer `gameStateClearRev` while preserving even newer live keys. */
+async function applyClearRevInTx(
+  gameStore: DatabaseStore,
+  liveRevs: SyncRevisions,
+  request: ConditionalSyncRequest,
+): Promise<GameStateSyncResult> {
+  const incomingClearRev = request.revisions.gameStateClearRev;
+  const incomingKeyed = request.clean[ObjectStoreName.GAME_STATE].keyed;
+  const preserved = await collectPreservedLiveKeys(
+    gameStore,
+    liveRevs,
+    request,
+  );
+  await gameStore.clear();
+  for (const [key, value] of preserved.entries()) {
+    await gameStore.put(value, key);
+  }
+  const appliedKeys: Record<string, number> = {};
+  for (const key of collectSyncGameKeys(request)) {
+    const incomingEff = effectiveGameKeyRevision(
+      incomingKeyed,
+      request.revisions,
+      key,
+    );
+    if (
+      incomingEff > getTrackedKeyRevision(liveRevs, key) &&
+      Object.hasOwn(incomingKeyed, key)
+    ) {
+      await gameStore.put(incomingKeyed[key], key);
+      if (incomingEff > incomingClearRev) {
+        appliedKeys[key] = incomingEff;
+      }
+    }
+  }
+  return { changed: true, appliedClearRev: incomingClearRev, appliedKeys };
+}
+
+/** Resolves effective live freshness for one `game_state` key inside a tx. */
+async function resolveLiveKeyEffectiveRev(
+  gameStore: DatabaseStore,
+  liveRevs: SyncRevisions,
+  key: string,
+): Promise<number> {
+  const liveTracked = getTrackedKeyRevision(liveRevs, key);
+  if (liveTracked >= 1) {
+    return liveTracked;
+  }
+  return (await gameStore.get(key)) !== undefined ? 0 : -1;
+}
+
+/** Conditionally syncs individual `game_state` keys whose rev beats live. */
+async function applyGameKeysInTx(
+  gameStore: DatabaseStore,
+  liveRevs: SyncRevisions,
+  request: ConditionalSyncRequest,
+): Promise<GameStateSyncResult> {
+  const incomingKeyed = request.clean[ObjectStoreName.GAME_STATE].keyed;
+  const appliedKeys: Record<string, number> = {};
+  let changed = false;
+  for (const key of collectSyncGameKeys(request)) {
+    const incomingEff = effectiveGameKeyRevision(
+      incomingKeyed,
+      request.revisions,
+      key,
+    );
+    const liveEff = await resolveLiveKeyEffectiveRev(gameStore, liveRevs, key);
+    if (incomingEff <= liveEff) {
+      continue;
+    }
+    if (Object.hasOwn(incomingKeyed, key)) {
+      await gameStore.put(incomingKeyed[key], key);
+    } else {
+      await gameStore.delete(key);
+    }
+    const tracked = getTrackedKeyRevision(request.revisions, key);
+    if (tracked >= 1) {
+      appliedKeys[key] = tracked;
+    }
+    changed = true;
+  }
+  return { changed, appliedClearRev: 0, appliedKeys };
+}
+
+/** Conditionally syncs `leaderboard` rows when incoming rev beats live. */
+async function syncLeaderboardInTx(
+  boardStore: DatabaseStore,
+  liveRevs: SyncRevisions,
+  request: ConditionalSyncRequest,
+): Promise<{ readonly changed: boolean; readonly appliedRev: number }> {
+  if (!request.scope.leaderboard) {
+    return { changed: false, appliedRev: 0 };
+  }
+  const incomingRows = request.clean[ObjectStoreName.LEADERBOARD].rows;
+  const incomingEff = effectiveLeaderboardRevision(
+    incomingRows,
+    request.revisions.leaderboard,
+  );
+  const liveTracked = liveRevs.leaderboard;
+  const liveEff =
+    liveTracked >= 1
+      ? liveTracked
+      : (await boardStore.getAll()).length > 0
+        ? 0
+        : -1;
+  if (incomingEff <= liveEff) {
+    return { changed: false, appliedRev: 0 };
+  }
+  await boardStore.clear();
+  for (const row of incomingRows) {
+    await boardStore.add(row);
+  }
+  return { changed: true, appliedRev: request.revisions.leaderboard };
+}
+
+/** Executes the conditional sync comparison and writes inside one open tx. */
+async function runConditionalSyncTx(
+  tx: DatabaseTransaction,
+  request: ConditionalSyncRequest,
+): Promise<SyncStatus.FULL | SyncStatus.UP_TO_DATE | SyncStatus.CONFLICT> {
+  const gameStore = tx.store(ObjectStoreName.GAME_STATE);
+  const liveRevs = parseSyncMeta(await gameStore.get(SYNC_META_RECORD_KEY));
+  if (
+    request.conflictCheck &&
+    hasLiveConflict(liveRevs, request.conflictCheck)
+  ) {
+    return SyncStatus.CONFLICT;
+  }
+  const shouldClear =
+    request.scope.gameClear &&
+    request.revisions.gameStateClearRev > liveRevs.gameStateClearRev;
+  const gameResult = shouldClear
+    ? await applyClearRevInTx(gameStore, liveRevs, request)
+    : await applyGameKeysInTx(gameStore, liveRevs, request);
+  const boardResult = await syncLeaderboardInTx(
+    tx.store(ObjectStoreName.LEADERBOARD),
+    liveRevs,
+    request,
+  );
+  if (!gameResult.changed && !boardResult.changed) {
+    return SyncStatus.UP_TO_DATE;
+  }
+  const mergedRevs = mergeMaxRevisions(liveRevs, {
+    gameStateClearRev: gameResult.appliedClearRev,
+    gameStateKeys: gameResult.appliedKeys,
+    leaderboard: boardResult.appliedRev,
+  });
+  if (hasTrackedRevisions(mergedRevs)) {
+    await gameStore.put(createSyncMetaRecord(mergedRevs), SYNC_META_RECORD_KEY);
+  }
+  return SyncStatus.FULL;
+}
+
+/**
+ * Conditionally syncs `request.clean` + `request.revisions` onto `request.tier`
+ * inside one atomic `READ_WRITE` transaction, writing only partitions strictly
+ * newer than live `SYNC_META` and refusing on watched-store conflicts.
+ */
+export async function conditionalSyncTier(
+  request: ConditionalSyncRequest,
+): Promise<ConditionalSyncOutcome> {
+  try {
+    const status = await request.tier.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+      (tx) => runConditionalSyncTx(tx, request),
+    );
+    return { status };
+  } catch (error) {
+    return { status: SyncStatus.FAILED, error };
+  }
+}

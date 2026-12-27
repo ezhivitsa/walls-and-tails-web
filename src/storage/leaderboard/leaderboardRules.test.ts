@@ -101,6 +101,28 @@ describe('insertLeaderboardScore', () => {
   });
 });
 
+const MALFORMED_LEADERBOARD_ROWS: readonly {
+  readonly label: string;
+  readonly row: unknown;
+}[] = [
+  ...NON_RECORD_VALUES.map((row, index) => {
+    const kind = Array.isArray(row) ? 'array' : String(row);
+    return { label: `non-record #${index} (${kind})`, row };
+  }),
+  {
+    label: 'zero score',
+    row: { score: 0, endedAt: SAMPLE_TIMESTAMPS[1]! },
+  },
+  {
+    label: 'unsafe huge score',
+    row: { score: 1e308, endedAt: SAMPLE_TIMESTAMPS[1]! },
+  },
+  {
+    label: 'impossible calendar date',
+    row: { score: 5, endedAt: '2026-02-31T10:00:00.000Z' },
+  },
+];
+
 describe('validateLeaderboardRecords and toLeaderboardRecords', () => {
   it('sorts unsorted valid rows descending, strips id, and caps at 10', () => {
     const rawRows = Array.from({ length: 12 }, (_, index) => ({
@@ -122,31 +144,18 @@ describe('validateLeaderboardRecords and toLeaderboardRecords', () => {
     });
   });
 
-  it('skips malformed rows while preserving valid entries', () => {
-    const validRow = { score: 10, endedAt: SAMPLE_TIMESTAMPS[0]! };
-    const secondValid = { score: 25, endedAt: SAMPLE_TIMESTAMPS[1]! };
-    for (const bad of NON_RECORD_VALUES) {
-      expect(validateLeaderboardRecords([validRow, bad])).toEqual([validRow]);
-    }
-    expect(
-      validateLeaderboardRecords([
-        validRow,
-        { score: 0, endedAt: SAMPLE_TIMESTAMPS[1]! },
+  for (const { label, row } of MALFORMED_LEADERBOARD_ROWS) {
+    it(`skips malformed row (${label}) while preserving valid entries`, () => {
+      const validRow = { score: 10, endedAt: SAMPLE_TIMESTAMPS[0]! };
+      const secondValid = { score: 25, endedAt: SAMPLE_TIMESTAMPS[1]! };
+      expect(validateLeaderboardRecords([validRow, row, secondValid])).toEqual([
         secondValid,
-      ]),
-    ).toEqual([secondValid, validRow]);
-    expect(
-      validateLeaderboardRecords([
         validRow,
-        { score: 1e308, endedAt: SAMPLE_TIMESTAMPS[1]! },
-      ]),
-    ).toEqual([validRow]);
-    expect(
-      validateLeaderboardRecords([
-        validRow,
-        { score: 5, endedAt: '2026-02-31T10:00:00.000Z' },
-      ]),
-    ).toEqual([validRow]);
+      ]);
+    });
+  }
+
+  it('returns an empty list when every stored leaderboard row is malformed', () => {
     expect(
       validateLeaderboardRecords([
         null,

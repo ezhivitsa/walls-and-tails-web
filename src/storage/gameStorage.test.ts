@@ -15,9 +15,15 @@ import {
 } from 'src/game';
 
 import { CommandType } from './commands';
-import { createDatabase, MemoryDatabase } from './db';
+import {
+  createDatabase,
+  IndexedDbDatabase,
+  LocalStorageDatabase,
+  MemoryDatabase,
+} from './db';
 import { createGameStateRepository } from './gameState';
 import { createGameStorage } from './gameStorage';
+import { createLeaderboardRepository } from './leaderboard';
 import { QueryType } from './queries';
 import {
   DISCONNECTED_BLOCK_WALLS,
@@ -41,7 +47,11 @@ import {
   seedRawTutorialRecord,
   StorageFaultMode,
 } from './testing/testUtils';
-import { LocalStorageKey, MAX_LEADERBOARD_ENTRIES } from './types';
+import {
+  type KeyValueStorage,
+  LocalStorageKey,
+  MAX_LEADERBOARD_ENTRIES,
+} from './types';
 
 const clock = createClockPinner();
 
@@ -49,18 +59,49 @@ afterEach(() => {
   clock.restore();
 });
 
+/** Reads saved game and leaderboard directly from IDB and localStorage alone. */
+async function readReplicasIndependently(
+  indexedDb: IDBFactory,
+  localStorage: KeyValueStorage,
+): Promise<{
+  readonly idbSaved: unknown;
+  readonly localSaved: unknown;
+  readonly idbBoard: readonly unknown[];
+  readonly localBoard: readonly unknown[];
+}> {
+  const directIdb = new IndexedDbDatabase({ indexedDb });
+  const directLocal = new LocalStorageDatabase(localStorage);
+  try {
+    return {
+      idbSaved: await createGameStateRepository(directIdb).load(),
+      localSaved: await createGameStateRepository(directLocal).load(),
+      idbBoard: await createLeaderboardRepository(directIdb).getAll(),
+      localBoard: await createLeaderboardRepository(directLocal).getAll(),
+    };
+  } finally {
+    directIdb.close();
+    directLocal.close();
+  }
+}
+
 describe('CQRS save and resume lifecycle', () => {
-  it('persists and resumes midgame state with intact wall graph', async () => {
+  it('persists and resumes midgame state with intact wall graph across IDB and localStorage', async () => {
     const indexedDb = createTestIndexedDb();
-    const writer = createGameStorage({ indexedDb, localStorage: null });
+    const localStorage = createTestLocalStorage();
+    const writer = createGameStorage({ indexedDb, localStorage });
     await writer.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
       state: VALID_MIDGAME_STATE,
     });
     writer.close();
 
-    // Fresh instance simulates page reload backed by the same IndexedDB.
-    const reader = createGameStorage({ indexedDb, localStorage: null });
+    // Verify both replicas directly without going through composite read-heal.
+    const replicas = await readReplicasIndependently(indexedDb, localStorage);
+    expect(replicas.idbSaved).toEqual(VALID_MIDGAME_STATE);
+    expect(replicas.localSaved).toEqual(VALID_MIDGAME_STATE);
+
+    // Fresh instance simulates page reload backed by both durable tiers.
+    const reader = createGameStorage({ indexedDb, localStorage });
     try {
       expect(
         await reader.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
@@ -85,7 +126,8 @@ describe('CQRS save and resume lifecycle', () => {
 
   it('persists and resumes score-0 and zero-head active states', async () => {
     const indexedDb = createTestIndexedDb();
-    const storage = createGameStorage({ indexedDb, localStorage: null });
+    const localStorage = createTestLocalStorage();
+    const storage = createGameStorage({ indexedDb, localStorage });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -110,9 +152,10 @@ describe('CQRS save and resume lifecycle', () => {
     }
   });
 
-  it('clears saved state directly and on GAME_OVER save', async () => {
+  it('clears saved state directly and on GAME_OVER save across both replicas', async () => {
     const indexedDb = createTestIndexedDb();
-    const storage = createGameStorage({ indexedDb, localStorage: null });
+    const localStorage = createTestLocalStorage();
+    const storage = createGameStorage({ indexedDb, localStorage });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -124,6 +167,13 @@ describe('CQRS save and resume lifecycle', () => {
       expect(
         await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
       ).toBe(false);
+
+      const clearedReplicas = await readReplicasIndependently(
+        indexedDb,
+        localStorage,
+      );
+      expect(clearedReplicas.idbSaved).toBeNull();
+      expect(clearedReplicas.localSaved).toBeNull();
 
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -311,12 +361,13 @@ describe('CQRS leaderboard commands and queries', () => {
 });
 
 describe('CQRS atomic multi-store command transitions', () => {
-  it('RecordGameOver clears saved run and logs positive score', async () => {
+  it('RecordGameOver clears saved run and logs positive score across both replicas', async () => {
     const handle = createFaultyIndexedDb();
+    const localStorage = createTestLocalStorage();
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({
       indexedDb: handle.indexedDb,
-      localStorage: null,
+      localStorage,
     });
     try {
       await storage.commandBus.dispatch({
@@ -330,27 +381,36 @@ describe('CQRS atomic multi-store command transitions', () => {
         state: VALID_GAME_OVER_STATE,
       });
       expect(handle.getWriteTransactionCount() - txBefore).toBe(1);
+      const expectedBoard = [
+        {
+          score: VALID_GAME_OVER_STATE.score,
+          endedAt: SAMPLE_TIMESTAMPS[0]!,
+        },
+      ];
       expect(
         await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
       ).toBe(false);
       expect(
         await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-      ).toEqual([
-        {
-          score: VALID_GAME_OVER_STATE.score,
-          endedAt: SAMPLE_TIMESTAMPS[0]!,
-        },
-      ]);
+      ).toEqual(expectedBoard);
+
+      const replicas = await readReplicasIndependently(
+        handle.indexedDb,
+        localStorage,
+      );
+      expect(replicas.idbSaved).toBeNull();
+      expect(replicas.localSaved).toBeNull();
+      expect(replicas.idbBoard).toEqual(expectedBoard);
+      expect(replicas.localBoard).toEqual(expectedBoard);
     } finally {
       storage.close();
     }
   });
 
   it('RecordGameOver clears run and skips leaderboard at score 0', async () => {
-    const storage = createGameStorage({
-      indexedDb: createTestIndexedDb(),
-      localStorage: null,
-    });
+    const indexedDb = createTestIndexedDb();
+    const localStorage = createTestLocalStorage();
+    const storage = createGameStorage({ indexedDb, localStorage });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -366,6 +426,9 @@ describe('CQRS atomic multi-store command transitions', () => {
       expect(
         await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
       ).toEqual([]);
+      const replicas = await readReplicasIndependently(indexedDb, localStorage);
+      expect(replicas.idbSaved).toBeNull();
+      expect(replicas.localSaved).toBeNull();
     } finally {
       storage.close();
     }
@@ -374,7 +437,7 @@ describe('CQRS atomic multi-store command transitions', () => {
   it('RecordGameOver rejects PLAYING states without mutating', async () => {
     const storage = createGameStorage({
       indexedDb: createTestIndexedDb(),
-      localStorage: null,
+      localStorage: createTestLocalStorage(),
     });
     try {
       await storage.commandBus.dispatch({
@@ -398,12 +461,13 @@ describe('CQRS atomic multi-store command transitions', () => {
     }
   });
 
-  it('AbandonSavedGame archives unfinished run once', async () => {
+  it('AbandonSavedGame archives unfinished run once across both replicas', async () => {
     const handle = createFaultyIndexedDb();
+    const localStorage = createTestLocalStorage();
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({
       indexedDb: handle.indexedDb,
-      localStorage: null,
+      localStorage,
     });
     try {
       await storage.commandBus.dispatch({
@@ -416,14 +480,24 @@ describe('CQRS atomic multi-store command transitions', () => {
         type: CommandType.ABANDON_SAVED_GAME,
       });
       expect(handle.getWriteTransactionCount() - txBefore).toBe(1);
+      const expectedBoard = [
+        { score: VALID_MIDGAME_STATE.score, endedAt: SAMPLE_TIMESTAMPS[0]! },
+      ];
       expect(
         await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
       ).toBe(false);
       expect(
         await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-      ).toEqual([
-        { score: VALID_MIDGAME_STATE.score, endedAt: SAMPLE_TIMESTAMPS[0]! },
-      ]);
+      ).toEqual(expectedBoard);
+
+      const replicas = await readReplicasIndependently(
+        handle.indexedDb,
+        localStorage,
+      );
+      expect(replicas.idbSaved).toBeNull();
+      expect(replicas.localSaved).toBeNull();
+      expect(replicas.idbBoard).toEqual(expectedBoard);
+      expect(replicas.localBoard).toEqual(expectedBoard);
 
       // Repeating abandon is a no-op with no double-log.
       await storage.commandBus.dispatch({
@@ -449,12 +523,13 @@ describe('CQRS atomic multi-store command transitions', () => {
     }
   });
 
-  it('StartNewRun archives active run and avoids Try Again dupes', async () => {
+  it('StartNewRun archives active run and avoids Try Again dupes across both replicas', async () => {
     const handle = createFaultyIndexedDb();
+    const localStorage = createTestLocalStorage();
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
     const storage = createGameStorage({
       indexedDb: handle.indexedDb,
-      localStorage: null,
+      localStorage,
     });
     try {
       await storage.commandBus.dispatch({
@@ -472,6 +547,15 @@ describe('CQRS atomic multi-store command transitions', () => {
         await storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
       ).toEqual(VALID_ZERO_SCORE_STATE);
 
+      const afterStart = await readReplicasIndependently(
+        handle.indexedDb,
+        localStorage,
+      );
+      expect(afterStart.idbSaved).toEqual(VALID_ZERO_SCORE_STATE);
+      expect(afterStart.localSaved).toEqual(VALID_ZERO_SCORE_STATE);
+      expect(afterStart.idbBoard).toHaveLength(1);
+      expect(afterStart.localBoard).toHaveLength(1);
+
       // Game Over clears saved run, so Try Again does not log a duplicate.
       await storage.commandBus.dispatch({
         type: CommandType.RECORD_GAME_OVER,
@@ -488,6 +572,12 @@ describe('CQRS atomic multi-store command transitions', () => {
         VALID_GAME_OVER_STATE.score,
         VALID_MIDGAME_STATE.score,
       ]);
+      const afterTryAgain = await readReplicasIndependently(
+        handle.indexedDb,
+        localStorage,
+      );
+      expect(afterTryAgain.idbBoard).toEqual(board);
+      expect(afterTryAgain.localBoard).toEqual(board);
     } finally {
       storage.close();
     }

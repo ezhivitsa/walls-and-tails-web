@@ -180,8 +180,9 @@ function attachContextLossTracker(
 ): ContextLossTracker {
   let contextLost = false;
   let invalidated = false;
-  const handleContextLost = (event: Event): void => {
-    event.preventDefault();
+  const handleContextLost = (): void => {
+    // Do NOT call event.preventDefault(): on Canvas2D (unlike WebGL),
+    // canceling contextlost opts out of automatic browser restoration.
     contextLost = true;
     invalidated = true;
   };
@@ -269,7 +270,6 @@ export class CanvasViewport {
   private resizeObserver: ResizeObserver | null = null;
   private attached = false;
   private readonly handleWindowResize: () => void;
-  private readonly handleContextLost: (event: Event) => void;
   private readonly handleContextRestored: () => void;
 
   /** Creates a viewport controller bound to a canvas and stage container. */
@@ -284,18 +284,16 @@ export class CanvasViewport {
     this.handleWindowResize = () => {
       this.update();
     };
-    this.handleContextLost = (event: Event) => {
-      event.preventDefault();
-    };
     this.handleContextRestored = () => {
       this.update();
     };
   }
 
   /**
-   * Starts observing container/window resizes plus canvas context loss and
-   * performs an initial layout calculation. Repeat calls while attached skip
-   * re-registering listeners, but still run `update()` and invoke `onResize`.
+   * Starts observing container/window resizes plus canvas context restoration
+   * and performs an initial layout calculation. Repeat calls while attached
+   * skip re-registering listeners, but still run `update()` and invoke
+   * `onResize`.
    */
   attach(): ViewportLayout {
     if (this.attached) {
@@ -313,7 +311,8 @@ export class CanvasViewport {
       window.addEventListener(RESIZE_EVENT, this.handleWindowResize, {
         passive: true,
       });
-      this.canvas.addEventListener(CONTEXT_LOST_EVENT, this.handleContextLost);
+      // Do not cancel Canvas2D `contextlost`: unlike WebGL, calling
+      // event.preventDefault() opts out of automatic browser restoration.
       this.canvas.addEventListener(
         CONTEXT_RESTORED_EVENT,
         this.handleContextRestored,
@@ -333,7 +332,6 @@ export class CanvasViewport {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     window.removeEventListener(RESIZE_EVENT, this.handleWindowResize);
-    this.canvas.removeEventListener(CONTEXT_LOST_EVENT, this.handleContextLost);
     this.canvas.removeEventListener(
       CONTEXT_RESTORED_EVENT,
       this.handleContextRestored,

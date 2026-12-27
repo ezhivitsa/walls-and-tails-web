@@ -4,14 +4,13 @@
  *
  * Callers interact solely with `Database` and never need to know which engine
  * holds the freshest copy. Operations are serialized FIFO:
- * - Writes replicate across every healthy durable tier and `MemoryDatabase`,
- *   stamping monotonic per-store sync revisions so deleted keys never
- *   resurrect when a failed tier recovers on reload.
- * - Reads reconcile across healthy durable tiers, picking the highest revision
- *   per store and healing stale tiers best-effort (avoiding reload split-brain
- *   and stale multi-tab memory mirrors).
- * - Failing durable tiers still undergo best-effort ephemeral-key cleanup
- *   (clearing stale `ACTIVE` while preserving `TUTORIAL`).
+ * - Reads reconcile across healthy durable tiers, run caller `work(tx)` on an
+ *   isolated read view before publishing/healing, and conditionally heal stale
+ *   durable-winner partitions without clobbering newer sibling-tab commits.
+ * - Writes execute directly inside the primary tier's native transaction when
+ *   readable (conditionally pre-healing if behind), or stage with live-revision
+ *   conflict retries when primary is unavailable, skipping unreadable tiers for
+ *   the rest of the operation and keeping handles open on pure quota errors.
  */
 import { IndexedDbDatabase } from './indexedDb';
 import { LocalStorageDatabase } from './localStorage';
@@ -20,29 +19,50 @@ import {
   attachSyncMetaToSnapshot,
   computeNextRevisions,
   createSyncMetaRecord,
-  isSyncMetaRecord,
+  FULL_PARTITION_SCOPE,
   parseSyncMeta,
+  type PartitionMutations,
+  projectMutatedRevisions,
   type ReconciledSnapshots,
   reconcileTierSnapshots,
-  type StoreRevisions,
   stripSyncMetaFromSnapshot,
+  type SyncPartitionScope,
+  type SyncRevisions,
   type TierSnapshotEntry,
 } from './syncMeta';
 import {
-  ALL_OBJECT_STORES,
+  applyCommittedPatch,
+  captureCommittedPatch,
+  type CommittedPatch,
+  conditionalSyncTier,
+  createRecordingState,
+  createScopedRecordingTx,
+  type DeletePresenceContext,
+  hasAnyMutation,
+  isDeleteOnlyWrite,
+  isQuotaError,
+  isTargetAttempted,
+  type RecordingState,
+  replayMutations,
+  type SyncConflictCheck,
+  SyncStatus,
+  targetId,
+  widenStoresWithGameState,
+  wrapCleanReadStore,
+} from './tierSync';
+import {
   type CreateDatabaseOptions,
   type Database,
   type DatabaseSnapshot,
-  type DatabaseStore,
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
   DbTransactionMode,
   type DemoteCleanupTarget,
-  DomExceptionName,
   GameStateRecordKey,
   type KeyValueStorage,
   type ManagedDatabase,
   ObjectStoreName,
+  PartialDeleteCommitError,
   SYNC_META_RECORD_KEY,
 } from './types';
 
@@ -50,12 +70,7 @@ const DEFAULT_DEMOTE_CLEANUP: readonly DemoteCleanupTarget[] = [
   { store: ObjectStoreName.GAME_STATE, key: GameStateRecordKey.ACTIVE },
 ];
 
-enum MutationKind {
-  PUT = 'put',
-  ADD = 'add',
-  DELETE = 'delete',
-  CLEAR = 'clear',
-}
+const MAX_STAGED_CONFLICT_RETRIES = 2;
 
 enum PersistResult {
   FULL = 'full',
@@ -63,57 +78,58 @@ enum PersistResult {
   FAILED = 'failed',
 }
 
-type RecordedMutation =
-  | {
-      readonly kind: MutationKind.PUT;
-      readonly store: ObjectStoreName;
-      readonly key: string;
-      readonly value: unknown;
-    }
-  | {
-      readonly kind: MutationKind.ADD;
-      readonly store: ObjectStoreName;
-      readonly value: unknown;
-    }
-  | {
-      readonly kind: MutationKind.DELETE;
-      readonly store: ObjectStoreName;
-      readonly key: string;
-    }
-  | {
-      readonly kind: MutationKind.CLEAR;
-      readonly store: ObjectStoreName;
-    };
-
-interface RecordingState {
-  readonly ops: RecordedMutation[];
-  readonly dirtyStores: Set<ObjectStoreName>;
-  readonly clearedStores: Set<ObjectStoreName>;
-  readonly attemptedKeys: Set<string>;
-  hasPutOrAdd: boolean;
-  storageFailed: boolean;
+interface MutableUnpersisted {
+  readonly gameKeys: Set<string>;
+  gameClear: boolean;
+  leaderboard: boolean;
 }
+
+interface CapturedReconciliation {
+  readonly reconciled: ReconciledSnapshots;
+  readonly readableTiers: ReadonlySet<ManagedDatabase>;
+  readonly unreadableTiers: ReadonlySet<ManagedDatabase>;
+  readonly capturedRevsByTier: ReadonlyMap<ManagedDatabase, SyncRevisions>;
+  readonly deleteContext: DeletePresenceContext;
+}
+
+interface FailedTierInfo {
+  readonly tier: ManagedDatabase;
+  readonly shouldClose: boolean;
+}
+
+interface PrimaryFailureBase {
+  readonly ok: false;
+  readonly isStorageError: boolean;
+  readonly error: unknown;
+  readonly state: RecordingState;
+  readonly replicaRevs: SyncRevisions | null;
+  readonly committedPatch: CommittedPatch | null;
+}
+
+type PrimaryFailureOutcome<T> =
+  | (PrimaryFailureBase & {
+      readonly workCompleted: true;
+      readonly workValue: T;
+    })
+  | (PrimaryFailureBase & { readonly workCompleted: false });
 
 type PrimaryAttemptOutcome<T> =
   | {
       readonly ok: true;
       readonly value: T;
       readonly state: RecordingState;
-      readonly nextRevs: StoreRevisions | null;
+      readonly replicaRevs: SyncRevisions | null;
+      readonly committedPatch: CommittedPatch | null;
     }
-  | {
-      readonly ok: false;
-      readonly isStorageError: boolean;
-      readonly workCompleted: boolean;
-      readonly error: unknown;
-      readonly state: RecordingState;
-    };
+  | PrimaryFailureOutcome<T>;
 
 interface PrimaryWriteRequest<T> {
   readonly tier: ManagedDatabase;
-  readonly reconciled: ReconciledSnapshots;
+  readonly captured: CapturedReconciliation;
   readonly options: DatabaseTransactionOptions;
   readonly work: (tx: DatabaseTransaction) => Promise<T> | T;
+  readonly healedPrimaryFull: boolean;
+  readonly conflictAttempt: number;
 }
 
 interface PrimaryAttemptRequest<T> extends PrimaryWriteRequest<T> {
@@ -121,226 +137,270 @@ interface PrimaryAttemptRequest<T> extends PrimaryWriteRequest<T> {
 }
 
 interface StagedWriteRequest<T> {
-  readonly reconciled: ReconciledSnapshots;
+  readonly captured: CapturedReconciliation;
   readonly options: DatabaseTransactionOptions;
   readonly work: (tx: DatabaseTransaction) => Promise<T> | T;
-  readonly alreadyFailedTier?: ManagedDatabase;
+  readonly alreadyFailed?: FailedTierInfo;
+  readonly conflictAttempt: number;
+}
+
+interface TierPersistRequest {
+  readonly tier: ManagedDatabase;
+  readonly clean: DatabaseSnapshot;
+  readonly revisions: SyncRevisions;
+  readonly scope: SyncPartitionScope;
+  readonly options: DatabaseTransactionOptions;
+  readonly state: RecordingState;
+  readonly conflictCheck?: SyncConflictCheck;
+}
+
+interface TierPersistOutcome {
+  readonly result: PersistResult;
+  readonly conflict: boolean;
+  readonly error?: unknown;
 }
 
 interface FailedTierCleanupRequest {
   readonly tier: ManagedDatabase;
+  readonly shouldClose: boolean;
   readonly options: DatabaseTransactionOptions;
   readonly state: RecordingState;
   readonly cleanSnapshot: DatabaseSnapshot;
 }
 
-/** Creates an empty mutation and write-intent recorder for one transaction. */
-function createRecordingState(): RecordingState {
+/** Builds a `SyncPartitionScope` covering only `mutations`. */
+function scopeFromMutations(mutations: PartitionMutations): SyncPartitionScope {
   return {
-    ops: [],
-    dirtyStores: new Set<ObjectStoreName>(),
-    clearedStores: new Set<ObjectStoreName>(),
-    attemptedKeys: new Set<string>(),
-    hasPutOrAdd: false,
-    storageFailed: false,
+    allGameKeys: false,
+    gameKeys: mutations.mutatedGameKeys,
+    gameClear: mutations.clearedGameState,
+    leaderboard: mutations.mutatedLeaderboard,
   };
 }
 
-/** Builds a composite key identifying a store and out-of-line record key. */
-function targetId(store: ObjectStoreName, key: string): string {
-  return `${store}:${key}`;
-}
-
-/** Reports whether `state` attempted to mutate or clear `target`. */
-function isTargetAttempted(
-  target: DemoteCleanupTarget,
-  state: RecordingState,
-): boolean {
-  return (
-    state.clearedStores.has(target.store) ||
-    state.attemptedKeys.has(targetId(target.store, target.key))
-  );
-}
-
-/** Reports whether an error from a store call indicates a caller misuse bug. */
-function isCallerContractError(error: unknown): boolean {
-  return (
-    error instanceof DOMException &&
-    (error.name === DomExceptionName.READ_ONLY_ERROR ||
-      error.name === DomExceptionName.NOT_FOUND_ERROR)
-  );
-}
-
-/** Reports whether `state` performed only `delete`/`clear` mutations. */
-function isDeleteOnlyWrite(state: RecordingState): boolean {
-  return !state.hasPutOrAdd && state.ops.length > 0;
-}
-
-/** Builds underlying transaction store list widened with `GAME_STATE`. */
-function widenStoresWithGameState(
-  stores: readonly ObjectStoreName[],
-): readonly ObjectStoreName[] {
-  if (stores.includes(ObjectStoreName.GAME_STATE)) {
-    return stores;
-  }
-  return [...stores, ObjectStoreName.GAME_STATE];
-}
-
-/** Runs a store operation, flagging non-contract errors as storage failures. */
-async function trackStoreCall<T>(
-  state: RecordingState,
-  action: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await action();
-  } catch (error) {
-    if (!isCallerContractError(error)) {
-      state.storageFailed = true;
+/** Builds `DeletePresenceContext` from readable and unreadable tier entries. */
+function buildDeleteContext(
+  entries: readonly TierSnapshotEntry[],
+  hasUnreadableDurable: boolean,
+): DeletePresenceContext {
+  const durablePresentTargets = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.isDurable) {
+      continue;
     }
-    throw error;
+    for (const key of Object.keys(
+      entry.clean[ObjectStoreName.GAME_STATE].keyed,
+    )) {
+      durablePresentTargets.add(targetId(ObjectStoreName.GAME_STATE, key));
+    }
   }
+  return { hasUnreadableDurable, durablePresentTargets };
 }
 
-/** Reads `get(key)` while hiding internal sync metadata from callers. */
-function readCallerKey(
-  storeName: ObjectStoreName,
-  realStore: DatabaseStore,
-  key: string,
-): Promise<unknown> {
-  if (
-    storeName === ObjectStoreName.GAME_STATE &&
-    key === SYNC_META_RECORD_KEY
-  ) {
-    return Promise.resolve(undefined);
-  }
-  return realStore.get(key);
-}
-
-/** Reads `getAll()` while filtering out internal sync metadata records. */
-async function readCallerAll(
-  storeName: ObjectStoreName,
-  realStore: DatabaseStore,
-): Promise<readonly unknown[]> {
-  const rows = await realStore.getAll();
-  if (storeName !== ObjectStoreName.GAME_STATE) {
-    return rows;
-  }
-  return rows.filter((item) => !isSyncMetaRecord(item));
-}
-
-/** Wraps a read-only DatabaseStore to hide internal sync metadata records. */
-function wrapCleanReadStore(
-  storeName: ObjectStoreName,
-  realStore: DatabaseStore,
-): DatabaseStore {
-  return {
-    get: (key) => readCallerKey(storeName, realStore, key),
-    getAll: () => readCallerAll(storeName, realStore),
-    put: (value, key) => realStore.put(value, key),
-    add: (value) => realStore.add(value),
-    delete: (key) => realStore.delete(key),
-    clear: () => realStore.clear(),
-  };
-}
-
-/** Wraps a DatabaseStore to detect storage faults, hide meta, and record ops. */
-function wrapRecordingStore(
-  storeName: ObjectStoreName,
-  realStore: DatabaseStore,
-  state: RecordingState,
-): DatabaseStore {
-  return {
-    get: (key) =>
-      trackStoreCall(state, () => readCallerKey(storeName, realStore, key)),
-    getAll: () =>
-      trackStoreCall(state, () => readCallerAll(storeName, realStore)),
-    put: async (value, key) => {
-      state.attemptedKeys.add(targetId(storeName, key));
-      state.hasPutOrAdd = true;
-      await trackStoreCall(state, () => realStore.put(value, key));
-      state.dirtyStores.add(storeName);
-      state.ops.push({ kind: MutationKind.PUT, store: storeName, key, value });
-    },
-    add: async (value) => {
-      state.hasPutOrAdd = true;
-      await trackStoreCall(state, () => realStore.add(value));
-      state.dirtyStores.add(storeName);
-      state.ops.push({ kind: MutationKind.ADD, store: storeName, value });
-    },
-    delete: async (key) => {
-      state.attemptedKeys.add(targetId(storeName, key));
-      await trackStoreCall(state, () => realStore.delete(key));
-      state.dirtyStores.add(storeName);
-      state.ops.push({ kind: MutationKind.DELETE, store: storeName, key });
-    },
-    clear: async () => {
-      state.clearedStores.add(storeName);
-      await trackStoreCall(state, () => realStore.clear());
-      state.dirtyStores.add(storeName);
-      state.ops.push({ kind: MutationKind.CLEAR, store: storeName });
-    },
-  };
-}
-
-/** Wraps a transaction restricting store access strictly to `allowedStores`. */
-function createScopedRecordingTx(
+/** Reads live `SYNC_META` before caller work when `GAME_STATE` is in scope. */
+async function readPreWorkLiveRevs(
   realTx: DatabaseTransaction,
-  allowedStores: ReadonlySet<ObjectStoreName>,
-  state: RecordingState,
-): DatabaseTransaction {
-  return {
-    store(name) {
-      if (!allowedStores.has(name)) {
-        throw new DOMException(
-          `Store "${name}" is not in transaction scope`,
-          DomExceptionName.NOT_FOUND_ERROR,
-        );
-      }
-      return wrapRecordingStore(name, realTx.store(name), state);
-    },
-  };
+  hasGameStore: boolean,
+  fallbackRevs: SyncRevisions,
+): Promise<SyncRevisions> {
+  if (!hasGameStore) {
+    return fallbackRevs;
+  }
+  const raw = await realTx
+    .store(ObjectStoreName.GAME_STATE)
+    .get(SYNC_META_RECORD_KEY);
+  return parseSyncMeta(raw);
 }
 
-/** Replays recorded mutations from a committed tx onto a target database. */
-async function replayMutations(
-  target: ManagedDatabase,
-  options: DatabaseTransactionOptions,
-  ops: readonly RecordedMutation[],
+interface PrimaryTxCapture<T> {
+  workInvoked: boolean;
+  completedResult: { readonly value: T } | null;
+  replicaRevs: SyncRevisions | null;
+  committedPatch: CommittedPatch | null;
+}
+
+/** Captures post-work mutated values and stamps `SYNC_META` inside `realTx`. */
+async function finalizePrimaryTxBody<T>(
+  realTx: DatabaseTransaction,
+  params: {
+    readonly baseRevs: SyncRevisions;
+    readonly preWorkLiveRevs: SyncRevisions;
+    readonly state: RecordingState;
+    readonly stampSyncMeta: boolean;
+    readonly capture: PrimaryTxCapture<T>;
+  },
 ): Promise<void> {
-  if (ops.length === 0) {
+  const { mutations } = params.state;
+  if (!hasAnyMutation(mutations)) {
     return;
   }
-  await target.transaction(options, async (tx) => {
-    for (const op of ops) {
-      const store = tx.store(op.store);
-      switch (op.kind) {
-        case MutationKind.PUT:
-          await store.put(op.value, op.key);
-          break;
-        case MutationKind.ADD:
-          await store.add(op.value);
-          break;
-        case MutationKind.DELETE:
-          await store.delete(op.key);
-          break;
-        case MutationKind.CLEAR:
-          await store.clear();
-          break;
-      }
-    }
-  });
+  params.capture.committedPatch = await captureCommittedPatch(
+    realTx,
+    mutations,
+  );
+  const committedRevs = computeNextRevisions(
+    params.baseRevs,
+    mutations,
+    params.preWorkLiveRevs,
+  );
+  params.capture.replicaRevs = projectMutatedRevisions(
+    params.baseRevs,
+    committedRevs,
+    mutations,
+  );
+  if (params.stampSyncMeta) {
+    await realTx
+      .store(ObjectStoreName.GAME_STATE)
+      .put(createSyncMetaRecord(committedRevs), SYNC_META_RECORD_KEY);
+  }
 }
 
-/** Builds a fallback post-commit snapshot by replaying ops onto `clean`. */
-async function buildFallbackSnapshot(
-  clean: DatabaseSnapshot,
-  options: DatabaseTransactionOptions,
-  ops: readonly RecordedMutation[],
-): Promise<DatabaseSnapshot> {
-  const scratch = new MemoryDatabase();
-  await scratch.restoreAll(clean);
-  await replayMutations(scratch, options, ops);
-  return scratch.snapshotAll();
+/** Executes the primary transaction body reading floor, running work, stamping. */
+async function runPrimaryTxCallback<T>(
+  realTx: DatabaseTransaction,
+  params: {
+    readonly request: PrimaryAttemptRequest<T>;
+    readonly allowedStores: ReadonlySet<ObjectStoreName>;
+    readonly hasGameStore: boolean;
+    readonly state: RecordingState;
+    readonly capture: PrimaryTxCapture<T>;
+  },
+): Promise<T> {
+  const { request, state, capture } = params;
+  capture.workInvoked = true;
+  const preWorkLiveRevs = await readPreWorkLiveRevs(
+    realTx,
+    params.hasGameStore,
+    request.captured.reconciled.revisions,
+  );
+  const result = await request.work(
+    createScopedRecordingTx(realTx, params.allowedStores, {
+      state,
+      deleteContext: request.captured.deleteContext,
+    }),
+  );
+  capture.completedResult = { value: result };
+  await finalizePrimaryTxBody(realTx, {
+    baseRevs: request.captured.reconciled.revisions,
+    preWorkLiveRevs,
+    state,
+    stampSyncMeta: request.stampSyncMeta,
+    capture,
+  });
+  return result;
+}
+
+/** Runs one native primary transaction, capturing floor, patch, and meta. */
+async function attemptPrimaryTx<T>(
+  request: PrimaryAttemptRequest<T>,
+): Promise<PrimaryAttemptOutcome<T>> {
+  const state = createRecordingState();
+  const allowedStores = new Set<ObjectStoreName>(request.options.stores);
+  const underlyingStores = request.stampSyncMeta
+    ? widenStoresWithGameState(request.options.stores)
+    : request.options.stores;
+  const hasGameStore = underlyingStores.includes(ObjectStoreName.GAME_STATE);
+  const capture: PrimaryTxCapture<T> = {
+    workInvoked: false,
+    completedResult: null,
+    replicaRevs: null,
+    committedPatch: null,
+  };
+  try {
+    const value = await request.tier.transaction(
+      { stores: underlyingStores, mode: DbTransactionMode.READ_WRITE },
+      (realTx) =>
+        runPrimaryTxCallback(realTx, {
+          request,
+          allowedStores,
+          hasGameStore,
+          state,
+          capture,
+        }),
+    );
+    return {
+      ok: true,
+      value,
+      state,
+      replicaRevs: capture.replicaRevs,
+      committedPatch: capture.committedPatch,
+    };
+  } catch (error) {
+    return buildPrimaryFailureOutcome(error, state, capture);
+  }
+}
+
+/** Constructs a narrowed failure outcome without type assertions. */
+function buildPrimaryFailureOutcome<T>(
+  error: unknown,
+  state: RecordingState,
+  capture: PrimaryTxCapture<T>,
+): PrimaryFailureOutcome<T> {
+  const isStorageError =
+    !capture.workInvoked ||
+    capture.completedResult !== null ||
+    state.storageFailed;
+  const base: PrimaryFailureBase = {
+    ok: false,
+    isStorageError,
+    error,
+    state,
+    replicaRevs: capture.replicaRevs,
+    committedPatch: capture.committedPatch,
+  };
+  if (capture.completedResult !== null) {
+    return {
+      ...base,
+      workCompleted: true,
+      workValue: capture.completedResult.value,
+    };
+  }
+  return { ...base, workCompleted: false };
+}
+
+/** Falls back to delete-only replay when conditional sync fails under quota. */
+async function tryDeleteOnlyReplayFallback(
+  request: TierPersistRequest,
+  syncError: unknown,
+): Promise<TierPersistOutcome> {
+  if (syncError instanceof PartialDeleteCommitError) {
+    return { result: PersistResult.PARTIAL, conflict: false, error: syncError };
+  }
+  if (
+    !isDeleteOnlyWrite(request.state) ||
+    request.state.mutations.clearedGameState
+  ) {
+    return { result: PersistResult.FAILED, conflict: false, error: syncError };
+  }
+  try {
+    await replayMutations(request.tier, request.options, request.state.ops);
+    return { result: PersistResult.PARTIAL, conflict: false, error: syncError };
+  } catch {
+    return { result: PersistResult.FAILED, conflict: false, error: syncError };
+  }
+}
+
+/** Persists a conditional sync to one tier, with delete-only quota fallback. */
+async function tryPersistToTier(
+  request: TierPersistRequest,
+): Promise<TierPersistOutcome> {
+  const outcome = await conditionalSyncTier({
+    tier: request.tier,
+    clean: request.clean,
+    revisions: request.revisions,
+    scope: request.scope,
+    conflictCheck: request.conflictCheck,
+  });
+  if (outcome.status === SyncStatus.CONFLICT) {
+    return { result: PersistResult.FAILED, conflict: true };
+  }
+  if (
+    outcome.status === SyncStatus.FULL ||
+    outcome.status === SyncStatus.UP_TO_DATE
+  ) {
+    return { result: PersistResult.FULL, conflict: false };
+  }
+  return tryDeleteOnlyReplayFallback(request, outcome.error);
 }
 
 /** Safely resolves browser `indexedDB`, returning null if blocked or absent. */
@@ -369,7 +429,7 @@ function resolveBrowserLocalStorage(): KeyValueStorage | null {
 
 /**
  * Replicated multi-tier `Database` synchronizing writes across healthy durable
- * tiers (`IndexedDB`, `localStorage`) and reconciling reads by per-store
+ * tiers (`IndexedDB`, `localStorage`) and reconciling reads by per-partition
  * revision, with a last-resort `MemoryDatabase` when durable tiers fail.
  */
 export class FallbackDatabase implements Database {
@@ -377,7 +437,11 @@ export class FallbackDatabase implements Database {
   private readonly memoryDb: MemoryDatabase;
   private readonly clearOnDemote: readonly DemoteCleanupTarget[];
   private readonly ephemeralTargetIds: ReadonlySet<string>;
-  private readonly unpersistedStores = new Set<ObjectStoreName>();
+  private readonly unpersisted: MutableUnpersisted = {
+    gameKeys: new Set<string>(),
+    gameClear: false,
+    leaderboard: false,
+  };
   private queue: Promise<void> = Promise.resolve();
 
   /**
@@ -429,127 +493,190 @@ export class FallbackDatabase implements Database {
     if (options.mode === DbTransactionMode.READ_ONLY) {
       return this.executeRead(options, work);
     }
-    return this.executeWrite(options, work);
+    return this.executeWrite(options, work, /* conflictAttempt= */ 0);
   }
 
-  /** Snapshots every readable durable tier plus `MemoryDatabase`. */
-  private async captureTierEntries(): Promise<readonly TierSnapshotEntry[]> {
+  /** Captures snapshots across readable durable tiers plus `MemoryDatabase`. */
+  private async captureReconciliation(): Promise<CapturedReconciliation> {
     const entries: TierSnapshotEntry[] = [];
+    const readableTiers = new Set<ManagedDatabase>();
+    const unreadableTiers = new Set<ManagedDatabase>();
+    const capturedRevsByTier = new Map<ManagedDatabase, SyncRevisions>();
     for (const tier of this.durableTiers) {
       try {
-        const raw = await tier.snapshotAll();
-        const { clean, revisions } = stripSyncMetaFromSnapshot(raw);
+        const { clean, revisions } = stripSyncMetaFromSnapshot(
+          await tier.snapshotAll(),
+        );
         entries.push({ tier, isDurable: true, clean, revisions });
+        readableTiers.add(tier);
+        capturedRevsByTier.set(tier, revisions);
       } catch {
-        // Unreadable durable tier is skipped for this read and retried later.
+        unreadableTiers.add(tier);
       }
     }
-    const memoryRaw = await this.memoryDb.snapshotAll();
-    const { clean, revisions } = stripSyncMetaFromSnapshot(memoryRaw);
+    const memory = stripSyncMetaFromSnapshot(await this.memoryDb.snapshotAll());
     entries.push({
       tier: this.memoryDb,
       isDurable: false,
-      clean,
-      revisions,
+      clean: memory.clean,
+      revisions: memory.revisions,
     });
-    return entries;
+    const hasUnreadableDurable = unreadableTiers.size > 0;
+    const reconciled = reconcileTierSnapshots(entries, {
+      unpersisted: this.unpersisted,
+      hasUnreadableDurable,
+    });
+    return {
+      reconciled,
+      readableTiers,
+      unreadableTiers,
+      capturedRevsByTier,
+      deleteContext: buildDeleteContext(entries, hasUnreadableDurable),
+    };
   }
 
-  /** Reconciles all readable tiers and refreshes the in-memory mirror. */
-  private async reconcile(): Promise<ReconciledSnapshots> {
-    const entries = await this.captureTierEntries();
-    const reconciled = reconcileTierSnapshots(entries, this.unpersistedStores);
-    for (const storeName of reconciled.durableWinnerStores) {
-      this.unpersistedStores.delete(storeName);
+  /** Publishes reconciled state to `memoryDb` and clears durable winners. */
+  private async publishReconciledMirror(
+    reconciled: ReconciledSnapshots,
+  ): Promise<void> {
+    for (const key of reconciled.durableWinnerGameKeys) {
+      this.unpersisted.gameKeys.delete(key);
     }
-    const merged = attachSyncMetaToSnapshot(
-      reconciled.clean,
-      reconciled.revisions,
+    if (reconciled.durableWinnerGameClear) {
+      this.unpersisted.gameClear = false;
+    }
+    if (reconciled.durableWinnerLeaderboard) {
+      this.unpersisted.leaderboard = false;
+    }
+    await this.memoryDb.restoreAll(
+      attachSyncMetaToSnapshot(reconciled.clean, reconciled.revisions),
     );
-    await this.memoryDb.restoreAll(merged);
-    return reconciled;
   }
 
-  /** Best-effort heals stale durable tiers when durable storage is ahead. */
+  /** Best-effort conditionally heals lagging durable-winner partitions. */
   private async healStaleDurableTiers(
     reconciled: ReconciledSnapshots,
   ): Promise<void> {
-    if (
-      reconciled.staleDurableTiers.length === 0 ||
-      this.unpersistedStores.size > 0
-    ) {
+    if (reconciled.staleDurableTiers.length === 0) {
       return;
     }
-    const payload = attachSyncMetaToSnapshot(
-      reconciled.clean,
-      reconciled.revisions,
-    );
+    const durableScope: SyncPartitionScope = {
+      allGameKeys: false,
+      gameKeys: reconciled.durableWinnerGameKeys,
+      gameClear: reconciled.durableWinnerGameClear,
+      leaderboard: reconciled.durableWinnerLeaderboard,
+    };
     for (const tier of reconciled.staleDurableTiers) {
-      try {
-        await tier.restoreAll(payload);
-      } catch {
-        // Best-effort heal; leave read path resilient to quota/write faults.
-      }
+      await conditionalSyncTier({
+        tier,
+        clean: reconciled.clean,
+        revisions: reconciled.revisions,
+        scope: durableScope,
+      });
     }
   }
 
-  /** Executes a read-only transaction against the reconciled freshest state. */
+  /** Runs a read-only callback on an isolated view before publishing/healing. */
   private async executeRead<T>(
     options: DatabaseTransactionOptions,
     work: (tx: DatabaseTransaction) => Promise<T> | T,
   ): Promise<T> {
-    const reconciled = await this.reconcile();
-    await this.healStaleDurableTiers(reconciled);
-    return this.memoryDb.transaction(options, (realTx) =>
+    const captured = await this.captureReconciliation();
+    const readView = new MemoryDatabase();
+    await readView.restoreAll(captured.reconciled.clean);
+    const result = await readView.transaction(options, (realTx) =>
       work({
         store: (name) => wrapCleanReadStore(name, realTx.store(name)),
       }),
     );
+    await this.publishReconciledMirror(captured.reconciled);
+    await this.healStaleDurableTiers(captured.reconciled);
+    return result;
   }
 
-  /** Reports whether Tier 0 is readable and up-to-date across all stores. */
-  private canUsePrimaryFastPath(reconciled: ReconciledSnapshots): boolean {
+  /** Returns Tier 0 when it was readable during reconciliation. */
+  private getPrimaryReadableTier(
+    captured: CapturedReconciliation,
+  ): ManagedDatabase | null {
     const primary = this.durableTiers[0];
-    if (!primary) {
-      return false;
+    if (!primary || !captured.readableTiers.has(primary)) {
+      return null;
     }
-    return ALL_OBJECT_STORES.every(
-      (storeName) => reconciled.tierByStore[storeName] === primary,
-    );
+    return primary;
   }
 
-  /** Executes a write transaction via primary fast-path or staged fallback. */
+  /** Conditionally pre-heals a lagging readable primary tier before writes. */
+  private async preHealPrimaryTier(
+    primaryTier: ManagedDatabase,
+    reconciled: ReconciledSnapshots,
+  ): Promise<
+    | { readonly ok: true; readonly healed: boolean }
+    | { readonly ok: false; readonly failed: FailedTierInfo }
+  > {
+    if (reconciled.upToDateDurableTiers.has(primaryTier)) {
+      return { ok: true, healed: false };
+    }
+    const heal = await conditionalSyncTier({
+      tier: primaryTier,
+      clean: reconciled.clean,
+      revisions: reconciled.revisions,
+      scope: FULL_PARTITION_SCOPE,
+    });
+    if (heal.status === SyncStatus.FAILED) {
+      return {
+        ok: false,
+        failed: { tier: primaryTier, shouldClose: !isQuotaError(heal.error) },
+      };
+    }
+    return { ok: true, healed: true };
+  }
+
+  /** Executes a write via native primary tx (pre-healing if stale) or staged. */
   private async executeWrite<T>(
     options: DatabaseTransactionOptions,
     work: (tx: DatabaseTransaction) => Promise<T> | T,
+    conflictAttempt: number,
   ): Promise<T> {
-    const reconciled = await this.reconcile();
-    if (!this.canUsePrimaryFastPath(reconciled)) {
-      return this.executeStagedWrite({ reconciled, options, work });
+    const captured = await this.captureReconciliation();
+    const primaryTier = this.getPrimaryReadableTier(captured);
+    if (primaryTier === null) {
+      return this.executeStagedWrite({
+        captured,
+        options,
+        work,
+        conflictAttempt,
+      });
     }
-    const primaryTier = this.durableTiers[0]!;
+    const preHeal = await this.preHealPrimaryTier(
+      primaryTier,
+      captured.reconciled,
+    );
+    if (!preHeal.ok) {
+      return this.executeStagedWrite({
+        captured,
+        options,
+        work,
+        alreadyFailed: preHeal.failed,
+        conflictAttempt,
+      });
+    }
     return this.executePrimaryWrite({
       tier: primaryTier,
-      reconciled,
+      captured,
       options,
       work,
+      healedPrimaryFull: preHeal.healed,
+      conflictAttempt,
     });
   }
 
-  /** Runs a write directly on Tier 0 in one tx, then replicates siblings. */
+  /** Runs a write natively on Tier 0 in one tx, then replicates siblings. */
   private async executePrimaryWrite<T>(
     request: PrimaryWriteRequest<T>,
   ): Promise<T> {
-    const outcome = await this.attemptPrimaryTx({
-      ...request,
-      stampSyncMeta: true,
-    });
+    const outcome = await attemptPrimaryTx({ ...request, stampSyncMeta: true });
     if (outcome.ok) {
-      await this.finalizePrimaryCommit(request.tier, request.reconciled, {
-        options: request.options,
-        state: outcome.state,
-        nextRevs: outcome.nextRevs,
-      });
+      await this.finalizePrimaryCommit(request, outcome);
       return outcome.value;
     }
     if (!outcome.isStorageError) {
@@ -560,337 +687,312 @@ export class FallbackDatabase implements Database {
       return deleteRetry.value;
     }
     return this.executeStagedWrite({
-      reconciled: request.reconciled,
+      captured: request.captured,
       options: request.options,
       work: request.work,
-      alreadyFailedTier: request.tier,
+      alreadyFailed: {
+        tier: request.tier,
+        shouldClose: !isQuotaError(outcome.error),
+      },
+      conflictAttempt: request.conflictAttempt,
     });
   }
 
-  /** Retries a delete-only tx on Tier 0 without SYNC_META under put quota. */
+  /** Handles partial-delete commit or retries IDB delete-only without meta. */
   private async tryDeleteOnlyPrimaryRetry<T>(
     request: PrimaryWriteRequest<T>,
-    failedOutcome: Extract<PrimaryAttemptOutcome<T>, { ok: false }>,
+    failedOutcome: PrimaryFailureOutcome<T>,
   ): Promise<
     { readonly handled: true; readonly value: T } | { readonly handled: false }
   > {
     if (
+      failedOutcome.workCompleted &&
+      failedOutcome.error instanceof PartialDeleteCommitError
+    ) {
+      await this.finalizePartialDeleteCommit(request, failedOutcome);
+      return { handled: true, value: failedOutcome.workValue };
+    }
+    if (
       !failedOutcome.workCompleted ||
-      !isDeleteOnlyWrite(failedOutcome.state)
+      !isDeleteOnlyWrite(failedOutcome.state) ||
+      failedOutcome.state.mutations.clearedGameState
     ) {
       return { handled: false };
     }
-    const retry = await this.attemptPrimaryTx({
-      ...request,
-      stampSyncMeta: false,
-    });
+    const retry = await attemptPrimaryTx({ ...request, stampSyncMeta: false });
     if (!retry.ok) {
       if (!retry.isStorageError) {
         throw retry.error;
       }
       return { handled: false };
     }
-    await this.finalizeDeleteOnlyCommit(request.tier, request.reconciled, {
-      options: request.options,
-      state: retry.state,
-    });
+    await this.finalizePartialDeleteCommit(request, retry);
     return { handled: true, value: retry.value };
   }
 
-  /** Attempts one native tx on Tier 0, optionally stamping `SYNC_META`. */
-  private async attemptPrimaryTx<T>(
-    request: PrimaryAttemptRequest<T>,
-  ): Promise<PrimaryAttemptOutcome<T>> {
-    const state = createRecordingState();
-    const allowedStores = new Set<ObjectStoreName>(request.options.stores);
-    const underlyingStores = request.stampSyncMeta
-      ? widenStoresWithGameState(request.options.stores)
-      : request.options.stores;
-    let workInvoked = false;
-    let workCompleted = false;
-    let nextRevs: StoreRevisions | null = null;
-    try {
-      const value = await request.tier.transaction(
-        { stores: underlyingStores, mode: DbTransactionMode.READ_WRITE },
-        async (realTx) => {
-          workInvoked = true;
-          const result = await request.work(
-            createScopedRecordingTx(realTx, allowedStores, state),
-          );
-          workCompleted = true;
-          if (request.stampSyncMeta && state.dirtyStores.size > 0) {
-            nextRevs = await this.stampMetaInTx(
-              realTx,
-              request.reconciled.revisions,
-              state.dirtyStores,
-            );
-          }
-          return result;
-        },
-      );
-      return { ok: true, value, state, nextRevs };
-    } catch (error) {
-      const isStorageError =
-        !workInvoked || workCompleted || state.storageFailed;
-      return { ok: false, isStorageError, workCompleted, error, state };
-    }
-  }
-
-  /** Reads current `SYNC_META` inside an open tx and writes bumped revs. */
-  private async stampMetaInTx(
-    realTx: DatabaseTransaction,
-    baseRevs: StoreRevisions,
-    dirtyStores: ReadonlySet<ObjectStoreName>,
-  ): Promise<StoreRevisions> {
-    const gameStore = realTx.store(ObjectStoreName.GAME_STATE);
-    const currentRaw = await gameStore.get(SYNC_META_RECORD_KEY);
-    const nextRevs = computeNextRevisions(
-      baseRevs,
-      dirtyStores,
-      parseSyncMeta(currentRaw),
-    );
-    await gameStore.put(createSyncMetaRecord(nextRevs), SYNC_META_RECORD_KEY);
-    return nextRevs;
-  }
-
-  /** Syncs Memory and secondary durable tiers after a primary commit. */
-  private async finalizePrimaryCommit(
-    primaryTier: ManagedDatabase,
+  /** Applies a committed patch onto reconciled base and refreshes Memory. */
+  private async applyPatchToMirror(
     reconciled: ReconciledSnapshots,
-    commit: {
-      readonly options: DatabaseTransactionOptions;
-      readonly state: RecordingState;
-      readonly nextRevs: StoreRevisions | null;
-    },
+    patch: CommittedPatch,
+    revisions: SyncRevisions,
+  ): Promise<DatabaseSnapshot> {
+    const postClean = applyCommittedPatch(reconciled.clean, patch);
+    await this.memoryDb.restoreAll(
+      attachSyncMetaToSnapshot(postClean, revisions),
+    );
+    return postClean;
+  }
+
+  /** Syncs Memory and readable siblings after a full primary commit. */
+  private async finalizePrimaryCommit<T>(
+    request: PrimaryWriteRequest<T>,
+    outcome: Extract<PrimaryAttemptOutcome<T>, { ok: true }>,
   ): Promise<void> {
-    if (commit.state.dirtyStores.size === 0) {
+    if (request.healedPrimaryFull) {
+      this.clearAllUnpersisted();
+    }
+    const { mutations } = outcome.state;
+    if (!hasAnyMutation(mutations) || !outcome.committedPatch) {
+      await this.publishReconciledMirror(request.captured.reconciled);
       return;
     }
-    const snapshot = await this.capturePostCommitSnapshot(
-      primaryTier,
-      reconciled,
-      commit,
+    const postRevs =
+      outcome.replicaRevs ?? request.captured.reconciled.revisions;
+    const postClean = await this.applyPatchToMirror(
+      request.captured.reconciled,
+      outcome.committedPatch,
+      postRevs,
     );
-    await this.memoryDb.restoreAll(snapshot.withMeta);
-    for (const storeName of commit.state.dirtyStores) {
-      this.unpersistedStores.delete(storeName);
+    this.clearUnpersistedForMutations(mutations);
+    const siblings = this.selectReadableSiblings(
+      request.captured.readableTiers,
+      request.tier,
+    );
+    const needsFullScope =
+      request.healedPrimaryFull ||
+      request.captured.reconciled.staleDurableTiers.length > 0;
+    const scope = needsFullScope
+      ? FULL_PARTITION_SCOPE
+      : scopeFromMutations(mutations);
+    await this.replicateToSiblings(
+      siblings,
+      { clean: postClean, revisions: postRevs, scope },
+      { options: request.options, state: outcome.state },
+    );
+  }
+
+  /** Syncs Memory and siblings when primary deleted without persisting meta. */
+  private async finalizePartialDeleteCommit<T>(
+    request: PrimaryWriteRequest<T>,
+    commit: {
+      readonly state: RecordingState;
+      readonly replicaRevs: SyncRevisions | null;
+      readonly committedPatch: CommittedPatch | null;
+    },
+  ): Promise<void> {
+    const { mutations } = commit.state;
+    if (!hasAnyMutation(mutations) || !commit.committedPatch) {
+      return;
     }
-    await this.replicateToSecondaryTiers(this.durableTiers.slice(1), snapshot, {
-      options: commit.options,
+    const { reconciled, readableTiers } = request.captured;
+    const postRevs =
+      commit.replicaRevs ??
+      computeNextRevisions(reconciled.revisions, mutations);
+    const postClean = await this.applyPatchToMirror(
+      reconciled,
+      commit.committedPatch,
+      postRevs,
+    );
+    const siblings = this.selectReadableSiblings(readableTiers, request.tier);
+    const payload = {
+      clean: postClean,
+      revisions: postRevs,
+      scope: scopeFromMutations(mutations),
+    };
+    const anySiblingFull = await this.replicateToSiblings(siblings, payload, {
+      options: request.options,
       state: commit.state,
     });
-  }
-
-  /** Syncs Memory and siblings after a delete-only commit lacking IDB meta. */
-  private async finalizeDeleteOnlyCommit(
-    primaryTier: ManagedDatabase,
-    reconciled: ReconciledSnapshots,
-    commit: {
-      readonly options: DatabaseTransactionOptions;
-      readonly state: RecordingState;
-    },
-  ): Promise<void> {
-    if (commit.state.dirtyStores.size === 0) {
-      return;
-    }
-    const postRaw = await this.readCleanPostCommit(
-      primaryTier,
-      reconciled.clean,
-      commit,
-    );
-    const nextRevs = computeNextRevisions(
-      reconciled.revisions,
-      commit.state.dirtyStores,
-    );
-    const siblings = this.durableTiers.slice(1);
-    const targetRevs = siblings.length > 0 ? nextRevs : postRaw.revisions;
-    const withMeta = attachSyncMetaToSnapshot(postRaw.clean, targetRevs);
-    await this.memoryDb.restoreAll(withMeta);
-    await this.replicateToSecondaryTiers(
-      siblings,
-      { clean: postRaw.clean, withMeta },
-      commit,
-    );
-  }
-
-  /** Captures clean + meta post-commit snapshot from `tier`, with fallback. */
-  private async capturePostCommitSnapshot(
-    tier: ManagedDatabase,
-    reconciled: ReconciledSnapshots,
-    commit: {
-      readonly options: DatabaseTransactionOptions;
-      readonly state: RecordingState;
-      readonly nextRevs: StoreRevisions | null;
-    },
-  ): Promise<{
-    readonly clean: DatabaseSnapshot;
-    readonly withMeta: DatabaseSnapshot;
-  }> {
-    try {
-      const raw = await tier.snapshotAll();
-      const { clean, revisions } = stripSyncMetaFromSnapshot(raw);
-      return { clean, withMeta: attachSyncMetaToSnapshot(clean, revisions) };
-    } catch {
-      const clean = await buildFallbackSnapshot(
-        reconciled.clean,
-        commit.options,
-        commit.state.ops,
-      );
-      const revs =
-        commit.nextRevs ??
-        computeNextRevisions(reconciled.revisions, commit.state.dirtyStores);
-      return { clean, withMeta: attachSyncMetaToSnapshot(clean, revs) };
+    if (anySiblingFull) {
+      this.clearUnpersistedForMutations(mutations);
+    } else {
+      this.markUnpersisted(mutations);
     }
   }
 
-  /** Reads clean post-commit snapshot and tracked revisions after delete. */
-  private async readCleanPostCommit(
-    tier: ManagedDatabase,
-    baseClean: DatabaseSnapshot,
-    commit: {
-      readonly options: DatabaseTransactionOptions;
-      readonly state: RecordingState;
-    },
-  ): Promise<{
-    readonly clean: DatabaseSnapshot;
-    readonly revisions: StoreRevisions;
-  }> {
-    try {
-      return stripSyncMetaFromSnapshot(await tier.snapshotAll());
-    } catch {
-      const clean = await buildFallbackSnapshot(
-        baseClean,
-        commit.options,
-        commit.state.ops,
-      );
-      return {
-        clean,
-        revisions: {
-          [ObjectStoreName.GAME_STATE]: 0,
-          [ObjectStoreName.LEADERBOARD]: 0,
-        },
-      };
-    }
+  /** Returns readable durable siblings excluding `excludeTier`. */
+  private selectReadableSiblings(
+    readableTiers: ReadonlySet<ManagedDatabase>,
+    excludeTier?: ManagedDatabase,
+  ): readonly ManagedDatabase[] {
+    return this.durableTiers.filter(
+      (tier) => tier !== excludeTier && readableTiers.has(tier),
+    );
   }
 
-  /** Replicates committed state to secondary tiers, cleaning up on failure. */
-  private async replicateToSecondaryTiers(
-    tiers: readonly ManagedDatabase[],
-    snapshot: {
+  /** Replicates committed partitions to readable sibling tiers, cleaning up. */
+  private async replicateToSiblings(
+    siblings: readonly ManagedDatabase[],
+    payload: {
       readonly clean: DatabaseSnapshot;
-      readonly withMeta: DatabaseSnapshot;
+      readonly revisions: SyncRevisions;
+      readonly scope: SyncPartitionScope;
     },
     commit: {
       readonly options: DatabaseTransactionOptions;
       readonly state: RecordingState;
     },
-  ): Promise<void> {
-    for (const tier of tiers) {
-      const persisted = await this.tryPersistToTier(
+  ): Promise<boolean> {
+    let anyFull = false;
+    for (const tier of siblings) {
+      const persisted = await tryPersistToTier({
         tier,
-        snapshot.withMeta,
-        commit,
-      );
-      if (persisted === PersistResult.FAILED) {
+        clean: payload.clean,
+        revisions: payload.revisions,
+        scope: payload.scope,
+        options: commit.options,
+        state: commit.state,
+      });
+      if (persisted.result === PersistResult.FULL) {
+        anyFull = true;
+      } else if (persisted.result === PersistResult.FAILED) {
         await this.cleanupFailedTier({
           tier,
+          shouldClose: !isQuotaError(persisted.error),
           options: commit.options,
           state: commit.state,
-          cleanSnapshot: snapshot.clean,
+          cleanSnapshot: payload.clean,
         });
       }
     }
+    return anyFull;
   }
 
-  /** Persists a staged snapshot to one tier, retrying delete-only ops if full. */
-  private async tryPersistToTier(
-    tier: ManagedDatabase,
-    withMeta: DatabaseSnapshot,
-    commit: {
-      readonly options: DatabaseTransactionOptions;
-      readonly state: RecordingState;
-    },
-  ): Promise<PersistResult> {
-    try {
-      await tier.restoreAll(withMeta);
-      return PersistResult.FULL;
-    } catch {
-      if (!isDeleteOnlyWrite(commit.state)) {
-        return PersistResult.FAILED;
-      }
-      try {
-        await replayMutations(tier, commit.options, commit.state.ops);
-        return PersistResult.PARTIAL;
-      } catch {
-        return PersistResult.FAILED;
-      }
-    }
-  }
-
-  /** Runs a write on a staged working copy, then replicates across tiers. */
-  private async executeStagedWrite<T>(
+  /** Executes `work(tx)` on an isolated `MemoryDatabase` staged copy. */
+  private async runStagedWorkingCopy<T>(
     request: StagedWriteRequest<T>,
-  ): Promise<T> {
+  ): Promise<{
+    readonly value: T;
+    readonly state: RecordingState;
+    readonly workingDb: MemoryDatabase;
+  }> {
     const workingDb = new MemoryDatabase();
-    await workingDb.restoreAll(request.reconciled.clean);
+    await workingDb.restoreAll(request.captured.reconciled.clean);
     const state = createRecordingState();
     const allowedStores = new Set<ObjectStoreName>(request.options.stores);
     const value = await workingDb.transaction(request.options, (realTx) =>
-      request.work(createScopedRecordingTx(realTx, allowedStores, state)),
+      request.work(
+        createScopedRecordingTx(realTx, allowedStores, {
+          state,
+          deleteContext: request.captured.deleteContext,
+        }),
+      ),
     );
-    if (state.dirtyStores.size === 0) {
+    return { value, state, workingDb };
+  }
+
+  /** Runs a write on a staged working copy, retrying on live-rev conflict. */
+  private async executeStagedWrite<T>(
+    request: StagedWriteRequest<T>,
+  ): Promise<T> {
+    const { value, state, workingDb } =
+      await this.runStagedWorkingCopy(request);
+    if (!hasAnyMutation(state.mutations)) {
+      await this.publishReconciledMirror(request.captured.reconciled);
       return value;
     }
-    const nextClean = await workingDb.snapshotAll();
-    const nextRevs = computeNextRevisions(
-      request.reconciled.revisions,
-      state.dirtyStores,
+    const clean = await workingDb.snapshotAll();
+    const revisions = computeNextRevisions(
+      request.captured.reconciled.revisions,
+      state.mutations,
     );
-    const nextWithMeta = attachSyncMetaToSnapshot(nextClean, nextRevs);
-    await this.commitStagedAcrossTiers({
+    const conflict = await this.commitStagedAcrossReadableTiers({
+      captured: request.captured,
       options: request.options,
       state,
-      clean: nextClean,
-      withMeta: nextWithMeta,
-      alreadyFailedTier: request.alreadyFailedTier,
+      clean,
+      revisions,
+      alreadyFailed: request.alreadyFailed,
+      canRetryConflict: request.conflictAttempt < MAX_STAGED_CONFLICT_RETRIES,
     });
+    if (conflict) {
+      return this.executeWrite(
+        request.options,
+        request.work,
+        request.conflictAttempt + 1,
+      );
+    }
     return value;
   }
 
-  /** Writes staged result to all durable tiers and updates Memory/cleanup. */
-  private async commitStagedAcrossTiers(commit: {
+  /** Persists staged state to readable tiers, returning true on conflict. */
+  private async commitStagedAcrossReadableTiers(commit: {
+    readonly captured: CapturedReconciliation;
     readonly options: DatabaseTransactionOptions;
     readonly state: RecordingState;
     readonly clean: DatabaseSnapshot;
-    readonly withMeta: DatabaseSnapshot;
-    readonly alreadyFailedTier?: ManagedDatabase;
-  }): Promise<void> {
-    let bestResult = PersistResult.FAILED;
-    const failedTiers: ManagedDatabase[] = [];
-    for (const tier of this.durableTiers) {
-      if (tier === commit.alreadyFailedTier) {
-        failedTiers.push(tier);
-        continue;
-      }
-      const outcome = await this.tryPersistToTier(
+    readonly revisions: SyncRevisions;
+    readonly alreadyFailed?: FailedTierInfo;
+    readonly canRetryConflict: boolean;
+  }): Promise<boolean> {
+    const targets = this.selectReadableSiblings(
+      commit.captured.readableTiers,
+      commit.alreadyFailed?.tier,
+    );
+    const failedTiers: FailedTierInfo[] = commit.alreadyFailed
+      ? [commit.alreadyFailed]
+      : [];
+    let anyFull = false;
+    for (const tier of targets) {
+      const expectedBaseRevs = commit.captured.capturedRevsByTier.get(tier);
+      const outcome = await tryPersistToTier({
         tier,
-        commit.withMeta,
-        commit,
-      );
-      if (outcome === PersistResult.FAILED) {
-        failedTiers.push(tier);
-      } else if (
-        outcome === PersistResult.FULL ||
-        bestResult === PersistResult.FAILED
-      ) {
-        bestResult = outcome;
+        clean: commit.clean,
+        revisions: commit.revisions,
+        scope: FULL_PARTITION_SCOPE,
+        options: commit.options,
+        state: commit.state,
+        conflictCheck:
+          !anyFull && commit.canRetryConflict && expectedBaseRevs
+            ? { expectedBaseRevs, watchedStores: commit.options.stores }
+            : undefined,
+      });
+      if (outcome.conflict) {
+        return true;
+      }
+      if (outcome.result === PersistResult.FULL) {
+        anyFull = true;
+      } else if (outcome.result === PersistResult.FAILED) {
+        failedTiers.push({ tier, shouldClose: !isQuotaError(outcome.error) });
       }
     }
-    await this.memoryDb.restoreAll(commit.withMeta);
-    this.updateUnpersistedStores(bestResult, commit.state.dirtyStores);
-    for (const failedTier of failedTiers) {
+    await this.finishStagedMemoryAndCleanup(commit, anyFull, failedTiers);
+    return false;
+  }
+
+  /** Updates Memory, unpersisted markers, and cleans up failed staged tiers. */
+  private async finishStagedMemoryAndCleanup(
+    commit: {
+      readonly options: DatabaseTransactionOptions;
+      readonly state: RecordingState;
+      readonly clean: DatabaseSnapshot;
+      readonly revisions: SyncRevisions;
+    },
+    anyFull: boolean,
+    failedTiers: readonly FailedTierInfo[],
+  ): Promise<void> {
+    await this.memoryDb.restoreAll(
+      attachSyncMetaToSnapshot(commit.clean, commit.revisions),
+    );
+    if (anyFull) {
+      this.clearAllUnpersisted();
+    } else {
+      this.markUnpersisted(commit.state.mutations);
+    }
+    for (const failed of failedTiers) {
       await this.cleanupFailedTier({
-        tier: failedTier,
+        tier: failed.tier,
+        shouldClose: failed.shouldClose,
         options: commit.options,
         state: commit.state,
         cleanSnapshot: commit.clean,
@@ -898,25 +1000,41 @@ export class FallbackDatabase implements Database {
     }
   }
 
-  /** Updates the set of stores whose latest state lives only in Memory. */
-  private updateUnpersistedStores(
-    persistResult: PersistResult,
-    dirtyStores: ReadonlySet<ObjectStoreName>,
-  ): void {
-    if (persistResult === PersistResult.FULL) {
-      this.unpersistedStores.clear();
-      return;
+  /** Marks mutated partitions as living only in `MemoryDatabase`. */
+  private markUnpersisted(mutations: PartitionMutations): void {
+    if (mutations.clearedGameState) {
+      this.unpersisted.gameClear = true;
     }
-    for (const storeName of dirtyStores) {
-      if (persistResult === PersistResult.PARTIAL) {
-        this.unpersistedStores.delete(storeName);
-      } else {
-        this.unpersistedStores.add(storeName);
-      }
+    for (const key of mutations.mutatedGameKeys) {
+      this.unpersisted.gameKeys.add(key);
+    }
+    if (mutations.mutatedLeaderboard) {
+      this.unpersisted.leaderboard = true;
     }
   }
 
-  /** Evicts attempted ephemeral keys on a failing tier and preserves others. */
+  /** Clears unpersisted markers strictly for the persisted mutations. */
+  private clearUnpersistedForMutations(mutations: PartitionMutations): void {
+    if (mutations.clearedGameState) {
+      this.unpersisted.gameClear = false;
+      this.unpersisted.gameKeys.clear();
+    }
+    for (const key of mutations.mutatedGameKeys) {
+      this.unpersisted.gameKeys.delete(key);
+    }
+    if (mutations.mutatedLeaderboard) {
+      this.unpersisted.leaderboard = false;
+    }
+  }
+
+  /** Clears all unpersisted markers after a full-scope durable persist. */
+  private clearAllUnpersisted(): void {
+    this.unpersisted.gameKeys.clear();
+    this.unpersisted.gameClear = false;
+    this.unpersisted.leaderboard = false;
+  }
+
+  /** Evicts attempted ephemeral keys on a failing readable tier. */
   private async cleanupFailedTier(
     request: FailedTierCleanupRequest,
   ): Promise<void> {
@@ -934,7 +1052,9 @@ export class FallbackDatabase implements Database {
         );
       }
     } finally {
-      request.tier.close();
+      if (request.shouldClose) {
+        request.tier.close();
+      }
     }
   }
 

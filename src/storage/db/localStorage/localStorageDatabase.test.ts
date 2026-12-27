@@ -14,8 +14,11 @@ import { GameStateRecordKey } from 'src/storage/types';
 import {
   ALL_OBJECT_STORES,
   DbTransactionMode,
+  DomExceptionName,
+  type KeyValueStorage,
   LocalStorageKey,
   ObjectStoreName,
+  PartialDeleteCommitError,
   SYNC_META_RECORD_KEY,
 } from '../types';
 import { LocalStorageDatabase } from './localStorageDatabase';
@@ -373,13 +376,15 @@ describe('LocalStorageDatabase', () => {
     expect(handle.getRaw(LocalStorageKey.TUTORIAL)).toBeNull();
   });
 
-  it('isolates SYNC_META under its own key and rolls back sibling writes on failure', async () => {
+  it('isolates SYNC_META under its own key so ACTIVE deletes via removeItem under quota', async () => {
     const handle = createFaultyLocalStorage();
     const db = new LocalStorageDatabase(handle.storage);
     const meta = {
       __wallsAndTailsSyncMeta: true,
       version: 1,
-      stores: { game_state: 2, leaderboard: 0 },
+      gameStateClearRev: 0,
+      gameStateKeys: { [GameStateRecordKey.ACTIVE]: 2 },
+      leaderboard: 0,
     };
 
     await db.transaction(
@@ -403,8 +408,6 @@ describe('LocalStorageDatabase', () => {
 
     expect(handle.getRaw(LocalStorageKey.SYNC_META)).not.toBeNull();
 
-    // Deleting ACTIVE succeeds via removeItem under QUOTA_ON_WRITE while keeping
-    // both TUTORIAL and SYNC_META intact.
     handle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
     await db.transaction(
       {
@@ -417,13 +420,226 @@ describe('LocalStorageDatabase', () => {
     expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
     expect(handle.getRaw(LocalStorageKey.TUTORIAL)).not.toBeNull();
     expect(handle.getRaw(LocalStorageKey.SYNC_META)).not.toBeNull();
+  });
 
-    // Corrupt SYNC_META key preserves valid TUTORIAL.
-    handle.setFaultMode(LocalStorageFaultMode.NONE);
+  it('ignores corrupt SYNC_META while preserving valid TUTORIAL', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ version: 1, dismissed: true }, GameStateRecordKey.TUTORIAL),
+    );
     handle.setRaw(LocalStorageKey.SYNC_META, '{corrupt');
     const snapshot = await db.snapshotAll();
     expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({
       [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+    });
+  });
+
+  it('rolls back LEADERBOARD, GAME_STATE, and TUTORIAL when SYNC_META write throws', async () => {
+    const handle = createFaultyLocalStorage();
+    let failSyncMetaWrite = false;
+    const storage: KeyValueStorage = {
+      getItem: (key) => handle.storage.getItem(key),
+      removeItem: (key) => handle.storage.removeItem(key),
+      setItem: (key, value) => {
+        if (failSyncMetaWrite && key === LocalStorageKey.SYNC_META) {
+          throw new DOMException(
+            'SYNC_META write blocked',
+            DomExceptionName.QUOTA_EXCEEDED_ERROR,
+          );
+        }
+        handle.storage.setItem(key, value);
+      },
+    };
+    const db = new LocalStorageDatabase(storage);
+
+    await db.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 1 }, GameStateRecordKey.ACTIVE);
+        await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 10 });
+      },
+    );
+
+    const prevGame = handle.getRaw(LocalStorageKey.GAME_STATE);
+    const prevTutorial = handle.getRaw(LocalStorageKey.TUTORIAL);
+    const prevBoard = handle.getRaw(LocalStorageKey.LEADERBOARD);
+    const prevMeta = handle.getRaw(LocalStorageKey.SYNC_META);
+
+    failSyncMetaWrite = true;
+    await expect(
+      db.transaction(
+        { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+        async (tx) => {
+          const game = tx.store(ObjectStoreName.GAME_STATE);
+          await game.put({ score: 9 }, GameStateRecordKey.ACTIVE);
+          await game.put(
+            { version: 1, dismissed: true },
+            GameStateRecordKey.TUTORIAL,
+          );
+          await game.put(
+            {
+              __wallsAndTailsSyncMeta: true,
+              version: 1,
+              gameStateClearRev: 0,
+              gameStateKeys: { [GameStateRecordKey.ACTIVE]: 2 },
+              leaderboard: 2,
+            },
+            SYNC_META_RECORD_KEY,
+          );
+          await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 99 });
+        },
+      ),
+    ).rejects.toMatchObject({ name: DomExceptionName.QUOTA_EXCEEDED_ERROR });
+
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBe(prevGame);
+    expect(handle.getRaw(LocalStorageKey.TUTORIAL)).toBe(prevTutorial);
+    expect(handle.getRaw(LocalStorageKey.LEADERBOARD)).toBe(prevBoard);
+    expect(handle.getRaw(LocalStorageKey.SYNC_META)).toBe(prevMeta);
+
+    await expect(
+      db.restoreAll({
+        [ObjectStoreName.GAME_STATE]: {
+          keyed: {
+            [GameStateRecordKey.ACTIVE]: { score: 77 },
+            [SYNC_META_RECORD_KEY]: {
+              __wallsAndTailsSyncMeta: true,
+              version: 1,
+              gameStateClearRev: 0,
+              gameStateKeys: { [GameStateRecordKey.ACTIVE]: 5 },
+              leaderboard: 5,
+            },
+          },
+          rows: [],
+        },
+        [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: [{ score: 77 }] },
+      }),
+    ).rejects.toMatchObject({ name: DomExceptionName.QUOTA_EXCEEDED_ERROR });
+
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBe(prevGame);
+    expect(handle.getRaw(LocalStorageKey.LEADERBOARD)).toBe(prevBoard);
+  });
+
+  it('throws PartialDeleteCommitError when removeItem succeeded but SYNC_META and rollback hit quota', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const game = tx.store(ObjectStoreName.GAME_STATE);
+        await game.put({ score: 5 }, GameStateRecordKey.ACTIVE);
+        await game.put(
+          {
+            __wallsAndTailsSyncMeta: true,
+            version: 1,
+            gameStateClearRev: 0,
+            gameStateKeys: { [GameStateRecordKey.ACTIVE]: 1 },
+            leaderboard: 0,
+          },
+          SYNC_META_RECORD_KEY,
+        );
+      },
+    );
+
+    handle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await expect(
+      db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        async (tx) => {
+          const game = tx.store(ObjectStoreName.GAME_STATE);
+          await game.delete(GameStateRecordKey.ACTIVE);
+          await game.put(
+            {
+              __wallsAndTailsSyncMeta: true,
+              version: 1,
+              gameStateClearRev: 0,
+              gameStateKeys: { [GameStateRecordKey.ACTIVE]: 2 },
+              leaderboard: 0,
+            },
+            SYNC_META_RECORD_KEY,
+          );
+        },
+      ),
+    ).rejects.toBeInstanceOf(PartialDeleteCommitError);
+
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+  });
+
+  it('zeroes corrupt data-key revisions in snapshotAll while keeping absent-key tombstones', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+    const meta = {
+      __wallsAndTailsSyncMeta: true,
+      version: 1,
+      gameStateClearRev: 0,
+      gameStateKeys: {
+        [GameStateRecordKey.ACTIVE]: 2,
+        [GameStateRecordKey.TUTORIAL]: 3,
+      },
+      leaderboard: 4,
+    };
+
+    await db.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        const game = tx.store(ObjectStoreName.GAME_STATE);
+        await game.put({ score: 5 }, GameStateRecordKey.ACTIVE);
+        await game.put(
+          { version: 1, dismissed: true },
+          GameStateRecordKey.TUTORIAL,
+        );
+        await game.put(meta, SYNC_META_RECORD_KEY);
+        await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 30 });
+      },
+    );
+
+    // Corrupt GAME_STATE strips only non-tutorial gameStateKeys revisions.
+    handle.setRaw(LocalStorageKey.GAME_STATE, '{corrupt');
+    const corruptGame = await db.snapshotAll();
+    expect(
+      corruptGame[ObjectStoreName.GAME_STATE].keyed[SYNC_META_RECORD_KEY],
+    ).toEqual({
+      __wallsAndTailsSyncMeta: true,
+      version: 1,
+      gameStateClearRev: 0,
+      gameStateKeys: { [GameStateRecordKey.TUTORIAL]: 3 },
+      leaderboard: 4,
+    });
+
+    // Genuine absence (null) preserves the tombstone revision intact.
+    handle.storage.removeItem(LocalStorageKey.GAME_STATE);
+    handle.setRaw(LocalStorageKey.LEADERBOARD, '{corrupt');
+    const absentGameCorruptBoard = await db.snapshotAll();
+    expect(
+      absentGameCorruptBoard[ObjectStoreName.GAME_STATE].keyed[
+        SYNC_META_RECORD_KEY
+      ],
+    ).toEqual({
+      __wallsAndTailsSyncMeta: true,
+      version: 1,
+      gameStateClearRev: 0,
+      gameStateKeys: {
+        [GameStateRecordKey.ACTIVE]: 2,
+        [GameStateRecordKey.TUTORIAL]: 3,
+      },
+      leaderboard: 0,
     });
   });
 });

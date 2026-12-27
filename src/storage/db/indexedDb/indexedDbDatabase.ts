@@ -90,6 +90,7 @@ function openIdbConnection(
   onVersionChange: () => void,
 ): Promise<IDBDatabase> {
   return new Promise<IDBDatabase>((resolve, reject) => {
+    let settled = false;
     let request: IDBOpenDBRequest;
     try {
       request = indexedDb.open(dbName, STORAGE_DB_VERSION);
@@ -97,24 +98,26 @@ function openIdbConnection(
       reject(error);
       return;
     }
-
-    request.onupgradeneeded = () => {
-      applySchemaUpgrade(request.result);
+    const fail = (error: DOMException): void => {
+      settled = true;
+      reject(error);
     };
+    request.onupgradeneeded = () => applySchemaUpgrade(request.result);
     request.onsuccess = () => {
       const db = request.result;
+      if (settled) {
+        db.close();
+        return;
+      }
+      settled = true;
       db.onversionchange = () => {
         db.close();
         onVersionChange();
       };
       resolve(db);
     };
-    request.onerror = () => {
-      reject(openRequestError(request));
-    };
-    request.onblocked = () => {
-      reject(openBlockedError());
-    };
+    request.onerror = () => fail(openRequestError(request));
+    request.onblocked = () => fail(openBlockedError());
   });
 }
 
@@ -353,12 +356,15 @@ export class IndexedDbDatabase implements ManagedDatabase {
     const generation = this.openGeneration;
     const pending = openIdbConnection(this.indexedDb, this.dbName, () => {
       if (this.openGeneration === generation) {
+        this.openGeneration += 1;
+        this.openPromise = null;
         this.db = null;
       }
     }).then(
       (db) => this.finalizeOpenedConnection(db, generation),
       (error: unknown) => {
         if (this.openGeneration === generation) {
+          this.openGeneration += 1;
           this.openPromise = null;
         }
         throw error;

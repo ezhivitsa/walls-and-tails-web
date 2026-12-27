@@ -31,6 +31,18 @@ export enum GameStateRecordKey {
 /** Internal `game_state` key storing per-store sync revisions across tiers. */
 export const SYNC_META_RECORD_KEY = '__walls_and_tails_sync_meta__';
 
+/**
+ * Internal `QuotaExceededError` subclass thrown by `LocalStorageDatabase` when
+ * a delete-only `removeItem` already succeeded, the trailing `SYNC_META`
+ * `setItem` threw quota, and restoring the removed key also threw quota.
+ */
+export class PartialDeleteCommitError extends DOMException {
+  /** Creates a QuotaExceededError signaling deletions already persisted. */
+  constructor(message = 'Delete persisted but metadata write hit quota') {
+    super(message, DomExceptionName.QUOTA_EXCEEDED_ERROR);
+  }
+}
+
 /** Store-and-key target deleted best-effort when demoting a failing tier. */
 export interface DemoteCleanupTarget {
   readonly store: ObjectStoreName;

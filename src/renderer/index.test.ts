@@ -145,18 +145,24 @@ function createCanvasEventRegistry() {
       const set = listeners.get(type);
       return set ? set.size : 0;
     },
-    dispatch: (type: string, event: Partial<Event> = {}) => {
+    dispatch: (type: string, event: Partial<Event> = {}): boolean => {
+      let defaultPrevented = false;
       const fakeEvent = {
-        preventDefault: () => undefined,
+        get defaultPrevented(): boolean {
+          return defaultPrevented;
+        },
+        preventDefault: () => {
+          defaultPrevented = true;
+        },
         ...event,
       } as Event;
       const set = listeners.get(type);
-      if (!set) {
-        return;
+      if (set) {
+        for (const listener of set) {
+          listener(fakeEvent);
+        }
       }
-      for (const listener of set) {
-        listener(fakeEvent);
-      }
+      return !fakeEvent.defaultPrevented;
     },
   };
 }
@@ -444,10 +450,12 @@ describe('CanvasViewport', () => {
     expect(activeFakes.getWindowListenerCount()).toBe(0);
   });
 
-  it('rolls back observer and window listener if initial attach update throws', () => {
+  it('rolls back observer, window, and canvas listeners if initial attach throws', () => {
     activeFakes = installBrowserFakes();
     const mockCtx = createMockCanvasContext();
-    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    const { canvas, stage, getCanvasListenerCount } = createDomDoubles(
+      mockCtx.ctx,
+    );
     let calls = 0;
     const viewport = new CanvasViewport(canvas, stage, () => {
       calls += 1;
@@ -458,12 +466,14 @@ describe('CanvasViewport', () => {
     expect(activeFakes.getObserverCount()).toBe(1);
     expect(activeFakes.getDisconnectCount()).toBe(1);
     expect(activeFakes.getWindowListenerCount()).toBe(0);
+    expect(getCanvasListenerCount('contextlost')).toBe(0);
+    expect(getCanvasListenerCount('contextrestored')).toBe(0);
 
     activeFakes.triggerResize();
     expect(calls).toBe(1);
   });
 
-  it('prevents default on contextlost, redraws on contextrestored, and cleans up on detach', () => {
+  it('allows browser Canvas2D restoration on contextlost, redraws on contextrestored, and cleans up on detach', () => {
     activeFakes = installBrowserFakes();
     const mockCtx = createMockCanvasContext();
     const { canvas, stage, dispatchCanvasEvent, getCanvasListenerCount } =
@@ -472,14 +482,15 @@ describe('CanvasViewport', () => {
     board.render(OPENING_BOARD_STATE);
     const textCallsBefore = mockCtx.getFillTextCalls();
 
-    expect(getCanvasListenerCount('contextlost')).toBe(1);
+    expect(getCanvasListenerCount('contextlost')).toBe(0);
     expect(getCanvasListenerCount('contextrestored')).toBe(1);
 
-    const preventDefault = mock(() => undefined);
-    dispatchCanvasEvent('contextlost', { preventDefault });
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-
-    dispatchCanvasEvent('contextrestored');
+    // Browser only fires contextrestored when contextlost was not canceled.
+    const canRestore = dispatchCanvasEvent('contextlost');
+    expect(canRestore).toBe(true);
+    if (canRestore) {
+      dispatchCanvasEvent('contextrestored');
+    }
     expect(mockCtx.getFillTextCalls()).toBe(textCallsBefore + 1);
 
     board.destroy();

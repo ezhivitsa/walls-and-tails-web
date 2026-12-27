@@ -73,11 +73,13 @@ export interface TestIndexedDbHandle {
   readonly indexedDb: IDBFactory;
   setFaultMode(mode: StorageFaultMode): void;
   getWriteTransactionCount(): number;
+  getOpenCount(): number;
 }
 
 interface FaultState {
   mode: StorageFaultMode;
   writeTxCount: number;
+  openCount: number;
 }
 
 /** Creates a fresh isolated W3C-compliant fake-indexeddb IDBFactory. */
@@ -215,6 +217,7 @@ function openWithFaults(
   state: FaultState,
   target: { readonly name: string; readonly version?: number },
 ): IDBOpenDBRequest {
+  state.openCount += 1;
   if (state.mode === StorageFaultMode.FAIL_OPEN_SYNC) {
     throw new DOMException(
       'IndexedDB blocked',
@@ -241,7 +244,11 @@ export function createFaultyIndexedDb(
   initialMode: StorageFaultMode = StorageFaultMode.NONE,
 ): TestIndexedDbHandle {
   const realFactory = createTestIndexedDb();
-  const state: FaultState = { mode: initialMode, writeTxCount: 0 };
+  const state: FaultState = {
+    mode: initialMode,
+    writeTxCount: 0,
+    openCount: 0,
+  };
 
   const proxyFactory = new Proxy(realFactory, {
     get(target, prop) {
@@ -262,6 +269,7 @@ export function createFaultyIndexedDb(
       state.mode = nextMode;
     },
     getWriteTransactionCount: () => state.writeTxCount,
+    getOpenCount: () => state.openCount,
   };
 }
 

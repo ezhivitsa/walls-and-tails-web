@@ -1,6 +1,6 @@
 /**
- * Unit tests for per-store sync revision metadata and reconciliation helpers
- * (`src/storage/db/syncMeta.ts`).
+ * Unit tests for per-partition sync revision metadata and reconciliation
+ * helpers (`src/storage/db/syncMeta.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -9,17 +9,78 @@ import {
   attachSyncMetaToSnapshot,
   computeNextRevisions,
   createSyncMetaRecord,
-  effectiveStoreRevision,
+  effectiveGameKeyRevision,
+  effectiveLeaderboardRevision,
+  emptySyncRevisions,
   isSyncMetaRecord,
   parseSyncMeta,
+  projectMutatedRevisions,
   reconcileTierSnapshots,
   stripSyncMetaFromSnapshot,
+  type UnpersistedPartitions,
 } from './syncMeta';
 import {
   type DatabaseSnapshot,
+  GameStateRecordKey,
   ObjectStoreName,
   SYNC_META_RECORD_KEY,
 } from './types';
+
+const EMPTY_UNPERSISTED: UnpersistedPartitions = {
+  gameKeys: new Set<string>(),
+  gameClear: false,
+  leaderboard: false,
+};
+
+const NON_META_VALUES: readonly {
+  readonly label: string;
+  readonly value: unknown;
+}[] = [
+  { label: 'null', value: null },
+  { label: 'undefined', value: undefined },
+  { label: 'primitive number', value: 42 },
+  { label: 'array', value: [] },
+  {
+    label: 'missing marker flag',
+    value: { version: 1, gameStateKeys: { active: 5 }, leaderboard: 2 },
+  },
+];
+
+const MALFORMED_META_ENVELOPES: readonly {
+  readonly label: string;
+  readonly value: unknown;
+}[] = [
+  {
+    label: 'unknown version 2',
+    value: {
+      __wallsAndTailsSyncMeta: true,
+      version: 2,
+      gameStateClearRev: 3,
+      gameStateKeys: { active: 5 },
+      leaderboard: 2,
+    },
+  },
+  {
+    label: 'null gameStateKeys map',
+    value: {
+      __wallsAndTailsSyncMeta: true,
+      version: 1,
+      gameStateClearRev: 0,
+      gameStateKeys: null,
+      leaderboard: 0,
+    },
+  },
+  {
+    label: 'negative and fractional revisions',
+    value: {
+      __wallsAndTailsSyncMeta: true,
+      version: 1,
+      gameStateClearRev: -2,
+      gameStateKeys: { active: -1, tutorial: 1.5, [SYNC_META_RECORD_KEY]: 9 },
+      leaderboard: Number.NaN,
+    },
+  },
+];
 
 /** Builds a DatabaseSnapshot from partial game_state keys and leaderboard rows. */
 function makeSnapshot(
@@ -33,58 +94,43 @@ function makeSnapshot(
 }
 
 describe('syncMeta helpers', () => {
-  it('parses valid sync metadata and rejects corrupt or unsafe revisions', () => {
+  it('round-trips valid per-partition sync metadata', () => {
     const valid = createSyncMetaRecord({
-      [ObjectStoreName.GAME_STATE]: 3,
-      [ObjectStoreName.LEADERBOARD]: 1,
+      gameStateClearRev: 1,
+      gameStateKeys: { [GameStateRecordKey.ACTIVE]: 3 },
+      leaderboard: 2,
     });
     expect(isSyncMetaRecord(valid)).toBe(true);
     expect(parseSyncMeta(valid)).toEqual({
-      [ObjectStoreName.GAME_STATE]: 3,
-      [ObjectStoreName.LEADERBOARD]: 1,
-    });
-
-    for (const bad of [
-      null,
-      undefined,
-      42,
-      { version: 1, stores: { game_state: 5 } },
-      { __wallsAndTailsSyncMeta: true, version: 2, stores: { game_state: 5 } },
-      { __wallsAndTailsSyncMeta: true, version: 1, stores: null },
-    ]) {
-      expect(isSyncMetaRecord(bad)).toBe(false);
-      expect(parseSyncMeta(bad)).toEqual({
-        [ObjectStoreName.GAME_STATE]: 0,
-        [ObjectStoreName.LEADERBOARD]: 0,
-      });
-    }
-
-    expect(
-      parseSyncMeta({
-        __wallsAndTailsSyncMeta: true,
-        version: 1,
-        stores: {
-          [ObjectStoreName.GAME_STATE]: -1,
-          [ObjectStoreName.LEADERBOARD]: 1.5,
-        },
-      }),
-    ).toEqual({
-      [ObjectStoreName.GAME_STATE]: 0,
-      [ObjectStoreName.LEADERBOARD]: 0,
+      gameStateClearRev: 1,
+      gameStateKeys: { [GameStateRecordKey.ACTIVE]: 3 },
+      leaderboard: 2,
     });
   });
 
+  for (const { label, value } of NON_META_VALUES) {
+    it(`rejects non-metadata value: ${label}`, () => {
+      expect(isSyncMetaRecord(value)).toBe(false);
+      expect(parseSyncMeta(value)).toEqual(emptySyncRevisions());
+    });
+  }
+
+  for (const { label, value } of MALFORMED_META_ENVELOPES) {
+    it(`hides tagged metadata marker and zeroes malformed revisions: ${label}`, () => {
+      expect(isSyncMetaRecord(value)).toBe(true);
+      expect(parseSyncMeta(value)).toEqual(emptySyncRevisions());
+    });
+  }
+
   it('strips and attaches sync metadata without leaking SYNC_META_RECORD_KEY', () => {
     const clean = makeSnapshot({ active: { score: 4 } }, [{ score: 10 }]);
-    const untracked = attachSyncMetaToSnapshot(clean, {
-      [ObjectStoreName.GAME_STATE]: 0,
-      [ObjectStoreName.LEADERBOARD]: 0,
-    });
+    const untracked = attachSyncMetaToSnapshot(clean, emptySyncRevisions());
     expect(untracked).toBe(clean);
 
     const tracked = attachSyncMetaToSnapshot(clean, {
-      [ObjectStoreName.GAME_STATE]: 2,
-      [ObjectStoreName.LEADERBOARD]: 0,
+      gameStateClearRev: 0,
+      gameStateKeys: { [GameStateRecordKey.ACTIVE]: 2 },
+      leaderboard: 0,
     });
     expect(
       Object.hasOwn(
@@ -96,93 +142,241 @@ describe('syncMeta helpers', () => {
     const stripped = stripSyncMetaFromSnapshot(tracked);
     expect(stripped.clean).toEqual(clean);
     expect(stripped.revisions).toEqual({
-      [ObjectStoreName.GAME_STATE]: 2,
-      [ObjectStoreName.LEADERBOARD]: 0,
+      gameStateClearRev: 0,
+      gameStateKeys: { [GameStateRecordKey.ACTIVE]: 2 },
+      leaderboard: 0,
     });
   });
 
   it('ranks explicit revisions > legacy non-empty (0) > empty (-1)', () => {
+    const empty = emptySyncRevisions();
+    expect(effectiveGameKeyRevision({}, empty, GameStateRecordKey.ACTIVE)).toBe(
+      -1,
+    );
     expect(
-      effectiveStoreRevision({ keyed: {}, rows: [] }, /* trackedRev= */ 0),
-    ).toBe(-1);
-    expect(
-      effectiveStoreRevision(
-        { keyed: { active: 1 }, rows: [] },
-        /* trackedRev= */ 0,
+      effectiveGameKeyRevision(
+        { [GameStateRecordKey.ACTIVE]: 1 },
+        empty,
+        GameStateRecordKey.ACTIVE,
       ),
     ).toBe(0);
     expect(
-      effectiveStoreRevision({ keyed: {}, rows: [] }, /* trackedRev= */ 4),
+      effectiveGameKeyRevision(
+        {},
+        {
+          gameStateClearRev: 0,
+          gameStateKeys: { [GameStateRecordKey.ACTIVE]: 4 },
+          leaderboard: 0,
+        },
+        GameStateRecordKey.ACTIVE,
+      ),
     ).toBe(4);
+    expect(effectiveLeaderboardRevision([], /* trackedRev= */ 0)).toBe(-1);
+    expect(
+      effectiveLeaderboardRevision([{ score: 1 }], /* trackedRev= */ 0),
+    ).toBe(0);
+    expect(effectiveLeaderboardRevision([], /* trackedRev= */ 3)).toBe(3);
   });
 
-  it('bumps only dirty stores using the max of base and floor revisions', () => {
-    const next = computeNextRevisions(
-      { [ObjectStoreName.GAME_STATE]: 2, [ObjectStoreName.LEADERBOARD]: 0 },
-      new Set([ObjectStoreName.GAME_STATE]),
-      { [ObjectStoreName.GAME_STATE]: 5, [ObjectStoreName.LEADERBOARD]: 1 },
-    );
-    expect(next).toEqual({
-      [ObjectStoreName.GAME_STATE]: 6,
-      [ObjectStoreName.LEADERBOARD]: 1,
+  it('bumps only mutated keys using max(base, floor) and projects without leaking untouched floors', () => {
+    const base = {
+      gameStateClearRev: 0,
+      gameStateKeys: { [GameStateRecordKey.ACTIVE]: 2 },
+      leaderboard: 1,
+    };
+    const floor = {
+      gameStateClearRev: 0,
+      gameStateKeys: { [GameStateRecordKey.ACTIVE]: 5 },
+      leaderboard: 4,
+    };
+    const mutations = {
+      mutatedGameKeys: new Set<string>([GameStateRecordKey.ACTIVE]),
+      clearedGameState: false,
+      mutatedLeaderboard: false,
+    };
+    const committed = computeNextRevisions(base, mutations, floor);
+    expect(committed).toEqual({
+      gameStateClearRev: 0,
+      gameStateKeys: { [GameStateRecordKey.ACTIVE]: 6 },
+      leaderboard: 4,
+    });
+
+    const projected = projectMutatedRevisions(base, committed, mutations);
+    expect(projected).toEqual({
+      gameStateClearRev: 0,
+      gameStateKeys: { [GameStateRecordKey.ACTIVE]: 6 },
+      leaderboard: 1,
     });
   });
 
-  it('reconciles per-store winners, ignores stale memory unless unpersisted, and flags stale durable tiers', () => {
+  it('preserves untouched legacy IDB active run when localStorage only dismissed tutorial', () => {
     const idb = new MemoryDatabase();
     const local = new MemoryDatabase();
     const memory = new MemoryDatabase();
 
-    const entries = [
-      {
-        tier: idb,
-        isDurable: true,
-        clean: makeSnapshot({ active: { score: 1 } }, [{ score: 20 }]),
-        revisions: {
-          [ObjectStoreName.GAME_STATE]: 1,
-          [ObjectStoreName.LEADERBOARD]: 2,
+    const reconciled = reconcileTierSnapshots(
+      [
+        {
+          tier: idb,
+          isDurable: true,
+          clean: makeSnapshot({ [GameStateRecordKey.ACTIVE]: { score: 4 } }),
+          revisions: emptySyncRevisions(),
         },
-      },
+        {
+          tier: local,
+          isDurable: true,
+          clean: makeSnapshot({
+            [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+          }),
+          revisions: {
+            gameStateClearRev: 0,
+            gameStateKeys: { [GameStateRecordKey.TUTORIAL]: 1 },
+            leaderboard: 0,
+          },
+        },
+        {
+          tier: memory,
+          isDurable: false,
+          clean: makeSnapshot(),
+          revisions: emptySyncRevisions(),
+        },
+      ],
+      { unpersisted: EMPTY_UNPERSISTED, hasUnreadableDurable: false },
+    );
+
+    expect(reconciled.clean[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.ACTIVE]: { score: 4 },
+      [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+    });
+    expect(reconciled.staleDurableTiers).toEqual([idb, local]);
+  });
+
+  it('merges legacy durable leaderboard rows once into a non-empty versioned winner', () => {
+    const idb = new MemoryDatabase();
+    const local = new MemoryDatabase();
+    const legacyRow = { score: 25, endedAt: '2026-01-01T00:00:00.000Z' };
+    const newRow = { score: 12, endedAt: '2026-01-02T00:00:00.000Z' };
+
+    const merged = reconcileTierSnapshots(
+      [
+        {
+          tier: idb,
+          isDurable: true,
+          clean: makeSnapshot({}, [legacyRow]),
+          revisions: emptySyncRevisions(),
+        },
+        {
+          tier: local,
+          isDurable: true,
+          clean: makeSnapshot({}, [newRow]),
+          revisions: {
+            gameStateClearRev: 0,
+            gameStateKeys: {},
+            leaderboard: 1,
+          },
+        },
+      ],
+      { unpersisted: EMPTY_UNPERSISTED, hasUnreadableDurable: false },
+    );
+    expect(merged.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([
+      newRow,
+      legacyRow,
+    ]);
+    expect(merged.revisions.leaderboard).toBe(2);
+    expect(merged.staleDurableTiers).toEqual([idb, local]);
+
+    // An explicit clear (empty rows at rev >= 1) does NOT resurrect legacy rows.
+    const cleared = reconcileTierSnapshots(
+      [
+        {
+          tier: idb,
+          isDurable: true,
+          clean: makeSnapshot({}, [legacyRow]),
+          revisions: emptySyncRevisions(),
+        },
+        {
+          tier: local,
+          isDurable: true,
+          clean: makeSnapshot({}, []),
+          revisions: {
+            gameStateClearRev: 0,
+            gameStateKeys: {},
+            leaderboard: 1,
+          },
+        },
+      ],
+      { unpersisted: EMPTY_UNPERSISTED, hasUnreadableDurable: false },
+    );
+    expect(cleared.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([]);
+    expect(cleared.revisions.leaderboard).toBe(1);
+  });
+
+  it('keeps memory eligible when a durable tier is unreadable or partition is unpersisted', () => {
+    const local = new MemoryDatabase();
+    const memory = new MemoryDatabase();
+    const entries = [
       {
         tier: local,
         isDurable: true,
-        clean: makeSnapshot({}, [{ score: 10 }]),
+        clean: makeSnapshot({ [GameStateRecordKey.ACTIVE]: { score: 2 } }),
         revisions: {
-          [ObjectStoreName.GAME_STATE]: 3,
-          [ObjectStoreName.LEADERBOARD]: 1,
+          gameStateClearRev: 0,
+          gameStateKeys: { [GameStateRecordKey.ACTIVE]: 1 },
+          leaderboard: 0,
         },
       },
       {
         tier: memory,
         isDurable: false,
-        clean: makeSnapshot({ active: { score: 99 } }, []),
+        clean: makeSnapshot({ [GameStateRecordKey.ACTIVE]: { score: 9 } }),
         revisions: {
-          [ObjectStoreName.GAME_STATE]: 9,
-          [ObjectStoreName.LEADERBOARD]: 0,
+          gameStateClearRev: 0,
+          gameStateKeys: { [GameStateRecordKey.ACTIVE]: 3 },
+          leaderboard: 0,
         },
       },
     ];
 
-    // Without unpersistedStores, durable tiers win even though Memory has rev 9.
-    const durableOnly = reconcileTierSnapshots(entries, new Set());
-    expect(durableOnly.clean[ObjectStoreName.GAME_STATE].keyed).toEqual({});
-    expect(durableOnly.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([
-      { score: 20 },
-    ]);
-    expect(durableOnly.tierByStore[ObjectStoreName.GAME_STATE]).toBe(local);
-    expect(durableOnly.tierByStore[ObjectStoreName.LEADERBOARD]).toBe(idb);
-    expect(durableOnly.staleDurableTiers).toEqual([idb, local]);
-
-    // When GAME_STATE is marked unpersisted, Memory's rev 9 wins for GAME_STATE.
-    const withUnpersisted = reconcileTierSnapshots(
-      entries,
-      new Set([ObjectStoreName.GAME_STATE]),
-    );
-    expect(withUnpersisted.clean[ObjectStoreName.GAME_STATE].keyed).toEqual({
-      active: { score: 99 },
+    // All durable tiers readable + nothing unpersisted -> durable wins.
+    const allReadable = reconcileTierSnapshots(entries, {
+      unpersisted: EMPTY_UNPERSISTED,
+      hasUnreadableDurable: false,
     });
-    expect(withUnpersisted.tierByStore[ObjectStoreName.GAME_STATE]).toBe(
-      memory,
-    );
+    expect(allReadable.clean[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.ACTIVE]: { score: 2 },
+    });
+
+    // Unreadable durable tier (e.g. offline IDB) -> fresher memory wins.
+    const unreadable = reconcileTierSnapshots(entries, {
+      unpersisted: EMPTY_UNPERSISTED,
+      hasUnreadableDurable: true,
+    });
+    expect(unreadable.clean[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.ACTIVE]: { score: 9 },
+    });
+
+    // Unpersisted partition -> memory wins without flagging durable as read-stale.
+    const unpersisted = reconcileTierSnapshots(entries, {
+      unpersisted: {
+        gameKeys: new Set<string>([GameStateRecordKey.ACTIVE]),
+        gameClear: false,
+        leaderboard: false,
+      },
+      hasUnreadableDurable: false,
+    });
+    expect(unpersisted.clean[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.ACTIVE]: { score: 9 },
+    });
+    expect(unpersisted.staleDurableTiers).toEqual([]);
+    expect(unpersisted.upToDateDurableTiers.has(local)).toBe(false);
+  });
+
+  it('throws RangeError when reconciling an empty entries array', () => {
+    expect(() =>
+      reconcileTierSnapshots([], {
+        unpersisted: EMPTY_UNPERSISTED,
+        hasUnreadableDurable: false,
+      }),
+    ).toThrow(RangeError);
   });
 });

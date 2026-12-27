@@ -5,8 +5,9 @@
  * Persists logical object stores as versioned JSON envelopes (routing
  * `game_state.tutorial` to `LocalStorageKey.TUTORIAL` and internal sync
  * revision metadata to `LocalStorageKey.SYNC_META` so active runs can be
- * evicted via `removeItem` under write quota), using copy-on-write staging
- * and best-effort rollback across sibling keys if a later write fails.
+ * evicted via `removeItem` under write quota), using copy-on-write staging,
+ * full-commit reverse rollback across `LEADERBOARD` + `GAME_STATE` physical
+ * keys, and corrupt-envelope revision sanitization in `snapshotAll()`.
  */
 import {
   createEmptyStoreData,
@@ -17,6 +18,11 @@ import {
   toStoreSnapshot,
 } from '../stagedTransaction';
 import {
+  createSyncMetaRecord,
+  parseSyncMeta,
+  type SyncRevisions,
+} from '../syncMeta';
+import {
   type DatabaseSnapshot,
   type DatabaseTransaction,
   type DatabaseTransactionOptions,
@@ -26,10 +32,11 @@ import {
   LocalStorageKey,
   type ManagedDatabase,
   ObjectStoreName,
+  PartialDeleteCommitError,
   SYNC_META_RECORD_KEY,
 } from '../types';
 
-/** Commit order writes leaderboard before active game_state on multi-store tx. */
+/** Commit order writes leaderboard before game_state on multi-store commits. */
 const COMMIT_ORDER: readonly ObjectStoreName[] = [
   ObjectStoreName.LEADERBOARD,
   ObjectStoreName.GAME_STATE,
@@ -60,6 +67,12 @@ interface PhysicalKeySegment {
 interface RollbackEntry {
   readonly storageKey: LocalStorageKey;
   readonly previousRaw: string | null;
+  readonly wasRemoval: boolean;
+}
+
+interface ParsedEnvelope {
+  readonly data: MutableStoreData;
+  readonly corrupt: boolean;
 }
 
 /** Maps each logical ObjectStoreName to its namespaced localStorage key. */
@@ -77,16 +90,16 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Decodes a versioned store envelope from JSON, returning empty on corruption. */
-function parseStoreEnvelope(raw: string | null): MutableStoreData {
+/** Decodes a versioned store envelope, distinguishing absent vs corrupt raw. */
+function parseStoreEnvelopeDetailed(raw: string | null): ParsedEnvelope {
   if (raw === null) {
-    return createEmptyStoreData();
+    return { data: createEmptyStoreData(), corrupt: false };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw) as unknown;
   } catch {
-    return createEmptyStoreData();
+    return { data: createEmptyStoreData(), corrupt: true };
   }
   if (
     !isPlainObject(parsed) ||
@@ -94,11 +107,11 @@ function parseStoreEnvelope(raw: string | null): MutableStoreData {
     !isPlainObject(parsed.keyed) ||
     !Array.isArray(parsed.rows)
   ) {
-    return createEmptyStoreData();
+    return { data: createEmptyStoreData(), corrupt: true };
   }
   return {
-    keyed: { ...parsed.keyed },
-    rows: [...parsed.rows],
+    data: { keyed: { ...parsed.keyed }, rows: [...parsed.rows] },
+    corrupt: false,
   };
 }
 
@@ -130,20 +143,21 @@ function writeKeyEnvelopeIfChanged(
   return false;
 }
 
-/** Best-effort restores a localStorage key to its prior raw string on error. */
+/** Best-effort restores a localStorage key, returning whether restore worked. */
 function restoreRawKey(
   storage: KeyValueStorage,
   key: LocalStorageKey,
   previousRaw: string | null,
-): void {
+): boolean {
   try {
     if (previousRaw === null) {
       storage.removeItem(key);
     } else {
       storage.setItem(key, previousRaw);
     }
+    return true;
   } catch {
-    // Best-effort rollback so the original write error propagates cleanly.
+    return false;
   }
 }
 
@@ -152,20 +166,7 @@ function splitGameStateStore(
   data: MutableStoreData,
 ): readonly PhysicalKeySegment[] {
   const primaryKeyed: Record<string, unknown> = {};
-  const isolatedMaps = new Map<LocalStorageKey, Record<string, unknown>>();
-  for (const entry of ISOLATED_GAME_STATE_KEYS) {
-    isolatedMaps.set(entry.storageKey, {});
-  }
-  for (const [key, value] of Object.entries(data.keyed)) {
-    const isolated = ISOLATED_GAME_STATE_KEYS.find(
-      (entry) => entry.recordKey === key,
-    );
-    if (isolated !== undefined) {
-      isolatedMaps.get(isolated.storageKey)![key] = value;
-    } else {
-      primaryKeyed[key] = value;
-    }
-  }
+  const isolatedByRecordKey = new Map<string, Record<string, unknown>>();
   const segments: PhysicalKeySegment[] = [
     {
       storageKey: LocalStorageKey.GAME_STATE,
@@ -173,22 +174,65 @@ function splitGameStateStore(
     },
   ];
   for (const entry of ISOLATED_GAME_STATE_KEYS) {
-    segments.push({
-      storageKey: entry.storageKey,
-      data: { keyed: isolatedMaps.get(entry.storageKey)!, rows: [] },
-    });
+    const keyed: Record<string, unknown> = {};
+    isolatedByRecordKey.set(entry.recordKey, keyed);
+    segments.push({ storageKey: entry.storageKey, data: { keyed, rows: [] } });
+  }
+  for (const [key, value] of Object.entries(data.keyed)) {
+    const target = isolatedByRecordKey.get(key) ?? primaryKeyed;
+    target[key] = value;
   }
   return segments;
 }
 
-/** Writes all `GAME_STATE` physical segments with reverse rollback on error. */
-function writeGameStateSegments(
+/** Collects ordered physical segments for all dirty stores in one commit. */
+function collectCommitSegments(
+  dirty: ReadonlyMap<ObjectStoreName, MutableStoreData>,
+): readonly PhysicalKeySegment[] {
+  const segments: PhysicalKeySegment[] = [];
+  for (const storeName of COMMIT_ORDER) {
+    const data = dirty.get(storeName);
+    if (data === undefined) {
+      continue;
+    }
+    if (storeName === ObjectStoreName.GAME_STATE) {
+      segments.push(...splitGameStateStore(data));
+    } else {
+      segments.push({ storageKey: storageKeyForStore(storeName), data });
+    }
+  }
+  return segments;
+}
+
+/** Rolls back written segments in reverse order, reporting unrolled removals. */
+function rollbackWrittenSegments(
+  storage: KeyValueStorage,
+  written: RollbackEntry[],
+): boolean {
+  let unrolledRemoval = false;
+  for (const entry of written.reverse()) {
+    const restored = restoreRawKey(
+      storage,
+      entry.storageKey,
+      entry.previousRaw,
+    );
+    if (!restored && entry.wasRemoval) {
+      unrolledRemoval = true;
+    }
+  }
+  return unrolledRemoval;
+}
+
+/** Writes all physical segments with full reverse rollback on any failure. */
+function writePhysicalSegments(
   storage: KeyValueStorage,
   segments: readonly PhysicalKeySegment[],
 ): void {
   const written: RollbackEntry[] = [];
+  let currentKey: LocalStorageKey | null = null;
   try {
     for (const segment of segments) {
+      currentKey = segment.storageKey;
       const previousRaw = storage.getItem(segment.storageKey);
       const changed = writeKeyEnvelopeIfChanged(
         storage,
@@ -196,29 +240,55 @@ function writeGameStateSegments(
         segment.data,
       );
       if (changed) {
-        written.push({ storageKey: segment.storageKey, previousRaw });
+        written.push({
+          storageKey: segment.storageKey,
+          previousRaw,
+          wasRemoval: isStoreEmpty(segment.data),
+        });
       }
     }
   } catch (error) {
-    for (let index = written.length - 1; index >= 0; index -= 1) {
-      const entry = written[index]!;
-      restoreRawKey(storage, entry.storageKey, entry.previousRaw);
+    const onlyRemovalsWritten =
+      written.length > 0 && written.every((entry) => entry.wasRemoval);
+    const unrolledRemoval = rollbackWrittenSegments(storage, written);
+    if (
+      currentKey === LocalStorageKey.SYNC_META &&
+      onlyRemovalsWritten &&
+      unrolledRemoval
+    ) {
+      throw new PartialDeleteCommitError();
     }
     throw error;
   }
 }
 
-/** Writes a store envelope to `localStorage`, isolating `TUTORIAL` & meta. */
-function writeStoreEnvelope(
-  storage: KeyValueStorage,
-  name: ObjectStoreName,
-  data: MutableStoreData,
-): void {
-  if (name !== ObjectStoreName.GAME_STATE) {
-    writeKeyEnvelopeIfChanged(storage, storageKeyForStore(name), data);
-    return;
+interface CorruptPhysicalFlags {
+  readonly gameStateCorrupt: boolean;
+  readonly tutorialCorrupt: boolean;
+  readonly leaderboardCorrupt: boolean;
+}
+
+/** Zeroes revisions for any physical data key that failed envelope parsing. */
+function sanitizeCorruptRevisions(
+  revisions: SyncRevisions,
+  flags: CorruptPhysicalFlags,
+): SyncRevisions {
+  const nextKeys: Record<string, number> = {};
+  for (const [key, rev] of Object.entries(revisions.gameStateKeys)) {
+    const isTutorial = key === GameStateRecordKey.TUTORIAL;
+    if (isTutorial ? !flags.tutorialCorrupt : !flags.gameStateCorrupt) {
+      nextKeys[key] = rev;
+    }
   }
-  writeGameStateSegments(storage, splitGameStateStore(data));
+  const clearRev =
+    flags.gameStateCorrupt || flags.tutorialCorrupt
+      ? 0
+      : revisions.gameStateClearRev;
+  return {
+    gameStateClearRev: clearRev,
+    gameStateKeys: nextKeys,
+    leaderboard: flags.leaderboardCorrupt ? 0 : revisions.leaderboard,
+  };
 }
 
 /** `localStorage`-backed implementation of `ManagedDatabase`. */
@@ -240,39 +310,65 @@ export class LocalStorageDatabase implements ManagedDatabase {
       {
         readStore: (name) => this.readStore(name),
         commitStores: (dirty) => {
-          for (const storeName of COMMIT_ORDER) {
-            const data = dirty.get(storeName);
-            if (data !== undefined) {
-              writeStoreEnvelope(this.storage, storeName, data);
-            }
-          }
+          writePhysicalSegments(this.storage, collectCommitSegments(dirty));
         },
       },
       work,
     );
   }
 
-  /** Captures a snapshot of all logical stores currently in `localStorage`. */
+  /** Captures a snapshot of all stores, zeroing revisions on corrupt keys. */
   async snapshotAll(): Promise<DatabaseSnapshot> {
+    const gamePrimary = parseStoreEnvelopeDetailed(
+      this.storage.getItem(LocalStorageKey.GAME_STATE),
+    );
+    const tutorialEnv = parseStoreEnvelopeDetailed(
+      this.storage.getItem(LocalStorageKey.TUTORIAL),
+    );
+    const metaEnv = parseStoreEnvelopeDetailed(
+      this.storage.getItem(LocalStorageKey.SYNC_META),
+    );
+    const boardEnv = parseStoreEnvelopeDetailed(
+      this.storage.getItem(LocalStorageKey.LEADERBOARD),
+    );
+    const gameData: MutableStoreData = {
+      keyed: { ...gamePrimary.data.keyed },
+      rows: [...gamePrimary.data.rows],
+    };
+    if (Object.hasOwn(tutorialEnv.data.keyed, GameStateRecordKey.TUTORIAL)) {
+      gameData.keyed[GameStateRecordKey.TUTORIAL] =
+        tutorialEnv.data.keyed[GameStateRecordKey.TUTORIAL];
+    }
+    if (Object.hasOwn(metaEnv.data.keyed, SYNC_META_RECORD_KEY)) {
+      const sanitized = sanitizeCorruptRevisions(
+        parseSyncMeta(metaEnv.data.keyed[SYNC_META_RECORD_KEY]),
+        {
+          gameStateCorrupt: gamePrimary.corrupt,
+          tutorialCorrupt: tutorialEnv.corrupt,
+          leaderboardCorrupt: boardEnv.corrupt,
+        },
+      );
+      gameData.keyed[SYNC_META_RECORD_KEY] = createSyncMetaRecord(sanitized);
+    }
     return {
-      [ObjectStoreName.GAME_STATE]: toStoreSnapshot(
-        this.readStore(ObjectStoreName.GAME_STATE),
-      ),
-      [ObjectStoreName.LEADERBOARD]: toStoreSnapshot(
-        this.readStore(ObjectStoreName.LEADERBOARD),
-      ),
+      [ObjectStoreName.GAME_STATE]: toStoreSnapshot(gameData),
+      [ObjectStoreName.LEADERBOARD]: toStoreSnapshot(boardEnv.data),
     };
   }
 
-  /** Replaces all logical stores in `localStorage` from a snapshot. */
+  /** Replaces all logical stores in `localStorage` atomically from snapshot. */
   async restoreAll(snapshot: DatabaseSnapshot): Promise<void> {
-    for (const storeName of COMMIT_ORDER) {
-      writeStoreEnvelope(
-        this.storage,
-        storeName,
-        toMutableStoreData(snapshot[storeName]),
-      );
-    }
+    const dirty = new Map<ObjectStoreName, MutableStoreData>([
+      [
+        ObjectStoreName.LEADERBOARD,
+        toMutableStoreData(snapshot[ObjectStoreName.LEADERBOARD]),
+      ],
+      [
+        ObjectStoreName.GAME_STATE,
+        toMutableStoreData(snapshot[ObjectStoreName.GAME_STATE]),
+      ],
+    ]);
+    writePhysicalSegments(this.storage, collectCommitSegments(dirty));
   }
 
   /** No-op: `localStorage` does not hold an open connection handle. */
@@ -282,16 +378,16 @@ export class LocalStorageDatabase implements ManagedDatabase {
 
   /** Reads and parses one logical store from `localStorage`. */
   private readStore(name: ObjectStoreName): MutableStoreData {
-    const data = parseStoreEnvelope(
+    const data = parseStoreEnvelopeDetailed(
       this.storage.getItem(storageKeyForStore(name)),
-    );
+    ).data;
     if (name !== ObjectStoreName.GAME_STATE) {
       return data;
     }
     for (const entry of ISOLATED_GAME_STATE_KEYS) {
-      const isolatedStore = parseStoreEnvelope(
+      const isolatedStore = parseStoreEnvelopeDetailed(
         this.storage.getItem(entry.storageKey),
-      );
+      ).data;
       if (Object.hasOwn(isolatedStore.keyed, entry.recordKey)) {
         data.keyed[entry.recordKey] = isolatedStore.keyed[entry.recordKey];
       }
