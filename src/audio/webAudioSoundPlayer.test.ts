@@ -24,6 +24,7 @@ import {
 } from './testing/testUtils';
 import {
   AudioContextLifecycleState,
+  type AudioContextStateLike,
   type AudioSessionLike,
   SoundCategory,
   type SoundEvent,
@@ -633,7 +634,9 @@ describe('WebAudioSoundPlayer', () => {
     await unlockDone;
 
     expect(harness.ctx.suspendCalls).toBe(2);
-    expect(harness.ctx.state).toBe(AudioContextLifecycleState.SUSPENDED);
+    expect<AudioContextStateLike>(harness.ctx.state).toBe(
+      AudioContextLifecycleState.SUSPENDED,
+    );
   });
 
   it('recreates the audio graph on unlock() after an external AudioContext close', () => {
