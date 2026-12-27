@@ -332,7 +332,7 @@ describe('createOffscreenBackdropSurface', () => {
 
     const preventDefault = mock(() => undefined);
     fake.dispatch('contextlost', { preventDefault });
-    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(preventDefault).not.toHaveBeenCalled();
     expect(surface.isContextLost()).toBe(true);
     expect(surface.isInvalidated()).toBe(true);
 

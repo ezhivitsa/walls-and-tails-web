@@ -13,6 +13,7 @@ import {
   type DatabaseTransaction,
   DbTransactionMode,
   ObjectStoreName,
+  type ReadOnlyDatabaseTransaction,
 } from '../db';
 import { GameStateRecordKey } from '../types';
 import {
@@ -73,11 +74,17 @@ export interface GameStateRepository {
   /** Deletes only if the persisted active run matches `expectedRunId`. */
   deleteForRun(expectedRunId: string | null): Promise<void>;
   /** Reads and validates the active run inside an existing transaction. */
-  findActiveInTransaction(tx: DatabaseTransaction): Promise<GameState | null>;
+  findActiveInTransaction(
+    tx: ReadOnlyDatabaseTransaction,
+  ): Promise<GameState | null>;
   /** Reads and validates the active run + `runId` inside an existing tx. */
   findActiveRunInTransaction(
-    tx: DatabaseTransaction,
+    tx: ReadOnlyDatabaseTransaction,
   ): Promise<SavedGameRun | null>;
+  /** Reports inside `tx` whether dismissal or active run bypasses tutorial. */
+  hasTutorialBypassInTransaction(
+    tx: ReadOnlyDatabaseTransaction,
+  ): Promise<boolean>;
   /** Verifies the active run inside `tx` matches `expectedRunId`, or throws. */
   assertActiveRunInTransaction(
     tx: DatabaseTransaction,
@@ -114,7 +121,7 @@ export class DatabaseGameStateRepository implements GameStateRepository {
 
   /** Reads and validates the active run + `runId` inside an existing tx. */
   async findActiveRunInTransaction(
-    tx: DatabaseTransaction,
+    tx: ReadOnlyDatabaseTransaction,
   ): Promise<SavedGameRun | null> {
     const raw: unknown = await tx
       .store(ObjectStoreName.GAME_STATE)
@@ -124,9 +131,19 @@ export class DatabaseGameStateRepository implements GameStateRepository {
 
   /** Reads and validates the active run inside an existing transaction. */
   async findActiveInTransaction(
-    tx: DatabaseTransaction,
+    tx: ReadOnlyDatabaseTransaction,
   ): Promise<GameState | null> {
     return (await this.findActiveRunInTransaction(tx))?.state ?? null;
+  }
+
+  /** Reports inside `tx` whether dismissal or active run bypasses tutorial. */
+  async hasTutorialBypassInTransaction(
+    tx: ReadOnlyDatabaseTransaction,
+  ): Promise<boolean> {
+    if (await this.isTutorialDismissedInTransaction(tx)) {
+      return true;
+    }
+    return (await this.findActiveRunInTransaction(tx)) !== null;
   }
 
   /** Verifies the active run inside `tx` matches `expectedRunId`, or throws. */
@@ -212,12 +229,7 @@ export class DatabaseGameStateRepository implements GameStateRepository {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_ONLY,
       },
-      async (tx) => {
-        if (await this.isTutorialDismissedInTransaction(tx)) {
-          return true;
-        }
-        return (await this.findActiveRunInTransaction(tx)) !== null;
-      },
+      (tx) => this.hasTutorialBypassInTransaction(tx),
     );
   }
 
@@ -295,7 +307,7 @@ export class DatabaseGameStateRepository implements GameStateRepository {
 
   /** Reads and validates tutorial dismissal inside an existing transaction. */
   private async isTutorialDismissedInTransaction(
-    tx: DatabaseTransaction,
+    tx: ReadOnlyDatabaseTransaction,
   ): Promise<boolean> {
     const raw: unknown = await tx
       .store(ObjectStoreName.GAME_STATE)

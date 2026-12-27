@@ -41,8 +41,8 @@ function sortAndCapEntries(
 
 /**
  * Validates all rows loaded from the leaderboard store.
- * Falls back cleanly to `[]` if any row is malformed; otherwise returns a
- * stably descending list capped at `MAX_LEADERBOARD_ENTRIES` (10).
+ * Skips individual malformed rows instead of discarding valid scores; returns
+ * a stably descending list capped at `MAX_LEADERBOARD_ENTRIES` (10).
  */
 export function validateLeaderboardRecords(
   records: readonly unknown[],
@@ -51,7 +51,7 @@ export function validateLeaderboardRecords(
   for (const raw of records) {
     const parsed = parseLeaderboardRecord(raw);
     if (!parsed) {
-      return [];
+      continue;
     }
     entries.push(parsed);
   }

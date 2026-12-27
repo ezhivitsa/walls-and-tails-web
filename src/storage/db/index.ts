@@ -32,6 +32,8 @@ export {
   LocalStorageKey,
   type ManagedDatabase,
   ObjectStoreName,
+  type ReadOnlyDatabaseStore,
+  type ReadOnlyDatabaseTransaction,
   STORAGE_DB_VERSION,
   type StoreSnapshot,
 } from './types';

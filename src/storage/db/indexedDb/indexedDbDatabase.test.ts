@@ -2,7 +2,7 @@
  * Unit tests for `IndexedDbDatabase`
  * (`src/storage/db/indexedDb/indexedDbDatabase.ts`).
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 
 import {
   createFaultyIndexedDb,
@@ -14,6 +14,7 @@ import { GameStateRecordKey } from 'src/storage/types';
 import {
   ALL_OBJECT_STORES,
   DbTransactionMode,
+  DomExceptionName,
   LeaderboardIndex,
   ObjectStoreName,
   STORAGE_DB_VERSION,
@@ -172,5 +173,111 @@ describe('IndexedDbDatabase', () => {
       const db = new IndexedDbDatabase({ indexedDb: handle.indexedDb });
       await expect(db.snapshotAll()).rejects.toThrow();
     }
+  });
+
+  it('coalesces concurrent openConnection calls into a single IDB open', async () => {
+    const indexedDb = createTestIndexedDb();
+    const openSpy = spyOn(indexedDb, 'open');
+    const db = new IndexedDbDatabase({ indexedDb });
+    try {
+      const [first, second] = await Promise.all([
+        db.snapshotAll(),
+        db.snapshotAll(),
+      ]);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(first).toEqual(second);
+    } finally {
+      openSpy.mockRestore();
+      db.close();
+    }
+  });
+
+  it('closes late-resolving IDB handles when close() races open()', async () => {
+    let triggerSuccess: (() => void) | null = null;
+    let closeCalls = 0;
+    const fakeNativeDb = {
+      onversionchange: null as (() => void) | null,
+      close: () => {
+        closeCalls += 1;
+      },
+    } as unknown as IDBDatabase;
+    const fakeFactory = {
+      open: () => {
+        const request = {
+          result: fakeNativeDb,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+          onupgradeneeded: null as (() => void) | null,
+        };
+        triggerSuccess = () => {
+          request.onsuccess?.();
+        };
+        return request as unknown as IDBOpenDBRequest;
+      },
+    } as unknown as IDBFactory;
+
+    const db = new IndexedDbDatabase({ indexedDb: fakeFactory });
+    const pending = db.snapshotAll();
+    db.close();
+    triggerSuccess!();
+
+    await expect(pending).rejects.toMatchObject({
+      name: DomExceptionName.ABORT_ERROR,
+    });
+    expect(closeCalls).toBe(1);
+  });
+
+  it('closes late onsuccess handles after onblocked without affecting a reopened connection', async () => {
+    const requests: Array<{
+      readonly closeCalls: () => number;
+      readonly fireBlocked: () => void;
+      readonly fireSuccess: () => void;
+    }> = [];
+    const fakeFactory = {
+      open: () => {
+        let closeCalls = 0;
+        const fakeNativeDb = {
+          onversionchange: null as (() => void) | null,
+          close: () => {
+            closeCalls += 1;
+          },
+          transaction: () => {
+            throw new Error('unexpected tx');
+          },
+        } as unknown as IDBDatabase;
+        const request = {
+          result: fakeNativeDb,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+          onupgradeneeded: null as (() => void) | null,
+        };
+        requests.push({
+          closeCalls: () => closeCalls,
+          fireBlocked: () => request.onblocked?.(),
+          fireSuccess: () => request.onsuccess?.(),
+        });
+        return request as unknown as IDBOpenDBRequest;
+      },
+    } as unknown as IDBFactory;
+
+    const db = new IndexedDbDatabase({ indexedDb: fakeFactory });
+    const first = db.snapshotAll();
+    requests[0]!.fireBlocked();
+    await expect(first).rejects.toMatchObject({
+      name: DomExceptionName.ABORT_ERROR,
+    });
+
+    // Reopen cleanly; then fire late onsuccess on the abandoned first request.
+    const second = db.snapshotAll();
+    requests[1]!.fireSuccess();
+    await expect(second).rejects.toThrow('unexpected tx');
+
+    requests[0]!.fireSuccess();
+    expect(requests[0]!.closeCalls()).toBe(1);
+    expect(requests[1]!.closeCalls()).toBe(0);
+    db.close();
+    expect(requests[1]!.closeCalls()).toBe(1);
   });
 });

@@ -8,11 +8,11 @@
  * read state via `queryBus.execute(...)`.
  */
 import { type CommandBus, createStorageCommandBus } from './commands';
-import { createDatabase } from './db';
+import { createDatabase, DbTransactionMode } from './db';
 import { createGameStateRepository } from './gameState';
 import { createLeaderboardRepository } from './leaderboard';
 import { createStorageQueryBus, type QueryBus } from './queries';
-import type { GameStorageOptions } from './types';
+import type { GameStorageOptions, ReadOnlyDatabase } from './types';
 
 /** CQRS storage container exposing separate write and read buses. */
 export interface GameStorage {
@@ -36,12 +36,18 @@ export function createGameStorage(
   const gameStateRepo = createGameStateRepository(db);
   const leaderboardRepo = createLeaderboardRepository(db);
 
+  const readOnlyDb: ReadOnlyDatabase = {
+    readTransaction: (stores, work) =>
+      db.transaction({ stores, mode: DbTransactionMode.READ_ONLY }, work),
+  };
+
   const commandBus = createStorageCommandBus({
     db,
     gameStateRepo,
     leaderboardRepo,
   });
   const queryBus = createStorageQueryBus({
+    readOnlyDb,
     gameStateRepo,
     leaderboardRepo,
   });

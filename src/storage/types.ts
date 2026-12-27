@@ -13,6 +13,9 @@ import type {
   DatabaseTransaction,
   DatabaseTransactionOptions,
   KeyValueStorage,
+  ObjectStoreName,
+  ReadOnlyDatabaseStore,
+  ReadOnlyDatabaseTransaction,
 } from './db';
 
 export type {
@@ -22,8 +25,11 @@ export type {
   DatabaseTransaction,
   DatabaseTransactionOptions,
   KeyValueStorage,
+  ReadOnlyDatabaseStore,
+  ReadOnlyDatabaseTransaction,
 };
 export {
+  ALL_OBJECT_STORES,
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
   GameStateRecordKey,
@@ -33,6 +39,15 @@ export {
   ObjectStoreName,
   STORAGE_DB_VERSION,
 } from './db';
+
+/** Narrow read-only transaction runner exposed to CQRS query handlers. */
+export interface ReadOnlyDatabase {
+  /** Executes `work(tx)` inside one `READ_ONLY` transaction across `stores`. */
+  readTransaction<T>(
+    stores: readonly ObjectStoreName[],
+    work: (tx: ReadOnlyDatabaseTransaction) => Promise<T> | T,
+  ): Promise<T>;
+}
 
 /** Current record schema version stored inside active game state records. */
 export const GAME_STATE_RECORD_VERSION = 1;

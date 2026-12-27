@@ -180,8 +180,9 @@ function attachContextLossTracker(
 ): ContextLossTracker {
   let contextLost = false;
   let invalidated = false;
-  const handleContextLost = (event: Event): void => {
-    event.preventDefault();
+  const handleContextLost = (): void => {
+    // Do NOT call event.preventDefault(): on Canvas2D (unlike WebGL),
+    // canceling contextlost opts out of automatic browser restoration.
     contextLost = true;
     invalidated = true;
   };
@@ -259,8 +260,8 @@ export function cellToCanvas(
 }
 
 /**
- * Manages HiDPI canvas backing-store sizing and notifies subscribers whenever
- * the stage container changes size.
+ * Manages HiDPI canvas backing-store sizing, visible canvas context recovery,
+ * and subscriber notifications whenever the stage container changes size.
  */
 export class CanvasViewport {
   private readonly canvas: HTMLCanvasElement;
@@ -269,6 +270,7 @@ export class CanvasViewport {
   private resizeObserver: ResizeObserver | null = null;
   private attached = false;
   private readonly handleWindowResize: () => void;
+  private readonly handleContextRestored: () => void;
 
   /** Creates a viewport controller bound to a canvas and stage container. */
   constructor(
@@ -282,12 +284,16 @@ export class CanvasViewport {
     this.handleWindowResize = () => {
       this.update();
     };
+    this.handleContextRestored = () => {
+      this.update();
+    };
   }
 
   /**
-   * Starts observing container and window resizes and performs an initial
-   * layout calculation. Repeat calls while attached skip re-registering
-   * listeners, but still run `update()` and invoke `onResize`.
+   * Starts observing container/window resizes plus canvas context restoration
+   * and performs an initial layout calculation. Repeat calls while attached
+   * skip re-registering listeners, but still run `update()` and invoke
+   * `onResize`.
    */
   attach(): ViewportLayout {
     if (this.attached) {
@@ -305,6 +311,12 @@ export class CanvasViewport {
       window.addEventListener(RESIZE_EVENT, this.handleWindowResize, {
         passive: true,
       });
+      // Do not cancel Canvas2D `contextlost`: unlike WebGL, calling
+      // event.preventDefault() opts out of automatic browser restoration.
+      this.canvas.addEventListener(
+        CONTEXT_RESTORED_EVENT,
+        this.handleContextRestored,
+      );
       this.attached = true;
 
       return this.update();
@@ -314,17 +326,21 @@ export class CanvasViewport {
     }
   }
 
-  /** Stops observing container and window resize events. */
+  /** Stops observing resize and canvas context lifecycle events. */
   detach(): void {
     this.attached = false;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     window.removeEventListener(RESIZE_EVENT, this.handleWindowResize);
+    this.canvas.removeEventListener(
+      CONTEXT_RESTORED_EVENT,
+      this.handleContextRestored,
+    );
   }
 
   /**
-   * Re-measures the stage container, updates the HiDPI canvas resolution, and
-   * emits the recalculated layout.
+   * Re-measures the stage container, updates the HiDPI canvas resolution and
+   * logical CSS dimensions, and emits the recalculated layout.
    */
   update(): ViewportLayout {
     const rect = this.container.getBoundingClientRect();
@@ -336,15 +352,22 @@ export class CanvasViewport {
 
     // Scale the backing buffer by DPR for sharp HiDPI output while keeping CSS
     // dimensions in logical pixels. Only touch canvas.width/height on actual
-    // changes because assigning them clears and reallocates the GPU buffer.
-    if (
-      this.canvas.width !== layout.pixelWidth ||
-      this.canvas.height !== layout.pixelHeight
-    ) {
+    // changes because assigning them clears and reallocates the GPU buffer,
+    // while keeping CSS dimensions in sync even when logical size and DPR
+    // change inversely with identical physical pixel dimensions.
+    if (this.canvas.width !== layout.pixelWidth) {
       this.canvas.width = layout.pixelWidth;
+    }
+    if (this.canvas.height !== layout.pixelHeight) {
       this.canvas.height = layout.pixelHeight;
-      this.canvas.style.width = `${layout.width}px`;
-      this.canvas.style.height = `${layout.height}px`;
+    }
+    const styleWidth = `${layout.width}px`;
+    const styleHeight = `${layout.height}px`;
+    if (this.canvas.style.width !== styleWidth) {
+      this.canvas.style.width = styleWidth;
+    }
+    if (this.canvas.style.height !== styleHeight) {
+      this.canvas.style.height = styleHeight;
     }
 
     this.onResize(layout);

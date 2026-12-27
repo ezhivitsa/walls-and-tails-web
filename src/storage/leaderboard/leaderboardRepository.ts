@@ -11,6 +11,7 @@ import {
   type DatabaseTransaction,
   DbTransactionMode,
   ObjectStoreName,
+  type ReadOnlyDatabaseTransaction,
 } from '../db';
 import { assertNonNegativeSafeScore } from '../guards';
 import type { LeaderboardEntry } from '../types';
@@ -39,7 +40,7 @@ export interface LeaderboardRepository {
   recordScore(score: number): Promise<void>;
   /** Loads validated Top-10 entries inside an existing transaction. */
   findTopInTransaction(
-    tx: DatabaseTransaction,
+    tx: ReadOnlyDatabaseTransaction,
   ): Promise<readonly LeaderboardEntry[]>;
   /** Replaces leaderboard rows inside an existing write transaction. */
   replaceAllInTransaction(
@@ -64,7 +65,7 @@ export class DatabaseLeaderboardRepository implements LeaderboardRepository {
 
   /** Loads validated Top-10 entries inside an existing transaction. */
   async findTopInTransaction(
-    tx: DatabaseTransaction,
+    tx: ReadOnlyDatabaseTransaction,
   ): Promise<readonly LeaderboardEntry[]> {
     const rawRows = await tx.store(ObjectStoreName.LEADERBOARD).getAll();
     return validateLeaderboardRecords(rawRows);

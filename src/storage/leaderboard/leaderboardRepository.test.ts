@@ -71,7 +71,7 @@ for (const { label, createDb } of createDatabaseCases()) {
       }
     });
 
-    it('falls back to [] on corrupt rows and heals on replaceAll', async () => {
+    it('skips corrupt rows while preserving valid entries and heals on next write', async () => {
       const db = createDb();
       try {
         await db.transaction(
@@ -87,10 +87,26 @@ for (const { label, createDb } of createDatabaseCases()) {
         );
 
         const repo = createLeaderboardRepository(db);
-        expect(await repo.findTop()).toEqual([]);
+        expect(await repo.findTop()).toEqual([
+          { score: 10, endedAt: SAMPLE_TIMESTAMPS[0]! },
+        ]);
 
-        await repo.replaceAll([SAMPLE_LEADERBOARD_ENTRIES[0]!]);
-        expect(await repo.findTop()).toEqual([SAMPLE_LEADERBOARD_ENTRIES[0]!]);
+        clock.pin(SAMPLE_TIMESTAMPS[1]!);
+        await repo.recordScore(/* score= */ 20);
+        expect(await repo.findTop()).toEqual([
+          { score: 20, endedAt: SAMPLE_TIMESTAMPS[1]! },
+          { score: 10, endedAt: SAMPLE_TIMESTAMPS[0]! },
+        ]);
+
+        // Verify corrupt row was purged when recordScore rewrote the store.
+        const rawRows = await db.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+        );
+        expect(rawRows).toHaveLength(2);
       } finally {
         db.close();
       }
