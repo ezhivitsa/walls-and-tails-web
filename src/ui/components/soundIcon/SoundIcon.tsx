@@ -13,6 +13,15 @@ import styles from './SoundIcon.module.css';
 /** Static accessible label shared by HUD and Main Menu sound toggle buttons. */
 export const SOUND_TOGGLE_LABEL = 'Sound effects';
 
+/** Data attribute naming the active geometry branch inside `SoundIcon`. */
+export const SOUND_GEOMETRY_ATTRIBUTE = 'data-sound-geometry';
+
+/** Geometry branch rendered by `SoundIcon` to distinguish ON vs. OFF by shape. */
+export enum SoundIconGeometry {
+  WAVES = 'waves',
+  SLASH = 'slash',
+}
+
 /** Props accepted by the pure leaf `SoundIcon` component. */
 export interface SoundIconProps {
   /** Whether sound effects are enabled (`true` = waves, `false` = slash). */
@@ -61,7 +70,7 @@ function SpeakerCone() {
 /** Renders twin curved notebook sound wave arcs for the enabled state. */
 function SoundWaves() {
   return (
-    <g data-sound-geometry="waves">
+    <g data-sound-geometry={SoundIconGeometry.WAVES}>
       <path
         d={WAVE_INNER}
         stroke="currentColor"
@@ -81,7 +90,7 @@ function SoundWaves() {
 /** Renders a bold diagonal slash across the speaker for the muted state. */
 function MutedSlash() {
   return (
-    <g data-sound-geometry="slash">
+    <g data-sound-geometry={SoundIconGeometry.SLASH}>
       <path
         d={MUTED_SLASH_PRIMARY}
         stroke="currentColor"

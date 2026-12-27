@@ -19,8 +19,12 @@ import {
 } from 'src/ui/testing/testUtils';
 import { ActiveModal, BaseScreen } from 'src/ui/types';
 
+import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../soundIcon';
 import { MainMenu } from './MainMenu';
 import styles from './MainMenu.module.css';
+
+const WAVES_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.WAVES}"]`;
+const SLASH_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.SLASH}"]`;
 
 describe('MainMenu', () => {
   it('shows on MAIN_MENU, hides on other screens, and reflects busy or modal inertness', () => {
@@ -128,24 +132,20 @@ describe('MainMenu', () => {
   });
 
   it('syncs Main Menu Sound button aria-pressed and icon geometry across state updates', () => {
-    const { ui } = renderWithUiStore(<MainMenu />, undefined, {
-      initialSoundEnabled: false,
+    const { ui } = renderWithUiStore(<MainMenu />, {
+      storeOptions: { initialSoundEnabled: false },
     });
 
     const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
     expect(soundBtn.getAttribute('aria-pressed')).toBe('false');
-    expect(
-      soundBtn.querySelector('[data-sound-geometry="slash"]'),
-    ).not.toBeNull();
+    expect(soundBtn.querySelector(SLASH_SELECTOR)).not.toBeNull();
 
     act(() => {
       ui.setSoundEnabled(true);
     });
     expect(soundBtn.getAttribute('aria-label')).toBe('Sound effects');
     expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(
-      soundBtn.querySelector('[data-sound-geometry="waves"]'),
-    ).not.toBeNull();
+    expect(soundBtn.querySelector(WAVES_SELECTOR)).not.toBeNull();
   });
 
   it('focuses New Game or Continue once visible and no longer busy', () => {

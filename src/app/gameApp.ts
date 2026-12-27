@@ -70,7 +70,7 @@ class WallsAndTailsApp implements GameApp {
   };
   private baseScreen: BaseScreen = BaseScreen.MAIN_MENU;
   private activeModal: ActiveModal | null = null;
-  private soundEnabled = true;
+  private soundEnabled: boolean;
   private initPromise: Promise<void> | null = null;
   private transitionPending = false;
   private conflictDuringTransition = false;
@@ -81,6 +81,7 @@ class WallsAndTailsApp implements GameApp {
     this.board = options.board;
     this.storage = options.storage;
     this.onError = options.onError;
+    this.soundEnabled = options.initialSoundEnabled ?? true;
     this.ui = options.createUi(this.createUiCallbacks());
     this.playSession = this.createPlaySession();
     this.tutorial = this.createTutorialController();
@@ -194,7 +195,7 @@ class WallsAndTailsApp implements GameApp {
     });
   }
 
-  /** Builds UI button callbacks routed through transition-guarded handlers. */
+  /** Builds UI callbacks; all but `onToggleSound` use transition guards. */
   private createUiCallbacks(): GameUiCallbacks {
     const startRun = (): void => {
       void this.startFreshRun();

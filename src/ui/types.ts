@@ -160,7 +160,12 @@ export interface GameUiState {
 
 /** Optional mount-time state overrides for `mountReactGameUi`. */
 export interface MountReactGameUiOptions {
-  /** Initial sound-effects toggle state rendered synchronously on frame 1. */
+  /**
+   * Initial sound-effects toggle state rendered synchronously on frame 1.
+   * Callers passing `false` must pass the matching `initialSoundEnabled` to
+   * `createGameApp` so runtime toggling stays aligned (sourced once from
+   * `SoundPreferenceStore` in #48).
+   */
   readonly initialSoundEnabled?: boolean;
 }
 

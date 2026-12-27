@@ -20,6 +20,8 @@ export interface GameAppOptions {
   readonly storage: GameStorage;
   readonly createUi: (callbacks: GameUiCallbacks) => GameUi;
   readonly createInput: (callbacks: AppInputCallbacks) => InputController;
+  /** Initial sound state matching `mountReactGameUi` (defaults to `true`). */
+  readonly initialSoundEnabled?: boolean;
   /** Optional sink receiving unexpected storage/transition errors. */
   readonly onError?: (error: unknown) => void;
 }

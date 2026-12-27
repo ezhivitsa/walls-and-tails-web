@@ -87,13 +87,15 @@ export function createMockBoard(): MockBoardHarness {
 }
 
 /** Builds initial default state for a mock GameUi harness. */
-function createInitialMockUiState(): MockUiHarness['state'] {
+function createInitialMockUiState(
+  initialSoundEnabled: boolean,
+): MockUiHarness['state'] {
   return {
     baseScreen: BaseScreen.MAIN_MENU,
     activeModal: null,
     busy: false,
     busyHistory: [],
-    soundEnabled: true,
+    soundEnabled: initialSoundEnabled,
     soundHistory: [],
     hudScore: 0,
     canContinue: false,
@@ -174,8 +176,11 @@ function createMockSecondaryViews(
 }
 
 /** Creates a mock GameUi capturing all view state updates and callbacks. */
-export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
-  const state = createInitialMockUiState();
+export function createMockUi(
+  callbacks: GameUiCallbacks,
+  initialSoundEnabled = true,
+): MockUiHarness {
+  const state = createInitialMockUiState(initialSoundEnabled);
   const ui: GameUi = {
     ...createMockPrimaryViews(state),
     ...createMockSecondaryViews(state),

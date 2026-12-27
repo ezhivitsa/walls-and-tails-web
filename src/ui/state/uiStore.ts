@@ -23,20 +23,15 @@ export interface GameUiStoreOptions {
 
 /** Creates a fresh Redux Toolkit store holding the `ui` state slice. */
 export function createGameUiStore(options?: GameUiStoreOptions) {
-  const initialSoundEnabled = options?.initialSoundEnabled;
+  const soundEnabled =
+    options?.initialSoundEnabled ?? INITIAL_GAME_UI_STATE.soundEnabled;
   return configureStore({
     reducer: {
       ui: uiReducer,
     },
-    preloadedState:
-      initialSoundEnabled === undefined
-        ? undefined
-        : {
-            ui: {
-              ...INITIAL_GAME_UI_STATE,
-              soundEnabled: initialSoundEnabled,
-            },
-          },
+    preloadedState: {
+      ui: { ...INITIAL_GAME_UI_STATE, soundEnabled },
+    },
   });
 }
 

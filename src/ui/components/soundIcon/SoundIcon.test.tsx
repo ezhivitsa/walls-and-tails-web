@@ -4,8 +4,16 @@
 import { describe, expect, it } from 'bun:test';
 import { render } from '@testing-library/react';
 
-import { SOUND_TOGGLE_LABEL, SoundIcon } from './SoundIcon';
+import {
+  SOUND_GEOMETRY_ATTRIBUTE,
+  SOUND_TOGGLE_LABEL,
+  SoundIcon,
+  SoundIconGeometry,
+} from './SoundIcon';
 import styles from './SoundIcon.module.css';
+
+const WAVES_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.WAVES}"]`;
+const SLASH_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.SLASH}"]`;
 
 /** Reads all rendered `<path>` geometry strings (`d`) inside `container`. */
 function readPathGeometry(container: HTMLElement): string[] {
@@ -26,13 +34,11 @@ describe('SoundIcon', () => {
     expect(svg).not.toBeNull();
     expect(svg?.getAttribute('aria-hidden')).toBe('true');
     expect(svg?.classList.contains(styles['sound-icon'])).toBe(true);
-    expect(
-      container.querySelector('[data-sound-geometry="waves"]'),
-    ).not.toBeNull();
-    expect(container.querySelector('[data-sound-geometry="slash"]')).toBeNull();
-    expect(
-      container.querySelectorAll('[data-sound-geometry="waves"] path'),
-    ).toHaveLength(2);
+    expect(container.querySelector(WAVES_SELECTOR)).not.toBeNull();
+    expect(container.querySelector(SLASH_SELECTOR)).toBeNull();
+    expect(container.querySelectorAll(`${WAVES_SELECTOR} path`)).toHaveLength(
+      2,
+    );
     expect(container.querySelectorAll('path')).toHaveLength(4);
   });
 
@@ -49,13 +55,11 @@ describe('SoundIcon', () => {
     expect(svg?.getAttribute('aria-hidden')).toBe('true');
     expect(svg?.classList.contains(styles['sound-icon'])).toBe(true);
     expect(svg?.hasAttribute('opacity')).toBe(false);
-    expect(
-      container.querySelector('[data-sound-geometry="slash"]'),
-    ).not.toBeNull();
-    expect(container.querySelector('[data-sound-geometry="waves"]')).toBeNull();
-    expect(
-      container.querySelectorAll('[data-sound-geometry="slash"] path'),
-    ).toHaveLength(2);
+    expect(container.querySelector(SLASH_SELECTOR)).not.toBeNull();
+    expect(container.querySelector(WAVES_SELECTOR)).toBeNull();
+    expect(container.querySelectorAll(`${SLASH_SELECTOR} path`)).toHaveLength(
+      2,
+    );
     expect(mutedPaths).toHaveLength(4);
     // Speaker cone paths remain shared while ON waves and OFF slash differ by shape.
     expect(mutedPaths.slice(0, 2)).toEqual(enabledPaths.slice(0, 2));

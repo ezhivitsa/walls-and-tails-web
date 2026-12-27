@@ -44,7 +44,12 @@ import {
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
 import type { LeaderboardEntry } from 'src/storage';
-import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
+import {
+  DATE_PLACEHOLDER,
+  SCORE_PLACEHOLDER,
+  SOUND_GEOMETRY_ATTRIBUTE,
+  SoundIconGeometry,
+} from 'src/ui';
 
 import {
   E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES,
@@ -78,6 +83,17 @@ const MIN_SCALED_STAGE_SIZE_PX = 180;
 const MIN_SCALED_LANDSCAPE_COPY_HEIGHT_PX = 120;
 // SketchButton's 2px focus outline sits 3px outside the button border.
 const MIN_FOCUS_RING_CLEARANCE_PX = 5;
+const SOUND_WAVES_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.WAVES}"]`;
+const SOUND_SLASH_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.SLASH}"]`;
+const NARROW_HUD_VIEWPORTS = [
+  { width: 320, height: 568 },
+  { width: 361, height: 740 },
+  { width: 375, height: 667 },
+] as const;
+const SCALED_HUD_CASES = [
+  { width: 320, height: 568, rootFontPx: 24 },
+  { width: 390, height: 844, rootFontPx: 32 },
+] as const;
 const TUTORIAL_EDGE_VIEWPORTS = [
   { width: 361, height: 740 },
   { width: 480, height: 360 },
@@ -140,13 +156,16 @@ interface TutorialStableMetrics {
   readonly actions: TutorialActionBoxes;
 }
 
-interface HudStableMetrics {
-  readonly stage: StageCanvasMetrics;
+interface HudButtonBoxes {
   readonly hudBox: BoxRect;
   readonly soundBox: BoxRect;
   readonly hintBox: BoxRect;
   readonly menuBox: BoxRect;
   readonly reloadBox: BoxRect;
+}
+
+interface HudStableMetrics extends HudButtonBoxes {
+  readonly stage: StageCanvasMetrics;
 }
 
 interface MenuButtonBoxes {
@@ -543,15 +562,22 @@ async function readLeaderboardRowBoxes(
   return boxes;
 }
 
-/** Captures `#stage` and all four Game HUD button boxes for shift checks. */
-async function readHudMetrics(page: Page): Promise<HudStableMetrics> {
+/** Captures the Game HUD container and all four HUD button boxes. */
+async function readHudBoxes(page: Page): Promise<HudButtonBoxes> {
   return {
-    stage: await readStageCanvasMetrics(page),
     hudBox: await readElementBox(page, HUD_ELEMENT_ID),
     soundBox: await readElementBox(page, HUD_SOUND_BUTTON_ID),
     hintBox: await readElementBox(page, HUD_HINT_BUTTON_ID),
     menuBox: await readElementBox(page, HUD_MENU_BUTTON_ID),
     reloadBox: await readElementBox(page, HUD_RELOAD_BUTTON_ID),
+  };
+}
+
+/** Captures `#stage` and all four Game HUD button boxes for shift checks. */
+async function readHudMetrics(page: Page): Promise<HudStableMetrics> {
+  return {
+    stage: await readStageCanvasMetrics(page),
+    ...(await readHudBoxes(page)),
   };
 }
 
@@ -686,35 +712,14 @@ test('renders Game HUD with live score and hand-drawn controls without overflow'
   await expect(hudSound).toHaveAttribute('aria-label', 'Sound effects');
   await expect(hudSound).toHaveAttribute('aria-pressed', 'true');
 
-  const hud = page.locator(`#${HUD_ELEMENT_ID}`);
-  const hudOverflow = await hud.evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    scrollHeight: el.scrollHeight,
-    clientHeight: el.clientHeight,
-  }));
+  const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
   expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(hudOverflow.clientWidth);
   expect(hudOverflow.scrollHeight).toBeLessThanOrEqual(
     hudOverflow.clientHeight,
   );
 
-  const hudBox = requireValue(await hud.boundingBox(), 'HUD bounding box');
-  const soundBox = requireValue(
-    await hudSound.boundingBox(),
-    'Sound button box',
-  );
-  const hintBox = requireValue(
-    await page.locator(`#${HUD_HINT_BUTTON_ID}`).boundingBox(),
-    'Board Guide button box',
-  );
-  const menuBox = requireValue(
-    await page.locator(`#${HUD_MENU_BUTTON_ID}`).boundingBox(),
-    'Main Menu button box',
-  );
-  const reloadBox = requireValue(
-    await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).boundingBox(),
-    'Restart button box',
-  );
+  const { hudBox, soundBox, hintBox, menuBox, reloadBox } =
+    await readHudBoxes(page);
   assertHudButtonInBounds(hudBox, soundBox, 'Sound');
   assertHudButtonInBounds(hudBox, hintBox, 'Board Guide');
   assertHudButtonInBounds(hudBox, menuBox, 'Main Menu');
@@ -742,40 +747,63 @@ test('renders Game HUD with live score and hand-drawn controls without overflow'
   });
 });
 
-test('toggles sound state from Main Menu, Game HUD, and KeyM without disturbing the board', async ({
+test('toggles sound across Main Menu, HUD, modal dialog, Leaderboard, and KeyM without disturbing the board', async ({
   page,
 }) => {
   await page.goto(APP_URL);
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_SAVED_GAME,
+    state: E2E_MIDGAME_STATE,
+  });
+  await page.reload();
+
   const menuSound = page.locator(`#${MENU_SOUND_BUTTON_ID}`);
   await expect(menuSound).toHaveAttribute('aria-pressed', 'true');
-  await expect(
-    menuSound.locator('[data-sound-geometry="waves"]'),
-  ).toBeVisible();
+  await expect(menuSound.locator(SOUND_WAVES_SELECTOR)).toBeVisible();
 
+  // Mute on Main Menu and navigate in-app (no reload) into PLAYING.
   await menuSound.click();
   await expect(menuSound).toHaveAttribute('aria-pressed', 'false');
   await expect(menuSound).toHaveAttribute('aria-label', 'Sound effects');
-  await expect(
-    menuSound.locator('[data-sound-geometry="slash"]'),
-  ).toBeVisible();
+  await expect(menuSound.locator(SOUND_SLASH_SELECTOR)).toBeVisible();
 
-  await page.keyboard.press(KEY_M);
-  await expect(menuSound).toHaveAttribute('aria-pressed', 'true');
-
-  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await waitForCanvasStageMatch(page);
   const boardBefore = await readCanvasDataUrl(page);
   const hudSound = page.locator(`#${HUD_SOUND_BUTTON_ID}`);
-  await expect(hudSound).toHaveAttribute('aria-pressed', 'true');
-
-  await hudSound.click();
   await expect(hudSound).toHaveAttribute('aria-pressed', 'false');
-  await expect(hudSound.locator('[data-sound-geometry="slash"]')).toBeVisible();
+  await expect(hudSound.locator(SOUND_SLASH_SELECTOR)).toBeVisible();
+
+  // Unmute via HUD click, then mute via KeyM without disturbing #game-canvas.
+  await hudSound.click();
+  await expect(hudSound).toHaveAttribute('aria-pressed', 'true');
+  await expect(hudSound.locator(SOUND_WAVES_SELECTOR)).toBeVisible();
 
   await page.keyboard.press(KEY_M);
-  await expect(hudSound).toHaveAttribute('aria-pressed', 'true');
-  await expect(hudSound.locator('[data-sound-geometry="waves"]')).toBeVisible();
+  await expect(hudSound).toHaveAttribute('aria-pressed', 'false');
+  await expect(hudSound.locator(SOUND_SLASH_SELECTOR)).toBeVisible();
   expect(await readCanvasDataUrl(page)).toBe(boardBefore);
+
+  // KeyM still toggles while Board Guide modal holds focus.
+  await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
+  const guideClose = page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`);
+  await expect(guideClose).toBeFocused();
+  await page.keyboard.press(KEY_M);
+  await expect(guideClose).toBeFocused();
+  await guideClose.click();
+  await expect(hudSound).toHaveAttribute('aria-pressed', 'true');
+  await expect(hudSound.locator(SOUND_WAVES_SELECTOR)).toBeVisible();
+
+  // KeyM also toggles on Leaderboard where both toggle buttons are hidden.
+  await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
+  await expect(menuSound).toHaveAttribute('aria-pressed', 'true');
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
+  await page.keyboard.press(KEY_M);
+  await page.locator(`#${LEADERBOARD_BACK_BUTTON_ID}`).click();
+  await expect(menuSound).toHaveAttribute('aria-pressed', 'false');
+  await expect(menuSound.locator(SOUND_SLASH_SELECTOR)).toBeVisible();
 });
 
 test('opens Board Guide modal from HUD, blocks moves, and restores focus on Close and Escape', async ({
@@ -1037,31 +1065,12 @@ test('fits all four HUD controls without horizontal overflow on 320px portrait v
   await page.goto(APP_URL);
   await openSeededPlayState(page, E2E_MIDGAME_STATE);
 
-  const hud = page.locator(`#${HUD_ELEMENT_ID}`);
-  await expect(hud).toBeVisible();
-  const overflow = await hud.evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-  }));
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  const overflow = await readElementOverflow(page, HUD_ELEMENT_ID);
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
 
-  const hudBox = requireValue(await hud.boundingBox(), '320px HUD box');
-  const soundBox = requireValue(
-    await page.locator(`#${HUD_SOUND_BUTTON_ID}`).boundingBox(),
-    '320px Sound button box',
-  );
-  const hintBox = requireValue(
-    await page.locator(`#${HUD_HINT_BUTTON_ID}`).boundingBox(),
-    '320px Board Guide button box',
-  );
-  const menuBox = requireValue(
-    await page.locator(`#${HUD_MENU_BUTTON_ID}`).boundingBox(),
-    '320px Main Menu button box',
-  );
-  const reloadBox = requireValue(
-    await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).boundingBox(),
-    '320px Restart button box',
-  );
+  const { hudBox, soundBox, hintBox, menuBox, reloadBox } =
+    await readHudBoxes(page);
   assertHudButtonInBounds(hudBox, soundBox, '320px Sound');
   assertHudButtonInBounds(hudBox, hintBox, '320px Board Guide');
   assertHudButtonInBounds(hudBox, menuBox, '320px Main Menu');
@@ -2187,11 +2196,50 @@ test('keeps Game HUD steady and contained at 7-digit score', async ({
   );
 });
 
-test('keeps 320x568 Game HUD steady and unclipped at 4-digit scores', async ({
+test('keeps narrow portrait Game HUD steady and unclipped at 4-digit scores', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(APP_URL);
-  await verifyFourDigitHudStability(page);
+  for (const viewport of NARROW_HUD_VIEWPORTS) {
+    await page.setViewportSize(viewport);
+    await verifyFourDigitHudStability(page);
+  }
+});
+
+test('keeps all four HUD controls and 4-digit score inside viewport under enlarged root text sizes', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const { width, height, rootFontPx } of SCALED_HUD_CASES) {
+    await page.setViewportSize({ width, height });
+    await page.goto(APP_URL);
+    await openSeededPlayState(page, {
+      ...E2E_MIDGAME_STATE,
+      score: 9999,
+      round: 10000,
+    });
+    await page.evaluate((fontPx: number) => {
+      document.documentElement.style.fontSize = `${fontPx}px`;
+    }, rootFontPx);
+    await waitForAnimationFrame(page);
+
+    const { hudBox, soundBox, hintBox, menuBox, reloadBox } =
+      await readHudBoxes(page);
+    const labelPrefix = `${width}px/${rootFontPx}px`;
+    assertHudButtonInBounds(hudBox, soundBox, `${labelPrefix} Sound`);
+    assertHudButtonInBounds(hudBox, hintBox, `${labelPrefix} Board Guide`);
+    assertHudButtonInBounds(hudBox, menuBox, `${labelPrefix} Main Menu`);
+    assertHudButtonInBounds(hudBox, reloadBox, `${labelPrefix} Restart`);
+    expect(reloadBox.x + reloadBox.width).toBeLessThanOrEqual(width + 1);
+
+    const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
+    expect(hudOverflow.scrollWidth).toBeLessThanOrEqual(
+      hudOverflow.clientWidth,
+    );
+    const scoreOverflow = await readElementOverflow(page, HUD_SCORE_ELEMENT_ID);
+    expect(scoreOverflow.scrollWidth).toBeLessThanOrEqual(
+      scoreOverflow.clientWidth,
+    );
+  }
 });

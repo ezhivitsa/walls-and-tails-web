@@ -143,7 +143,7 @@ class DomInputController implements InputController {
     this.swipeTracker.reset();
   };
 
-  /** Routes Arrow/WASD movement and Escape via boolean capability gates. */
+  /** Routes gated Arrow/WASD and Escape keys plus the ungated `KeyM` toggle. */
   private readonly onKeyDown = (event: KeyboardEventLike): void => {
     if (isEditableTarget(event.target)) {
       return;

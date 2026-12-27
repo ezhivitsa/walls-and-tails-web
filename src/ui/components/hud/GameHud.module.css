@@ -5,6 +5,7 @@
  */
 
 .hud {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -69,7 +70,7 @@
   padding: 0;
 }
 
-@media (width <= 360px) {
+@media (width <= 384px) {
   .hud {
     gap: 0.5rem;
     padding: 0.55rem 0.75rem 0.45rem;
@@ -94,6 +95,46 @@
 
   .hud__actions {
     gap: 0.375rem;
+  }
+}
+
+/* Fallback for enlarged root text sizes (e.g., 24px at 320px or 200% zoom). */
+@container (width < 17rem) {
+  .hud__score {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.05rem;
+  }
+
+  .hud__score-label {
+    font-size: 0.72rem;
+    line-height: 1;
+  }
+
+  .hud__score-value {
+    max-width: 100%;
+    font-size: 1.15rem;
+    line-height: 1.1;
+  }
+
+  .hud__actions {
+    display: grid;
+    grid-template-columns: repeat(2, 44px);
+    gap: 6px;
+  }
+
+  .hud__separator {
+    display: none;
+  }
+
+  .hud__button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .hud__button > svg {
+    width: 24px;
+    height: 24px;
   }
 }
 
@@ -135,5 +176,15 @@
 
   .hud__separator {
     display: none;
+  }
+
+  .hud__button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .hud__button > svg {
+    width: 1.5rem;
+    height: 1.5rem;
   }
 }

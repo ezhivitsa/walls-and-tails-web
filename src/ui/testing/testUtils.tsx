@@ -37,11 +37,16 @@ export function getRequiredElement<T extends Element = HTMLElement>(
   return element as T;
 }
 
+/** Options customizing `renderWithUiStore` callbacks and initial store state. */
+export interface RenderWithUiStoreOptions {
+  readonly overrides?: Partial<GameUiCallbacks>;
+  readonly storeOptions?: GameUiStoreOptions;
+}
+
 /** Renders `element` inside Redux and `UiCallbacksProvider` with spies. */
 export function renderWithUiStore(
   element: ReactElement,
-  overrides?: Partial<GameUiCallbacks>,
-  storeOptions?: GameUiStoreOptions,
+  { overrides, storeOptions }: RenderWithUiStoreOptions = {},
 ): RenderedUiHarness {
   const recorded = createRecordingCallbacks(overrides);
   const store = createGameUiStore(storeOptions);

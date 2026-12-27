@@ -20,8 +20,12 @@ import {
 } from 'src/ui/testing/testUtils';
 import { ActiveModal, BaseScreen } from 'src/ui/types';
 
+import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../soundIcon';
 import { GameHud } from './GameHud';
 import styles from './GameHud.module.css';
+
+const WAVES_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.WAVES}"]`;
+const SLASH_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.SLASH}"]`;
 
 describe('GameHud', () => {
   it('toggles visibility, hidden modifier, and inert state across views', () => {
@@ -109,9 +113,7 @@ describe('GameHud', () => {
     expect(soundBtn.id).toBe(HUD_SOUND_BUTTON_ID);
     expect(soundBtn.getAttribute('title')).toBe('Sound effects');
     expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(
-      soundBtn.querySelector('[data-sound-geometry="waves"]'),
-    ).not.toBeNull();
+    expect(soundBtn.querySelector(WAVES_SELECTOR)).not.toBeNull();
     expect(guideBtn.id).toBe(HUD_HINT_BUTTON_ID);
     expect(guideBtn.getAttribute('title')).toBe('Board guide');
     expect(menuBtn.getAttribute('title')).toBe('Open main menu');
@@ -137,8 +139,8 @@ describe('GameHud', () => {
   });
 
   it('syncs Sound button aria-pressed and icon geometry without changing aria-label', () => {
-    const { ui } = renderWithUiStore(<GameHud />, undefined, {
-      initialSoundEnabled: false,
+    const { ui } = renderWithUiStore(<GameHud />, {
+      storeOptions: { initialSoundEnabled: false },
     });
     act(() => {
       ui.setView(BaseScreen.PLAYING);
@@ -146,27 +148,25 @@ describe('GameHud', () => {
 
     const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
     expect(soundBtn.getAttribute('aria-pressed')).toBe('false');
-    expect(
-      soundBtn.querySelector('[data-sound-geometry="slash"]'),
-    ).not.toBeNull();
-    expect(soundBtn.querySelector('[data-sound-geometry="waves"]')).toBeNull();
+    expect(soundBtn.querySelector(SLASH_SELECTOR)).not.toBeNull();
+    expect(soundBtn.querySelector(WAVES_SELECTOR)).toBeNull();
 
     act(() => {
       ui.setSoundEnabled(true);
     });
     expect(soundBtn.getAttribute('aria-label')).toBe('Sound effects');
     expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(
-      soundBtn.querySelector('[data-sound-geometry="waves"]'),
-    ).not.toBeNull();
-    expect(soundBtn.querySelector('[data-sound-geometry="slash"]')).toBeNull();
+    expect(soundBtn.querySelector(WAVES_SELECTOR)).not.toBeNull();
+    expect(soundBtn.querySelector(SLASH_SELECTOR)).toBeNull();
   });
 
   it('records calls while also running custom renderWithUiStore overrides', () => {
     let customReloads = 0;
     const { ui, calls } = renderWithUiStore(<GameHud />, {
-      onReloadGame: () => {
-        customReloads += 1;
+      overrides: {
+        onReloadGame: () => {
+          customReloads += 1;
+        },
       },
     });
     act(() => {
