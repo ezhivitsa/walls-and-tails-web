@@ -25,7 +25,7 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
-import { BaseScreen } from 'src/ui/types';
+import { ActiveModal, BaseScreen } from 'src/ui/types';
 
 import { TutorialChrome } from './TutorialChrome';
 import styles from './TutorialChrome.module.css';
@@ -44,13 +44,16 @@ describe('TutorialChrome', () => {
     expect(section.getAttribute('aria-label')).toBe('Interactive tutorial');
     expect(section.getAttribute('aria-labelledby')).toBeNull();
 
-    // TUTORIAL screen with no state yet stays safely hidden.
+    // TUTORIAL screen with no state stays hidden and un-covered even with a modal.
     act(() => {
-      ui.setView(BaseScreen.TUTORIAL);
+      ui.setView(BaseScreen.TUTORIAL, ActiveModal.BOARD_GUIDE);
     });
     expect(section.hidden).toBe(true);
+    expect(section.inert).toBe(false);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
+      ui.setView(BaseScreen.TUTORIAL);
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
     });
     expect(section.hidden).toBe(false);
@@ -60,17 +63,69 @@ describe('TutorialChrome', () => {
     );
     expect(section.getAttribute('aria-label')).toBeNull();
     expect(section.inert).toBe(false);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
       ui.setBusy(true);
     });
     expect(section.inert).toBe(true);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
       ui.setBusy(false);
-      ui.setView(BaseScreen.PLAYING);
+      ui.setView(BaseScreen.TUTORIAL, ActiveModal.BOARD_GUIDE);
+    });
+    expect(section.hidden).toBe(false);
+    expect(section.inert).toBe(true);
+    expect(section.getAttribute('aria-hidden')).toBe('true');
+
+    // Hidden tutorial stays free of modal inert / aria-hidden on PLAYING.
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     });
     expect(section.hidden).toBe(true);
+    expect(section.inert).toBe(false);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
+  });
+
+  it('isolates chrome behind a modal with busy false and defers heading and proceed focus until close', () => {
+    const { container, ui } = renderWithUiStore(<TutorialChrome />);
+    const chrome = getRequiredElement(container, TUTORIAL_CHROME_ELEMENT_ID);
+
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.setView(BaseScreen.TUTORIAL, ActiveModal.BOARD_GUIDE);
+    });
+    const title = getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID);
+    expect(chrome.inert).toBe(true);
+    expect(chrome.getAttribute('aria-hidden')).toBe('true');
+    expect(document.activeElement).not.toBe(title);
+
+    act(() => {
+      ui.setView(BaseScreen.TUTORIAL);
+    });
+    expect(chrome.inert).toBe(false);
+    expect(chrome.getAttribute('aria-hidden')).toBeNull();
+    expect(document.activeElement).toBe(title);
+
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
+      ui.setView(BaseScreen.TUTORIAL, ActiveModal.BOARD_GUIDE);
+      ui.tutorial.focusProceed();
+    });
+    const nextBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      TUTORIAL_NEXT_BUTTON_ID,
+    );
+    expect(chrome.inert).toBe(true);
+    expect(chrome.getAttribute('aria-hidden')).toBe('true');
+    expect(document.activeElement).not.toBe(nextBtn);
+
+    act(() => {
+      ui.setView(BaseScreen.TUTORIAL);
+    });
+    expect(chrome.inert).toBe(false);
+    expect(document.activeElement).toBe(nextBtn);
   });
 
   it('renders step progress, title, polite prompt, and blocked vs hint feedback callouts', () => {

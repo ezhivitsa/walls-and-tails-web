@@ -73,7 +73,10 @@ const uiSlice = createSlice({
       state,
       action: PayloadAction<readonly LeaderboardEntryDto[]>,
     ) {
-      state.leaderboardEntries = action.payload.map((entry) => ({ ...entry }));
+      state.leaderboardEntries = action.payload.map(({ score, endedAt }) => ({
+        score,
+        endedAt,
+      }));
     },
     requestLeaderboardFocus(state) {
       state.leaderboardFocusToken += 1;

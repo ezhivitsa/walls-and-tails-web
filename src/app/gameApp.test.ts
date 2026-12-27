@@ -1223,6 +1223,10 @@ describe('createGameApp', () => {
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
+    ).toBe(true);
 
     // Wipe again before Try Again to confirm it also bypasses tutorial eligibility.
     await storage.commandBus.dispatch({ type: CommandType.CLEAR_SAVED_GAME });
@@ -1234,6 +1238,10 @@ describe('createGameApp', () => {
     getUi().callbacks.onTryAgain();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
+    ).toBe(true);
     app.destroy();
   });
 

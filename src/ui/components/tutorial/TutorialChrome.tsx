@@ -18,9 +18,9 @@ import {
 } from 'src/domIds';
 import { useUiCallbacks } from 'src/ui/context';
 import {
-  selectBusy,
-  selectHasActiveModal,
+  selectTutorialCovered,
   selectTutorialFocusToken,
+  selectTutorialInert,
   selectTutorialState,
   selectTutorialVisible,
 } from 'src/ui/state';
@@ -286,12 +286,11 @@ function buildTutorialChromeClass(shown: boolean): string {
 function useTutorialChromeState() {
   const visible = useSelector(selectTutorialVisible);
   const state = useSelector(selectTutorialState);
-  const busy = useSelector(selectBusy);
-  const hasActiveModal = useSelector(selectHasActiveModal);
+  const covered = useSelector(selectTutorialCovered);
+  const inert = useSelector(selectTutorialInert);
   const focusToken = useSelector(selectTutorialFocusToken);
   const shown = visible && state !== null;
-  const covered = shown && hasActiveModal;
-  return { state, shown, covered, inert: busy || covered, focusToken };
+  return { state, shown, covered, inert, focusToken };
 }
 
 /**

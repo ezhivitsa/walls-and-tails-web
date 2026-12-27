@@ -17,10 +17,10 @@ import {
 } from 'src/domIds';
 import { useUiCallbacks } from 'src/ui/context';
 import {
-  selectBusy,
-  selectHasActiveModal,
+  selectLeaderboardCovered,
   selectLeaderboardEntries,
   selectLeaderboardFocusToken,
+  selectLeaderboardInert,
   selectLeaderboardVisible,
 } from 'src/ui/state';
 import {
@@ -126,9 +126,8 @@ function buildLeaderboardClass(visible: boolean): string {
 export function LeaderboardScreen() {
   const visible = useSelector(selectLeaderboardVisible);
   const entries = useSelector(selectLeaderboardEntries);
-  const busy = useSelector(selectBusy);
-  const covered = useSelector(selectHasActiveModal) && visible;
-  const inert = busy || covered;
+  const covered = useSelector(selectLeaderboardCovered);
+  const inert = useSelector(selectLeaderboardInert);
   const focusToken = useSelector(selectLeaderboardFocusToken);
   const { onBackToMenu } = useUiCallbacks();
   const backButtonRef = useRef<HTMLButtonElement>(null);

@@ -22,8 +22,6 @@ export type RenderedUiHarness = ReturnType<typeof render> & {
   readonly store: GameUiStore;
   readonly ui: GameUi;
   readonly calls: string[];
-  readonly bindCallbacks: (callbacks: GameUiCallbacks) => void;
-  readonly clearCallbacks: () => void;
 };
 
 /** Looks up an element by ID inside `root` or fails the test loudly. */
@@ -59,7 +57,5 @@ export function renderWithUiStore(
     store,
     ui,
     calls: recorded.calls,
-    bindCallbacks: callbacksBridge.bind,
-    clearCallbacks: callbacksBridge.clear,
   };
 }

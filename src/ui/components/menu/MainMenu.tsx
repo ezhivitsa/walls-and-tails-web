@@ -14,10 +14,10 @@ import {
 } from 'src/domIds';
 import { useUiCallbacks } from 'src/ui/context';
 import {
-  selectBusy,
   selectCanContinue,
-  selectHasActiveModal,
+  selectMenuCovered,
   selectMenuFocusToken,
+  selectMenuInert,
   selectMenuVisible,
 } from 'src/ui/state';
 
@@ -150,9 +150,8 @@ function buildMenuClass(visible: boolean): string {
 export function MainMenu() {
   const visible = useSelector(selectMenuVisible);
   const canContinue = useSelector(selectCanContinue);
-  const busy = useSelector(selectBusy);
-  const covered = useSelector(selectHasActiveModal) && visible;
-  const inert = busy || covered;
+  const covered = useSelector(selectMenuCovered);
+  const inert = useSelector(selectMenuInert);
   const focusToken = useSelector(selectMenuFocusToken);
   const newGameRef = useRef<HTMLButtonElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);

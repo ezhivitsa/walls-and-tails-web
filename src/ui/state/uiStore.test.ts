@@ -24,14 +24,20 @@ import {
   selectHudInert,
   selectHudScore,
   selectHudVisible,
+  selectLeaderboardCovered,
   selectLeaderboardEntries,
   selectLeaderboardFocusToken,
+  selectLeaderboardInert,
   selectLeaderboardVisible,
+  selectMenuCovered,
   selectMenuFocusToken,
+  selectMenuInert,
   selectMenuVisible,
   selectPlayingLayout,
   selectStageCovered,
+  selectTutorialCovered,
   selectTutorialFocusToken,
+  selectTutorialInert,
   selectTutorialState,
   selectTutorialVisible,
   selectUiState,
@@ -50,10 +56,13 @@ interface ViewSelectorExpectation {
   readonly hudInertWhenIdle: boolean;
   readonly stageCovered: boolean;
   readonly menuVisible: boolean;
+  readonly menuCovered: boolean;
   readonly gameOverVisible: boolean;
   readonly leaderboardVisible: boolean;
+  readonly leaderboardCovered: boolean;
   readonly hintVisible: boolean;
   readonly tutorialVisible: boolean;
+  readonly tutorialCoveredWhenLoaded: boolean;
 }
 
 const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
@@ -68,10 +77,13 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     hudInertWhenIdle: false,
     stageCovered: true,
     menuVisible: true,
+    menuCovered: false,
     gameOverVisible: false,
     leaderboardVisible: false,
+    leaderboardCovered: false,
     hintVisible: false,
     tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
   },
   {
     label: 'PLAYING (no modal)',
@@ -84,10 +96,13 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     hudInertWhenIdle: false,
     stageCovered: false,
     menuVisible: false,
+    menuCovered: false,
     gameOverVisible: false,
     leaderboardVisible: false,
+    leaderboardCovered: false,
     hintVisible: false,
     tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
   },
   {
     label: 'PLAYING + BOARD_GUIDE modal',
@@ -100,10 +115,13 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     hudInertWhenIdle: true,
     stageCovered: true,
     menuVisible: false,
+    menuCovered: false,
     gameOverVisible: false,
     leaderboardVisible: false,
+    leaderboardCovered: false,
     hintVisible: true,
     tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
   },
   {
     label: 'PLAYING + GAME_OVER modal',
@@ -116,10 +134,13 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     hudInertWhenIdle: true,
     stageCovered: true,
     menuVisible: false,
+    menuCovered: false,
     gameOverVisible: true,
     leaderboardVisible: false,
+    leaderboardCovered: false,
     hintVisible: false,
     tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
   },
   {
     label: 'LEADERBOARD (no modal)',
@@ -132,10 +153,32 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     hudInertWhenIdle: false,
     stageCovered: true,
     menuVisible: false,
+    menuCovered: false,
     gameOverVisible: false,
     leaderboardVisible: true,
+    leaderboardCovered: false,
     hintVisible: false,
     tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
+  },
+  {
+    label: 'LEADERBOARD + BOARD_GUIDE modal',
+    baseScreen: BaseScreen.LEADERBOARD,
+    activeModal: ActiveModal.BOARD_GUIDE,
+    hasActiveModal: true,
+    playingLayout: false,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: false,
+    menuCovered: false,
+    gameOverVisible: false,
+    leaderboardVisible: true,
+    leaderboardCovered: true,
+    hintVisible: true,
+    tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
   },
   {
     label: 'TUTORIAL (no modal)',
@@ -148,10 +191,32 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     hudInertWhenIdle: false,
     stageCovered: false,
     menuVisible: false,
+    menuCovered: false,
     gameOverVisible: false,
     leaderboardVisible: false,
+    leaderboardCovered: false,
     hintVisible: false,
     tutorialVisible: true,
+    tutorialCoveredWhenLoaded: false,
+  },
+  {
+    label: 'TUTORIAL + BOARD_GUIDE modal',
+    baseScreen: BaseScreen.TUTORIAL,
+    activeModal: ActiveModal.BOARD_GUIDE,
+    hasActiveModal: true,
+    playingLayout: true,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: false,
+    menuCovered: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    leaderboardCovered: false,
+    hintVisible: true,
+    tutorialVisible: true,
+    tutorialCoveredWhenLoaded: true,
   },
   {
     label: 'MAIN_MENU + BOARD_GUIDE modal',
@@ -164,10 +229,13 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     hudInertWhenIdle: false,
     stageCovered: true,
     menuVisible: true,
+    menuCovered: true,
     gameOverVisible: false,
     leaderboardVisible: false,
+    leaderboardCovered: false,
     hintVisible: true,
     tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
   },
 ];
 
@@ -209,19 +277,51 @@ describe('Redux Toolkit UI store', () => {
       expect(selectHudInert(idleState)).toBe(expected.hudInertWhenIdle);
       expect(selectStageCovered(idleState)).toBe(expected.stageCovered);
       expect(selectMenuVisible(idleState)).toBe(expected.menuVisible);
+      expect(selectMenuCovered(idleState)).toBe(expected.menuCovered);
+      expect(selectMenuInert(idleState)).toBe(expected.menuCovered);
       expect(selectGameOverVisible(idleState)).toBe(expected.gameOverVisible);
       expect(selectLeaderboardVisible(idleState)).toBe(
         expected.leaderboardVisible,
       );
+      expect(selectLeaderboardCovered(idleState)).toBe(
+        expected.leaderboardCovered,
+      );
+      expect(selectLeaderboardInert(idleState)).toBe(
+        expected.leaderboardCovered,
+      );
       expect(selectHintVisible(idleState)).toBe(expected.hintVisible);
       expect(selectTutorialVisible(idleState)).toBe(expected.tutorialVisible);
+      // Absent tutorialState never reports covered even with an active modal.
+      expect(selectTutorialCovered(idleState)).toBe(false);
+      expect(selectTutorialInert(idleState)).toBe(false);
 
-      // Busy transitions always hold the HUD inert without mutating coverage.
+      if (expected.tutorialVisible) {
+        ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+        const loadedTutorialState = store.getState();
+        expect(selectTutorialCovered(loadedTutorialState)).toBe(
+          expected.tutorialCoveredWhenLoaded,
+        );
+        expect(selectTutorialInert(loadedTutorialState)).toBe(
+          expected.tutorialCoveredWhenLoaded,
+        );
+      }
+
+      // Busy transitions always hold surfaces inert without mutating coverage.
       ui.setBusy(true);
       const busyState = store.getState();
       expect(selectBusy(busyState)).toBe(true);
       expect(selectHudInert(busyState)).toBe(true);
       expect(selectHudCovered(busyState)).toBe(expected.hudCovered);
+      expect(selectMenuInert(busyState)).toBe(true);
+      expect(selectMenuCovered(busyState)).toBe(expected.menuCovered);
+      expect(selectLeaderboardInert(busyState)).toBe(true);
+      expect(selectLeaderboardCovered(busyState)).toBe(
+        expected.leaderboardCovered,
+      );
+      expect(selectTutorialInert(busyState)).toBe(true);
+      expect(selectTutorialCovered(busyState)).toBe(
+        expected.tutorialCoveredWhenLoaded,
+      );
     });
   }
 
@@ -241,6 +341,21 @@ describe('Redux Toolkit UI store', () => {
     expect(() => selectStageCovered(store.getState())).toThrow(RangeError);
     expect(() => selectHudCovered(store.getState())).toThrow(RangeError);
     expect(() => selectHudInert(store.getState())).toThrow(RangeError);
+
+    ui.setView(BaseScreen.MAIN_MENU, 'unknown' as ActiveModal);
+    expect(() => selectMenuCovered(store.getState())).toThrow(RangeError);
+    expect(() => selectMenuInert(store.getState())).toThrow(RangeError);
+
+    ui.setView(BaseScreen.LEADERBOARD, 'unknown' as ActiveModal);
+    expect(() => selectLeaderboardCovered(store.getState())).toThrow(
+      RangeError,
+    );
+    expect(() => selectLeaderboardInert(store.getState())).toThrow(RangeError);
+
+    ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+    ui.setView(BaseScreen.TUTORIAL, 'unknown' as ActiveModal);
+    expect(() => selectTutorialCovered(store.getState())).toThrow(RangeError);
+    expect(() => selectTutorialInert(store.getState())).toThrow(RangeError);
   });
 
   it('tracks scores, continue eligibility, leaderboard clones, focus tokens, and destroy', () => {
@@ -285,7 +400,8 @@ describe('Redux Toolkit UI store', () => {
     ui.setView(BaseScreen.MAIN_MENU);
     expect(selectHintContext(store.getState())).toBeNull();
 
-    // Setting tutorial state before entering TUTORIAL preserves it until exit.
+    // Setting tutorial state before entering TUTORIAL preserves it across
+    // modal overlays and clears it only on leaving TUTORIAL.
     ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
     ui.tutorial.focusProceed();
     ui.setView(BaseScreen.TUTORIAL);
@@ -296,10 +412,37 @@ describe('Redux Toolkit UI store', () => {
       UI_TUTORIAL_AWAITING_STATE,
     );
     expect(selectTutorialFocusToken(store.getState())).toBe(1);
+
+    ui.setView(BaseScreen.TUTORIAL, ActiveModal.BOARD_GUIDE);
+    expect(selectTutorialState(store.getState())).toEqual(
+      UI_TUTORIAL_AWAITING_STATE,
+    );
+    ui.setView(BaseScreen.TUTORIAL);
+    expect(selectTutorialState(store.getState())).toEqual(
+      UI_TUTORIAL_AWAITING_STATE,
+    );
+
     ui.setView(BaseScreen.PLAYING);
     expect(selectTutorialState(store.getState())).toBeNull();
 
     ui.destroy();
     expect(destroyed).toBe(true);
+  });
+
+  it('projects only score and endedAt onto stored LeaderboardEntryDto rows', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+    const entryWithExtraFields = {
+      score: 99,
+      endedAt: '2026-12-27T12:00:00.000Z',
+      extraId: 'storage-row-1',
+    };
+
+    ui.leaderboard.setEntries([entryWithExtraFields]);
+    const stored = selectLeaderboardEntries(store.getState());
+    expect(stored).toEqual([
+      { score: 99, endedAt: '2026-12-27T12:00:00.000Z' },
+    ]);
+    expect(Object.keys(stored[0] ?? {})).toEqual(['score', 'endedAt']);
   });
 });

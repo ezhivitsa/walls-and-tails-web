@@ -2,7 +2,7 @@
  * Public entry point for the Walls and Tails CQRS persistence layer
  * (`src/storage/`).
  *
- * External layers (UI, app orchestrator, E2E) create a `GameStorage` via
+ * External layers (app orchestrator, dev hooks, E2E) create a `GameStorage` via
  * `createGameStorage(options)` and dispatch write commands via `commandBus` or
  * execute read queries via `queryBus`. Underneath, Repositories operate over
  * one unified `Database` interface (`IndexedDB -> localStorage -> Memory`).

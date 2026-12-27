@@ -6,11 +6,16 @@
 /** Placeholder shown for unfilled leaderboard date slots or invalid dates. */
 export const DATE_PLACEHOLDER = '--/--/----';
 
+// Keep UTC timestamp format and rollover rules in sync with
+// `isIsoUtcTimestamp` in `src/storage/guards.ts` without importing `src/storage`.
 const ISO_UTC_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 const ISO_DATE_SECOND_PREFIX_LENGTH = 19;
 
-/** Validates a strict, calendar-valid ISO-8601 UTC timestamp string. */
+/**
+ * Validates a strict, calendar-valid ISO-8601 UTC timestamp string.
+ * Mirrors `isIsoUtcTimestamp` in `src/storage/guards.ts`; update both together.
+ */
 function isValidIsoUtcTimestamp(value: string): boolean {
   if (!ISO_UTC_TIMESTAMP_PATTERN.test(value)) {
     return false;

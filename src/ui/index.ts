@@ -23,6 +23,5 @@ export {
   TutorialFeedbackTone,
   type TutorialView,
   type TutorialViewState,
-  type UiViewState,
 } from './types';
 export { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from './utils';

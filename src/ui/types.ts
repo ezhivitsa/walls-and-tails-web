@@ -129,6 +129,11 @@ export interface GameUi {
   readonly tutorial: TutorialView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
+  /**
+   * Sets `baseScreen` and `activeModal` atomically. Omitting `activeModal`
+   * closes any open modal (`null`), and leaving `BOARD_GUIDE` or `TUTORIAL`
+   * clears `hintContext` or `tutorialState`.
+   */
   setView(baseScreen: BaseScreen, activeModal?: ActiveModal | null): void;
   setBusy(busy: boolean): void;
   destroy(): void;

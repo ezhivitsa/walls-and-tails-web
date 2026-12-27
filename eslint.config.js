@@ -29,17 +29,6 @@ const ALL_SLICES = [
 
 const ALL_TARGETS = [...ALL_SLICES, 'main', 'domIds', 'styles'];
 
-const UI_LEAF_COMPONENTS = [
-  'backArrowIcon',
-  'button',
-  'dialog',
-  'hintIcon',
-  'menuEmblem',
-  'menuIcon',
-  'reloadIcon',
-  'targetGlyphIcon',
-];
-
 const UI_SCREEN_COMPONENTS = [
   'boardGuide',
   'gameOver',
@@ -108,6 +97,12 @@ const NO_REACT_IN_STATE = {
 const NO_REDUX = {
   regex: '^(?:react-redux|@reduxjs/toolkit)(?:/|$)',
   message: 'Pure UI modules and leaf components cannot import Redux.',
+};
+
+const NO_REACT_DOM_OR_REDUX = {
+  regex:
+    '^(?:react-dom|react-redux|@reduxjs/toolkit|@testing-library/react)(?:/|$)',
+  message: 'src/ui/context production code may only import core react APIs.',
 };
 
 const NO_FAKE_IDB = {
@@ -242,7 +237,10 @@ const GAME_SUB_DEEP = deepSubfolders(
 );
 const GAME_PROD = [
   DEEP_RELATIVE,
-  NO_REACT,
+  {
+    regex: '^(?!\\.{1,2}/)',
+    message: 'src/game production code may only import local modules.',
+  },
   selfSlice('game'),
   GAME_SUB_DEEP,
   denyTargets({
@@ -682,6 +680,7 @@ const UI_ROOT_PROD = [
 ];
 const UI_COMP_BASE = [...UI_COMMON, UI_FORBIDDEN_NESTED, NO_TESTING];
 const UI_SCREEN_SELF = selfSlice('ui', 'context|state|utils|types');
+const UI_SHELL_SELF = selfSlice('ui', 'state|utils|types');
 const UI_TEST_SELF = selfSlice(
   'ui',
   'context|state|utils|types|testing/(?:recordingCallbacks|testData|testUtils)',
@@ -692,12 +691,15 @@ const UI_NO_PARENT = {
   regex: SHORT_PARENT_REGEX,
   message: 'UI submodules cannot import parent barrels.',
 };
-const UI_LEAF_GLOBS = UI_LEAF_COMPONENTS.map(
-  (name) => `src/ui/components/${name}/**/*.{ts,tsx}`,
-);
+const UI_COMPONENT_SUBDIR_GLOB = 'src/ui/components/*/**/*.{ts,tsx}';
+const UI_SHELL_GLOB = 'src/ui/components/shell/**/*.{ts,tsx}';
 const UI_SCREEN_GLOBS = UI_SCREEN_COMPONENTS.map(
   (name) => `src/ui/components/${name}/**/*.{ts,tsx}`,
 );
+const UI_SHELL_SIBLING_ALLOWLIST = {
+  regex: `^(?!\\.\\./(?:${UI_SCREEN_COMPONENTS.join('|')})$)(?:\\./)*\\.\\.(?:/|$)`,
+  message: 'GameUiShell may only import screen component barrels.',
+};
 const UI_UTILS_CROSS = denyUiSubmodules(
   ['components', 'context', 'state', 'gameUi', 'index'],
   'src/ui/utils cannot import UI components, context, or state.',
@@ -725,14 +727,15 @@ const UI_PURE_SUBMODULES = [
   },
   {
     dir: 'context',
-    frameworkRule: NO_REDUX,
+    frameworkRule: NO_REACT_DOM_OR_REDUX,
+    testFrameworkRule: NO_REDUX,
     crossRule: UI_CONTEXT_CROSS,
     pureTests: false,
   },
 ];
 const UI_RULES = [
   ...UI_PURE_SUBMODULES.flatMap(
-    ({ dir, frameworkRule, crossRule, pureTests }) => [
+    ({ dir, frameworkRule, testFrameworkRule, crossRule, pureTests }) => [
       rule({
         files: [`src/ui/${dir}/**/*.{ts,tsx}`],
         ignores: [TEST_GLOB],
@@ -749,7 +752,7 @@ const UI_RULES = [
         files: [`src/ui/${dir}/**/*.test.{ts,tsx}`],
         patterns: [
           ...UI_TEST,
-          frameworkRule,
+          testFrameworkRule ?? frameworkRule,
           NO_DOM_IDS,
           crossRule,
           UI_NO_PARENT,
@@ -760,8 +763,8 @@ const UI_RULES = [
     ],
   ),
   rule({
-    files: UI_LEAF_GLOBS,
-    ignores: [TEST_GLOB],
+    files: [UI_COMPONENT_SUBDIR_GLOB],
+    ignores: [TEST_GLOB, ...UI_SCREEN_GLOBS, UI_SHELL_GLOB],
     patterns: [
       ...UI_COMP_BASE,
       selfSlice('ui'),
@@ -789,15 +792,12 @@ const UI_RULES = [
     globalsRule: PURE_GLOBALS,
   }),
   rule({
-    files: ['src/ui/components/shell/**/*.{ts,tsx}'],
+    files: [UI_SHELL_GLOB],
     ignores: [TEST_GLOB],
     patterns: [
       ...UI_COMP_BASE,
-      UI_SCREEN_SELF,
-      denySiblings(
-        [...UI_LEAF_COMPONENTS, 'index'],
-        'GameUiShell composes screen barrels, not leaf parts.',
-      ),
+      UI_SHELL_SELF,
+      UI_SHELL_SIBLING_ALLOWLIST,
       UI_NO_PARENT,
     ],
     globalsRule: PURE_GLOBALS,
@@ -813,9 +813,7 @@ const UI_RULES = [
       TEST_GLOB,
       ...UI_PURE_SUBMODULES.map(({ dir }) => `src/ui/${dir}/**/*.{ts,tsx}`),
       'src/ui/components/index.ts',
-      ...UI_LEAF_GLOBS,
-      ...UI_SCREEN_GLOBS,
-      'src/ui/components/shell/**/*.{ts,tsx}',
+      UI_COMPONENT_SUBDIR_GLOB,
       'src/ui/testing/**/*.{ts,tsx}',
     ],
     patterns: UI_ROOT_PROD,
@@ -1043,18 +1041,16 @@ const DEV_RULES = [
   }),
 ];
 
+/** Builds a deep-import ban for source-root files outside named slices. */
+function rootDeepSlice(slice) {
+  return deepSlice(slice, '(?:\\.{1,2}/|(?:\\.{1,2}/)?src/)');
+}
+
 const ALL_SLICE_GLOBS = ALL_SLICES.map((slice) => `src/${slice}/**/*.{ts,tsx}`);
 const NON_DEV_DEEP = ALL_SLICES.filter((slice) => slice !== 'dev').map(
-  (slice) => deepSlice(slice),
+  rootDeepSlice,
 );
-const ALL_DEEP = ALL_SLICES.map((slice) =>
-  deepSlice(
-    slice,
-    slice === 'dev' || slice === 'audio' || slice === 'pwa'
-      ? '(?:\\.{1,2}/|(?:\\.{1,2}/)?src/)'
-      : '(?:\\.{1,2}/|src/)',
-  ),
-);
+const ALL_DEEP = ALL_SLICES.map(rootDeepSlice);
 const E2E_DEEP = ALL_SLICES.map((slice) =>
   slice === 'renderer'
     ? {

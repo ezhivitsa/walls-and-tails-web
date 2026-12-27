@@ -61,6 +61,14 @@ describe('LeaderboardScreen', () => {
       true,
     );
 
+    // Modal over PLAYING keeps hidden Leaderboard free of inert / aria-hidden.
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    expect(section.hidden).toBe(true);
+    expect(section.inert).toBe(false);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
+
     act(() => {
       ui.setView(BaseScreen.LEADERBOARD);
     });
@@ -150,5 +158,24 @@ describe('LeaderboardScreen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Main Menu' }));
     expect(calls).toEqual(['back-to-menu']);
+  });
+
+  it('defers Back focus while covered by a modal with busy false and focuses once closed', () => {
+    const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
+    const backButton = getRequiredElement<HTMLButtonElement>(
+      container,
+      LEADERBOARD_BACK_BUTTON_ID,
+    );
+
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD, ActiveModal.BOARD_GUIDE);
+      ui.leaderboard.focusBack();
+    });
+    expect(document.activeElement).not.toBe(backButton);
+
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD);
+    });
+    expect(document.activeElement).toBe(backButton);
   });
 });

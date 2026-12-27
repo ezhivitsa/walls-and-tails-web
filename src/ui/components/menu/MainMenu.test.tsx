@@ -31,10 +31,12 @@ describe('MainMenu', () => {
     expect(section.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
-      ui.setView(BaseScreen.PLAYING);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     });
     expect(section.hidden).toBe(true);
     expect(section.classList.contains(styles['menu--hidden'])).toBe(true);
+    expect(section.inert).toBe(false);
+    expect(section.getAttribute('aria-hidden')).toBeNull();
 
     act(() => {
       ui.setView(BaseScreen.MAIN_MENU);
@@ -117,5 +119,21 @@ describe('MainMenu', () => {
       ui.menu.focusPrimary();
     });
     expect(document.activeElement).toBe(continueBtn);
+  });
+
+  it('defers primary focus while covered by a modal with busy false and restores it on close', () => {
+    const { container, ui } = renderWithUiStore(<MainMenu />);
+    const newGameBtn = getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID);
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU, ActiveModal.BOARD_GUIDE);
+      ui.menu.focusPrimary();
+    });
+    expect(document.activeElement).not.toBe(newGameBtn);
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU);
+    });
+    expect(document.activeElement).toBe(newGameBtn);
   });
 });

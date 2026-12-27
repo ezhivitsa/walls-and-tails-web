@@ -134,6 +134,16 @@ export function selectMenuVisible(state: UiRootState): boolean {
   return state.ui.baseScreen === BaseScreen.MAIN_MENU;
 }
 
+/** Selects whether the Main Menu overlay is covered by an active modal. */
+export function selectMenuCovered(state: UiRootState): boolean {
+  return selectMenuVisible(state) && hasValidActiveModal(state.ui.activeModal);
+}
+
+/** Selects whether the Main Menu overlay is inert (busy or behind a modal). */
+export function selectMenuInert(state: UiRootState): boolean {
+  return state.ui.busy || selectMenuCovered(state);
+}
+
 /** Selects whether Main Menu `Continue Game` is currently enabled. */
 export function selectCanContinue(state: UiRootState): boolean {
   return state.ui.canContinue;
@@ -157,6 +167,18 @@ export function selectGameOverScore(state: UiRootState): number {
 /** Selects whether the Top-10 Leaderboard overlay is visible. */
 export function selectLeaderboardVisible(state: UiRootState): boolean {
   return state.ui.baseScreen === BaseScreen.LEADERBOARD;
+}
+
+/** Selects whether the Leaderboard overlay is covered by an active modal. */
+export function selectLeaderboardCovered(state: UiRootState): boolean {
+  return (
+    selectLeaderboardVisible(state) && hasValidActiveModal(state.ui.activeModal)
+  );
+}
+
+/** Selects whether the Leaderboard is inert (busy or behind a modal). */
+export function selectLeaderboardInert(state: UiRootState): boolean {
+  return state.ui.busy || selectLeaderboardCovered(state);
 }
 
 /** Selects the leaderboard entries for rendering. */
@@ -184,6 +206,20 @@ export function selectHintContext(state: UiRootState): BoardHintContext | null {
 /** Selects whether the interactive `TUTORIAL` chrome is visible. */
 export function selectTutorialVisible(state: UiRootState): boolean {
   return state.ui.baseScreen === BaseScreen.TUTORIAL;
+}
+
+/** Selects whether visible tutorial chrome is covered by an active modal. */
+export function selectTutorialCovered(state: UiRootState): boolean {
+  return (
+    selectTutorialVisible(state) &&
+    state.ui.tutorialState !== null &&
+    hasValidActiveModal(state.ui.activeModal)
+  );
+}
+
+/** Selects whether tutorial chrome is inert (busy or behind a modal). */
+export function selectTutorialInert(state: UiRootState): boolean {
+  return state.ui.busy || selectTutorialCovered(state);
 }
 
 /** Selects the active UI-owned snapshot rendered by `TutorialChrome`. */

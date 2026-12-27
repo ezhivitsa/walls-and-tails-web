@@ -436,14 +436,19 @@ class WallsAndTailsApp implements GameApp {
     });
   }
 
+  /** Returns true when app is idle on `screen` with no active modal open. */
+  private canInteractWithBase(screen: BaseScreen): boolean {
+    return (
+      !this.destroyed &&
+      !this.transitionPending &&
+      this.baseScreen === screen &&
+      this.activeModal === null
+    );
+  }
+
   /** Advances the active tutorial board or completes Board 3. */
   private handleTutorialProceed(): void {
-    if (
-      this.destroyed ||
-      this.transitionPending ||
-      this.baseScreen !== BaseScreen.TUTORIAL ||
-      this.activeModal !== null
-    ) {
+    if (!this.canInteractWithBase(BaseScreen.TUTORIAL)) {
       return;
     }
     this.tutorial.proceed();
@@ -451,12 +456,7 @@ class WallsAndTailsApp implements GameApp {
 
   /** Exits an active tutorial early via its recorded `TutorialOrigin`. */
   private handleTutorialSkip(): void {
-    if (
-      this.destroyed ||
-      this.transitionPending ||
-      this.baseScreen !== BaseScreen.TUTORIAL ||
-      this.activeModal !== null
-    ) {
+    if (!this.canInteractWithBase(BaseScreen.TUTORIAL)) {
       return;
     }
     const origin = this.tutorial.getOrigin();
@@ -545,12 +545,7 @@ class WallsAndTailsApp implements GameApp {
 
   /** Lazily projects the active board and opens the Board Guide modal. */
   private openHint(): void {
-    if (
-      this.destroyed ||
-      this.transitionPending ||
-      this.baseScreen !== BaseScreen.PLAYING ||
-      this.activeModal !== null
-    ) {
+    if (!this.canInteractWithBase(BaseScreen.PLAYING)) {
       return;
     }
     const context = this.playSession.getBoardHintContext();

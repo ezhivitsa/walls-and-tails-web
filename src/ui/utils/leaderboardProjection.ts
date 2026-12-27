@@ -6,7 +6,10 @@
 import type { LeaderboardEntryDto } from '../types';
 import { DATE_PLACEHOLDER, formatIsoDateMmDdYyyy } from './formatDate';
 
-/** Fixed number of rows always rendered in the Top-10 leaderboard screen. */
+/**
+ * Fixed number of rows always rendered in the Top-10 leaderboard screen.
+ * Keep in sync with `MAX_LEADERBOARD_ENTRIES` in `src/storage/types.ts`.
+ */
 export const LEADERBOARD_ROW_COUNT = 10;
 
 /** Placeholder text rendered in the score column for unfilled slots. */

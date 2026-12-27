@@ -12,7 +12,7 @@ import {
   useUiCallbacks,
 } from './UiCallbacksContext';
 
-/** Test consumer invoking every callback on button click. */
+/** Test consumer invoking three navigation callbacks on click. */
 function CallbackConsumer() {
   const callbacks = useUiCallbacks();
   return (

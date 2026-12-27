@@ -55,7 +55,11 @@ export const GAME_STATE_RECORD_VERSION = 1;
 /** Current record schema version stored inside tutorial dismissal records. */
 export const TUTORIAL_RECORD_VERSION = 1;
 
-/** Maximum number of top scores retained in the local leaderboard. */
+/**
+ * Maximum number of top scores retained in the local leaderboard.
+ * Keep in sync with `LEADERBOARD_ROW_COUNT` in
+ * `src/ui/utils/leaderboardProjection.ts`.
+ */
 export const MAX_LEADERBOARD_ENTRIES = 10;
 
 /** Single finished or abandoned run recorded in the local Top-10 table. */

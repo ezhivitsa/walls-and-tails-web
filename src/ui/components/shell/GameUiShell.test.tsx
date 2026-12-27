@@ -14,11 +14,15 @@ import {
   HUD_ELEMENT_ID,
   HUD_HINT_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
+  LEADERBOARD_BACK_BUTTON_ID,
+  LEADERBOARD_ELEMENT_ID,
+  MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_SKIP_BUTTON_ID,
+  TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
 import {
   UI_HINT_CONTEXT_CAPTURE,
@@ -183,5 +187,80 @@ describe('GameUiShell', () => {
     expect(container.querySelector(`#${TUTORIAL_SKIP_BUTTON_ID}`)).toBeNull();
     fireEvent.click(getRequiredElement(container, TUTORIAL_NEXT_BUTTON_ID));
     expect(calls).toEqual(['tutorial-skip', 'tutorial-proceed']);
+  });
+
+  it('releases deferred focus across non-playing screens when a real modal closes while idle', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const guideDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      BOARD_GUIDE_ELEMENT_ID,
+    );
+    const menu = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
+    const leaderboard = getRequiredElement(container, LEADERBOARD_ELEMENT_ID);
+    const tutorialChrome = getRequiredElement(
+      container,
+      TUTORIAL_CHROME_ELEMENT_ID,
+    );
+
+    // Main Menu covered by real Board Guide dialog keeps hidden surfaces clean.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.MAIN_MENU, ActiveModal.BOARD_GUIDE);
+      ui.menu.focusPrimary();
+    });
+    expect(guideDialog.open).toBe(true);
+    expect(menu.inert).toBe(true);
+    expect(menu.getAttribute('aria-hidden')).toBe('true');
+    expect(leaderboard.inert).toBe(false);
+    expect(leaderboard.getAttribute('aria-hidden')).toBeNull();
+    expect(tutorialChrome.inert).toBe(false);
+    expect(tutorialChrome.getAttribute('aria-hidden')).toBeNull();
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU);
+    });
+    expect(guideDialog.open).toBe(false);
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID),
+    );
+
+    // Leaderboard covered by Board Guide releases Back focus once modal closes.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.LEADERBOARD, ActiveModal.BOARD_GUIDE);
+      ui.leaderboard.focusBack();
+    });
+    expect(leaderboard.inert).toBe(true);
+    expect(menu.inert).toBe(false);
+    expect(menu.getAttribute('aria-hidden')).toBeNull();
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD);
+    });
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, LEADERBOARD_BACK_BUTTON_ID),
+    );
+
+    // Tutorial preserves its snapshot across modal open/close and focuses title.
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.TUTORIAL, ActiveModal.BOARD_GUIDE);
+    });
+    expect(tutorialChrome.hidden).toBe(false);
+    expect(tutorialChrome.inert).toBe(true);
+    expect(tutorialChrome.getAttribute('aria-hidden')).toBe('true');
+    act(() => {
+      ui.setView(BaseScreen.TUTORIAL);
+    });
+    expect(tutorialChrome.hidden).toBe(false);
+    expect(tutorialChrome.inert).toBe(false);
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID),
+    );
   });
 });

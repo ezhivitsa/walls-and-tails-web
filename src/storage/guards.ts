@@ -41,6 +41,7 @@ export function assertNonNegativeSafeScore(score: number): void {
 /**
  * Validates that value is a strict, calendar-valid ISO-8601 UTC timestamp
  * (rejecting locale strings, non-UTC offsets, and rollovers like Feb 31).
+ * Keep in sync with `isValidIsoUtcTimestamp` in `src/ui/utils/formatDate.ts`.
  */
 export function isIsoUtcTimestamp(value: unknown): value is string {
   if (typeof value !== 'string' || !ISO_UTC_TIMESTAMP_PATTERN.test(value)) {
