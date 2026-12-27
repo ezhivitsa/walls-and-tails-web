@@ -2,18 +2,10 @@
  * Public internal barrel for the pure Canvas2D board animation track engine
  * (`src/renderer/animation/`).
  */
-export { BoardAnimationTimeline } from './animationTimeline';
 export {
-  clamp01,
-  computeTrackProgress,
-  directionToGridVector,
-  easeOutCubic,
-  easeOutQuad,
-  type GridStepVector,
-  highlightEnvelope,
-  isSameNormalizedCell,
-  recoilEnvelope,
-} from './easing';
+  BoardAnimationTimeline,
+  type TimelineUpdateOptions,
+} from './animationTimeline';
 export {
   ANIMATION_TIMING,
   BlockerHighlightKind,

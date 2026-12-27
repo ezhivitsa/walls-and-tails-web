@@ -44,7 +44,7 @@ export interface WallClippedDrawSpec {
 export interface WallBlockerHighlightSpec {
   readonly wall: WallEdge;
   readonly direction: Direction;
-  /** Normalized highlight intensity in `(0, 1]`. */
+  /** Normalized highlight intensity in `[0, 1]`. */
   readonly intensity: number;
 }
 
@@ -234,7 +234,12 @@ export function drawClippedWall(
   spec: WallClippedDrawSpec,
 ): void {
   const { wall, progress, alpha = 1 } = spec;
-  if (!Number.isFinite(progress) || progress <= 0 || alpha <= 0) {
+  if (
+    !Number.isFinite(progress) ||
+    progress <= 0 ||
+    !Number.isFinite(alpha) ||
+    alpha <= 0
+  ) {
     return;
   }
   const context: WallDrawContext = {
@@ -309,6 +314,4 @@ export function drawWallBlockerAccent(
 /** Internal wall seed helper exposed only for unit tests. */
 export const TEST_ONLY = {
   wallStrokeSeed,
-  buildWallClipRect,
-  resolveContactedSegmentIndex,
 };

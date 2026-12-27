@@ -51,6 +51,8 @@ export enum HeadMotionKind {
 export interface HeadGlideSample {
   readonly kind: HeadMotionKind.GLIDE;
   readonly position: LogicalCellPosition;
+  /** Incoming head numeral opacity in `[0, 1]` as the head separates from origin. */
+  readonly numeralAlpha: number;
 }
 
 /** Dual-ghost torus wrap crossing clipped strictly inside the 6x6 field. */
@@ -58,6 +60,8 @@ export interface HeadWrapGlideSample {
   readonly kind: HeadMotionKind.WRAP_GLIDE;
   readonly exitPosition: LogicalCellPosition;
   readonly enterPosition: LogicalCellPosition;
+  /** Incoming head numeral opacity in `[0, 1]` shared across both wrap copies. */
+  readonly numeralAlpha: number;
 }
 
 /** Short directional recoil/nudge toward a blocked edge or cell. */
@@ -102,6 +106,8 @@ export interface CapturedTargetSample {
   readonly progress: number;
   /** Remaining opacity in `(0, 1]`. */
   readonly alpha: number;
+  /** Preserved spawn reveal fraction in `(0, 1]` when recaptured mid-spawn. */
+  readonly revealProgress: number;
 }
 
 /** Sampled ghost fade state for a prior round's cleared tail trail. */
@@ -123,7 +129,7 @@ export interface WallBlockerHighlightSample {
   readonly kind: BlockerHighlightKind.WALL;
   readonly wall: WallEdge;
   readonly direction: Direction;
-  /** Normalized highlight intensity in `(0, 1]`. */
+  /** Normalized highlight intensity in `[0, 1]`. */
   readonly intensity: number;
   readonly reducedMotion: boolean;
 }
@@ -132,7 +138,7 @@ export interface WallBlockerHighlightSample {
 export interface TailBlockerHighlightSample {
   readonly kind: BlockerHighlightKind.TAIL;
   readonly cell: CellCoord;
-  /** Normalized highlight intensity in `(0, 1]`. */
+  /** Normalized highlight intensity in `[0, 1]`. */
   readonly intensity: number;
   readonly reducedMotion: boolean;
 }
@@ -142,7 +148,7 @@ export interface LockedTargetBlockerHighlightSample {
   readonly kind: BlockerHighlightKind.LOCKED_TARGET;
   readonly targetCell: CellCoord;
   readonly headCell: CellCoord;
-  /** Normalized highlight intensity in `(0, 1]`. */
+  /** Normalized highlight intensity in `[0, 1]`. */
   readonly intensity: number;
   readonly reducedMotion: boolean;
 }

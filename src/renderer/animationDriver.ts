@@ -21,6 +21,10 @@ export interface AnimationDriver {
   now(): number;
   /** Returns whether the user currently prefers reduced motion. */
   isReducedMotion(): boolean;
+  /** Returns whether the observed document is currently hidden. */
+  isHidden(): boolean;
+  /** Returns whether `requestAnimationFrame` scheduling is available. */
+  canRequestFrame(): boolean;
   /** Schedules one animation frame callback, or returns `null` if unavailable. */
   requestFrame(callback: (timestampMs: number) => void): number | null;
   /** Cancels a previously scheduled animation frame handle. */
@@ -31,15 +35,24 @@ export interface AnimationDriver {
   subscribeHidden(listener: () => void): () => void;
 }
 
+/** Reports whether high-resolution monotonic `performance.now` is available. */
+function hasPerformanceNow(): boolean {
+  return (
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+  );
+}
+
 /** Reads monotonic high-resolution time, falling back to `Date.now()`. */
 function readMonotonicNow(): number {
-  if (
-    typeof performance !== 'undefined' &&
-    typeof performance.now === 'function'
-  ) {
-    return performance.now();
-  }
-  return Date.now();
+  return hasPerformanceNow() ? performance.now() : Date.now();
+}
+
+/** Reports whether `window.requestAnimationFrame` is available. */
+function canRequestBrowserFrame(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.requestAnimationFrame === 'function'
+  );
 }
 
 /** Resolves the reduced-motion MediaQueryList when `window.matchMedia` exists. */
@@ -67,13 +80,14 @@ function resolveVisibilityDocument(
 function requestBrowserFrame(
   callback: (timestampMs: number) => void,
 ): number | null {
-  if (
-    typeof window === 'undefined' ||
-    typeof window.requestAnimationFrame !== 'function'
-  ) {
+  if (!canRequestBrowserFrame()) {
     return null;
   }
-  return window.requestAnimationFrame(callback);
+  return window.requestAnimationFrame((timestampMs) => {
+    // Only forward rAF's DOMHighResTimeStamp when `performance.now()` shares
+    // its timeOrigin; under the `Date.now()` fallback sample from the same clock.
+    callback(hasPerformanceNow() ? timestampMs : readMonotonicNow());
+  });
 }
 
 /** Cancels a browser animation frame handle when `cancelAnimationFrame` exists. */
@@ -138,6 +152,8 @@ export function createBrowserAnimationDriver(
   return {
     now: readMonotonicNow,
     isReducedMotion: () => mediaQuery?.matches ?? false,
+    isHidden: () => visibilityDoc?.visibilityState === HIDDEN_VISIBILITY_STATE,
+    canRequestFrame: canRequestBrowserFrame,
     requestFrame: requestBrowserFrame,
     cancelFrame: cancelBrowserFrame,
     subscribeReducedMotion: (listener) =>

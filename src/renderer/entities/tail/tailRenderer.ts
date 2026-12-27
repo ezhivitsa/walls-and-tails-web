@@ -5,7 +5,12 @@
  * sizing, active-head tint and bolder emphasis, two-digit numeral font scaling,
  * deterministic tail seeds, and `drawTail()`.
  */
-import { type CellCoord, normalizeCoord, type TailStep } from 'src/game';
+import {
+  type CellCoord,
+  cellsEqual,
+  normalizeCoord,
+  type TailStep,
+} from 'src/game';
 import { clamp } from 'src/renderer/sketch/noise';
 import type { SketchPen } from 'src/renderer/sketch/pen';
 import { BOARD_THEME, SEED_NAMESPACE } from 'src/renderer/theme';
@@ -42,6 +47,8 @@ export interface HeadNumeralHighlight {
 export interface TailGhostLayerSpec {
   readonly steps: readonly TailStep[];
   readonly alpha: number;
+  /** Optional cell whose fading ghost numeral is suppressed (e.g. landing head). */
+  readonly suppressNumeralCell?: CellCoord;
 }
 
 /** Inputs for rendering tail circles with animated head positions/highlights. */
@@ -51,6 +58,8 @@ export interface AnimatedTailSpec {
   readonly headPositions?: readonly TailCellPosition[];
   /** Clips active head circles strictly inside the 6x6 board rect. */
   readonly clipHeadToField?: boolean;
+  /** Optional opacity multiplier in `[0, 1]` for the gliding head numeral. */
+  readonly headNumeralAlpha?: number;
   readonly tailHighlight?: TailBlockerHighlight;
   readonly headNumeralHighlight?: HeadNumeralHighlight;
 }
@@ -67,6 +76,7 @@ interface SingleStepDrawSpec {
   readonly isHead: boolean;
   readonly highlightIntensity?: number;
   readonly numeralHighlight?: HeadNumeralHighlight;
+  readonly numeralAlpha?: number;
 }
 
 interface TailMetrics {
@@ -101,13 +111,6 @@ function tailCircleSeed(cell: CellCoord): number {
     row * TAIL_SEED_STEPS.row +
     col * TAIL_SEED_STEPS.col
   );
-}
-
-/** Returns true when two board cells match after canonical torus wrapping. */
-function isSameCell(a: CellCoord, b: CellCoord): boolean {
-  const normA = normalizeCoord(a);
-  const normB = normalizeCoord(b);
-  return normA.row === normB.row && normA.col === normB.col;
 }
 
 /** Paints the warm luminance halo behind a highlighted tail or head circle. */
@@ -146,6 +149,41 @@ function resolveStepFontSize(
   );
 }
 
+/** Paints a step circle's centered numeral with optional opacity modulation. */
+function drawStepNumeral(
+  context: TailDrawContext,
+  spec: SingleStepDrawSpec,
+  center: { readonly cx: number; readonly cy: number },
+  inkColor: string,
+): void {
+  const { numeralAlpha } = spec;
+  if (
+    numeralAlpha !== undefined &&
+    (!Number.isFinite(numeralAlpha) || numeralAlpha <= 0)
+  ) {
+    return;
+  }
+  const paintText = (): void => {
+    context.pen.drawCenteredText({
+      text: String(spec.step.number),
+      x: center.cx,
+      y: center.cy,
+      fontSize: resolveStepFontSize(
+        context.layout.cellSize,
+        spec.step.number,
+        spec.numeralHighlight,
+      ),
+      color: inkColor,
+      bold: spec.isHead || (spec.highlightIntensity ?? 0) > 0,
+    });
+  };
+  if (numeralAlpha !== undefined && numeralAlpha < 1) {
+    context.pen.withAlpha(numeralAlpha, paintText);
+    return;
+  }
+  paintText();
+}
+
 /** Draws a single numbered tail or active head circle at a logical position. */
 function drawSingleStep(
   context: TailDrawContext,
@@ -171,18 +209,7 @@ function drawSingleStep(
     seed: tailCircleSeed(step.cell),
     retraceCount: isHead ? 3 : 2,
   });
-  pen.drawCenteredText({
-    text: String(step.number),
-    x: rect.cx,
-    y: rect.cy,
-    fontSize: resolveStepFontSize(
-      layout.cellSize,
-      step.number,
-      spec.numeralHighlight,
-    ),
-    color: inkColor,
-    bold: isHead || highlightIntensity > 0,
-  });
+  drawStepNumeral(context, spec, rect, inkColor);
 }
 
 /** Draws numbered charcoal tail circles, emphasizing the active head step. */
@@ -228,10 +255,14 @@ export function drawTailGhostLayer(
   };
   pen.withAlpha(spec.alpha, () => {
     for (const step of spec.steps) {
+      const suppressNumeral =
+        spec.suppressNumeralCell !== undefined &&
+        cellsEqual(step.cell, spec.suppressNumeralCell);
       drawSingleStep(context, {
         step,
         position: normalizeCoord(step.cell),
         isHead: false,
+        numeralAlpha: suppressNumeral ? 0 : undefined,
       });
     }
   });
@@ -250,7 +281,7 @@ function drawRestingTailPrefix(
       continue;
     }
     const highlightIntensity =
-      tailHighlight && isSameCell(step.cell, tailHighlight.cell)
+      tailHighlight && cellsEqual(step.cell, tailHighlight.cell)
         ? tailHighlight.intensity
         : 0;
     drawSingleStep(context, {
@@ -279,6 +310,7 @@ function drawAnimatedHeadStep(
         position,
         isHead: true,
         numeralHighlight: spec.headNumeralHighlight,
+        numeralAlpha: spec.headNumeralAlpha,
       });
     }
   };

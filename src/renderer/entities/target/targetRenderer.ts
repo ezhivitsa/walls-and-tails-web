@@ -14,6 +14,7 @@ import {
 import {
   type Circle,
   clamp,
+  mapRevealWindow,
   type Point,
   type Segment,
 } from 'src/renderer/sketch/noise';
@@ -65,12 +66,22 @@ export interface CapturedTargetPopSpec {
   readonly target: Target;
   readonly progress: number;
   readonly alpha: number;
+  /** Optional `[0, 1]` preserved spawn reveal fraction when recaptured mid-spawn. */
+  readonly revealProgress?: number;
 }
 
-/** Inputs for non-color-only locked-target blocker halo & ring emphasis. */
+/** Inputs for the underlay luminance halo beneath a locked target. */
+export interface TargetBlockerHaloSpec {
+  readonly target: Target;
+  /** Normalized highlight intensity in `[0, 1]`. */
+  readonly intensity: number;
+}
+
+/** Inputs for non-color-only locked-target outer ring emphasis. */
 export interface TargetBlockerHighlightSpec {
   readonly target: Target;
   readonly visualState: TargetVisualState;
+  /** Normalized highlight intensity in `[0, 1]`. */
   readonly intensity: number;
   readonly reducedMotion: boolean;
 }
@@ -301,15 +312,22 @@ function buildTargetGlyphStrokes(
   }
 }
 
-/** Maps reveal progress `[0, 1]` into a sub-window `[start, end]`. */
-function mapTargetWindow(progress: number, start: number, end: number): number {
-  if (progress <= start) {
-    return 0;
+/** Returns false when an explicit reveal progress is non-finite or `<= 0`. */
+function isVisibleReveal(revealProgress: number | undefined): boolean {
+  return (
+    revealProgress === undefined ||
+    (Number.isFinite(revealProgress) && revealProgress > 0)
+  );
+}
+
+/** Maps target reveal progress into the outer-ring sub-window when partial. */
+function resolveRingReveal(
+  revealProgress: number | undefined,
+): number | undefined {
+  if (revealProgress === undefined || revealProgress >= 1) {
+    return undefined;
   }
-  if (progress >= end) {
-    return 1;
-  }
-  return (progress - start) / (end - start);
+  return mapRevealWindow(revealProgress, /* start= */ 0, RING_REVEAL_END);
 }
 
 /** Draws a solid target ring fully or with progressive prefix reveal. */
@@ -417,12 +435,12 @@ function drawSingleGlyphStroke(
     pen.drawLine(glyph.segment, color, options);
     return;
   }
-  const win = mapTargetWindow(
+  const win = mapRevealWindow(
     spec.revealProgress,
     GLYPH_REVEAL_START,
     /* end= */ 1,
   );
-  const progress = mapTargetWindow(
+  const progress = mapRevealWindow(
     win,
     spec.index / spec.count,
     (spec.index + 1) / spec.count,
@@ -460,27 +478,20 @@ export function drawTarget(
     visualState = TargetVisualState.CAPTURABLE,
     revealProgress,
   } = spec;
-  if (
-    revealProgress !== undefined &&
-    (!Number.isFinite(revealProgress) || revealProgress <= 0)
-  ) {
+  if (!isVisibleReveal(revealProgress)) {
     return;
   }
   const metrics = computeTargetMetrics(layout.cellSize);
   const { row, col } = normalizeCoord(target.cell);
   const rect = cellToCanvas(layout, row, col);
   const circle = buildTargetCircle(rect);
-  const ringReveal =
-    revealProgress !== undefined && revealProgress < 1
-      ? mapTargetWindow(revealProgress, /* start= */ 0, RING_REVEAL_END)
-      : undefined;
 
   drawTargetRing(pen, {
     circle,
     metrics,
     seed: targetCircleSeed(target.cell, target.type),
     visualState,
-    revealProgress: ringReveal,
+    revealProgress: resolveRingReveal(revealProgress),
   });
   drawTargetGlyphs(pen, circle, { target, metrics, revealProgress });
 }
@@ -494,17 +505,19 @@ export function drawCapturedTargetPop(
   layout: ViewportLayout,
   spec: CapturedTargetPopSpec,
 ): void {
-  const { target, progress, alpha } = spec;
-  if (!Number.isFinite(alpha) || alpha <= 0) {
+  const { target, progress, alpha, revealProgress } = spec;
+  if (
+    !Number.isFinite(alpha) ||
+    alpha <= 0 ||
+    !isVisibleReveal(revealProgress)
+  ) {
     return;
   }
   const metrics = computeTargetMetrics(layout.cellSize);
   const { row, col } = normalizeCoord(target.cell);
-  const rect = cellToCanvas(layout, row, col);
-  const baseCircle = buildTargetCircle(rect);
+  const baseCircle = buildTargetCircle(cellToCanvas(layout, row, col));
   const poppedCircle: Circle = {
-    cx: baseCircle.cx,
-    cy: baseCircle.cy,
+    ...baseCircle,
     radius: baseCircle.radius * (1 + CAPTURE_POP_RADIUS_BOOST * progress),
   };
 
@@ -514,6 +527,7 @@ export function drawCapturedTargetPop(
       metrics,
       seed: targetCircleSeed(target.cell, target.type),
       visualState: TargetVisualState.CAPTURABLE,
+      revealProgress: resolveRingReveal(revealProgress),
     });
   });
 
@@ -521,13 +535,35 @@ export function drawCapturedTargetPop(
     alpha * Math.max(0, 1 - progress * CAPTURE_GLYPH_FADE_RATE);
   if (glyphAlpha > 0) {
     pen.withAlpha(glyphAlpha, () => {
-      drawTargetGlyphs(pen, baseCircle, { target, metrics });
+      drawTargetGlyphs(pen, baseCircle, { target, metrics, revealProgress });
     });
   }
 }
 
-/** Draws a non-color-only luminance halo and thickened ring on a locked target. */
-export function drawTargetBlockerHighlight(
+/** Draws a luminance halo underlay behind a locked target without veiling glyphs. */
+export function drawTargetBlockerHalo(
+  pen: SketchPen,
+  layout: ViewportLayout,
+  spec: TargetBlockerHaloSpec,
+): void {
+  const { target, intensity } = spec;
+  if (!Number.isFinite(intensity) || intensity <= 0) {
+    return;
+  }
+  const { row, col } = normalizeCoord(target.cell);
+  const baseCircle = buildTargetCircle(cellToCanvas(layout, row, col));
+  const haloCircle = {
+    ...baseCircle,
+    radius: baseCircle.radius * BLOCKER_HALO_RADIUS_SCALE,
+  };
+
+  pen.withAlpha(intensity * BLOCKER_HALO_ALPHA_SCALE, () => {
+    pen.fillTintCircle(haloCircle, BOARD_THEME.blockerHalo);
+  });
+}
+
+/** Draws thickened, optionally pulsed outer ring emphasis on a locked target. */
+export function drawTargetBlockerAccent(
   pen: SketchPen,
   layout: ViewportLayout,
   spec: TargetBlockerHighlightSpec,
@@ -542,15 +578,8 @@ export function drawTargetBlockerHighlight(
   const radiusScale = reducedMotion
     ? 1
     : 1 + BLOCKER_RING_PULSE_SCALE * intensity;
-  const haloCircle = {
-    ...baseCircle,
-    radius: baseCircle.radius * BLOCKER_HALO_RADIUS_SCALE,
-  };
   const ringCircle = { ...baseCircle, radius: baseCircle.radius * radiusScale };
 
-  pen.withAlpha(intensity * BLOCKER_HALO_ALPHA_SCALE, () => {
-    pen.fillTintCircle(haloCircle, BOARD_THEME.blockerHalo);
-  });
   pen.withAlpha(intensity * BLOCKER_RING_ALPHA_SCALE, () => {
     drawTargetRing(pen, {
       circle: ringCircle,

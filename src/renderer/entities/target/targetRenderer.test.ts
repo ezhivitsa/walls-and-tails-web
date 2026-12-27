@@ -9,7 +9,14 @@ import {
 import { BOARD_THEME } from 'src/renderer/theme';
 import { cellToCanvas } from 'src/renderer/viewport';
 
-import { drawTarget, TargetVisualState, TEST_ONLY } from './targetRenderer';
+import {
+  drawCapturedTargetPop,
+  drawTarget,
+  drawTargetBlockerAccent,
+  drawTargetBlockerHalo,
+  TargetVisualState,
+  TEST_ONLY,
+} from './targetRenderer';
 
 const {
   buildTargetCircle,
@@ -310,4 +317,92 @@ describe('drawTarget', () => {
       expect(aliasedPen.lineCalls).toEqual(canonicalPen.lineCalls);
     });
   }
+});
+
+describe('drawCapturedTargetPop', () => {
+  const target = { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL };
+
+  it('drops interior glyph lines past the fade cutoff while keeping the expanding ring visible', () => {
+    const earlyPen = new RecordingSketchPen();
+    const latePen = new RecordingSketchPen();
+
+    drawCapturedTargetPop(earlyPen, TEST_LAYOUT, {
+      target,
+      progress: 0.2,
+      alpha: 0.8,
+    });
+    drawCapturedTargetPop(latePen, TEST_LAYOUT, {
+      target,
+      progress: 0.8,
+      alpha: 0.3,
+    });
+
+    expect(earlyPen.circleCalls).toHaveLength(1);
+    expect(earlyPen.lineCalls).toHaveLength(2);
+    expect(latePen.circleCalls).toHaveLength(1);
+    expect(latePen.lineCalls).toHaveLength(0);
+    expect(latePen.circleCalls[0]?.circle.radius ?? 0).toBeGreaterThan(
+      earlyPen.circleCalls[0]?.circle.radius ?? 0,
+    );
+  });
+
+  it('preserves partial spawn reveal during pop without flashing unrevealed glyphs', () => {
+    const partialPen = new RecordingSketchPen();
+    const zeroRevealPen = new RecordingSketchPen();
+
+    drawCapturedTargetPop(partialPen, TEST_LAYOUT, {
+      target,
+      progress: 0.2,
+      alpha: 0.8,
+      revealProgress: 0.3,
+    });
+    drawCapturedTargetPop(zeroRevealPen, TEST_LAYOUT, {
+      target,
+      progress: 0.2,
+      alpha: 0.8,
+      revealProgress: 0,
+    });
+
+    expect(partialPen.circleRevealCalls).toHaveLength(1);
+    expect(partialPen.circleCalls).toHaveLength(0);
+    expect(partialPen.lineCalls).toHaveLength(0);
+    expect(partialPen.lineRevealCalls).toHaveLength(0);
+    expect(zeroRevealPen.circleCalls).toHaveLength(0);
+    expect(zeroRevealPen.circleRevealCalls).toHaveLength(0);
+  });
+});
+
+describe('drawTargetBlockerHalo and drawTargetBlockerAccent', () => {
+  const target = { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL };
+
+  it('draws underlay halo separately from pulsed/stationary outer ring accent', () => {
+    const haloPen = new RecordingSketchPen();
+    const fullAccentPen = new RecordingSketchPen();
+    const reducedAccentPen = new RecordingSketchPen();
+
+    drawTargetBlockerHalo(haloPen, TEST_LAYOUT, { target, intensity: 0.8 });
+    drawTargetBlockerAccent(fullAccentPen, TEST_LAYOUT, {
+      target,
+      visualState: TargetVisualState.LOCKED,
+      intensity: 0.8,
+      reducedMotion: false,
+    });
+    drawTargetBlockerAccent(reducedAccentPen, TEST_LAYOUT, {
+      target,
+      visualState: TargetVisualState.LOCKED,
+      intensity: 0.8,
+      reducedMotion: true,
+    });
+
+    expect(haloPen.tintCalls).toHaveLength(1);
+    expect(haloPen.tintCalls[0]?.color).toBe(BOARD_THEME.blockerHalo);
+    expect(haloPen.dashedCircleCalls).toHaveLength(0);
+    expect(fullAccentPen.tintCalls).toHaveLength(0);
+    expect(fullAccentPen.dashedCircleCalls).toHaveLength(1);
+    expect(
+      fullAccentPen.dashedCircleCalls[0]?.circle.radius ?? 0,
+    ).toBeGreaterThan(
+      reducedAccentPen.dashedCircleCalls[0]?.circle.radius ?? 0,
+    );
+  });
 });

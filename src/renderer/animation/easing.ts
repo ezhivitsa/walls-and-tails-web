@@ -2,7 +2,10 @@
  * Pure deterministic easing curves, progress normalization, and cardinal
  * grid-vector helpers (`src/renderer/animation/`).
  */
-import { type CellCoord, Direction, normalizeCoord } from 'src/game';
+import { Direction } from 'src/game';
+
+const HEAD_NUMERAL_FADE_START = 0.15;
+const HEAD_NUMERAL_FADE_END = 0.65;
 
 /** Unit grid vector for one cardinal `Direction`. */
 export interface GridStepVector {
@@ -10,8 +13,20 @@ export interface GridStepVector {
   readonly dCol: number;
 }
 
+/** Timing inputs for computing normalized track progress. */
+export interface TrackProgressSpec {
+  readonly nowMs: number;
+  readonly startMs: number;
+  readonly durationMs: number;
+}
+
+/** Motion-preference option controlling the blocker highlight envelope curve. */
+export interface HighlightEnvelopeOptions {
+  readonly reducedMotion: boolean;
+}
+
 /** Clamps a finite numeric progress value into `[0, 1]` (non-finite -> `1`). */
-export function clamp01(value: number): number {
+function clamp01(value: number): number {
   if (!Number.isFinite(value)) {
     return 1;
   }
@@ -25,11 +40,11 @@ export function clamp01(value: number): number {
 }
 
 /** Computes clamped `[0, 1]` track progress at `nowMs`. */
-export function computeTrackProgress(
-  nowMs: number,
-  startMs: number,
-  durationMs: number,
-): number {
+export function computeTrackProgress({
+  nowMs,
+  startMs,
+  durationMs,
+}: TrackProgressSpec): number {
   if (!Number.isFinite(nowMs) || !Number.isFinite(durationMs)) {
     return 1;
   }
@@ -39,22 +54,22 @@ export function computeTrackProgress(
   return clamp01((nowMs - startMs) / durationMs);
 }
 
-/** Smooth cubic ease-out curve for crisp pen glides and draw-in wipes. */
+/** Evaluates a smooth cubic ease-out curve for pen glides and draw-in wipes. */
 export function easeOutCubic(t: number): number {
   const clamped = clamp01(t);
   const inv = 1 - clamped;
   return 1 - inv * inv * inv;
 }
 
-/** Quadratic ease-out curve for quick initial impact ramps. */
-export function easeOutQuad(t: number): number {
+/** Evaluates a quadratic ease-out curve for quick initial impact ramps. */
+function easeOutQuad(t: number): number {
   const clamped = clamp01(t);
   return 1 - (1 - clamped) * (1 - clamped);
 }
 
 /**
- * Asymmetric recoil bump curve: snaps quickly toward the blocker (`0 -> 0.35`)
- * then settles cleanly back to `0` (`0.35 -> 1.0`).
+ * Evaluates an asymmetric recoil bump curve that snaps toward the blocker
+ * (`0 -> 0.35`) and settles back to `0` (`0.35 -> 1.0`).
  */
 export function recoilEnvelope(t: number): number {
   const clamped = clamp01(t);
@@ -68,15 +83,18 @@ export function recoilEnvelope(t: number): number {
 }
 
 /**
- * Non-oscillating soft-fade highlight envelope for reduced-motion mode, and
- * brisk emphasis-fade envelope for full motion.
+ * Evaluates a non-oscillating soft-fade highlight envelope for reduced motion,
+ * or a brisk emphasis-fade envelope for full motion.
  */
-export function highlightEnvelope(t: number, reducedMotion: boolean): number {
+export function highlightEnvelope(
+  t: number,
+  options: HighlightEnvelopeOptions,
+): number {
   const clamped = clamp01(t);
   if (clamped <= 0 || clamped >= 1) {
     return 0;
   }
-  if (reducedMotion) {
+  if (options.reducedMotion) {
     const peak = 0.85;
     if (clamped < 0.15) {
       return peak * easeOutQuad(clamped / 0.15);
@@ -88,6 +106,21 @@ export function highlightEnvelope(t: number, reducedMotion: boolean): number {
   }
   const decay = (clamped - 0.16) / 0.84;
   return (1 - easeOutCubic(decay)) * (0.85 + 0.15 * Math.cos(decay * Math.PI));
+}
+
+/** Evaluates incoming head numeral opacity as a glide separates from origin. */
+export function glideNumeralAlpha(easedDistance: number): number {
+  const clamped = clamp01(easedDistance);
+  if (clamped <= HEAD_NUMERAL_FADE_START) {
+    return 0;
+  }
+  if (clamped >= HEAD_NUMERAL_FADE_END) {
+    return 1;
+  }
+  return (
+    (clamped - HEAD_NUMERAL_FADE_START) /
+    (HEAD_NUMERAL_FADE_END - HEAD_NUMERAL_FADE_START)
+  );
 }
 
 /** Converts a cardinal `Direction` enum into a unit logical `(dRow, dCol)`. */
@@ -108,9 +141,7 @@ export function directionToGridVector(direction: Direction): GridStepVector {
   }
 }
 
-/** Returns true when two board coordinates normalize to the exact same cell. */
-export function isSameNormalizedCell(a: CellCoord, b: CellCoord): boolean {
-  const normA = normalizeCoord(a);
-  const normB = normalizeCoord(b);
-  return normA.row === normB.row && normA.col === normB.col;
-}
+/** Internal clamping helper exposed only for unit tests. */
+export const TEST_ONLY = {
+  clamp01,
+};

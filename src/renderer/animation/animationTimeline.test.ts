@@ -22,16 +22,22 @@ import {
 } from 'src/game';
 
 import {
+  computeTrackProgress,
+  glideNumeralAlpha,
+  highlightEnvelope,
+  recoilEnvelope,
+  TEST_ONLY as EASING_TEST_ONLY,
+} from './easing';
+import {
   ANIMATION_TIMING,
   BlockerHighlightKind,
   type BoardAnimationFrame,
   BoardAnimationTimeline,
-  clamp01,
-  computeTrackProgress,
   HeadMotionKind,
-  highlightEnvelope,
-  recoilEnvelope,
+  type HeadWrapGlideSample,
 } from './index';
+
+const { clamp01 } = EASING_TEST_ONLY;
 
 /** Samples a non-null animation frame at `nowMs`, throwing if already idle. */
 function requireFrame(
@@ -60,6 +66,16 @@ function requirePresent<T>(value: T | null | undefined, label: string): T {
     throw new Error(`Expected ${label} to be present`);
   }
   return value;
+}
+
+/** Returns a sampled `WRAP_GLIDE` head motion or throws in tests. */
+function requireWrapGlide(frame: BoardAnimationFrame): HeadWrapGlideSample {
+  if (frame.headMotion?.kind !== HeadMotionKind.WRAP_GLIDE) {
+    throw new Error(
+      `Expected wrap_glide headMotion, got ${frame.headMotion?.kind ?? 'null'}`,
+    );
+  }
+  return frame.headMotion;
 }
 
 /** Builds a minimal valid `GameState` fixture for animation track tests. */
@@ -111,13 +127,22 @@ function makeStepOutcome(options: {
 function makeCaptureOutcome(options: {
   readonly addedWalls?: readonly WallEdge[];
   readonly removedWalls?: readonly WallEdge[];
+  readonly capturedTarget?: {
+    readonly cell: { readonly row: number; readonly col: number };
+    readonly type: TargetType;
+  };
   readonly spawnedCell?: { readonly row: number; readonly col: number };
+  readonly spawnedType?: TargetType;
 }): CaptureMoveOutcome {
   const addedWalls = options.addedWalls ?? [];
   const removedWalls = options.removedWalls ?? [];
   const spawnedTarget = {
     cell: options.spawnedCell ?? { row: 5, col: 5 },
-    type: TargetType.REMOVE_WALL,
+    type: options.spawnedType ?? TargetType.REMOVE_WALL,
+  };
+  const capturedTarget = options.capturedTarget ?? {
+    cell: { row: 2, col: 3 },
+    type: TargetType.ADD_WALL,
   };
   return {
     status: MoveOutcomeStatus.MOVED,
@@ -126,11 +151,11 @@ function makeCaptureOutcome(options: {
       score: 1,
       round: 2,
       activeWalls: [...addedWalls],
-      steps: [{ cell: { row: 2, col: 3 }, number: 3 }],
+      steps: [{ cell: capturedTarget.cell, number: 3 }],
       target: spawnedTarget,
     }),
     fromCell: { row: 2, col: 2 },
-    toCell: { row: 2, col: 3 },
+    toCell: capturedTarget.cell,
     direction: Direction.RIGHT,
     wrapped: false,
     addedWalls,
@@ -139,14 +164,14 @@ function makeCaptureOutcome(options: {
       { cell: { row: 2, col: 1 }, number: 2 },
       { cell: { row: 2, col: 2 }, number: 1 },
     ],
-    capturedTarget: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    capturedTarget,
     spawnedTarget,
     becameGameOver: false,
   };
 }
 
 describe('BoardAnimationTimeline', () => {
-  it('interpolates normal head glide monotonically and settles to null at t = 1', () => {
+  it('interpolates normal head glide monotonically, fades in numeral, and settles to null at t = 1', () => {
     const timeline = new BoardAnimationTimeline();
     const outcome = makeStepOutcome({
       from: { row: 2, col: 2 },
@@ -154,16 +179,13 @@ describe('BoardAnimationTimeline', () => {
       direction: Direction.RIGHT,
     });
 
-    timeline.applyOutcome(
-      outcome,
-      /* nowMs= */ 1000,
-      /* reducedMotion= */ false,
-    );
+    timeline.applyOutcome(outcome, { nowMs: 1000, reducedMotion: false });
 
     const startFrame = timeline.sample(/* nowMs= */ 1000);
     expect(startFrame?.headMotion).toEqual({
       kind: HeadMotionKind.GLIDE,
       position: { row: 2, col: 2 },
+      numeralAlpha: 0,
     });
 
     // Vsync timestamp slightly earlier than startMs clamps cleanly to progress 0.
@@ -171,53 +193,65 @@ describe('BoardAnimationTimeline', () => {
     expect(skewFrame?.headMotion).toEqual({
       kind: HeadMotionKind.GLIDE,
       position: { row: 2, col: 2 },
+      numeralAlpha: 0,
     });
 
-    const midFrame = timeline.sample(
+    const earlyFrame = requireFrame(timeline, /* nowMs= */ 1012);
+    expect(earlyFrame.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
+    if (earlyFrame.headMotion?.kind === HeadMotionKind.GLIDE) {
+      expect(earlyFrame.headMotion.numeralAlpha).toBeGreaterThan(0);
+      expect(earlyFrame.headMotion.numeralAlpha).toBeLessThan(1);
+    }
+
+    const midFrame = requireFrame(
+      timeline,
       /* nowMs= */ 1000 + ANIMATION_TIMING.headGlideMs / 2,
     );
-    expect(midFrame?.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
-    if (midFrame?.headMotion?.kind === HeadMotionKind.GLIDE) {
-      expect(midFrame.headMotion.position.row).toBe(2);
-      expect(midFrame.headMotion.position.col).toBeGreaterThan(2.5);
-      expect(midFrame.headMotion.position.col).toBeLessThan(3);
-    }
+    expect(midFrame.headMotion).toEqual({
+      kind: HeadMotionKind.GLIDE,
+      position: { row: 2, col: 2.875 },
+      numeralAlpha: 1,
+    });
 
     expect(
       timeline.sample(/* nowMs= */ 1000 + ANIMATION_TIMING.headGlideMs),
     ).toBeNull();
   });
 
-  it('produces dual-ghost edge-crossing positions for all four torus wrap directions', () => {
-    const cases = [
-      {
-        direction: Direction.RIGHT,
-        from: { row: 2, col: 5 },
-        to: { row: 2, col: 0 },
-        expectExitGreater: 'col' as const,
-      },
-      {
-        direction: Direction.LEFT,
-        from: { row: 2, col: 0 },
-        to: { row: 2, col: 5 },
-        expectExitGreater: null,
-      },
-      {
-        direction: Direction.DOWN,
-        from: { row: 5, col: 3 },
-        to: { row: 0, col: 3 },
-        expectExitGreater: 'row' as const,
-      },
-      {
-        direction: Direction.UP,
-        from: { row: 0, col: 3 },
-        to: { row: 5, col: 3 },
-        expectExitGreater: null,
-      },
-    ];
-
-    for (const testCase of cases) {
+  // At t = 0.5, easeOutCubic(0.5) === 0.875 cells of displacement.
+  for (const testCase of [
+    {
+      direction: Direction.RIGHT,
+      from: { row: 2, col: 5 },
+      to: { row: 2, col: 0 },
+      expectedExit: { row: 2, col: 5.875 },
+      expectedEnter: { row: 2, col: -0.125 },
+    },
+    {
+      direction: Direction.LEFT,
+      from: { row: 2, col: 0 },
+      to: { row: 2, col: 5 },
+      expectedExit: { row: 2, col: -0.875 },
+      expectedEnter: { row: 2, col: 5.125 },
+    },
+    {
+      direction: Direction.DOWN,
+      from: { row: 5, col: 3 },
+      to: { row: 0, col: 3 },
+      expectedExit: { row: 5.875, col: 3 },
+      expectedEnter: { row: -0.125, col: 3 },
+    },
+    {
+      direction: Direction.UP,
+      from: { row: 0, col: 3 },
+      to: { row: 5, col: 3 },
+      expectedExit: { row: -0.875, col: 3 },
+      expectedEnter: { row: 5.125, col: 3 },
+    },
+  ]) {
+    it(`produces exact dual-ghost edge-crossing positions when wrapping ${testCase.direction}`, () => {
       const timeline = new BoardAnimationTimeline();
+
       timeline.applyOutcome(
         makeStepOutcome({
           from: testCase.from,
@@ -225,32 +259,21 @@ describe('BoardAnimationTimeline', () => {
           direction: testCase.direction,
           wrapped: true,
         }),
-        /* nowMs= */ 100,
-        /* reducedMotion= */ false,
+        { nowMs: 100, reducedMotion: false },
       );
 
-      const mid = timeline.sample(
+      const mid = requireFrame(
+        timeline,
         /* nowMs= */ 100 + ANIMATION_TIMING.headGlideMs / 2,
       );
-      expect(mid?.headMotion?.kind).toBe(HeadMotionKind.WRAP_GLIDE);
-      if (mid?.headMotion?.kind === HeadMotionKind.WRAP_GLIDE) {
-        const { exitPosition, enterPosition } = mid.headMotion;
-        if (testCase.direction === Direction.RIGHT) {
-          expect(exitPosition.col).toBeGreaterThan(5);
-          expect(enterPosition.col).toBeLessThan(0);
-        } else if (testCase.direction === Direction.LEFT) {
-          expect(exitPosition.col).toBeLessThan(0);
-          expect(enterPosition.col).toBeGreaterThan(5);
-        } else if (testCase.direction === Direction.DOWN) {
-          expect(exitPosition.row).toBeGreaterThan(5);
-          expect(enterPosition.row).toBeLessThan(0);
-        } else {
-          expect(exitPosition.row).toBeLessThan(0);
-          expect(enterPosition.row).toBeGreaterThan(5);
-        }
-      }
-    }
-  });
+      expect(requireWrapGlide(mid)).toEqual({
+        kind: HeadMotionKind.WRAP_GLIDE,
+        exitPosition: testCase.expectedExit,
+        enterPosition: testCase.expectedEnter,
+        numeralAlpha: 1,
+      });
+    });
+  }
 
   it('commits B orthogonally on rapid perpendicular moves A->B->C with zero diagonal corner cut', () => {
     const timeline = new BoardAnimationTimeline();
@@ -265,19 +288,20 @@ describe('BoardAnimationTimeline', () => {
       direction: Direction.DOWN,
     });
 
-    timeline.applyOutcome(moveAB, /* nowMs= */ 0, /* reducedMotion= */ false);
+    timeline.applyOutcome(moveAB, { nowMs: 0, reducedMotion: false });
     // Interrupt 40ms into A->B with a perpendicular move B->C.
-    timeline.applyOutcome(moveBC, /* nowMs= */ 40, /* reducedMotion= */ false);
+    timeline.applyOutcome(moveBC, { nowMs: 40, reducedMotion: false });
 
     const frameAtInterrupt = timeline.sample(/* nowMs= */ 40);
     expect(frameAtInterrupt?.headMotion).toEqual({
       kind: HeadMotionKind.GLIDE,
       position: { row: 2, col: 2 },
+      numeralAlpha: 0,
     });
 
-    const frameMidBC = timeline.sample(/* nowMs= */ 80);
-    expect(frameMidBC?.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
-    if (frameMidBC?.headMotion?.kind === HeadMotionKind.GLIDE) {
+    const frameMidBC = requireFrame(timeline, /* nowMs= */ 80);
+    expect(frameMidBC.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
+    if (frameMidBC.headMotion?.kind === HeadMotionKind.GLIDE) {
       // Strictly orthogonal along column 2 — never diagonally between col 1 and col 2.
       expect(frameMidBC.headMotion.position.col).toBe(2);
       expect(frameMidBC.headMotion.position.row).toBeGreaterThan(2);
@@ -291,11 +315,10 @@ describe('BoardAnimationTimeline', () => {
     const key = wallKey(wall);
 
     // Add wall at t=0 -> draw-in begins after 60ms delay.
-    timeline.applyOutcome(
-      makeCaptureOutcome({ addedWalls: [wall] }),
-      /* nowMs= */ 0,
-      /* reducedMotion= */ false,
-    );
+    timeline.applyOutcome(makeCaptureOutcome({ addedWalls: [wall] }), {
+      nowMs: 0,
+      reducedMotion: false,
+    });
     const midDraw = requireFrame(timeline, /* nowMs= */ 120);
     expect(midDraw.wallDrawIns).toHaveLength(1);
     const partialProgress = requireFirst(midDraw.wallDrawIns).progress;
@@ -304,11 +327,10 @@ describe('BoardAnimationTimeline', () => {
 
     // Remove the exact same wall at t=120 -> transitions immediately to fade-out
     // preserving partial clipProgress and leaving zero draw-in entry.
-    timeline.applyOutcome(
-      makeCaptureOutcome({ removedWalls: [wall] }),
-      /* nowMs= */ 120,
-      /* reducedMotion= */ false,
-    );
+    timeline.applyOutcome(makeCaptureOutcome({ removedWalls: [wall] }), {
+      nowMs: 120,
+      reducedMotion: false,
+    });
     const handoff = requireFrame(timeline, /* nowMs= */ 150);
     expect(handoff.wallDrawIns).toEqual([]);
     expect(handoff.wallFadeOuts).toHaveLength(1);
@@ -321,32 +343,67 @@ describe('BoardAnimationTimeline', () => {
     expect(fadedWall.alpha).toBeLessThan(1);
 
     // Re-add the same wall at t=160 -> replaces fade-out with fresh draw-in.
-    timeline.applyOutcome(
-      makeCaptureOutcome({ addedWalls: [wall] }),
-      /* nowMs= */ 160,
-      /* reducedMotion= */ false,
-    );
+    timeline.applyOutcome(makeCaptureOutcome({ addedWalls: [wall] }), {
+      nowMs: 160,
+      reducedMotion: false,
+    });
     const readded = requireFrame(timeline, /* nowMs= */ 240);
     expect(readded.wallFadeOuts).toEqual([]);
     expect(readded.wallDrawIns).toHaveLength(1);
     expect(requireFirst(readded.wallDrawIns).key).toBe(key);
   });
 
+  it('treats an unpruned expired wall draw-in identically to a pruned resting wall on removal', () => {
+    const unpruned = new BoardAnimationTimeline();
+    const pruned = new BoardAnimationTimeline();
+    const wall: WallEdge = { row: 1, col: 2, side: WallSide.TOP };
+
+    unpruned.applyOutcome(makeCaptureOutcome({ addedWalls: [wall] }), {
+      nowMs: 0,
+      reducedMotion: false,
+    });
+    pruned.applyOutcome(makeCaptureOutcome({ addedWalls: [wall] }), {
+      nowMs: 0,
+      reducedMotion: false,
+    });
+    // Prune only the second timeline right after draw-in expires (240ms).
+    pruned.sample(/* nowMs= */ 241);
+
+    unpruned.applyOutcome(makeCaptureOutcome({ removedWalls: [wall] }), {
+      nowMs: 245,
+      reducedMotion: false,
+    });
+    pruned.applyOutcome(makeCaptureOutcome({ removedWalls: [wall] }), {
+      nowMs: 245,
+      reducedMotion: false,
+    });
+
+    // At 270ms (inside the 50ms resting fade delay), both walls remain at alpha=1.
+    const unprunedFade = requireFirst(
+      requireFrame(unpruned, /* nowMs= */ 270).wallFadeOuts,
+    );
+    const prunedFade = requireFirst(
+      requireFrame(pruned, /* nowMs= */ 270).wallFadeOuts,
+    );
+    expect(unprunedFade).toEqual(prunedFade);
+    expect(unprunedFade.alpha).toBe(1);
+    expect(unprunedFade.clipProgress).toBe(1);
+  });
+
   it('drops an added wall silently if removed before its draw-in delay begins', () => {
     const timeline = new BoardAnimationTimeline();
     const wall: WallEdge = { row: 3, col: 4, side: WallSide.RIGHT };
 
-    timeline.applyOutcome(
-      makeCaptureOutcome({ addedWalls: [wall] }),
-      /* nowMs= */ 0,
-      /* reducedMotion= */ false,
-    );
+    timeline.applyOutcome(makeCaptureOutcome({ addedWalls: [wall] }), {
+      nowMs: 0,
+      reducedMotion: false,
+    });
     // Removed at t=20ms while still inside the 60ms stagger delay.
-    timeline.applyOutcome(
-      makeCaptureOutcome({ removedWalls: [wall] }),
-      /* nowMs= */ 20,
-      /* reducedMotion= */ false,
-    );
+    timeline.applyOutcome(makeCaptureOutcome({ removedWalls: [wall] }), {
+      nowMs: 20,
+      reducedMotion: false,
+    });
+
     const frame = timeline.sample(/* nowMs= */ 40);
     expect(frame?.wallDrawIns).toEqual([]);
     expect(frame?.wallFadeOuts).toEqual([]);
@@ -360,11 +417,11 @@ describe('BoardAnimationTimeline', () => {
       side: WallSide.TOP,
     }));
 
-    timeline.applyOutcome(
-      makeCaptureOutcome({ removedWalls: walls }),
-      /* nowMs= */ 0,
-      /* reducedMotion= */ false,
-    );
+    timeline.applyOutcome(makeCaptureOutcome({ removedWalls: walls }), {
+      nowMs: 0,
+      reducedMotion: false,
+    });
+
     const frame = timeline.sample(/* nowMs= */ 60);
     expect(frame?.wallFadeOuts).toHaveLength(
       ANIMATION_TIMING.maxRemovedWallGhosts,
@@ -378,8 +435,7 @@ describe('BoardAnimationTimeline', () => {
 
     timeline.applyOutcome(
       makeCaptureOutcome({ addedWalls: [added], removedWalls: [removed] }),
-      /* nowMs= */ 0,
-      /* reducedMotion= */ false,
+      { nowMs: 0, reducedMotion: false },
     );
 
     // At t=30ms: head gliding, captured target popping, cleared tail fading,
@@ -387,6 +443,7 @@ describe('BoardAnimationTimeline', () => {
     const early = requireFrame(timeline, /* nowMs= */ 30);
     expect(early.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
     expect(early.capturedTargets).toHaveLength(1);
+    expect(requireFirst(early.capturedTargets).revealProgress).toBe(1);
     expect(early.clearedTails).toHaveLength(1);
     expect(requireFirst(early.wallDrawIns).progress).toBe(0);
     expect(early.targetSpawn?.progress).toBe(0);
@@ -403,6 +460,59 @@ describe('BoardAnimationTimeline', () => {
 
     // At t=250ms: every capture track has settled cleanly to resting state.
     expect(timeline.sample(/* nowMs= */ 250)).toBeNull();
+  });
+
+  it('hands partial spawn reveal to recapture pop and skips pop at zero reveal', () => {
+    const partialTimeline = new BoardAnimationTimeline();
+    const spawned = { cell: { row: 2, col: 4 }, type: TargetType.REMOVE_WALL };
+
+    partialTimeline.applyOutcome(
+      makeCaptureOutcome({
+        spawnedCell: spawned.cell,
+        spawnedType: spawned.type,
+      }),
+      { nowMs: 0, reducedMotion: false },
+    );
+    partialTimeline.applyOutcome(
+      makeCaptureOutcome({
+        capturedTarget: spawned,
+        spawnedCell: { row: 5, col: 5 },
+      }),
+      { nowMs: 90, reducedMotion: false },
+    );
+
+    const partialFrame = requireFrame(partialTimeline, /* nowMs= */ 100);
+    expect(partialFrame.capturedTargets).toHaveLength(1);
+    const partialPop = requireFirst(partialFrame.capturedTargets);
+    expect(partialPop.target).toEqual(spawned);
+    expect(partialPop.revealProgress).toBeGreaterThan(0);
+    expect(partialPop.revealProgress).toBeLessThan(0.42);
+
+    const zeroTimeline = new BoardAnimationTimeline();
+    zeroTimeline.applyOutcome(
+      makeCaptureOutcome({
+        spawnedCell: spawned.cell,
+        spawnedType: spawned.type,
+      }),
+      { nowMs: 0, reducedMotion: false },
+    );
+    zeroTimeline.applyOutcome(
+      makeCaptureOutcome({
+        capturedTarget: spawned,
+        spawnedCell: { row: 5, col: 5 },
+      }),
+      { nowMs: 40, reducedMotion: false },
+    );
+
+    // At 40ms the old spawn had 0 reveal, so its pop is skipped while clearedTail & next spawn proceed.
+    const zeroFrame = requireFrame(zeroTimeline, /* nowMs= */ 50);
+    expect(
+      zeroFrame.capturedTargets.some(
+        (pop) => pop.target.cell.row === spawned.cell.row,
+      ),
+    ).toBe(false);
+    expect(zeroFrame.clearedTails).toHaveLength(2);
+    expect(zeroFrame.targetSpawn?.target.cell).toEqual({ row: 5, col: 5 });
   });
 
   it('animates 0-step reset cleared-tail ghost fade and same-cell target respawn', () => {
@@ -431,11 +541,7 @@ describe('BoardAnimationTimeline', () => {
       becameGameOver: false,
     };
 
-    timeline.applyOutcome(
-      resetOutcome,
-      /* nowMs= */ 0,
-      /* reducedMotion= */ false,
-    );
+    timeline.applyOutcome(resetOutcome, { nowMs: 0, reducedMotion: false });
 
     const early = requireFrame(timeline, /* nowMs= */ 40);
     expect(early.capturedTargets).toEqual([]);
@@ -451,7 +557,7 @@ describe('BoardAnimationTimeline', () => {
     expect(spawnMid.targetSpawn?.progress).toBeLessThan(1);
   });
 
-  it('tracks recoil and blocker highlights for wall, tail, and locked_target blockers and invalidates stale cues', () => {
+  it('tracks wall blocker recoil and clears highlight when that wall is removed', () => {
     const timeline = new BoardAnimationTimeline();
     const wall: WallEdge = { row: 0, col: 2, side: WallSide.TOP };
     const wallBlocked: BlockedMoveOutcome = {
@@ -466,11 +572,8 @@ describe('BoardAnimationTimeline', () => {
       blocker: { kind: MoveBlockReason.WALL, wall },
     };
 
-    timeline.applyOutcome(
-      wallBlocked,
-      /* nowMs= */ 0,
-      /* reducedMotion= */ false,
-    );
+    timeline.applyOutcome(wallBlocked, { nowMs: 0, reducedMotion: false });
+
     const peak = requireFrame(timeline, /* nowMs= */ 35);
     const recoil = requirePresent(peak.headMotion, 'recoil headMotion');
     expect(recoil.kind).toBe(HeadMotionKind.RECOIL);
@@ -489,15 +592,15 @@ describe('BoardAnimationTimeline', () => {
     });
     expect(wallBlocker.intensity).toBeGreaterThan(0.5);
 
-    // Removing the highlighted wall clears the stale wall highlight immediately.
-    timeline.applyOutcome(
-      makeCaptureOutcome({ removedWalls: [wall] }),
-      /* nowMs= */ 50,
-      /* reducedMotion= */ false,
-    );
-    expect(requireFrame(timeline, /* nowMs= */ 60).blockerHighlight).toBeNull();
+    timeline.applyOutcome(makeCaptureOutcome({ removedWalls: [wall] }), {
+      nowMs: 50,
+      reducedMotion: false,
+    });
 
-    // Tail blocker highlight clears on capture/reset that clears the tail.
+    expect(requireFrame(timeline, /* nowMs= */ 60).blockerHighlight).toBeNull();
+  });
+
+  it('clears tail blocker highlight on capture/reset tail clear and on entering RESET phase', () => {
     const tailBlocked: BlockedMoveOutcome = {
       status: MoveOutcomeStatus.BLOCKED,
       nextState: makeState(),
@@ -506,32 +609,52 @@ describe('BoardAnimationTimeline', () => {
       wrapped: false,
       blocker: { kind: MoveBlockReason.TAIL, cell: { row: 2, col: 1 } },
     };
-    timeline.applyOutcome(
-      tailBlocked,
-      /* nowMs= */ 300,
-      /* reducedMotion= */ false,
-    );
+
+    const captureTimeline = new BoardAnimationTimeline();
+    captureTimeline.applyOutcome(tailBlocked, {
+      nowMs: 300,
+      reducedMotion: false,
+    });
     expect(
-      requireFrame(timeline, /* nowMs= */ 340).blockerHighlight,
+      requireFrame(captureTimeline, /* nowMs= */ 340).blockerHighlight,
     ).toMatchObject({
       kind: BlockerHighlightKind.TAIL,
       cell: { row: 2, col: 1 },
     });
-    timeline.applyOutcome(
-      makeCaptureOutcome({}),
-      /* nowMs= */ 360,
-      /* reducedMotion= */ false,
-    );
+
+    captureTimeline.applyOutcome(makeCaptureOutcome({}), {
+      nowMs: 360,
+      reducedMotion: false,
+    });
     expect(
-      requireFrame(timeline, /* nowMs= */ 370).blockerHighlight,
+      requireFrame(captureTimeline, /* nowMs= */ 370).blockerHighlight,
     ).toBeNull();
 
-    // Locked target blocker records both targetCell and headCell, and clears
-    // once a step drops head number into capturable range (< 3).
+    const resetPhaseTimeline = new BoardAnimationTimeline();
+    resetPhaseTimeline.applyOutcome(tailBlocked, {
+      nowMs: 300,
+      reducedMotion: false,
+    });
+    resetPhaseTimeline.applyOutcome(
+      makeStepOutcome({
+        from: { row: 2, col: 2 },
+        to: { row: 2, col: 3 },
+        direction: Direction.RIGHT,
+        headNumber: 0,
+      }),
+      { nowMs: 360, reducedMotion: false },
+    );
+    expect(
+      requireFrame(resetPhaseTimeline, /* nowMs= */ 370).blockerHighlight,
+    ).toBeNull();
+  });
+
+  it('retains locked-target highlight across 4 -> 3 countdown steps and clears it at 3 -> 2', () => {
+    const timeline = new BoardAnimationTimeline();
     const lockedBlocked: BlockedMoveOutcome = {
       status: MoveOutcomeStatus.BLOCKED,
       nextState: makeState({
-        steps: [{ cell: { row: 2, col: 2 }, number: 3 }],
+        steps: [{ cell: { row: 2, col: 2 }, number: 4 }],
       }),
       fromCell: { row: 2, col: 2 },
       direction: Direction.RIGHT,
@@ -541,31 +664,98 @@ describe('BoardAnimationTimeline', () => {
         cell: { row: 2, col: 3 },
       },
     };
-    timeline.applyOutcome(
-      lockedBlocked,
-      /* nowMs= */ 600,
-      /* reducedMotion= */ false,
-    );
+
+    timeline.applyOutcome(lockedBlocked, { nowMs: 600, reducedMotion: false });
     expect(
-      requireFrame(timeline, /* nowMs= */ 640).blockerHighlight,
+      requireFrame(timeline, /* nowMs= */ 630).blockerHighlight,
     ).toMatchObject({
       kind: BlockerHighlightKind.LOCKED_TARGET,
       targetCell: { row: 2, col: 3 },
       headCell: { row: 2, col: 2 },
     });
+
+    // Stepping 4 -> 3 keeps target locked, retaining the target cue with original headCell.
     timeline.applyOutcome(
       makeStepOutcome({
         from: { row: 2, col: 2 },
         to: { row: 1, col: 2 },
         direction: Direction.UP,
-        headNumber: 2,
+        headNumber: 3,
       }),
-      /* nowMs= */ 660,
-      /* reducedMotion= */ false,
+      { nowMs: 650, reducedMotion: false },
     );
     expect(
-      requireFrame(timeline, /* nowMs= */ 670).blockerHighlight,
+      requireFrame(timeline, /* nowMs= */ 660).blockerHighlight,
+    ).toMatchObject({
+      kind: BlockerHighlightKind.LOCKED_TARGET,
+      targetCell: { row: 2, col: 3 },
+      headCell: { row: 2, col: 2 },
+    });
+
+    // Stepping 3 -> 2 unlocks the target and clears the blocker highlight.
+    timeline.applyOutcome(
+      makeStepOutcome({
+        from: { row: 1, col: 2 },
+        to: { row: 1, col: 3 },
+        direction: Direction.RIGHT,
+        headNumber: 2,
+      }),
+      { nowMs: 680, reducedMotion: false },
+    );
+    expect(
+      requireFrame(timeline, /* nowMs= */ 690).blockerHighlight,
     ).toBeNull();
+  });
+
+  it('settles active wall draw-in or target spawn immediately when bumped during stagger', () => {
+    const timeline = new BoardAnimationTimeline();
+    const wall: WallEdge = { row: 2, col: 3, side: WallSide.TOP };
+    const spawnedCell = { row: 2, col: 4 };
+
+    timeline.applyOutcome(
+      makeCaptureOutcome({ addedWalls: [wall], spawnedCell }),
+      { nowMs: 0, reducedMotion: false },
+    );
+    expect(requireFrame(timeline, /* nowMs= */ 10).wallDrawIns).toHaveLength(1);
+    expect(requireFrame(timeline, /* nowMs= */ 10).targetSpawn).not.toBeNull();
+
+    // Bump the newly added wall during its 60ms stagger delay.
+    timeline.applyOutcome(
+      {
+        status: MoveOutcomeStatus.BLOCKED,
+        nextState: makeState({ activeWalls: [wall] }),
+        fromCell: { row: 2, col: 3 },
+        direction: Direction.UP,
+        wrapped: false,
+        blocker: { kind: MoveBlockReason.WALL, wall },
+      },
+      { nowMs: 20, reducedMotion: false },
+    );
+    const afterWallBump = requireFrame(timeline, /* nowMs= */ 30);
+    expect(afterWallBump.wallDrawIns).toEqual([]);
+    expect(afterWallBump.blockerHighlight?.kind).toBe(
+      BlockerHighlightKind.WALL,
+    );
+
+    // Bump the newly spawned locked target during its 70ms stagger delay.
+    timeline.applyOutcome(
+      {
+        status: MoveOutcomeStatus.BLOCKED,
+        nextState: makeState({
+          steps: [{ cell: { row: 2, col: 3 }, number: 3 }],
+        }),
+        fromCell: { row: 2, col: 3 },
+        direction: Direction.RIGHT,
+        wrapped: false,
+        blocker: { kind: MoveBlockReason.LOCKED_TARGET, cell: spawnedCell },
+      },
+      { nowMs: 40, reducedMotion: false },
+    );
+    const afterTargetBump = requireFrame(timeline, /* nowMs= */ 50);
+    expect(afterTargetBump.targetSpawn).toBeNull();
+    expect(afterTargetBump.blockerHighlight?.kind).toBe(
+      BlockerHighlightKind.LOCKED_TARGET,
+    );
   });
 
   it('suppresses slides/sweeps/recoil under reducedMotion while retaining stationary soft-fade blocker highlight', () => {
@@ -576,8 +766,7 @@ describe('BoardAnimationTimeline', () => {
       makeCaptureOutcome({
         addedWalls: [{ row: 1, col: 1, side: WallSide.TOP }],
       }),
-      /* nowMs= */ 0,
-      /* reducedMotion= */ true,
+      { nowMs: 0, reducedMotion: true },
     );
     expect(timeline.sample(/* nowMs= */ 0)).toBeNull();
 
@@ -593,7 +782,7 @@ describe('BoardAnimationTimeline', () => {
         wall: { row: 2, col: 2, side: WallSide.TOP },
       },
     };
-    timeline.applyOutcome(blocked, /* nowMs= */ 100, /* reducedMotion= */ true);
+    timeline.applyOutcome(blocked, { nowMs: 100, reducedMotion: true });
 
     const peak = requireFrame(timeline, /* nowMs= */ 130);
     expect(peak.headMotion).toBeNull();
@@ -616,7 +805,7 @@ describe('BoardAnimationTimeline', () => {
     ).toBeNull();
   });
 
-  it('flushes spatial tracks on dynamic setReducedMotion(true) while keeping stationary blocker fade', () => {
+  it('flushes spatial tracks on switchToReducedMotion while keeping stationary blocker fade', () => {
     const timeline = new BoardAnimationTimeline();
     const blocked: BlockedMoveOutcome = {
       status: MoveOutcomeStatus.BLOCKED,
@@ -627,24 +816,25 @@ describe('BoardAnimationTimeline', () => {
       blocker: { kind: MoveBlockReason.TAIL, cell: { row: 2, col: 3 } },
     };
 
-    timeline.applyOutcome(blocked, /* nowMs= */ 0, /* reducedMotion= */ false);
+    timeline.applyOutcome(blocked, { nowMs: 0, reducedMotion: false });
     expect(timeline.sample(/* nowMs= */ 20)?.headMotion?.kind).toBe(
       HeadMotionKind.RECOIL,
     );
 
-    timeline.setReducedMotion(/* reducedMotion= */ true, /* nowMs= */ 30);
+    timeline.switchToReducedMotion(/* nowMs= */ 30);
+
     const afterSwitch = timeline.sample(/* nowMs= */ 40);
     expect(afterSwitch?.headMotion).toBeNull();
     expect(afterSwitch?.blockerHighlight?.kind).toBe(BlockerHighlightKind.TAIL);
     expect(afterSwitch?.blockerHighlight?.reducedMotion).toBe(true);
   });
 
-  it('ignores IGNORED outcomes and handles non-finite timestamps safely', () => {
+  it('ignores IGNORED outcomes and clears tracks on non-finite timestamps', () => {
     const timeline = new BoardAnimationTimeline();
+
     timeline.applyOutcome(
       { status: MoveOutcomeStatus.IGNORED, nextState: makeState() },
-      /* nowMs= */ 100,
-      /* reducedMotion= */ false,
+      { nowMs: 100, reducedMotion: false },
     );
     expect(timeline.sample(/* nowMs= */ 100)).toBeNull();
 
@@ -654,15 +844,23 @@ describe('BoardAnimationTimeline', () => {
         to: { row: 2, col: 3 },
         direction: Direction.RIGHT,
       }),
-      /* nowMs= */ 100,
-      /* reducedMotion= */ false,
+      { nowMs: 100, reducedMotion: false },
     );
+
     expect(timeline.sample(Number.NaN)).toBeNull();
+  });
+
+  it('evaluates easing and envelope boundaries deterministically', () => {
     expect(clamp01(Number.NaN)).toBe(1);
-    expect(computeTrackProgress(100, 100, 0)).toBe(1);
+    expect(
+      computeTrackProgress({ nowMs: 100, startMs: 100, durationMs: 0 }),
+    ).toBe(1);
     expect(recoilEnvelope(0)).toBe(0);
     expect(recoilEnvelope(1)).toBe(0);
-    expect(highlightEnvelope(0, /* reducedMotion= */ true)).toBe(0);
-    expect(highlightEnvelope(1, /* reducedMotion= */ false)).toBe(0);
+    expect(highlightEnvelope(0, { reducedMotion: true })).toBe(0);
+    expect(highlightEnvelope(1, { reducedMotion: false })).toBe(0);
+    expect(glideNumeralAlpha(0)).toBe(0);
+    expect(glideNumeralAlpha(0.4)).toBeCloseTo(0.5, /* numDigits= */ 5);
+    expect(glideNumeralAlpha(1)).toBe(1);
   });
 });

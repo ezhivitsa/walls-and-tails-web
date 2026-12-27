@@ -70,6 +70,17 @@ interface MountedBoardDependencies {
   readonly onError?: (error: unknown) => void;
 }
 
+/** Carries over active board overlays across non-mutating blocked attempts. */
+function resolveAnimatedNextState(
+  outcome: MoveOutcome,
+  currentState: BoardRenderState | undefined,
+): BoardRenderState {
+  if (outcome.status === MoveOutcomeStatus.BLOCKED && currentState?.overlays) {
+    return { ...outcome.nextState, overlays: currentState.overlays };
+  }
+  return outcome.nextState;
+}
+
 /** Coordinates resting renders, keyed animations, and lifecycle teardown. */
 class MountedBoardController implements BoardCanvas {
   private readonly renderer: BoardRenderer;
@@ -118,10 +129,10 @@ class MountedBoardController implements BoardCanvas {
     if (!this.currentLayout) {
       return;
     }
-    this.cancelAnimations();
-    // Render before committing boardState so a throwing render never poisons
-    // subsequent resize redraws with an invalid state.
+    // Render before cancelling or committing boardState so a throwing render
+    // never freezes a running animation mid-flight or poisons resize redraws.
     this.renderer.render(this.currentLayout, state);
+    this.cancelAnimations();
     this.boardState = state;
   }
 
@@ -130,19 +141,18 @@ class MountedBoardController implements BoardCanvas {
     if (!this.currentLayout || outcome.status === MoveOutcomeStatus.IGNORED) {
       return;
     }
-    const nextState: BoardRenderState =
-      outcome.status === MoveOutcomeStatus.BLOCKED && this.boardState?.overlays
-        ? { ...outcome.nextState, overlays: this.boardState.overlays }
-        : outcome.nextState;
-    const nowMs = this.driver.now();
-    this.timeline.applyOutcome(outcome, nowMs, this.reducedMotion);
-    const frame = this.timeline.sample(nowMs);
-    try {
-      this.renderer.render(this.currentLayout, nextState, frame ?? undefined);
-    } catch (error) {
-      this.cancelAnimations();
-      throw error;
+    const nextState = resolveAnimatedNextState(outcome, this.boardState);
+    if (this.driver.isHidden() || !this.driver.canRequestFrame()) {
+      this.render(nextState);
+      return;
     }
+    const nowMs = this.driver.now();
+    this.timeline.applyOutcome(outcome, {
+      nowMs,
+      reducedMotion: this.reducedMotion,
+    });
+    const frame = this.timeline.sample(nowMs);
+    this.renderInitialAnimatedFrame(nextState, frame ?? undefined);
     this.boardState = nextState;
     if (frame !== null) {
       this.scheduleNextFrame();
@@ -168,13 +178,18 @@ class MountedBoardController implements BoardCanvas {
   /** Re-projects active logical tracks onto a newly resized viewport. */
   private handleResize(layout: ViewportLayout): void {
     this.currentLayout = layout;
+    const wasAnimating = this.rafId !== null;
     const frame = this.boardState
       ? this.timeline.sample(this.driver.now())
       : null;
     if (frame === null) {
       this.cancelPendingFrame();
     }
-    this.renderer.render(layout, this.boardState, frame ?? undefined);
+    if (wasAnimating || frame !== null) {
+      this.renderWithRecovery(frame ?? undefined);
+      return;
+    }
+    this.renderer.render(layout, this.boardState);
   }
 
   /** Flushes spatial tracks immediately when reduced motion turns on. */
@@ -184,12 +199,16 @@ class MountedBoardController implements BoardCanvas {
       return;
     }
     const nowMs = this.driver.now();
-    this.timeline.setReducedMotion(/* reducedMotion= */ true, nowMs);
+    const hadActive =
+      this.rafId !== null || this.timeline.sample(nowMs) !== null;
+    this.timeline.switchToReducedMotion(nowMs);
     const frame = this.timeline.sample(nowMs);
     if (frame === null) {
       this.cancelPendingFrame();
     }
-    this.renderWithRecovery(frame ?? undefined);
+    if (hadActive) {
+      this.renderWithRecovery(frame ?? undefined);
+    }
   }
 
   /** Cancels active tracks and snaps to resting state when tab is hidden. */
@@ -198,7 +217,7 @@ class MountedBoardController implements BoardCanvas {
       this.rafId !== null || this.timeline.sample(this.driver.now()) !== null;
     this.cancelAnimations();
     if (hadActive && this.currentLayout && this.boardState) {
-      this.renderWithRecovery(/* frame= */ undefined);
+      this.renderWithRecovery();
     }
   }
 
@@ -215,12 +234,35 @@ class MountedBoardController implements BoardCanvas {
     if (id === null) {
       this.timeline.clear();
       if (this.currentLayout && this.boardState) {
-        this.renderWithRecovery(/* frame= */ undefined);
+        this.renderWithRecovery();
       }
       return;
     }
     if (!settledSynchronously) {
       this.rafId = id;
+    }
+  }
+
+  /** Renders frame 0 of `animateMove`, restoring the prior resting state on throw. */
+  private renderInitialAnimatedFrame(
+    nextState: BoardRenderState,
+    frame?: BoardAnimationFrame,
+  ): void {
+    if (!this.currentLayout) {
+      return;
+    }
+    try {
+      this.renderer.render(this.currentLayout, nextState, frame);
+    } catch (error) {
+      this.cancelAnimations();
+      if (this.boardState) {
+        try {
+          this.renderer.render(this.currentLayout, this.boardState);
+        } catch {
+          // Best-effort resting repaint of prior valid state before rethrowing.
+        }
+      }
+      throw error;
     }
   }
 
@@ -250,7 +292,7 @@ class MountedBoardController implements BoardCanvas {
   }
 
   /** Renders an async callback frame with error recovery and `onError`. */
-  private renderWithRecovery(frame: BoardAnimationFrame | undefined): void {
+  private renderWithRecovery(frame?: BoardAnimationFrame): void {
     if (!this.currentLayout || !this.boardState) {
       return;
     }

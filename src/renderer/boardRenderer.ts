@@ -12,6 +12,8 @@
  *    (`entities/overlay`)
  */
 import {
+  type CellCoord,
+  cellsEqual,
   getHeadStep,
   getStepPhase,
   StepPhase,
@@ -24,7 +26,6 @@ import {
   BlockerHighlightKind,
   type BoardAnimationFrame,
   HeadMotionKind,
-  isSameNormalizedCell,
 } from './animation';
 import type { BackdropCache } from './backdropCache';
 import { drawPaperAndGrid } from './entities/grid';
@@ -42,7 +43,8 @@ import {
 import {
   drawCapturedTargetPop,
   drawTarget,
-  drawTargetBlockerHighlight,
+  drawTargetBlockerAccent,
+  drawTargetBlockerHalo,
   TargetVisualState,
 } from './entities/target';
 import {
@@ -99,13 +101,34 @@ function resolveTargetVisualState(
 
 /** Returns true when two targets occupy the same cell and have the same type. */
 function isSameTarget(a: Target, b: Target): boolean {
-  return a.type === b.type && isSameNormalizedCell(a.cell, b.cell);
+  return a.type === b.type && cellsEqual(a.cell, b.cell);
 }
 
-/** Resolves head render positions and field-clipping flag from head motion. */
+/** Returns the head cell whose fading ghost numeral should be suppressed. */
+function resolveSuppressedGhostCell(
+  steps: readonly TailStep[],
+  animation: BoardAnimationFrame,
+): CellCoord | undefined {
+  const head = steps[steps.length - 1];
+  if (!head) {
+    return undefined;
+  }
+  const { headMotion } = animation;
+  if (
+    (headMotion?.kind === HeadMotionKind.GLIDE ||
+      headMotion?.kind === HeadMotionKind.WRAP_GLIDE) &&
+    headMotion.numeralAlpha <= 0
+  ) {
+    return undefined;
+  }
+  return head.cell;
+}
+
+/** Resolves head render positions, numeral opacity, and field-clipping flag. */
 function resolveHeadRenderOverride(animation: BoardAnimationFrame): {
   readonly headPositions?: readonly TailCellPosition[];
   readonly clipHeadToField: boolean;
+  readonly headNumeralAlpha?: number;
 } {
   const { headMotion } = animation;
   if (!headMotion) {
@@ -113,6 +136,11 @@ function resolveHeadRenderOverride(animation: BoardAnimationFrame): {
   }
   switch (headMotion.kind) {
     case HeadMotionKind.GLIDE:
+      return {
+        headPositions: [headMotion.position],
+        clipHeadToField: false,
+        headNumeralAlpha: headMotion.numeralAlpha,
+      };
     case HeadMotionKind.RECOIL:
       return {
         headPositions: [headMotion.position],
@@ -122,12 +150,45 @@ function resolveHeadRenderOverride(animation: BoardAnimationFrame): {
       return {
         headPositions: [headMotion.exitPosition, headMotion.enterPosition],
         clipHeadToField: true,
+        headNumeralAlpha: headMotion.numeralAlpha,
       };
     default: {
       const unexpected: never = headMotion;
       throw new RangeError(`Unexpected head motion: ${String(unexpected)}`);
     }
   }
+}
+
+/** Resolves a matching locked-target blocker highlight for the active target. */
+function resolveMatchingTargetBlocker(
+  target: Target,
+  animation: BoardAnimationFrame,
+): { readonly intensity: number; readonly reducedMotion: boolean } | null {
+  const blocker = animation.blockerHighlight;
+  if (
+    blocker?.kind !== BlockerHighlightKind.LOCKED_TARGET ||
+    !cellsEqual(target.cell, blocker.targetCell)
+  ) {
+    return null;
+  }
+  return {
+    intensity: blocker.intensity,
+    reducedMotion: blocker.reducedMotion,
+  };
+}
+
+/** Resolves progressive spawn reveal progress when it matches the active target. */
+function resolveTargetRevealProgress(
+  target: Target,
+  animation: BoardAnimationFrame,
+): number | undefined {
+  if (
+    animation.targetSpawn === null ||
+    !isSameTarget(target, animation.targetSpawn.target)
+  ) {
+    return undefined;
+  }
+  return animation.targetSpawn.progress;
 }
 
 /** Orchestrates z-ordered rendering of the 6x6 board onto a SketchPen. */
@@ -205,8 +266,15 @@ export class BoardRenderer {
     state: BoardRenderState,
     animation: BoardAnimationFrame,
   ): void {
+    const suppressNumeralCell = resolveSuppressedGhostCell(
+      state.steps,
+      animation,
+    );
     for (const ghost of animation.clearedTails) {
-      drawTailGhostLayer(this.pen, layout, ghost);
+      drawTailGhostLayer(this.pen, layout, {
+        ...ghost,
+        suppressNumeralCell,
+      });
     }
     this.drawAnimatedWallsLayer(layout, state.activeWalls, animation);
     this.drawAnimatedTargetLayer(layout, state, animation);
@@ -260,26 +328,23 @@ export class BoardRenderer {
       return;
     }
     const visualState = resolveTargetVisualState(state.steps);
-    const matchesSpawn =
-      animation.targetSpawn !== null &&
-      isSameTarget(state.target, animation.targetSpawn.target);
+    const lockedBlocker = resolveMatchingTargetBlocker(state.target, animation);
+    if (lockedBlocker) {
+      drawTargetBlockerHalo(this.pen, layout, {
+        target: state.target,
+        intensity: lockedBlocker.intensity,
+      });
+    }
     drawTarget(this.pen, layout, {
       target: state.target,
       visualState,
-      revealProgress: matchesSpawn
-        ? animation.targetSpawn?.progress
-        : undefined,
+      revealProgress: resolveTargetRevealProgress(state.target, animation),
     });
-    const blocker = animation.blockerHighlight;
-    if (
-      blocker?.kind === BlockerHighlightKind.LOCKED_TARGET &&
-      isSameNormalizedCell(state.target.cell, blocker.targetCell)
-    ) {
-      drawTargetBlockerHighlight(this.pen, layout, {
+    if (lockedBlocker) {
+      drawTargetBlockerAccent(this.pen, layout, {
         target: state.target,
         visualState,
-        intensity: blocker.intensity,
-        reducedMotion: blocker.reducedMotion,
+        ...lockedBlocker,
       });
     }
   }
@@ -290,21 +355,25 @@ export class BoardRenderer {
     steps: readonly TailStep[],
     animation: BoardAnimationFrame,
   ): void {
-    const { headPositions, clipHeadToField } =
+    const { headPositions, clipHeadToField, headNumeralAlpha } =
       resolveHeadRenderOverride(animation);
     const blocker = animation.blockerHighlight;
     const tailHighlight =
       blocker?.kind === BlockerHighlightKind.TAIL
         ? { cell: blocker.cell, intensity: blocker.intensity }
         : undefined;
+    const head = steps[steps.length - 1];
     const headNumeralHighlight =
-      blocker?.kind === BlockerHighlightKind.LOCKED_TARGET
+      blocker?.kind === BlockerHighlightKind.LOCKED_TARGET &&
+      head !== undefined &&
+      cellsEqual(head.cell, blocker.headCell)
         ? { intensity: blocker.intensity, reducedMotion: blocker.reducedMotion }
         : undefined;
     drawAnimatedTail(this.pen, layout, {
       steps,
       headPositions,
       clipHeadToField,
+      headNumeralAlpha,
       tailHighlight,
       headNumeralHighlight,
     });

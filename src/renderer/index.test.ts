@@ -17,7 +17,14 @@ import {
   WallSide,
 } from '../game';
 import { ANIMATION_TIMING } from './animation';
-import { type BoardRenderState, createBoardCanvas } from './index';
+import {
+  type BoardOverlay,
+  BoardOverlayKind,
+  type BoardRenderState,
+  calculateViewportLayout,
+  cellToCanvas,
+  createBoardCanvas,
+} from './index';
 import { OPENING_BOARD_STATE } from './testing/testData';
 import { createMockCanvasContext } from './testing/testUtils';
 import { CanvasViewport } from './viewport';
@@ -47,6 +54,8 @@ interface BrowserFakeEnv {
 interface BrowserFakeOptions {
   readonly withResizeObserver?: boolean;
   readonly withRaf?: boolean;
+  readonly withMatchMedia?: boolean;
+  readonly withPerformance?: boolean;
   readonly initialReducedMotion?: boolean;
 }
 
@@ -62,11 +71,43 @@ function restoreGlobal(
   }
 }
 
+/** Builds fake rAF scheduling and cancellation hooks when `withRaf` is true. */
+function buildFakeRafHooks(
+  withRaf: boolean,
+  pendingRafs: Map<number, (timestampMs: number) => void>,
+  onCancel: () => void,
+) {
+  let nextRafId = 1;
+  if (!withRaf) {
+    return {
+      requestAnimationFrame: undefined,
+      cancelAnimationFrame: undefined,
+    };
+  }
+  return {
+    requestAnimationFrame: (
+      callback: (timestampMs: number) => void,
+    ): number => {
+      const id = nextRafId;
+      nextRafId += 1;
+      pendingRafs.set(id, callback);
+      return id;
+    },
+    cancelAnimationFrame: (id: number): void => {
+      if (pendingRafs.delete(id)) {
+        onCancel();
+      }
+    },
+  };
+}
+
 /** Installs lightweight window and ResizeObserver fakes for facade tests. */
 function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
   const {
     withResizeObserver = true,
     withRaf = true,
+    withMatchMedia = true,
+    withPerformance = true,
     initialReducedMotion = false,
   } = options;
   const originalWindow = Object.getOwnPropertyDescriptor(
@@ -84,7 +125,6 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
   const resizeListeners = new Set<() => void>();
   const mediaListeners = new Set<(event: MediaQueryListEvent) => void>();
   const pendingRafs = new Map<number, (timestampMs: number) => void>();
-  let nextRafId = 1;
   let cancelRafCount = 0;
   let nowMs = 1000;
   let reducedMotion = initialReducedMotion;
@@ -128,22 +168,10 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     innerWidth: 600,
     innerHeight: 600,
     devicePixelRatio: 2,
-    matchMedia: () => fakeMediaQuery,
-    requestAnimationFrame: withRaf
-      ? (callback: (timestampMs: number) => void): number => {
-          const id = nextRafId;
-          nextRafId += 1;
-          pendingRafs.set(id, callback);
-          return id;
-        }
-      : undefined,
-    cancelAnimationFrame: withRaf
-      ? (id: number): void => {
-          if (pendingRafs.delete(id)) {
-            cancelRafCount += 1;
-          }
-        }
-      : undefined,
+    matchMedia: withMatchMedia ? () => fakeMediaQuery : undefined,
+    ...buildFakeRafHooks(withRaf, pendingRafs, () => {
+      cancelRafCount += 1;
+    }),
     addEventListener: (_type: string, listener: () => void) => {
       windowAddCount += 1;
       resizeListeners.add(listener);
@@ -164,7 +192,7 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     writable: true,
   });
   Object.defineProperty(globalThis, GlobalKey.PERFORMANCE, {
-    value: { now: () => nowMs },
+    value: withPerformance ? { now: () => nowMs } : undefined,
     configurable: true,
     writable: true,
   });
@@ -195,7 +223,9 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
       const [id, callback] = next.value;
       pendingRafs.delete(id);
       const frameTime = timestampMs ?? nowMs;
-      nowMs = frameTime;
+      if (Number.isFinite(frameTime)) {
+        nowMs = frameTime;
+      }
       callback(frameTime);
       return true;
     },
@@ -706,30 +736,234 @@ describe('createBoardCanvas', () => {
     board.destroy();
   });
 
-  it('snaps cleanly to resting state when requestAnimationFrame is unavailable and projects resizes mid-animation', () => {
-    activeFakes = installBrowserFakes({ withRaf: false });
+  it('skips repainting on idle board when reduced motion turns on', () => {
+    activeFakes = installBrowserFakes({ initialReducedMotion: false });
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+    board.render(OPENING_BOARD_STATE);
+    const clearsBefore = mockCtx.getClearRectCalls();
+
+    activeFakes.setReducedMotion(true);
+
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBefore);
+    board.destroy();
+  });
+
+  it('snaps directly to resting state in one paint when rAF is unavailable', () => {
+    activeFakes = installBrowserFakes({
+      withRaf: false,
+      withMatchMedia: false,
+    });
     const noRafCtx = createMockCanvasContext();
     const noRafDom = createDomDoubles(noRafCtx.ctx);
     const noRafBoard = createBoardCanvas(noRafDom.canvas, noRafDom.stage);
     const clearsBefore = noRafCtx.getClearRectCalls();
-    noRafBoard.animateMove(makeStepMoveOutcome());
-    // Frame 0 + immediate resting snap because rAF is absent.
-    expect(noRafCtx.getClearRectCalls()).toBe(clearsBefore + 2);
-    noRafBoard.destroy();
-    activeFakes.restore();
 
+    noRafBoard.animateMove(makeStepMoveOutcome());
+
+    expect(noRafCtx.getClearRectCalls()).toBe(clearsBefore + 1);
+    noRafBoard.destroy();
+  });
+
+  it('snaps directly to resting state without scheduling rAF when tab is already hidden', () => {
+    activeFakes = installBrowserFakes({ withRaf: true });
+    const hiddenCtx = createMockCanvasContext();
+    const hiddenDom = createDomDoubles(hiddenCtx.ctx);
+    const hiddenBoard = createBoardCanvas(hiddenDom.canvas, hiddenDom.stage);
+    hiddenDom.setVisibilityState('hidden');
+    const hiddenClearsBefore = hiddenCtx.getClearRectCalls();
+
+    hiddenBoard.animateMove(makeStepMoveOutcome());
+
+    expect(hiddenCtx.getClearRectCalls()).toBe(hiddenClearsBefore + 1);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    hiddenBoard.destroy();
+  });
+
+  it('projects active head coordinates onto the resized 420px layout mid-animation and settles to endpoint', () => {
     activeFakes = installBrowserFakes({ withRaf: true });
     const mockCtx = createMockCanvasContext();
     const { canvas, stage, setStageSize } = createDomDoubles(mockCtx.ctx);
+    const textCalls: { readonly text: string; readonly x: number }[] = [];
+    spyOn(mockCtx.ctx, 'fillText').mockImplementation((text, x) => {
+      textCalls.push({ text: String(text), x });
+    });
     const board = createBoardCanvas(canvas, stage);
     board.animateMove(makeStepMoveOutcome());
-    const clearsBeforeResize = mockCtx.getClearRectCalls();
+
+    textCalls.length = 0;
     activeFakes.setNowMs(/* nowMs= */ 1040);
     setStageSize(/* width= */ 420, /* height= */ 420);
     activeFakes.triggerResize();
-    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeResize + 1);
+
+    const resizedLayout = calculateViewportLayout(
+      /* rawWidth= */ 420,
+      /* rawHeight= */ 420,
+      /* rawDpr= */ 2,
+    );
+    const fromX = cellToCanvas(resizedLayout, /* row= */ 2, /* col= */ 2).cx;
+    const toX = cellToCanvas(resizedLayout, /* row= */ 2, /* col= */ 3).cx;
+    const midHeadText = textCalls.find((call) => call.text === '1');
+    expect(midHeadText?.x ?? 0).toBeGreaterThan(fromX);
+    expect(midHeadText?.x ?? 0).toBeLessThan(toX);
     expect(activeFakes.getPendingRafCount()).toBe(1);
+
+    textCalls.length = 0;
+    activeFakes.flushNextRaf(
+      /* timestampMs= */ 1000 + ANIMATION_TIMING.headGlideMs,
+    );
+
+    const endHeadText = textCalls.find((call) => call.text === '1');
+    expect(endHeadText?.x).toBeCloseTo(toX, /* numDigits= */ 4);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
     board.destroy();
+  });
+
+  it('keeps prior animation alive if board.render throws, and restores prior state if animateMove throws', () => {
+    activeFakes = installBrowserFakes({ withRaf: true });
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+    board.animateMove(makeStepMoveOutcome());
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+
+    const throwOnceSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(
+      () => {
+        throw new Error('render failed');
+      },
+    );
+    expect(() => board.render(OPENING_BOARD_STATE)).toThrow('render failed');
+    throwOnceSpy.mockRestore();
+    // Prior animation rAF remains scheduled so the canvas settles instead of freezing.
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+
+    const textCalls: string[] = [];
+    spyOn(mockCtx.ctx, 'fillText').mockImplementation((text) => {
+      textCalls.push(String(text));
+    });
+    const badMoveSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('animate failed');
+    });
+    expect(() => board.animateMove(makeBlockedWallOutcome())).toThrow(
+      'animate failed',
+    );
+    badMoveSpy.mockRestore();
+
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    textCalls.length = 0;
+    activeFakes.triggerResize();
+    // Subsequent resize redraws the last committed step state ('2', '1'), not the rejected blocked state ('2' only).
+    expect(textCalls).toEqual(['2', '1']);
+    board.destroy();
+  });
+
+  it('routes throwing animated resize and expiring resize through recovery and onError', () => {
+    activeFakes = installBrowserFakes({ withRaf: true });
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage, setStageSize } = createDomDoubles(mockCtx.ctx);
+    const errors: unknown[] = [];
+    const board = createBoardCanvas(canvas, stage, {
+      onError: (error) => errors.push(error),
+    });
+    board.animateMove(makeStepMoveOutcome());
+
+    const fillSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('resize frame boom');
+    });
+    activeFakes.setNowMs(/* nowMs= */ 1040);
+    setStageSize(/* width= */ 420, /* height= */ 420);
+    activeFakes.triggerResize();
+    fillSpy.mockRestore();
+
+    expect(errors).toHaveLength(1);
+    expect((errors[0] as Error).message).toBe('resize frame boom');
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+
+    // Also recover when the resize happens right as tracks expire (frame === null, wasAnimating === true).
+    board.animateMove(makeStepMoveOutcome());
+    const expireSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('expiring resize boom');
+    });
+    activeFakes.setNowMs(
+      /* nowMs= */ 1040 + ANIMATION_TIMING.headGlideMs + 50,
+    );
+    setStageSize(/* width= */ 460, /* height= */ 460);
+    activeFakes.triggerResize();
+    expireSpy.mockRestore();
+
+    expect(errors).toHaveLength(2);
+    expect((errors[1] as Error).message).toBe('expiring resize boom');
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    board.destroy();
+  });
+
+  it('preserves board overlays on BLOCKED outcomes and clears them on MOVED outcomes', () => {
+    activeFakes = installBrowserFakes({ withRaf: true });
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+    const overlays: readonly BoardOverlay[] = [
+      {
+        kind: BoardOverlayKind.CELL_FOCUS,
+        cell: { row: 4, col: 4 },
+      },
+    ];
+    board.render({ ...makeBlockedWallOutcome().nextState, overlays });
+
+    const arcsAfterBlocked = (): number => {
+      const before = mockCtx.getArcCalls();
+      board.animateMove(makeBlockedWallOutcome());
+      return mockCtx.getArcCalls() - before;
+    };
+    const blockedWithOverlayArcs = arcsAfterBlocked();
+
+    // MOVED clears previous overlays, then a subsequent BLOCKED has fewer arcs.
+    board.animateMove(makeStepMoveOutcome());
+    const blockedWithoutOverlayArcs = arcsAfterBlocked();
+
+    expect(blockedWithOverlayArcs).toBeGreaterThan(blockedWithoutOverlayArcs);
+    board.destroy();
+  });
+
+  it('finishes animations on Date.now() fallback when performance.now is absent', () => {
+    activeFakes = installBrowserFakes({ withPerformance: false });
+    const dateNowSpy = spyOn(Date, 'now')
+      .mockReturnValueOnce(1_700_000_000_000)
+      .mockReturnValueOnce(1_700_000_000_200);
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+
+    board.animateMove(makeStepMoveOutcome());
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+    // rAF supplies a small DOMHighResTimeStamp (16ms), while Date.now() advanced 200ms.
+    activeFakes.flushNextRaf(/* timestampMs= */ 16);
+
+    expect(dateNowSpy).toHaveBeenCalledTimes(2);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    board.destroy();
+  });
+
+  it('falls back to driver.now() when rAF supplies a NaN timestamp', () => {
+    activeFakes = installBrowserFakes({ withPerformance: true });
+    const nanCtx = createMockCanvasContext();
+    const nanDom = createDomDoubles(nanCtx.ctx);
+    const nanBoard = createBoardCanvas(nanDom.canvas, nanDom.stage);
+    nanBoard.animateMove(makeStepMoveOutcome());
+
+    // Mid-animation at 1040ms: NaN rAF falls back to driver.now() and stays active.
+    activeFakes.setNowMs(/* nowMs= */ 1040);
+    activeFakes.flushNextRaf(Number.NaN);
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+
+    // Past duration: NaN rAF falls back to driver.now() and settles cleanly.
+    activeFakes.setNowMs(
+      /* nowMs= */ 1000 + ANIMATION_TIMING.headGlideMs + 10,
+    );
+    activeFakes.flushNextRaf(Number.NaN);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    nanBoard.destroy();
   });
 });
 
