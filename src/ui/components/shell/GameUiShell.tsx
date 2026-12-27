@@ -10,11 +10,13 @@ import { useSelector } from 'react-redux';
 import {
   GAME_CANVAS_ELEMENT_ID,
   GAME_ROOT_ELEMENT_ID,
+  SOUND_STATUS_ELEMENT_ID,
   STAGE_ELEMENT_ID,
 } from 'src/domIds';
 import {
   selectBusy,
   selectPlayingLayout,
+  selectShellSoundAnnouncement,
   selectStageCovered,
 } from 'src/ui/state';
 
@@ -68,6 +70,7 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
   const playingLayout = useSelector(selectPlayingLayout);
   const busy = useSelector(selectBusy);
   const stageCovered = useSelector(selectStageCovered);
+  const soundAnnouncement = useSelector(selectShellSoundAnnouncement);
   const hintButtonRef = useRef<HTMLButtonElement>(null);
   const rootClass = playingLayout
     ? `${styles.game} ${styles['game--playing']}`
@@ -90,6 +93,15 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
       <BoardGuideDialog returnFocusRef={hintButtonRef} />
       <GameOverDialog />
       <LeaderboardScreen />
+      <p
+        id={SOUND_STATUS_ELEMENT_ID}
+        className={styles['game__sr-only']}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {soundAnnouncement}
+      </p>
     </main>
   );
 }

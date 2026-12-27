@@ -2,6 +2,11 @@
  * Mock BoardCanvas, GameUi, and InputController harness for testing `GameApp`
  * in pure Bun without DOM or canvas dependencies (`src/app/testing/`).
  */
+import type {
+  SoundEvent,
+  SoundPlayer,
+  SoundPreferenceStore,
+} from 'src/audio';
 import type { Direction, MoveOutcome } from 'src/game';
 import type { InputController } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
@@ -51,6 +56,24 @@ export interface MockBoardHarness {
   isDestroyed(): boolean;
 }
 
+/** Captured state of the mock SoundPlayer for verifying audio calls & order. */
+export interface MockSoundPlayerHarness {
+  readonly player: SoundPlayer;
+  readonly playedEvents: SoundEvent[];
+  readonly setEnabledHistory: boolean[];
+  readonly callLog: string[];
+  getUnlockCount(): number;
+  isEnabled(): boolean;
+  isDestroyed(): boolean;
+}
+
+/** Captured state of the mock SoundPreferenceStore. */
+export interface MockSoundPreferenceHarness {
+  readonly store: SoundPreferenceStore;
+  readonly writtenHistory: boolean[];
+  isEnabled(): boolean;
+}
+
 /** Captured state of the mock InputController with synthetic triggers. */
 export interface MockInputHarness {
   readonly controller: InputController;
@@ -81,6 +104,67 @@ export function createMockBoard(): MockBoardHarness {
       },
       destroy() {
         destroyed = true;
+      },
+    },
+  };
+}
+
+/** Creates a mock SoundPlayer recording unlock, enable, play, and destroy. */
+export function createMockSoundPlayer(
+  initialEnabled = true,
+): MockSoundPlayerHarness {
+  let enabled = initialEnabled;
+  let unlockCount = 0;
+  let destroyed = false;
+  const playedEvents: SoundEvent[] = [];
+  const setEnabledHistory: boolean[] = [];
+  const callLog: string[] = [];
+
+  return {
+    playedEvents,
+    setEnabledHistory,
+    callLog,
+    getUnlockCount: () => unlockCount,
+    isEnabled: () => enabled,
+    isDestroyed: () => destroyed,
+    player: {
+      unlock: () => {
+        unlockCount += 1;
+        callLog.push('unlock');
+        return Promise.resolve();
+      },
+      setEnabled: (next) => {
+        enabled = next;
+        setEnabledHistory.push(next);
+        callLog.push(`setEnabled:${String(next)}`);
+      },
+      isEnabled: () => enabled,
+      play: (event) => {
+        playedEvents.push(event);
+        callLog.push(`play:${event.type}`);
+      },
+      destroy: () => {
+        destroyed = true;
+        callLog.push('destroy');
+      },
+    },
+  };
+}
+
+/** Creates a synchronous in-memory SoundPreferenceStore recording writes. */
+export function createMockSoundPreferenceStore(
+  initialEnabled = true,
+): MockSoundPreferenceHarness {
+  let enabled = initialEnabled;
+  const writtenHistory: boolean[] = [];
+  return {
+    writtenHistory,
+    isEnabled: () => enabled,
+    store: {
+      isEnabled: () => enabled,
+      setEnabled: (next) => {
+        enabled = next;
+        writtenHistory.push(next);
       },
     },
   };

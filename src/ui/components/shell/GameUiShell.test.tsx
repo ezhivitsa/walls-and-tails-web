@@ -19,6 +19,7 @@ import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  SOUND_STATUS_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_SKIP_BUTTON_ID,
@@ -262,5 +263,69 @@ describe('GameUiShell', () => {
     expect(document.activeElement).toBe(
       getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID),
     );
+  });
+
+  it('announces sound toggles via polite status regions in shell and open modals without announcing on mount', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+      { storeOptions: { initialSoundEnabled: false } },
+    );
+
+    const shellStatus = getRequiredElement(container, SOUND_STATUS_ELEMENT_ID);
+    const guideDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      BOARD_GUIDE_ELEMENT_ID,
+    );
+    const gameOverDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+    const guideStatus = guideDialog.querySelector('[role="status"]');
+    const gameOverStatus = gameOverDialog.querySelector('[role="status"]');
+
+    expect(shellStatus.getAttribute('role')).toBe('status');
+    expect(shellStatus.getAttribute('aria-live')).toBe('polite');
+    expect(shellStatus.getAttribute('aria-atomic')).toBe('true');
+    expect(shellStatus.textContent).toBe('');
+    expect(guideStatus?.textContent).toBe('');
+    expect(gameOverStatus?.textContent).toBe('');
+
+    // Toggling on non-modal screens announces in the shell live region.
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD);
+      ui.setSoundEnabled(true);
+    });
+    expect(shellStatus.textContent).toBe('Sound effects on');
+    expect(guideStatus?.textContent).toBe('');
+    expect(gameOverStatus?.textContent).toBe('');
+
+    // Opening Board Guide clears shell text and routes modal toggles inside.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    expect(shellStatus.textContent).toBe('');
+    expect(guideStatus?.textContent).toBe('');
+
+    act(() => {
+      ui.setSoundEnabled(false);
+    });
+    expect(shellStatus.textContent).toBe('');
+    expect(guideStatus?.textContent).toBe('Sound effects off');
+
+    // Switching to Game Over clears Board Guide text and routes into Game Over.
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    });
+    expect(guideStatus?.textContent).toBe('');
+    expect(gameOverStatus?.textContent).toBe('');
+
+    act(() => {
+      ui.setSoundEnabled(true);
+    });
+    expect(shellStatus.textContent).toBe('');
+    expect(gameOverStatus?.textContent).toBe('Sound effects on');
   });
 });

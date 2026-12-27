@@ -5,9 +5,11 @@
 export {
   selectActiveModal,
   selectBaseScreen,
+  selectBoardGuideSoundAnnouncement,
   selectBusy,
   selectCanContinue,
   selectGameOverScore,
+  selectGameOverSoundAnnouncement,
   selectGameOverVisible,
   selectHasActiveModal,
   selectHintContext,
@@ -26,6 +28,7 @@ export {
   selectMenuInert,
   selectMenuVisible,
   selectPlayingLayout,
+  selectShellSoundAnnouncement,
   selectSoundEnabled,
   selectStageCovered,
   selectTutorialCovered,
@@ -35,7 +38,13 @@ export {
   selectTutorialVisible,
   selectUiState,
 } from './selectors';
-export { INITIAL_GAME_UI_STATE, uiActions, uiReducer } from './uiSlice';
+export {
+  INITIAL_GAME_UI_STATE,
+  SOUND_STATUS_OFF_TEXT,
+  SOUND_STATUS_ON_TEXT,
+  uiActions,
+  uiReducer,
+} from './uiSlice';
 export {
   createGameUiAdapter,
   createGameUiStore,

@@ -4,7 +4,16 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { Direction, GameStatus, TargetType, WallSide } from '../game';
+import { SoundEventType } from '../audio';
+import {
+  Direction,
+  GameStatus,
+  MoveBlockReason,
+  MoveOutcomeStatus,
+  MoveTransitionKind,
+  TargetType,
+  WallSide,
+} from '../game';
 import type { BoardCanvas } from '../renderer';
 import {
   CommandType,
@@ -21,9 +30,17 @@ import { PlaySessionController } from './playSession';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
   APP_ONE_MOVE_FROM_GAME_OVER,
+  APP_ONE_MOVE_FROM_LOCKED_TARGET,
+  APP_ONE_MOVE_FROM_REMOVE_TWO_WALLS,
+  APP_ONE_MOVE_FROM_WRAP,
+  APP_ONE_MOVE_FROM_ZERO_RESET,
   APP_ZERO_SCORE_STATE,
 } from './testing/testData';
-import { createMockBoard, flushAsyncWork } from './testing/testUtils';
+import {
+  createMockBoard,
+  createMockSoundPlayer,
+  flushAsyncWork,
+} from './testing/testUtils';
 
 interface Deferred<T = void> {
   readonly promise: Promise<T>;
@@ -64,6 +81,7 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
   };
   const mockBoard = createMockBoard();
   const board = options.boardOverride ?? mockBoard.board;
+  const sound = createMockSoundPlayer();
   const hudScores: number[] = [];
   const gameOverScores: number[] = [];
   const errors: unknown[] = [];
@@ -76,6 +94,7 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
   const session = new PlaySessionController({
     board,
     storage,
+    soundPlayer: sound.player,
     hud: {
       setScore: (score) => {
         hudScores.push(score);
@@ -110,6 +129,7 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
   return {
     storage,
     board: mockBoard,
+    sound,
     session,
     hudScores,
     gameOverScores,
@@ -170,6 +190,8 @@ describe('PlaySessionController', () => {
     expect(harness.getPlayingTransitions()).toBe(1);
     expect(harness.hudScores).toEqual([0]);
     expect(harness.board.renders).toHaveLength(1);
+    expect(harness.board.animatedOutcomes).toHaveLength(0);
+    expect(harness.sound.playedEvents).toEqual([]);
     expect(
       await harness.storage.queryBus.execute({
         type: QueryType.GET_SAVED_GAME,
@@ -262,6 +284,8 @@ describe('PlaySessionController', () => {
     expect(harness.getPlayingTransitions()).toBe(1);
     expect(harness.hudScores).toEqual([4]);
     expect(harness.board.renders).toHaveLength(1);
+    expect(harness.board.animatedOutcomes).toHaveLength(0);
+    expect(harness.sound.playedEvents).toEqual([]);
   });
 
   it('persists a capture move without resetting input and rotates CAS runId', async () => {
@@ -282,6 +306,18 @@ describe('PlaySessionController', () => {
     expect(harness.session.getActiveState()?.score).toBe(5);
     expect(harness.hudScores).toEqual([4, 5]);
     expect(harness.getResetInputCount()).toBe(1);
+    expect(harness.board.renders).toHaveLength(1);
+    expect(harness.board.animatedOutcomes).toHaveLength(1);
+    expect(harness.board.animatedOutcomes[0]?.status).toBe(
+      MoveOutcomeStatus.MOVED,
+    );
+    expect(harness.sound.playedEvents).toEqual([
+      {
+        type: SoundEventType.CAPTURE,
+        addedWallCount: 1,
+        removedWallCount: 0,
+      },
+    ]);
     expect(saved?.state.score).toBe(5);
     expect(saved?.runId).not.toBe('run-capture-0');
     expect(harness.errors).toEqual([]);
@@ -354,21 +390,42 @@ describe('PlaySessionController', () => {
     expect(harness.errors).toEqual([]);
   });
 
-  it('ignores blocked moves and drains the queued Game Over write', async () => {
-    const harness = createPlaySessionHarness();
-    await harness.storage.commandBus.dispatch({
+  it('animates blocked moves with zero storage writes and drains queued Game Over write', async () => {
+    const realStorage = createGameStorage({ database: new MemoryDatabase() });
+    await realStorage.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
       state: APP_ONE_MOVE_FROM_GAME_OVER,
       runId: 'run-go',
     });
+    const dispatchedCommands: CommandType[] = [];
+    const spyStorage: GameStorage = {
+      queryBus: realStorage.queryBus,
+      commandBus: {
+        dispatch(command) {
+          dispatchedCommands.push(command.type);
+          return realStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+    const harness = createPlaySessionHarness({ storageOverride: spyStorage });
     await harness.session.continueSavedRun();
     const rendersAfterResume = harness.board.renders.length;
 
-    // DOWN onto the existing tail cell (3, 1) is blocked and leaves state unchanged.
+    // DOWN onto the existing tail cell (3, 1) animates blocked feedback with zero writes.
     harness.session.handleMove(Direction.DOWN);
+    await harness.session.drainPendingWrites();
     expect(harness.board.renders).toHaveLength(rendersAfterResume);
+    expect(harness.board.animatedOutcomes).toHaveLength(1);
+    expect(harness.board.animatedOutcomes[0]?.status).toBe(
+      MoveOutcomeStatus.BLOCKED,
+    );
+    expect(harness.sound.playedEvents).toEqual([
+      { type: SoundEventType.BLOCKED },
+    ]);
+    expect(dispatchedCommands).toEqual([]);
 
-    // RIGHT traps the head on (2, 2) at step 1 -> immediate Game Over.
+    // RIGHT traps the head on (2, 2) at step 1 -> immediate Game Over + animation + SFX.
     harness.session.handleMove(Direction.RIGHT);
     await harness.session.drainPendingWrites();
 
@@ -376,6 +433,14 @@ describe('PlaySessionController', () => {
     expect(harness.getGameOverTransitions()).toBe(1);
     expect(harness.gameOverScores).toEqual([6]);
     expect(harness.getResetInputCount()).toBe(2);
+    expect(harness.board.renders).toHaveLength(rendersAfterResume);
+    expect(harness.board.animatedOutcomes).toHaveLength(2);
+    expect(harness.sound.playedEvents).toEqual([
+      { type: SoundEventType.BLOCKED },
+      { type: SoundEventType.STEP, wrapped: false },
+      { type: SoundEventType.GAME_OVER },
+    ]);
+    expect(dispatchedCommands).toEqual([CommandType.RECORD_GAME_OVER]);
     expect(
       await harness.storage.queryBus.execute({
         type: QueryType.HAS_SAVED_GAME,
@@ -387,20 +452,117 @@ describe('PlaySessionController', () => {
     expect(leaderboard).toHaveLength(1);
     expect(leaderboard[0]?.score).toBe(6);
     expect(harness.errors).toEqual([]);
+
+    // Moves after GAME_OVER resolve as IGNORED with zero animation/SFX/writes.
+    harness.session.handleMove(Direction.UP);
+    expect(harness.board.animatedOutcomes).toHaveLength(2);
+    expect(harness.sound.playedEvents).toHaveLength(3);
   });
 
-  it('resets input before rendering on Game Over even when board.render throws', async () => {
+  it('fans out resolveMove outcomes to animateMove and soundPlayer across wrap, captures, zero-reset, and locked target', async () => {
+    const cases = [
+      {
+        label: 'torus wrap step',
+        state: APP_ONE_MOVE_FROM_WRAP,
+        direction: Direction.LEFT,
+        expectedStatus: MoveOutcomeStatus.MOVED,
+        expectedKind: MoveTransitionKind.STEP,
+        expectedSounds: [{ type: SoundEventType.STEP, wrapped: true }],
+      },
+      {
+        label: 'zero-step reset',
+        state: APP_ONE_MOVE_FROM_ZERO_RESET,
+        direction: Direction.RIGHT,
+        expectedStatus: MoveOutcomeStatus.MOVED,
+        expectedKind: MoveTransitionKind.ZERO_STEP_RESET,
+        expectedSounds: [{ type: SoundEventType.ZERO_STEP_RESET }],
+      },
+      {
+        label: 'capture removing two walls',
+        state: APP_ONE_MOVE_FROM_REMOVE_TWO_WALLS,
+        direction: Direction.RIGHT,
+        expectedStatus: MoveOutcomeStatus.MOVED,
+        expectedKind: MoveTransitionKind.CAPTURE,
+        expectedSounds: [
+          {
+            type: SoundEventType.CAPTURE,
+            addedWallCount: 0,
+            removedWallCount: 2,
+          },
+        ],
+      },
+      {
+        label: 'capture with zero wall delta',
+        state: {
+          ...APP_ONE_MOVE_FROM_CAPTURE,
+          target: {
+            cell: { row: 2, col: 3 },
+            type: TargetType.REMOVE_WALL,
+          },
+          activeWalls: [],
+        },
+        direction: Direction.RIGHT,
+        expectedStatus: MoveOutcomeStatus.MOVED,
+        expectedKind: MoveTransitionKind.CAPTURE,
+        expectedSounds: [
+          {
+            type: SoundEventType.CAPTURE,
+            addedWallCount: 0,
+            removedWallCount: 0,
+          },
+        ],
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      const harness = createPlaySessionHarness();
+      await harness.storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: testCase.state,
+        runId: `run-${testCase.label}`,
+      });
+      await harness.session.continueSavedRun();
+      harness.session.handleMove(testCase.direction);
+      await harness.session.drainPendingWrites();
+
+      const [outcome] = harness.board.animatedOutcomes;
+      expect(outcome?.status).toBe(testCase.expectedStatus);
+      if (outcome?.status === MoveOutcomeStatus.MOVED) {
+        expect(outcome.kind).toBe(testCase.expectedKind);
+      }
+      expect(harness.sound.playedEvents).toEqual([...testCase.expectedSounds]);
+      expect(harness.board.renders).toHaveLength(1);
+    }
+
+    // Locked target bump fires BLOCKED animation + thud without saving.
+    const lockedHarness = createPlaySessionHarness();
+    await lockedHarness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_LOCKED_TARGET,
+      runId: 'run-locked',
+    });
+    await lockedHarness.session.continueSavedRun();
+    lockedHarness.session.handleMove(Direction.RIGHT);
+    const [blocked] = lockedHarness.board.animatedOutcomes;
+    expect(blocked?.status).toBe(MoveOutcomeStatus.BLOCKED);
+    if (blocked?.status === MoveOutcomeStatus.BLOCKED) {
+      expect(blocked.blocker.kind).toBe(MoveBlockReason.LOCKED_TARGET);
+    }
+    expect(lockedHarness.sound.playedEvents).toEqual([
+      { type: SoundEventType.BLOCKED },
+    ]);
+  });
+
+  it('resets input before animating on Game Over even when board.animateMove throws', async () => {
     const order: string[] = [];
-    let renderCalls = 0;
     const throwingBoard: BoardCanvas = {
       render: () => {
-        renderCalls += 1;
-        order.push(`render:${renderCalls}`);
-        if (renderCalls === 2) {
-          throw new Error('Canvas context lost');
-        }
+        order.push('render');
       },
-      animateMove: () => {},
+      animateMove: () => {
+        order.push('animateMove');
+        throw new Error('Canvas context lost');
+      },
       destroy: () => {},
     };
     const harness = createPlaySessionHarness({ boardOverride: throwingBoard });
@@ -416,10 +578,11 @@ describe('PlaySessionController', () => {
     );
     expect(harness.getResetInputCount()).toBe(2);
     expect(harness.getGameOverTransitions()).toBe(0);
-    expect(order).toEqual(['render:1', 'render:2']);
+    expect(harness.sound.playedEvents).toEqual([]);
+    expect(order).toEqual(['render', 'animateMove']);
   });
 
-  it('renders the trapped board before entering Game Over', async () => {
+  it('animates the trapped board before entering Game Over', async () => {
     const baseBoard = createMockBoard();
     let events: string[] = [];
     const recordingBoard: BoardCanvas = {
@@ -427,7 +590,10 @@ describe('PlaySessionController', () => {
         events.push('render');
         baseBoard.board.render(state);
       },
-      animateMove: (outcome) => baseBoard.board.animateMove(outcome),
+      animateMove: (outcome) => {
+        events.push('animateMove');
+        baseBoard.board.animateMove(outcome);
+      },
       destroy: () => baseBoard.board.destroy(),
     };
     const harness = createPlaySessionHarness({ boardOverride: recordingBoard });
@@ -442,7 +608,11 @@ describe('PlaySessionController', () => {
 
     harness.session.handleMove(Direction.RIGHT);
 
-    expect(harness.events).toEqual(['resetInput', 'render', 'enterGameOver']);
+    expect(harness.events).toEqual([
+      'resetInput',
+      'animateMove',
+      'enterGameOver',
+    ]);
   });
 
   it('defers RunConflictError so onRunConflict can drainPendingWrites without deadlocking', async () => {

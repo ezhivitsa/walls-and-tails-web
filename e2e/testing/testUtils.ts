@@ -207,6 +207,24 @@ export async function openSeededPlayState(
   await waitForCanvasStageMatch(page);
 }
 
+/** Dispatches a real pointer drag starting at `#stage` center. */
+export async function swipeStage(
+  page: Page,
+  dx: number,
+  dy: number,
+): Promise<void> {
+  const stageBox = await page.locator(`#${STAGE_ELEMENT_ID}`).boundingBox();
+  if (!stageBox) {
+    throw new Error('Expected #stage to have a visible bounding box.');
+  }
+  const startX = stageBox.x + stageBox.width / 2;
+  const startY = stageBox.y + stageBox.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + dx, startY + dy, { steps: 5 });
+  await page.mouse.up();
+}
+
 /** Computes the page-space clip rectangle for a single 6x6 board cell. */
 export async function getCellClipRect(
   page: Page,

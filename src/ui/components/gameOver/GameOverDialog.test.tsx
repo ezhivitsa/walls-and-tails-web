@@ -171,4 +171,31 @@ describe('GameOverDialog', () => {
     });
     expect(document.activeElement).toBe(tryAgainBtn);
   });
+
+  it('announces sound toggles inside the open Game Over dialog status region', () => {
+    const { container, ui } = renderWithUiStore(<GameOverDialog />);
+    const dialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+    const status = dialog.querySelector('[role="status"]');
+    expect(status?.getAttribute('aria-live')).toBe('polite');
+    expect(status?.textContent).toBe('');
+
+    act(() => {
+      ui.setSoundEnabled(false);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    });
+    expect(status?.textContent).toBe('');
+
+    act(() => {
+      ui.setSoundEnabled(true);
+    });
+    expect(status?.textContent).toBe('Sound effects on');
+
+    act(() => {
+      ui.setSoundEnabled(false);
+    });
+    expect(status?.textContent).toBe('Sound effects off');
+  });
 });

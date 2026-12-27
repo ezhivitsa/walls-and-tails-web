@@ -13,9 +13,11 @@ import { ActiveModal, BaseScreen } from '../types';
 import {
   selectActiveModal,
   selectBaseScreen,
+  selectBoardGuideSoundAnnouncement,
   selectBusy,
   selectCanContinue,
   selectGameOverScore,
+  selectGameOverSoundAnnouncement,
   selectGameOverVisible,
   selectHasActiveModal,
   selectHintContext,
@@ -34,6 +36,7 @@ import {
   selectMenuInert,
   selectMenuVisible,
   selectPlayingLayout,
+  selectShellSoundAnnouncement,
   selectSoundEnabled,
   selectStageCovered,
   selectTutorialCovered,
@@ -43,7 +46,11 @@ import {
   selectTutorialVisible,
   selectUiState,
 } from './selectors';
-import { INITIAL_GAME_UI_STATE } from './uiSlice';
+import {
+  INITIAL_GAME_UI_STATE,
+  SOUND_STATUS_OFF_TEXT,
+  SOUND_STATUS_ON_TEXT,
+} from './uiSlice';
 import { createGameUiAdapter, createGameUiStore } from './uiStore';
 
 interface ViewSelectorExpectation {
@@ -282,6 +289,75 @@ describe('Redux Toolkit UI store', () => {
       initialSoundEnabled: false,
     });
     expect(selectSoundEnabled(preloadedMutedStore.getState())).toBe(false);
+    expect(selectShellSoundAnnouncement(preloadedMutedStore.getState())).toBe(
+      '',
+    );
+  });
+
+  it('routes polite sound announcements to shell or active open modal and clears across modal transitions', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
+    // Silent on initial mount.
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+    expect(selectBoardGuideSoundAnnouncement(store.getState())).toBe('');
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+
+    // Toggle on non-modal screens announces strictly in the shell.
+    ui.setSoundEnabled(false);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe(
+      SOUND_STATUS_OFF_TEXT,
+    );
+    expect(selectBoardGuideSoundAnnouncement(store.getState())).toBe('');
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+
+    // Base screen navigation without modal change preserves pending status.
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe(
+      SOUND_STATUS_OFF_TEXT,
+    );
+
+    // Opening Board Guide clears prior shell announcement (no re-announce).
+    ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+    expect(selectBoardGuideSoundAnnouncement(store.getState())).toBe('');
+
+    // Toggling while Board Guide is open routes strictly into Board Guide.
+    ui.setSoundEnabled(true);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+    expect(selectBoardGuideSoundAnnouncement(store.getState())).toBe(
+      SOUND_STATUS_ON_TEXT,
+    );
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+
+    // Closing Board Guide clears the modal announcement cleanly.
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+    expect(selectBoardGuideSoundAnnouncement(store.getState())).toBe('');
+
+    // BOARD_GUIDE without hintContext keeps dialog closed, routing to shell
+    // until setHintContext opens the dialog (clearing the stale status).
+    ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    ui.setSoundEnabled(false);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe(
+      SOUND_STATUS_OFF_TEXT,
+    );
+    expect(selectBoardGuideSoundAnnouncement(store.getState())).toBe('');
+    ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+    expect(selectBoardGuideSoundAnnouncement(store.getState())).toBe('');
+
+    // Toggling while Game Over is open routes strictly into Game Over.
+    ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+    ui.setSoundEnabled(true);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe(
+      SOUND_STATUS_ON_TEXT,
+    );
+    ui.setView(BaseScreen.MAIN_MENU);
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
   });
 
   for (const expected of VIEW_SELECTOR_CASES) {

@@ -10,6 +10,12 @@ import './styles/main.css';
 
 import { createGameApp } from './app';
 import {
+  bindSoundGestureUnlock,
+  createBrowserSoundPlayer,
+  createBrowserSoundPreferenceStore,
+  type SoundPlayer,
+} from './audio';
+import {
   attachAppTestHook,
   attachBoardTestHook,
   isBoardOnlyTestMode,
@@ -18,7 +24,7 @@ import {
 import { APP_ROOT_ELEMENT_ID } from './domIds';
 import { createInputController } from './input';
 import { registerServiceWorker } from './pwa';
-import { createBoardCanvas } from './renderer';
+import { type BoardCanvas, createBoardCanvas } from './renderer';
 import { createDatabase, createGameStorage } from './storage';
 import { mountReactGameUi } from './ui';
 
@@ -55,33 +61,62 @@ function registerAppServiceWorker(): void {
   }
 }
 
-/** Mounts the React UI host, Canvas2D renderer, CQRS store, and GameApp. */
-function mountFullApp(appRoot: HTMLElement): void {
-  const uiHost = mountReactGameUi(appRoot);
-  let board;
+/** Mounts UI host, Canvas2D board, and gesture-unlocked browser audio. */
+function createAppRuntime(appRoot: HTMLElement) {
+  const soundPreference = createBrowserSoundPreferenceStore();
+  const initialSoundEnabled = soundPreference.isEnabled();
+  const uiHost = mountReactGameUi(appRoot, { initialSoundEnabled });
+  let board: BoardCanvas | null = null;
+  let soundPlayer: SoundPlayer | null = null;
   try {
     board = createBoardCanvas(uiHost.canvas, uiHost.stage, {
       onError: reportRuntimeError,
     });
+    soundPlayer = bindSoundGestureUnlock(
+      createBrowserSoundPlayer({
+        initialEnabled: initialSoundEnabled,
+        onError: reportRuntimeError,
+      }),
+      window,
+    );
+    return { uiHost, board, soundPlayer, soundPreference };
   } catch (error) {
+    soundPlayer?.destroy();
+    board?.destroy();
     uiHost.unmount();
     throw error;
   }
+}
 
+/** Mounts the React UI host, Canvas2D renderer, audio, CQRS store, & GameApp. */
+function mountFullApp(appRoot: HTMLElement): void {
+  const { uiHost, board, soundPlayer, soundPreference } =
+    createAppRuntime(appRoot);
   const database = createDatabase();
   const storage = createGameStorage({ database });
-  const app = createGameApp({
-    board,
-    storage,
-    createUi: (callbacks) => uiHost.bindCallbacks(callbacks),
-    createInput: (callbacks) =>
-      createInputController({
-        stage: uiHost.stage,
-        windowTarget: window,
-        ...callbacks,
-      }),
-    onError: reportRuntimeError,
-  });
+  let app;
+  try {
+    app = createGameApp({
+      board,
+      storage,
+      soundPlayer,
+      soundPreference,
+      createUi: (callbacks) => uiHost.bindCallbacks(callbacks),
+      createInput: (callbacks) =>
+        createInputController({
+          stage: uiHost.stage,
+          windowTarget: window,
+          ...callbacks,
+        }),
+      onError: reportRuntimeError,
+    });
+  } catch (error) {
+    storage.close();
+    soundPlayer.destroy();
+    board.destroy();
+    uiHost.unmount();
+    throw error;
+  }
 
   if (TEST_HOOK_ENABLED) {
     attachAppTestHook(window, database);

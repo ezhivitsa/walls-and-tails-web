@@ -82,16 +82,18 @@ visible from either side.
 | `src/game/targets/`                  | Target effects, `[2, 18, 24, 30]` curve, pressure valve, and spawning.  |
 | `src/game/engine/`                   | Pure move primitives, `canContinueSavedGame`, `resolveMove`, & `move`.  |
 | `src/tutorial/`                      | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
-| `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade and layout API.        |
+| `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade, animations, & layout. |
+| `src/renderer/animation/`            | Keyed logical-coordinate parallel animation timeline and easing curves. |
+| `src/renderer/animationDriver.ts`    | On-demand `rAF`, `prefers-reduced-motion`, and visibility clock driver. |
 | `src/renderer/theme.ts`              | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
 | `src/renderer/viewport.ts`           | Responsive square 6x6 layout math, offscreen surface, & ResizeObserver. |
 | `src/renderer/backdropCache.ts`      | Static physical-pixel offscreen bitmap cache for paper grain & grid.    |
 | `src/renderer/wallGeometry.ts`       | Shared canonical and mirrored torus wrap wall segment geometry.         |
-| `src/renderer/boardRenderer.ts`      | Z-order orchestrator (grid, walls, target, tail, and static overlays).  |
+| `src/renderer/boardRenderer.ts`      | Z-order orchestrator (grid, walls, target, tail, tracks, & overlays).   |
 | `src/renderer/entities/grid/`        | Paper grain backdrop and 5+5 blue interior lines of the 6x6 grid.       |
-| `src/renderer/entities/wall/`        | Red walls, deduplication, and deterministic wall stroke seeds.          |
-| `src/renderer/entities/target/`      | Green target ring (capturable/locked/passive), 4 glyphs, and seeds.     |
-| `src/renderer/entities/tail/`        | Numbered tail circles, emphasized active head, and tail seeds.          |
+| `src/renderer/entities/wall/`        | Red walls, deduplication, clip draw-in, fade-out, & stroke seeds.       |
+| `src/renderer/entities/target/`      | Green target ring, 4 glyphs, capture pop, spawn sweep, and seeds.       |
+| `src/renderer/entities/tail/`        | Numbered tail circles, gliding/recoil head, fading trail, and seeds.    |
 | `src/renderer/entities/overlay/`     | Static wall spotlights, interior/wrap path arrows, & cell focus rings.  |
 | `src/renderer/sketch/noise/`         | Mulberry32 PRNG, smooth cosine noise, taper, and ink profile.           |
 | `src/renderer/sketch/line/`          | Multi-pass crooked line stroke generator.                               |
@@ -101,7 +103,7 @@ visible from either side.
 | `src/input/types.ts`                 | Input event enum and narrow pointer, keyboard, and capability types.    |
 | `src/input/inputController.ts`       | DOM listener lifecycle (`attach`/`detach`) and capability gating.       |
 | `src/input/swipe/`                   | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
-| `src/input/keyboard/`                | Arrow/WASD movement, `Escape` routing, repeat and modifier filters.     |
+| `src/input/keyboard/`                | Arrow/WASD movement, `Escape`, `KeyM` sound toggle, & modifier filters. |
 | `src/storage/index.ts`               | Public CQRS `createGameStorage`, databases, repositories, and types.    |
 | `src/storage/types.ts`               | Shared persistence types, enums, and `LeaderboardEntry`.                |
 | `src/storage/guards.ts`              | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
@@ -121,27 +123,29 @@ visible from either side.
 | `src/ui/components/boardGuide/`      | Contextual Board Guide modal `<dialog>` (`?`) and scoped CSS Module.    |
 | `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
 | `src/ui/components/dialog/`          | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
-| `src/ui/components/hud/`             | React Game HUD (`Score`, Guide `?`, Menu, Reload) + scoped CSS Module.  |
+| `src/ui/components/hud/`             | React Game HUD (`Score`, Sound, Guide `?`, Menu, Reload) + CSS Module.  |
 | `src/ui/components/menu/`            | React Main Menu (`New Game`, `Continue`, `Leaderboard`, `How to Play`). |
 | `src/ui/components/menuEmblem/`      | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
 | `src/ui/components/gameOver/`        | React modal `<dialog>` Game Over overlay and colocated CSS Module.      |
 | `src/ui/components/leaderboard/`     | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
 | `src/ui/components/tutorial/`        | Slot-substituted `TutorialChrome` banner/sidebar and scoped CSS Module. |
-| `src/ui/components/shell/`           | Root `GameUiShell` + CSS Module rendering overlays around the canvas.   |
+| `src/ui/components/shell/`           | Root `GameUiShell`, polite status region, & CSS Module around canvas.   |
+| `src/ui/components/soundIcon/`       | Hand-drawn `SoundIcon` geometry toggle (waves vs. muted slash).         |
 | `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
 | `src/ui/components/*Icon/`           | Folders for `BackArrowIcon`, `HintIcon`, `MenuIcon`, and `ReloadIcon`.  |
 | `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
 | `src/ui/utils/`                      | Pure UTC date, Top-10 leaderboard, and `BoardHintContext` projections.  |
 | `src/app/index.ts`                   | Public `createGameApp` screen/transition router and app types.          |
-| `src/app/playSession.ts`             | Live run controller owning active state, CAS `runId`, & persist queue.  |
+| `src/app/playSession.ts`             | Live run controller fanning `resolveMove` to board, SFX, & CAS queue.   |
 | `src/app/tutorialController.ts`      | Storage-blind 3-board tutorial controller & overlay projection.         |
 | `src/pwa/index.ts`                   | Public barrel for SW registration and `sw.js` source generation.        |
 | `src/pwa/registerServiceWorker.ts`   | Pure, DOM-free Service Worker registration helper (`updateViaCache`).   |
 | `src/pwa/serviceWorkerSource.ts`     | Deterministic precaching `sw.js` generator with repo-scoped caches.     |
-| `src/audio/index.ts`                 | Narrow public barrel for browser SFX player, preference, and types.     |
+| `src/audio/index.ts`                 | Narrow public barrel for browser SFX, gesture unlock, preference, API.  |
 | `src/audio/types.ts`                 | `SoundPlayer`, `SoundEvent` union, `SoundEventType` enum, and ports.    |
 | `src/audio/soundRecipes.ts`          | Pure stationery SFX recipes, cooldowns, & pink/brown noise synthesis.   |
 | `src/audio/webAudioSoundPlayer.ts`   | Zero-asset Web Audio player with iOS unlock, limiter, & voice cap.      |
+| `src/audio/gestureUnlock.ts`         | Pure capture-phase `pointerdown`/`keydown`/`click` unlock decorator.    |
 | `src/audio/soundPreference.ts`       | Synchronous `walls_and_tails:sound_enabled` store with memory fallback. |
 | `src/audio/browserAudioAdapter.ts`   | Narrow browser adapter for `AudioContext`, `audioSession`, & storage.   |
 | `src/styles/main.css`                | Global paper palette tokens (`:root`) and viewport resets only.         |
@@ -155,7 +159,69 @@ visible from either side.
 | `scripts/generate-pwa-icons.sh`      | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
 | `scripts/pwaPrecachePlugin.ts`       | Vite build-time plugin hashing assets & emitting versioned `sw.js`.     |
 | `scripts/verify-prod-bundle.mjs`     | Verifies `dist/sw.js`, E2E markers, and static PWA manifest/icon tags.  |
-| `e2e/`                               | Playwright visual, UI, and offline PWA E2E tests across viewports.      |
+| `e2e/`                               | Playwright visual, UI, `page.clock` animation, & offline PWA E2E tests. |
+
+## Animations & Synthesized SFX
+
+Live gameplay transitions fan a single pure `resolveMove()` outcome
+(`src/game/engine/`) to both the Canvas2D animation engine and the zero-asset
+Web Audio synthesizer while keeping non-move transitions (`New Game`, `Continue
+Game`, `Reload`, `Main Menu`, and `Tutorial`) on synchronous resting
+`board.render(state)`:
+
+- **Keyed Canvas2D animation engine (`src/renderer/animation/` &
+  `src/renderer/animationDriver.ts`):** `BoardCanvas.animateMove(outcome)`
+  drives non-blocking parallel tracks on demand via `requestAnimationFrame`
+  (zero idle rAF loop) using logical 6x6 board coordinates so mid-animation
+  resizes re-project accurately. Tracks cover orthogonal and clipped dual-ghost
+  torus-wrap head glides (~110 ms), blocked-move recoil and non-color-only
+  blocker highlights (wall, tail, or locked-target cue with zero storage
+  writes), last-write-wins keyed wall clip-wipe draw-ins and ink fade-outs,
+  captured target pops, target spawn sweeps, and cleared-tail ghost fades.
+  Rapid consecutive moves replace the head track immediately while letting
+  parallel wall/target/tail tracks finish cleanly, and lethal moves open
+  `GameOverDialog` immediately while the final step settles behind the
+  translucent paper veil.
+- **`prefers-reduced-motion: reduce`:** Observed dynamically via
+  `matchMedia('(prefers-reduced-motion: reduce)')` (plus `visibilitychange`
+  snapping on background tabs). Under reduced motion, all spatial glides,
+  recoils, pops, sweeps, and fades snap immediately to their resting state,
+  leaving only a gentle non-color-only blocker highlight on rejected moves.
+- **Zero-asset Web Audio stationery SFX (`src/audio/`):** Procedural Web Audio
+  synthesis renders pen-nib taps (with subtle pitch lift on torus wraps), low
+  muted blocked thuds, target capture chimes with staggered red-pen wall
+  scratches or rubber-eraser swishes driven by actual wall deltas, neutral
+  0-step page-clear brushes, a resolving Game Over cadence trailing ~80 ms
+  after the lethal step, and a soft confirmation tick on `OFF -> ON` toggles
+  (silence on `ON -> OFF`). All voices share a pre-synthesized deterministic
+  pink/brown noise buffer, master limiter, 8-voice cap, per-category cooldowns,
+  and `onended` node cleanup.
+- **Synchronous iOS unlock & mute persistence:** `src/main.ts` reads
+  `walls_and_tails:sound_enabled` synchronously from `localStorage` (with
+  in-memory fallback) once before mounting `GameUi` so frame 1 never flickers
+  `ON -> OFF`, wraps `createBrowserSoundPlayer` with `bindSoundGestureUnlock`
+  (passive capture-phase `pointerdown`, `keydown`, and `click` listeners that
+  unlock/resume `AudioContext` before async transitions), sets
+  `navigator.audioSession.type = 'ambient'` where supported, recovers iOS
+  `'interrupted'`/`'suspended'` states, and suspends audio when hidden.
+- **Sound controls, `KeyM`, & accessible feedback:** The shared hand-drawn
+  `SoundIcon` toggle appears in the Main Menu utility row and the Game HUD
+  (distinguishing ON waves vs. OFF bold slash by geometry with `aria-pressed`).
+  Pressing the physical `M` key (`event.code === 'KeyM'`, layout-independent
+  and ignored inside editable fields or with modifiers) toggles sound
+  optimistically across every screen and modal without locking transitions or
+  interrupting swipes, and updates a visually-hidden polite `role="status"`
+  live region in `GameUiShell` or inside the open top-layer `<dialog>`
+  (suppressed on initial mount).
+- **Deterministic Playwright E2E (`e2e/`):** Static visual specs
+  (`e2e/ui-screens.spec.ts`, `e2e/board-entities.spec.ts`) run with
+  `test.use({ reducedMotion: 'reduce' })` for deterministic screenshots and
+  continuous reduced-motion coverage, while `e2e/animations.spec.ts` runs with
+  `test.use({ reducedMotion: 'no-preference' })` and Playwright's built-in
+  `page.clock` (`install()`, `pauseAt()`, `runFor()`) with zero custom
+  production animation hooks to verify mid-flight frames, byte-for-byte resting
+  convergence, rapid swipes, Game Over settling, `KeyM` announcements, and
+  reload persistence across `mobile-portrait`, `mobile-landscape`, and `laptop`.
 
 ## Offline & PWA Support
 

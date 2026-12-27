@@ -15,12 +15,20 @@ import {
   type UiViewState,
 } from '../types';
 
+/** Polite live-region text announced when sound effects are turned on. */
+export const SOUND_STATUS_ON_TEXT = 'Sound effects on';
+
+/** Polite live-region text announced when sound effects are turned off. */
+export const SOUND_STATUS_OFF_TEXT = 'Sound effects off';
+
 /** Initial Main Menu state rendered synchronously on mount before `init()`. */
 export const INITIAL_GAME_UI_STATE: GameUiState = {
   baseScreen: BaseScreen.MAIN_MENU,
   activeModal: null,
   busy: false,
   soundEnabled: true,
+  soundAnnouncement: '',
+  soundAnnouncementModal: null,
   hudScore: 0,
   canContinue: false,
   menuFocusToken: 0,
@@ -32,11 +40,23 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   leaderboardFocusToken: 0,
 };
 
+/** Resolves the currently open top-layer modal `<dialog>`, if any. */
+function resolveOpenModal(state: GameUiState): ActiveModal | null {
+  if (
+    state.activeModal === ActiveModal.BOARD_GUIDE &&
+    state.hintContext === null
+  ) {
+    return null;
+  }
+  return state.activeModal;
+}
+
 const uiSlice = createSlice({
   name: 'ui',
   initialState: INITIAL_GAME_UI_STATE,
   reducers: {
     setView(state, action: PayloadAction<UiViewState>) {
+      const prevOpenModal = resolveOpenModal(state);
       state.baseScreen = action.payload.baseScreen;
       state.activeModal = action.payload.activeModal;
       if (action.payload.activeModal !== ActiveModal.BOARD_GUIDE) {
@@ -45,12 +65,23 @@ const uiSlice = createSlice({
       if (action.payload.baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
       }
+      if (resolveOpenModal(state) !== prevOpenModal) {
+        state.soundAnnouncement = '';
+        state.soundAnnouncementModal = null;
+      }
     },
     setBusy(state, action: PayloadAction<boolean>) {
       state.busy = action.payload;
     },
     setSoundEnabled(state, action: PayloadAction<boolean>) {
+      if (state.soundEnabled === action.payload) {
+        return;
+      }
       state.soundEnabled = action.payload;
+      state.soundAnnouncement = action.payload
+        ? SOUND_STATUS_ON_TEXT
+        : SOUND_STATUS_OFF_TEXT;
+      state.soundAnnouncementModal = resolveOpenModal(state);
     },
     setHudScore(state, action: PayloadAction<number>) {
       state.hudScore = action.payload;
@@ -62,7 +93,12 @@ const uiSlice = createSlice({
       state.menuFocusToken += 1;
     },
     setHintContext(state, action: PayloadAction<BoardHintContext>) {
+      const prevOpenModal = resolveOpenModal(state);
       state.hintContext = { ...action.payload };
+      if (resolveOpenModal(state) !== prevOpenModal) {
+        state.soundAnnouncement = '';
+        state.soundAnnouncementModal = null;
+      }
     },
     setTutorialState(state, action: PayloadAction<TutorialViewState>) {
       state.tutorialState = { ...action.payload };

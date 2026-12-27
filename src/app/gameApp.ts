@@ -8,6 +8,11 @@
  * `Escape` dismissal exclusively (`InputController` disables `Escape` whenever
  * `activeModal !== null`).
  */
+import {
+  SoundEventType,
+  type SoundPlayer,
+  type SoundPreferenceStore,
+} from '../audio';
 import { canContinueSavedGame, type Direction, type GameState } from '../game';
 import type { InputController } from '../input';
 import type { BoardCanvas } from '../renderer';
@@ -57,6 +62,8 @@ function createBaseScreenPolicy(
 class WallsAndTailsApp implements GameApp {
   private readonly board: BoardCanvas;
   private readonly storage: GameStorage;
+  private readonly soundPlayer: SoundPlayer;
+  private readonly soundPreference: SoundPreferenceStore;
   private readonly ui: GameUi;
   private readonly input: InputController;
   private readonly playSession: PlaySessionController;
@@ -76,12 +83,17 @@ class WallsAndTailsApp implements GameApp {
   private conflictDuringTransition = false;
   private destroyed = false;
 
-  /** Constructs the screen router and binds UI, input, and play session. */
+  /** Constructs the screen router and binds UI, audio, input, & play session. */
   constructor(options: GameAppOptions) {
     this.board = options.board;
     this.storage = options.storage;
+    this.soundPlayer = options.soundPlayer;
+    this.soundPreference = options.soundPreference;
     this.onError = options.onError;
-    this.soundEnabled = options.initialSoundEnabled ?? true;
+    this.soundEnabled = this.soundPreference.isEnabled();
+    if (this.soundPlayer.isEnabled() !== this.soundEnabled) {
+      this.soundPlayer.setEnabled(this.soundEnabled);
+    }
     this.ui = options.createUi(this.createUiCallbacks());
     this.playSession = this.createPlaySession();
     this.tutorial = this.createTutorialController();
@@ -138,7 +150,7 @@ class WallsAndTailsApp implements GameApp {
     return this.playSession.getActiveState();
   }
 
-  /** Tears down sessions, input listeners, UI bindings, board, and storage. */
+  /** Tears down sessions, input, UI, board animations, audio, and storage. */
   destroy(): void {
     if (this.destroyed) {
       return;
@@ -150,6 +162,7 @@ class WallsAndTailsApp implements GameApp {
     this.input.detach();
     this.ui.destroy();
     this.board.destroy();
+    this.soundPlayer.destroy();
     this.storage.close();
   }
 
@@ -158,6 +171,7 @@ class WallsAndTailsApp implements GameApp {
     return new PlaySessionController({
       board: this.board,
       storage: this.storage,
+      soundPlayer: this.soundPlayer,
       hud: this.ui.hud,
       gameOver: this.ui.gameOver,
       resetInput: () => {
@@ -277,13 +291,20 @@ class WallsAndTailsApp implements GameApp {
     this.playSession.handleMove(direction);
   }
 
-  /** Toggles UI sound state optimistically outside transition locking. */
+  /** Toggles sound optimistically, persists synchronously, & unlocks on ON. */
   private handleToggleSound(): void {
     if (this.destroyed) {
       return;
     }
-    this.soundEnabled = !this.soundEnabled;
-    this.ui.setSoundEnabled(this.soundEnabled);
+    const nextEnabled = !this.soundEnabled;
+    this.soundEnabled = nextEnabled;
+    this.soundPlayer.setEnabled(nextEnabled);
+    this.soundPreference.setEnabled(nextEnabled);
+    this.ui.setSoundEnabled(nextEnabled);
+    if (nextEnabled) {
+      void this.soundPlayer.unlock();
+      this.soundPlayer.play({ type: SoundEventType.TOGGLE_ON });
+    }
   }
 
   /** Records conflicts occurring during a pending drain or returns to menu. */
