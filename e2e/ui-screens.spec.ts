@@ -92,7 +92,10 @@ const NARROW_HUD_VIEWPORTS = [
 ] as const;
 const SCALED_HUD_CASES = [
   { width: 320, height: 568, rootFontPx: 24 },
+  { width: 390, height: 844, rootFontPx: 20 },
   { width: 390, height: 844, rootFontPx: 32 },
+  { width: 480, height: 800, rootFontPx: 24 },
+  { width: 1280, height: 800, rootFontPx: 30 },
 ] as const;
 const TUTORIAL_EDGE_VIEWPORTS = [
   { width: 361, height: 740 },

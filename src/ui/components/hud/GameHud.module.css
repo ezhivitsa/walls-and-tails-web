@@ -70,12 +70,15 @@
   padding: 0;
 }
 
-@media (width <= 384px) {
+@media (width <= 375px) {
   .hud {
     gap: 0.5rem;
     padding: 0.55rem 0.75rem 0.45rem;
   }
+}
 
+/* Stack score on narrow viewports (<= 384px at 1x) and medium text zoom. */
+@container (width < 22rem) {
   .hud__score {
     flex-direction: column;
     align-items: flex-start;
@@ -98,25 +101,8 @@
   }
 }
 
-/* Fallback for enlarged root text sizes (e.g., 24px at 320px or 200% zoom). */
-@container (width < 17rem) {
-  .hud__score {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.05rem;
-  }
-
-  .hud__score-label {
-    font-size: 0.72rem;
-    line-height: 1;
-  }
-
-  .hud__score-value {
-    max-width: 100%;
-    font-size: 1.15rem;
-    line-height: 1.1;
-  }
-
+/* Fallback for enlarged root text sizes (e.g., 20px-32px on phones). */
+@container (width < 17.5rem) {
   .hud__actions {
     display: grid;
     grid-template-columns: repeat(2, 44px);
