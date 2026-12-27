@@ -45,7 +45,6 @@ export enum SoundVoiceKind {
 export enum FilterType {
   LOWPASS = 'lowpass',
   BANDPASS = 'bandpass',
-  HIGHPASS = 'highpass',
 }
 
 /** Supported damped acoustic oscillator waveforms. */
@@ -112,21 +111,6 @@ function normalizeWallCount(count: number): number {
 
 const NORMAL_STEP_VOICES: readonly SoundVoiceRecipe[] = [
   {
-    kind: SoundVoiceKind.NOISE,
-    delaySec: 0,
-    durationSec: 0.028,
-    attackSec: 0.002,
-    bufferOffsetSec: 0.05,
-    playbackRate: 1,
-    peakGain: 0.14,
-    filter: {
-      type: FilterType.BANDPASS,
-      startFreqHz: 1800,
-      endFreqHz: 1200,
-      q: 2.2,
-    },
-  },
-  {
     kind: SoundVoiceKind.TONE,
     delaySec: 0,
     durationSec: 0.042,
@@ -142,24 +126,24 @@ const NORMAL_STEP_VOICES: readonly SoundVoiceRecipe[] = [
       q: 0.8,
     },
   },
-];
-
-const WRAPPED_STEP_VOICES: readonly SoundVoiceRecipe[] = [
   {
     kind: SoundVoiceKind.NOISE,
     delaySec: 0,
-    durationSec: 0.032,
+    durationSec: 0.028,
     attackSec: 0.002,
-    bufferOffsetSec: 0.27,
-    playbackRate: 1.12,
-    peakGain: 0.15,
+    bufferOffsetSec: 0.05,
+    playbackRate: 1,
+    peakGain: 0.14,
     filter: {
       type: FilterType.BANDPASS,
-      startFreqHz: 2150,
-      endFreqHz: 1500,
+      startFreqHz: 1800,
+      endFreqHz: 1200,
       q: 2.2,
     },
   },
+];
+
+const WRAPPED_STEP_VOICES: readonly SoundVoiceRecipe[] = [
   {
     kind: SoundVoiceKind.TONE,
     delaySec: 0,
@@ -174,6 +158,21 @@ const WRAPPED_STEP_VOICES: readonly SoundVoiceRecipe[] = [
       startFreqHz: 1100,
       endFreqHz: 700,
       q: 0.8,
+    },
+  },
+  {
+    kind: SoundVoiceKind.NOISE,
+    delaySec: 0,
+    durationSec: 0.032,
+    attackSec: 0.002,
+    bufferOffsetSec: 0.27,
+    playbackRate: 1.12,
+    peakGain: 0.15,
+    filter: {
+      type: FilterType.BANDPASS,
+      startFreqHz: 2150,
+      endFreqHz: 1500,
+      q: 2.2,
     },
   },
 ];
@@ -444,38 +443,40 @@ function buildGameOverRecipe(): SoundCueRecipe {
   };
 }
 
+const TOGGLE_ON_VOICES: readonly SoundVoiceRecipe[] = [
+  {
+    kind: SoundVoiceKind.TONE,
+    delaySec: 0,
+    durationSec: 0.055,
+    attackSec: 0.003,
+    waveform: OscillatorWaveform.SINE,
+    startFreqHz: 587.33,
+    endFreqHz: 622,
+    peakGain: 0.1,
+  },
+  {
+    kind: SoundVoiceKind.NOISE,
+    delaySec: 0,
+    durationSec: 0.024,
+    attackSec: 0.002,
+    bufferOffsetSec: 0.09,
+    playbackRate: 1.08,
+    peakGain: 0.12,
+    filter: {
+      type: FilterType.BANDPASS,
+      startFreqHz: 2100,
+      endFreqHz: 1500,
+      q: 2.6,
+    },
+  },
+];
+
 /** Builds a single soft confirmation tick for OFF -> ON sound toggling. */
 function buildToggleOnRecipe(): SoundCueRecipe {
   return {
     category: SoundCategory.TOGGLE,
     cooldownMs: CATEGORY_COOLDOWN_MS[SoundCategory.TOGGLE],
-    voices: [
-      {
-        kind: SoundVoiceKind.NOISE,
-        delaySec: 0,
-        durationSec: 0.024,
-        attackSec: 0.002,
-        bufferOffsetSec: 0.09,
-        playbackRate: 1.08,
-        peakGain: 0.12,
-        filter: {
-          type: FilterType.BANDPASS,
-          startFreqHz: 2100,
-          endFreqHz: 1500,
-          q: 2.6,
-        },
-      },
-      {
-        kind: SoundVoiceKind.TONE,
-        delaySec: 0,
-        durationSec: 0.055,
-        attackSec: 0.003,
-        waveform: OscillatorWaveform.SINE,
-        startFreqHz: 587.33,
-        endFreqHz: 622,
-        peakGain: 0.1,
-      },
-    ],
+    voices: TOGGLE_ON_VOICES,
   };
 }
 
@@ -483,7 +484,7 @@ function buildToggleOnRecipe(): SoundCueRecipe {
 export function buildSoundRecipe(event: SoundEvent): SoundCueRecipe {
   switch (event.type) {
     case SoundEventType.STEP:
-      return buildStepRecipe(event.wrapped === true);
+      return buildStepRecipe(event.wrapped);
     case SoundEventType.BLOCKED:
       return buildBlockedRecipe();
     case SoundEventType.CAPTURE:

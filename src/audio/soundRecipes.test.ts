@@ -29,44 +29,157 @@ function getNoiseVoices(event: SoundEvent): readonly NoiseVoiceRecipe[] {
   );
 }
 
-describe('buildSoundRecipe', () => {
-  it('maps every SoundEvent to positive-gain, finite, bounded voice layers', () => {
-    const events: readonly SoundEvent[] = [
-      { type: SoundEventType.STEP, wrapped: false },
-      { type: SoundEventType.STEP, wrapped: true },
-      { type: SoundEventType.BLOCKED },
-      { type: SoundEventType.CAPTURE, addedWallCount: 1, removedWallCount: 0 },
-      { type: SoundEventType.CAPTURE, addedWallCount: 0, removedWallCount: 1 },
-      { type: SoundEventType.CAPTURE, addedWallCount: 0, removedWallCount: 2 },
-      { type: SoundEventType.CAPTURE, addedWallCount: 0, removedWallCount: 0 },
-      { type: SoundEventType.ZERO_STEP_RESET },
-      { type: SoundEventType.GAME_OVER },
-      { type: SoundEventType.TOGGLE_ON },
-    ];
+interface RecipeEventCase {
+  readonly label: string;
+  readonly event: SoundEvent;
+  readonly toneCount: number;
+  readonly noiseCount: number;
+}
 
-    for (const event of events) {
+const RECIPE_EVENT_CASES: readonly RecipeEventCase[] = [
+  {
+    label: 'normal STEP',
+    event: { type: SoundEventType.STEP, wrapped: false },
+    toneCount: 1,
+    noiseCount: 1,
+  },
+  {
+    label: 'wrapped STEP',
+    event: { type: SoundEventType.STEP, wrapped: true },
+    toneCount: 1,
+    noiseCount: 1,
+  },
+  {
+    label: 'BLOCKED',
+    event: { type: SoundEventType.BLOCKED },
+    toneCount: 1,
+    noiseCount: 1,
+  },
+  {
+    label: 'CAPTURE (+1 wall)',
+    event: {
+      type: SoundEventType.CAPTURE,
+      addedWallCount: 1,
+      removedWallCount: 0,
+    },
+    toneCount: 2,
+    noiseCount: 1,
+  },
+  {
+    label: 'CAPTURE (-1 wall)',
+    event: {
+      type: SoundEventType.CAPTURE,
+      addedWallCount: 0,
+      removedWallCount: 1,
+    },
+    toneCount: 2,
+    noiseCount: 1,
+  },
+  {
+    label: 'CAPTURE (-2 walls)',
+    event: {
+      type: SoundEventType.CAPTURE,
+      addedWallCount: 0,
+      removedWallCount: 2,
+    },
+    toneCount: 2,
+    noiseCount: 2,
+  },
+  {
+    label: 'CAPTURE (wallAddNoOp)',
+    event: {
+      type: SoundEventType.CAPTURE,
+      addedWallCount: 0,
+      removedWallCount: 0,
+    },
+    toneCount: 2,
+    noiseCount: 0,
+  },
+  {
+    label: 'ZERO_STEP_RESET',
+    event: { type: SoundEventType.ZERO_STEP_RESET },
+    toneCount: 1,
+    noiseCount: 1,
+  },
+  {
+    label: 'GAME_OVER',
+    event: { type: SoundEventType.GAME_OVER },
+    toneCount: 2,
+    noiseCount: 1,
+  },
+  {
+    label: 'TOGGLE_ON',
+    event: { type: SoundEventType.TOGGLE_ON },
+    toneCount: 1,
+    noiseCount: 1,
+  },
+];
+
+function assertFiniteVoiceBounds(voice: ToneVoiceRecipe | NoiseVoiceRecipe) {
+  expect(Number.isFinite(voice.delaySec)).toBe(true);
+  expect(voice.delaySec).toBeGreaterThanOrEqual(0);
+  expect(Number.isFinite(voice.durationSec)).toBe(true);
+  expect(voice.durationSec).toBeGreaterThan(0);
+  expect(Number.isFinite(voice.attackSec)).toBe(true);
+  expect(voice.attackSec).toBeGreaterThan(0);
+  expect(Number.isFinite(voice.peakGain)).toBe(true);
+  expect(voice.peakGain).toBeGreaterThan(MIN_RAMP_GAIN);
+  expect(voice.peakGain).toBeLessThanOrEqual(1);
+}
+
+function assertToneVoiceBounds(tone: ToneVoiceRecipe) {
+  assertFiniteVoiceBounds(tone);
+  expect(Number.isFinite(tone.startFreqHz)).toBe(true);
+  expect(tone.startFreqHz).toBeGreaterThan(0);
+  expect(Number.isFinite(tone.endFreqHz)).toBe(true);
+  expect(tone.endFreqHz).toBeGreaterThan(0);
+  if (tone.filter) {
+    expect(Number.isFinite(tone.filter.startFreqHz)).toBe(true);
+    expect(tone.filter.startFreqHz).toBeGreaterThan(0);
+    expect(Number.isFinite(tone.filter.endFreqHz)).toBe(true);
+    expect(tone.filter.endFreqHz).toBeGreaterThan(0);
+    expect(Number.isFinite(tone.filter.q)).toBe(true);
+    expect(tone.filter.q).toBeGreaterThan(0);
+  }
+}
+
+function assertNoiseVoiceBounds(noise: NoiseVoiceRecipe) {
+  assertFiniteVoiceBounds(noise);
+  expect(Number.isFinite(noise.bufferOffsetSec)).toBe(true);
+  expect(noise.bufferOffsetSec).toBeGreaterThanOrEqual(0);
+  expect(noise.bufferOffsetSec).toBeLessThan(NOISE_BUFFER_DURATION_SEC);
+  expect(Number.isFinite(noise.playbackRate)).toBe(true);
+  expect(noise.playbackRate).toBeGreaterThan(0);
+  expect(Number.isFinite(noise.filter.startFreqHz)).toBe(true);
+  expect(noise.filter.startFreqHz).toBeGreaterThan(0);
+  expect(Number.isFinite(noise.filter.endFreqHz)).toBe(true);
+  expect(noise.filter.endFreqHz).toBeGreaterThan(0);
+  expect(Number.isFinite(noise.filter.q)).toBe(true);
+  expect(noise.filter.q).toBeGreaterThan(0);
+}
+
+describe('buildSoundRecipe', () => {
+  for (const { label, event, toneCount, noiseCount } of RECIPE_EVENT_CASES) {
+    it(`maps ${label} to expected positive-gain, finite, bounded voice layers`, () => {
       const recipe = buildSoundRecipe(event);
-      expect(recipe.voices.length).toBeGreaterThan(0);
+      const tones = getToneVoices(event);
+      const noises = getNoiseVoices(event);
+
+      expect(recipe.voices).toHaveLength(toneCount + noiseCount);
       expect(recipe.voices.length).toBeLessThanOrEqual(MAX_ACTIVE_VOICES);
       expect(recipe.cooldownMs).toBeGreaterThanOrEqual(40);
       expect(recipe.cooldownMs).toBeLessThanOrEqual(65);
-      for (const voice of recipe.voices) {
-        expect(voice.delaySec).toBeGreaterThanOrEqual(0);
-        expect(voice.durationSec).toBeGreaterThan(0);
-        expect(voice.attackSec).toBeGreaterThan(0);
-        expect(voice.peakGain).toBeGreaterThan(MIN_RAMP_GAIN);
-        expect(voice.peakGain).toBeLessThanOrEqual(1);
-        if (voice.kind === SoundVoiceKind.TONE) {
-          expect(voice.startFreqHz).toBeGreaterThan(0);
-          expect(voice.endFreqHz).toBeGreaterThan(0);
-        } else {
-          expect(voice.bufferOffsetSec).toBeGreaterThanOrEqual(0);
-          expect(voice.bufferOffsetSec).toBeLessThan(NOISE_BUFFER_DURATION_SEC);
-          expect(voice.playbackRate).toBeGreaterThan(0);
-        }
+      expect(tones).toHaveLength(toneCount);
+      expect(noises).toHaveLength(noiseCount);
+
+      for (const tone of tones) {
+        assertToneVoiceBounds(tone);
       }
-    }
-  });
+      for (const noise of noises) {
+        assertNoiseVoiceBounds(noise);
+      }
+    });
+  }
 
   it('gives wrapped steps a distinct pitch nuance over ordinary steps', () => {
     const normalTone = getToneVoices({
@@ -101,9 +214,10 @@ describe('buildSoundRecipe', () => {
   });
 
   it('keeps blocked moves audibly lower and muted compared to normal steps', () => {
-    const stepRecipe = buildSoundRecipe({ type: SoundEventType.STEP });
+    const stepEvent: SoundEvent = { type: SoundEventType.STEP, wrapped: false };
+    const stepRecipe = buildSoundRecipe(stepEvent);
     const blockedRecipe = buildSoundRecipe({ type: SoundEventType.BLOCKED });
-    const stepTone = getToneVoices({ type: SoundEventType.STEP })[0];
+    const stepTone = getToneVoices(stepEvent)[0];
     const blockedTone = getToneVoices({ type: SoundEventType.BLOCKED })[0];
 
     expect(stepRecipe.category).toBe(SoundCategory.STEP);

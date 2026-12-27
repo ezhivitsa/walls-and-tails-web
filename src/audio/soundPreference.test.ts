@@ -87,8 +87,44 @@ describe('createSoundPreferenceStore', () => {
 
     // Recovers cleanly if storage writes succeed later.
     allowWrites = true;
-    store.setEnabled(true);
-    expect(backed.getItem(SOUND_PREFERENCE_STORAGE_KEY)).toBe('true');
+    store.setEnabled(false);
+    expect(backed.getItem(SOUND_PREFERENCE_STORAGE_KEY)).toBe('false');
+    backed.setItem(SOUND_PREFERENCE_STORAGE_KEY, 'true');
+    expect(store.isEnabled()).toBe(true);
+  });
+
+  it('resets to default true when storage is externally cleared or corrupted, while preserving cache on read throw', () => {
+    let throwReads = false;
+    let storedValue: string | null = 'false';
+    const storage: KeyValueStorage = {
+      getItem: () => {
+        if (throwReads) {
+          throw new Error('storage unavailable');
+        }
+        return storedValue;
+      },
+      setItem: (_key, value) => {
+        storedValue = value;
+      },
+    };
+    const store = createSoundPreferenceStore(storage);
+
+    store.setEnabled(false);
+    expect(store.isEnabled()).toBe(false);
+
+    // Read error keeps cached fallback value.
+    throwReads = true;
+    expect(store.isEnabled()).toBe(false);
+
+    // Clearing the key externally restores default true.
+    throwReads = false;
+    storedValue = null;
+    expect(store.isEnabled()).toBe(true);
+
+    // Corrupting the key after muting also restores default true.
+    store.setEnabled(false);
+    expect(store.isEnabled()).toBe(false);
+    storedValue = 'corrupt';
     expect(store.isEnabled()).toBe(true);
   });
 

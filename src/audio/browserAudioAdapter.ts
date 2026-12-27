@@ -17,23 +17,54 @@ import { createWebAudioSoundPlayer } from './webAudioSoundPlayer';
 
 type AudioContextConstructor = new () => AudioContext;
 
-interface WebkitAudioWindow {
+/** Legacy Safari `webkitAudioContext` global absent from `lib.dom.d.ts`. */
+declare interface WebkitAudioWindow {
   readonly AudioContext?: AudioContextConstructor;
   readonly webkitAudioContext?: AudioContextConstructor;
 }
 
-interface NavigatorWithAudioSession {
+/** Safari `navigator.audioSession` global absent from `lib.dom.d.ts`. */
+declare interface NavigatorWithAudioSession {
   readonly audioSession?: AudioSessionLike;
+}
+
+interface PropertyReadResult<T> {
+  readonly value?: T;
+  readonly hasError: boolean;
+  readonly error?: unknown;
+}
+
+/** Safely reads a browser global property, capturing any getter throw. */
+function readGlobalProperty<T>(read: () => T): PropertyReadResult<T> {
+  try {
+    return { value: read(), hasError: false };
+  } catch (error: unknown) {
+    return { hasError: true, error };
+  }
 }
 
 /** Resolves the browser `AudioContext` or legacy Safari `webkitAudioContext`. */
 function resolveAudioContextConstructor(): AudioContextConstructor | null {
-  if (typeof window === 'undefined') {
+  if (typeof window === 'undefined' || window === null) {
     return null;
   }
+  // Narrowly expose optional `webkitAudioContext`; `typeof` validates below.
   const audioWindow = window as Window & WebkitAudioWindow;
-  const ctor = audioWindow.AudioContext ?? audioWindow.webkitAudioContext;
-  return typeof ctor === 'function' ? ctor : null;
+  const standard = readGlobalProperty(() => audioWindow.AudioContext);
+  if (typeof standard.value === 'function') {
+    return standard.value;
+  }
+  const legacy = readGlobalProperty(() => audioWindow.webkitAudioContext);
+  if (typeof legacy.value === 'function') {
+    return legacy.value;
+  }
+  if (standard.hasError) {
+    throw standard.error;
+  }
+  if (legacy.hasError) {
+    throw legacy.error;
+  }
+  return null;
 }
 
 /**
@@ -55,6 +86,7 @@ export function resolveBrowserAudioSession(): AudioSessionLike | null {
     if (typeof navigator === 'undefined') {
       return null;
     }
+    // Narrowly expose optional `audioSession`; object check validates below.
     const candidate = (navigator as Navigator & NavigatorWithAudioSession)
       .audioSession;
     if (typeof candidate !== 'object' || candidate === null) {
@@ -68,20 +100,25 @@ export function resolveBrowserAudioSession(): AudioSessionLike | null {
 
 /** Safely resolves `document` as a `VisibilityDocumentLike` when available. */
 export function resolveBrowserVisibilityDocument(): VisibilityDocumentLike | null {
-  if (
-    typeof document === 'undefined' ||
-    typeof document.addEventListener !== 'function' ||
-    typeof document.removeEventListener !== 'function'
-  ) {
+  try {
+    if (
+      typeof document === 'undefined' ||
+      document === null ||
+      typeof document.addEventListener !== 'function' ||
+      typeof document.removeEventListener !== 'function'
+    ) {
+      return null;
+    }
+    return document;
+  } catch {
     return null;
   }
-  return document;
 }
 
 /** Safely resolves browser `localStorage`, returning `null` when unavailable. */
 export function resolveBrowserLocalStorage(): KeyValueStorage | null {
   try {
-    if (typeof localStorage === 'undefined') {
+    if (typeof localStorage === 'undefined' || localStorage === null) {
       return null;
     }
     return localStorage;

@@ -137,8 +137,8 @@ visible from either side.
 | `src/pwa/index.ts`                   | Public barrel for SW registration and `sw.js` source generation.        |
 | `src/pwa/registerServiceWorker.ts`   | Pure, DOM-free Service Worker registration helper (`updateViaCache`).   |
 | `src/pwa/serviceWorkerSource.ts`     | Deterministic precaching `sw.js` generator with repo-scoped caches.     |
-| `src/audio/index.ts`                 | Public barrel for stationery SFX synthesizer, recipes, & preference.    |
-| `src/audio/types.ts`                 | `SoundPlayer`, `SoundEvent` enums, and narrow Web Audio contracts.      |
+| `src/audio/index.ts`                 | Narrow public barrel for browser SFX player, preference, and types.     |
+| `src/audio/types.ts`                 | `SoundPlayer`, `SoundEvent` union, `SoundEventType` enum, and ports.    |
 | `src/audio/soundRecipes.ts`          | Pure stationery SFX recipes, cooldowns, & pink/brown noise synthesis.   |
 | `src/audio/webAudioSoundPlayer.ts`   | Zero-asset Web Audio player with iOS unlock, limiter, & voice cap.      |
 | `src/audio/soundPreference.ts`       | Synchronous `walls_and_tails:sound_enabled` store with memory fallback. |

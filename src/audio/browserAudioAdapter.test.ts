@@ -41,6 +41,7 @@ afterEach(() => {
     }
   }
   savedDescriptors.clear();
+  localStorage.removeItem(SOUND_PREFERENCE_STORAGE_KEY);
 });
 
 describe('browserAudioAdapter', () => {
@@ -155,12 +156,68 @@ describe('browserAudioAdapter', () => {
     expect(store.isEnabled()).toBe(false);
   });
 
+  it('falls back to webkitAudioContext when AudioContext getter throws, and rethrows if neither exists', () => {
+    const webkitFake = new FakeAudioContext();
+    const getterError = new Error('AudioContext getter blocked');
+
+    setGlobalProperty('window', {
+      value: {
+        get AudioContext() {
+          throw getterError;
+        },
+        webkitAudioContext: class {
+          constructor() {
+            return webkitFake;
+          }
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+    expect(createBrowserAudioContext()).toBe(
+      webkitFake as unknown as AudioContext,
+    );
+
+    setGlobalProperty('window', {
+      value: {
+        get AudioContext() {
+          throw getterError;
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+    const onError = mock(() => undefined);
+    const player = createBrowserSoundPlayer({ onError });
+    expect(() => player.unlock()).not.toThrow();
+    expect(onError).toHaveBeenCalledWith(getterError);
+    player.destroy();
+  });
+
+  it('tolerates throwing or null document in resolveBrowserVisibilityDocument and createBrowserSoundPlayer', () => {
+    setGlobalProperty('document', {
+      value: null,
+      configurable: true,
+      writable: true,
+    });
+    expect(resolveBrowserVisibilityDocument()).toBeNull();
+    expect(() => createBrowserSoundPlayer()).not.toThrow();
+
+    setGlobalProperty('document', {
+      get: () => {
+        throw new Error('document blocked');
+      },
+      configurable: true,
+    });
+    expect(resolveBrowserVisibilityDocument()).toBeNull();
+    expect(() => createBrowserSoundPlayer()).not.toThrow();
+  });
+
   it('creates a browser sound player and preference store safely in Happy DOM', () => {
     const store = createBrowserSoundPreferenceStore();
     store.setEnabled(false);
     expect(localStorage.getItem(SOUND_PREFERENCE_STORAGE_KEY)).toBe('false');
     expect(store.isEnabled()).toBe(false);
-    store.setEnabled(true);
 
     const player = createBrowserSoundPlayer({ initialEnabled: true });
     expect(() => player.unlock()).not.toThrow();

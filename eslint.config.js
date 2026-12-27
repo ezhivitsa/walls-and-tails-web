@@ -658,10 +658,6 @@ const PURE_RESTRICTED_GLOBALS = [
   ...BASE_RESTRICTED_GLOBALS,
   'localStorage',
   'indexedDB',
-];
-
-const AUDIO_PURE_RESTRICTED_GLOBALS = [
-  ...PURE_RESTRICTED_GLOBALS,
   'AudioContext',
   'webkitAudioContext',
 ];
@@ -1707,7 +1703,7 @@ export default defineConfig([
         'error',
         { patterns: [...AUDIO_PROD_PATTERNS, AUDIO_ROOT_PARENT_PATTERN] },
       ],
-      'no-restricted-globals': AUDIO_PURE_RESTRICTED_GLOBALS,
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -1728,7 +1724,7 @@ export default defineConfig([
     ],
     rules: {
       'no-restricted-imports': ['error', { patterns: AUDIO_PROD_PATTERNS }],
-      'no-restricted-globals': AUDIO_PURE_RESTRICTED_GLOBALS,
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -1739,7 +1735,7 @@ export default defineConfig([
         'error',
         { patterns: [...AUDIO_TEST_PATTERNS, AUDIO_ROOT_PARENT_PATTERN] },
       ],
-      'no-restricted-globals': AUDIO_PURE_RESTRICTED_GLOBALS,
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -1756,7 +1752,7 @@ export default defineConfig([
     ignores: ['src/audio/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', { patterns: AUDIO_TEST_PATTERNS }],
-      'no-restricted-globals': AUDIO_PURE_RESTRICTED_GLOBALS,
+      'no-restricted-globals': PURE_RESTRICTED_GLOBALS,
     },
   },
   {

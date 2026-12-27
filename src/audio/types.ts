@@ -32,11 +32,14 @@ export enum AudioContextLifecycleState {
   INTERRUPTED = 'interrupted',
 }
 
+/** Standard Web Audio `AudioContextState` plus Safari's `'interrupted'`. */
+export type AudioContextStateLike = AudioContextState | 'interrupted';
+
 /** Soft nib tap emitted on a normal countdown step. */
 export interface StepSoundEvent {
   readonly type: SoundEventType.STEP;
   /** True when the step crossed the outer 6x6 torus border. */
-  readonly wrapped?: boolean;
+  readonly wrapped: boolean;
 }
 
 /** Muted low thud emitted when a move is blocked by a wall, tail, or locked target. */
@@ -80,15 +83,26 @@ export type SoundEvent =
 /** Swappable sound-effects player contract used by app orchestration. */
 export interface SoundPlayer {
   /**
-   * Synchronously initializes or resumes audio inside a user gesture while
-   * sound is enabled. Safe no-op when muted, unsupported, or destroyed.
+   * Synchronously allocates `AudioContext` (when enabled) and requests
+   * `resume()` inside a user gesture. Returns a never-rejecting promise that
+   * settles when the resume attempt finishes (or immediately when already
+   * running, muted, unavailable, or destroyed). Browsers may leave `resume()`
+   * pending without user activation, so callers must not block UI work on it.
    */
-  unlock(): void;
-  /** Enables or disables sound output, immediately silencing in-flight audio. */
+  unlock(): Promise<void>;
+  /**
+   * Enables or disables sound output, immediately silencing and flushing
+   * in-flight audio when disabling. Enabling does not create or resume
+   * `AudioContext`; interactive toggles should call `unlock()` after enabling.
+   */
   setEnabled(enabled: boolean): void;
   /** Reports whether sound output is currently enabled. */
   isEnabled(): boolean;
-  /** Plays a synthesized cue when enabled and audio is actively running. */
+  /**
+   * Plays a synthesized cue when enabled and `AudioContext` is `'running'`.
+   * Gameplay cues are dropped while not `'running'`; a `TOGGLE_ON` cue issued
+   * during an in-flight `resume()` plays once that resume enters `'running'`.
+   */
   play(event: SoundEvent): void;
   /** Detaches listeners, releases audio resources, and disables further playback. */
   destroy(): void;
@@ -182,7 +196,7 @@ export interface AudioBufferSourceNodeLike<
 export interface AudioContextLike<
   TBuffer extends AudioBufferLike = AudioBufferLike,
 > {
-  readonly state: string;
+  readonly state: AudioContextStateLike;
   readonly currentTime: number;
   readonly sampleRate: number;
   readonly destination: AudioNodeLike;
@@ -208,7 +222,7 @@ export interface AudioSessionLike {
 
 /** Narrow `document` visibility surface used to suspend audio in background tabs. */
 export interface VisibilityDocumentLike {
-  readonly visibilityState: string;
+  readonly visibilityState: DocumentVisibilityState;
   addEventListener(type: 'visibilitychange', listener: () => void): void;
   removeEventListener(type: 'visibilitychange', listener: () => void): void;
 }

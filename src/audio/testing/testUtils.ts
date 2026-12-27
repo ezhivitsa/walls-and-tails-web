@@ -7,6 +7,7 @@ import {
   type AudioBufferSourceNodeLike,
   AudioContextLifecycleState,
   type AudioContextLike,
+  type AudioContextStateLike,
   type AudioEndedHandler,
   type AudioNodeLike,
   type AudioParamLike,
@@ -176,6 +177,7 @@ export class FakeOscillatorNode
   onended: AudioEndedHandler | null = null;
   startedAt: number | null = null;
   stoppedAt: number | null = null;
+  stopCalls = 0;
 
   /** Records oscillator start time. */
   start(when = 0): void {
@@ -184,6 +186,7 @@ export class FakeOscillatorNode
 
   /** Records oscillator stop time. */
   stop(when = 0): void {
+    this.stopCalls += 1;
     this.stoppedAt = when;
   }
 
@@ -205,6 +208,7 @@ export class FakeBufferSourceNode
   startedAt: number | null = null;
   startedOffset: number | null = null;
   stoppedAt: number | null = null;
+  stopCalls = 0;
 
   /** Records buffer playback start time and optional buffer offset. */
   start(when = 0, offset = 0): void {
@@ -214,6 +218,7 @@ export class FakeBufferSourceNode
 
   /** Records buffer playback stop time. */
   stop(when = 0): void {
+    this.stopCalls += 1;
     this.stoppedAt = when;
   }
 
@@ -225,14 +230,14 @@ export class FakeBufferSourceNode
 
 /** Configuration options for `FakeAudioContext`. */
 export interface FakeAudioContextOptions {
-  readonly initialState?: string;
+  readonly initialState?: AudioContextStateLike;
   readonly sampleRate?: number;
   readonly autoTransitionOnResume?: boolean;
 }
 
 /** Pure in-memory `AudioContextLike` double recording full audio graph state. */
 export class FakeAudioContext implements AudioContextLike<FakeAudioBuffer> {
-  state: string;
+  state: AudioContextStateLike;
   currentTime = 1.5;
   readonly sampleRate: number;
   readonly destination = new FakeAudioNode();
@@ -341,7 +346,7 @@ export class FakeAudioContext implements AudioContextLike<FakeAudioBuffer> {
 
 /** Controllable fake `VisibilityDocumentLike` tracking listener registration. */
 export class FakeVisibilityDocument implements VisibilityDocumentLike {
-  visibilityState = 'visible';
+  visibilityState: DocumentVisibilityState = 'visible';
   private readonly listeners = new Set<() => void>();
 
   /** Registers a visibility change listener. */
@@ -360,7 +365,7 @@ export class FakeVisibilityDocument implements VisibilityDocumentLike {
   }
 
   /** Updates `visibilityState` and notifies all attached listeners. */
-  setVisibility(state: 'visible' | 'hidden'): void {
+  setVisibility(state: DocumentVisibilityState): void {
     this.visibilityState = state;
     for (const listener of [...this.listeners]) {
       listener();

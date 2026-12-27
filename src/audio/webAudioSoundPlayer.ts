@@ -35,6 +35,7 @@ import {
   type GainNodeLike,
   type SoundCategory,
   type SoundEvent,
+  SoundEventType,
   type SoundPlayer,
   type VisibilityDocumentLike,
   type WebAudioSoundPlayerOptions,
@@ -58,6 +59,13 @@ interface VoiceTiming {
   readonly stopTime: number;
 }
 
+interface TrackedAudioSource {
+  onended: AudioEndedHandler | null;
+  stop(when?: number): void;
+}
+
+type VoiceCleanup = (stopSource?: boolean) => void;
+
 /** Maps a recipe `FilterType` enum to its WebIDL `BiquadFilterType`. */
 function toDomFilterType(type: FilterType): BiquadFilterType {
   switch (type) {
@@ -65,8 +73,10 @@ function toDomFilterType(type: FilterType): BiquadFilterType {
       return 'lowpass';
     case FilterType.BANDPASS:
       return 'bandpass';
-    case FilterType.HIGHPASS:
-      return 'highpass';
+    default: {
+      const unexpected: never = type;
+      throw new RangeError(`Unexpected filter type: ${String(unexpected)}`);
+    }
   }
 }
 
@@ -77,6 +87,21 @@ function toDomOscillatorType(waveform: OscillatorWaveform): OscillatorType {
       return 'sine';
     case OscillatorWaveform.TRIANGLE:
       return 'triangle';
+    default: {
+      const unexpected: never = waveform;
+      throw new RangeError(`Unexpected waveform: ${String(unexpected)}`);
+    }
+  }
+}
+
+/** Connects a sequential chain of Web Audio nodes from source to output. */
+function connectChain(nodes: readonly AudioNodeLike[]): void {
+  for (let i = 0; i < nodes.length - 1; i += 1) {
+    const current = nodes[i];
+    const next = nodes[i + 1];
+    if (current && next) {
+      current.connect(next);
+    }
   }
 }
 
@@ -209,7 +234,7 @@ export class WebAudioSoundPlayer<
   private readonly nowMs: () => number;
   private readonly onError?: (error: unknown) => void;
   private readonly lastPlayedByCategory = new Map<SoundCategory, number>();
-  private readonly activeVoiceCleanups = new Set<() => void>();
+  private readonly activeVoiceCleanups = new Set<VoiceCleanup>();
   private readonly handleVisibilityChange: () => void;
   private graph: AudioGraph<TBuffer> | null = null;
   private enabled: boolean;
@@ -217,6 +242,9 @@ export class WebAudioSoundPlayer<
   private audioSessionConfigured = false;
   private visibilityAttached = false;
   private destroyed = false;
+  private resumeToken = 0;
+  private pendingResumeToken: number | null = null;
+  private pendingToggleOn = false;
 
   /** Creates a lazily initialized Web Audio sound player. */
   constructor(options: WebAudioSoundPlayerOptions<TBuffer>) {
@@ -235,46 +263,42 @@ export class WebAudioSoundPlayer<
    * Lazily allocates the singleton `AudioContext` on first gesture while sound
    * is enabled and re-attempts `resume()` whenever `state` is neither
    * `'running'` nor `'closed'` (covering `'suspended'` and iOS `'interrupted'`).
+   * Returns a never-rejecting promise that settles once `resume()` finishes.
    */
-  unlock(): void {
+  unlock(): Promise<void> {
     if (this.destroyed || !this.enabled || this.audioUnavailable) {
-      return;
+      return Promise.resolve();
     }
     this.configureAudioSession();
     const graph = this.ensureGraph();
     if (!graph) {
-      return;
+      return Promise.resolve();
     }
     const { state } = graph.ctx;
     if (
       state !== AudioContextLifecycleState.RUNNING &&
       state !== AudioContextLifecycleState.CLOSED
     ) {
-      invokeLifecycleMethod(
-        () => graph.ctx.resume(),
-        (error) => this.reportError(error),
-      );
+      return this.resumeGraph(graph);
     }
+    return Promise.resolve();
   }
 
-  /** Toggles playback and immediately updates `masterGain` for in-flight cues. */
+  /** Toggles playback, updates `masterGain`, and flushes voices when muting. */
   setEnabled(enabled: boolean): void {
     if (this.destroyed) {
       return;
     }
     this.enabled = enabled;
-    const graph = this.graph;
-    if (!graph || graph.ctx.state === AudioContextLifecycleState.CLOSED) {
-      return;
+    if (!enabled) {
+      this.pendingToggleOn = false;
     }
-    try {
-      const now = graph.ctx.currentTime;
-      const gainValue = enabled ? 1 : 0;
-      graph.masterGain.gain.cancelScheduledValues(now);
-      graph.masterGain.gain.setValueAtTime(gainValue, now);
-      graph.masterGain.gain.value = gainValue;
-    } catch (error: unknown) {
-      this.reportError(error);
+    const graph = this.graph;
+    if (graph && graph.ctx.state !== AudioContextLifecycleState.CLOSED) {
+      this.applyMasterGain(graph, enabled ? 1 : 0);
+    }
+    if (!enabled) {
+      this.cleanupAllActiveVoices();
     }
   }
 
@@ -283,12 +307,18 @@ export class WebAudioSoundPlayer<
     return this.enabled;
   }
 
-  /** Synthesizes `event` when enabled, running, off cooldown, and under voice cap. */
+  /** Synthesizes `event` when enabled, running, off cooldown, and under cap. */
   play(event: SoundEvent): void {
     if (this.destroyed || !this.enabled || !this.graph) {
       return;
     }
     if (this.graph.ctx.state !== AudioContextLifecycleState.RUNNING) {
+      if (
+        event.type === SoundEventType.TOGGLE_ON &&
+        this.pendingResumeToken !== null
+      ) {
+        this.pendingToggleOn = true;
+      }
       return;
     }
     const recipe = buildSoundRecipe(event);
@@ -309,6 +339,8 @@ export class WebAudioSoundPlayer<
     }
     this.destroyed = true;
     this.enabled = false;
+    this.pendingToggleOn = false;
+    this.pendingResumeToken = null;
     this.detachVisibilityListener();
     this.cleanupAllActiveVoices();
     this.lastPlayedByCategory.clear();
@@ -327,6 +359,93 @@ export class WebAudioSoundPlayer<
     }
   }
 
+  /** Updates `masterGain` immediately, isolating any AudioParam error. */
+  private applyMasterGain(graph: AudioGraph<TBuffer>, gainValue: number): void {
+    try {
+      const now = graph.ctx.currentTime;
+      graph.masterGain.gain.cancelScheduledValues(now);
+      graph.masterGain.gain.setValueAtTime(gainValue, now);
+      graph.masterGain.gain.value = gainValue;
+    } catch (error: unknown) {
+      this.reportError(error);
+    }
+  }
+
+  /** Invokes `ctx.resume()` synchronously and returns a never-rejecting promise. */
+  private resumeGraph(graph: AudioGraph<TBuffer>): Promise<void> {
+    const token = ++this.resumeToken;
+    this.pendingResumeToken = token;
+    let resumePromise: Promise<void>;
+    try {
+      resumePromise = Promise.resolve(graph.ctx.resume());
+    } catch (error: unknown) {
+      this.handleResumeFailure(token, graph, error);
+      return Promise.resolve();
+    }
+    return resumePromise.then(
+      () => {
+        this.handleResumeSuccess(token, graph);
+      },
+      (error: unknown) => {
+        this.handleResumeFailure(token, graph, error);
+      },
+    );
+  }
+
+  /** Handles a resolved `ctx.resume()`, suspending if hidden or flushing tick. */
+  private handleResumeSuccess(token: number, graph: AudioGraph<TBuffer>): void {
+    if (this.pendingResumeToken === token) {
+      this.pendingResumeToken = null;
+    }
+    if (this.destroyed || this.graph !== graph) {
+      return;
+    }
+    if (this.isPageHidden()) {
+      this.pendingToggleOn = false;
+      if (graph.ctx.state === AudioContextLifecycleState.RUNNING) {
+        this.suspendIfHidden();
+      }
+      return;
+    }
+    this.flushPendingToggleOn(graph);
+  }
+
+  /** Plays a single deferred `TOGGLE_ON` tick if resume reached `'running'`. */
+  private flushPendingToggleOn(graph: AudioGraph<TBuffer>): void {
+    if (!this.pendingToggleOn) {
+      return;
+    }
+    if (
+      this.enabled &&
+      graph.ctx.state === AudioContextLifecycleState.RUNNING
+    ) {
+      this.pendingToggleOn = false;
+      this.play({ type: SoundEventType.TOGGLE_ON });
+      return;
+    }
+    if (this.pendingResumeToken === null) {
+      this.pendingToggleOn = false;
+    }
+  }
+
+  /** Handles a failed `ctx.resume()`, ignoring stale or post-destroy graphs. */
+  private handleResumeFailure(
+    token: number,
+    graph: AudioGraph<TBuffer>,
+    error: unknown,
+  ): void {
+    if (this.pendingResumeToken === token) {
+      this.pendingResumeToken = null;
+      this.pendingToggleOn = false;
+    }
+    this.reportIfCurrentGraph(graph, error);
+  }
+
+  /** Reports whether the page is currently hidden via `visibilityDocument`. */
+  private isPageHidden(): boolean {
+    return this.visibilityDocument?.visibilityState === VISIBILITY_HIDDEN;
+  }
+
   /** Sets `navigator.audioSession.type = 'ambient'` best-effort once per session. */
   private configureAudioSession(): void {
     if (this.audioSessionConfigured || !this.audioSession) {
@@ -340,10 +459,13 @@ export class WebAudioSoundPlayer<
     }
   }
 
-  /** Lazily constructs the singleton audio graph and attaches visibility suspend. */
+  /** Lazily constructs the singleton audio graph, recreating if externally closed. */
   private ensureGraph(): AudioGraph<TBuffer> | null {
     if (this.graph) {
-      return this.graph;
+      if (this.graph.ctx.state !== AudioContextLifecycleState.CLOSED) {
+        return this.graph;
+      }
+      this.releaseClosedGraph(this.graph);
     }
     let ctx: AudioContextLike<TBuffer> | null;
     try {
@@ -358,6 +480,15 @@ export class WebAudioSoundPlayer<
       return null;
     }
     return this.initializeGraph(ctx);
+  }
+
+  /** Clears stale references to an externally closed `AudioContext` graph. */
+  private releaseClosedGraph(graph: AudioGraph<TBuffer>): void {
+    this.cleanupAllActiveVoices();
+    disconnectAll([graph.masterGain, graph.compressor]);
+    this.graph = null;
+    this.pendingResumeToken = null;
+    this.pendingToggleOn = false;
   }
 
   /** Builds `masterGain -> compressor -> destination` and the noise buffer. */
@@ -381,8 +512,8 @@ export class WebAudioSoundPlayer<
       compressor.connect(ctx.destination);
       const noiseBuffer = createNoiseBuffer(ctx);
 
-      this.graph = { ctx, masterGain, compressor, noiseBuffer };
       this.attachVisibilityListener();
+      this.graph = { ctx, masterGain, compressor, noiseBuffer };
       return this.graph;
     } catch (error: unknown) {
       disconnectAll(createdNodes);
@@ -390,7 +521,7 @@ export class WebAudioSoundPlayer<
       if (ctx.state !== AudioContextLifecycleState.CLOSED) {
         invokeLifecycleMethod(
           () => ctx.close(),
-          () => undefined,
+          (closeError) => this.reportError(closeError),
         );
       }
       this.reportError(error);
@@ -422,22 +553,24 @@ export class WebAudioSoundPlayer<
     this.visibilityAttached = false;
   }
 
-  /** Suspends the active `AudioContext` when the page enters the background. */
+  /** Flushes active voices and suspends `AudioContext` when page is hidden. */
   private suspendIfHidden(): void {
-    if (
-      this.destroyed ||
-      !this.graph ||
-      this.visibilityDocument?.visibilityState !== VISIBILITY_HIDDEN
-    ) {
+    if (this.destroyed || !this.isPageHidden()) {
       return;
     }
-    if (this.graph.ctx.state !== AudioContextLifecycleState.RUNNING) {
+    this.pendingToggleOn = false;
+    if (!this.graph) {
       return;
     }
-    const { ctx } = this.graph;
+    // suspend() freezes scheduled voices, so drop them or they replay later.
+    this.cleanupAllActiveVoices();
+    const graph = this.graph;
+    if (graph.ctx.state === AudioContextLifecycleState.CLOSED) {
+      return;
+    }
     invokeLifecycleMethod(
-      () => ctx.suspend(),
-      (error) => this.reportError(error),
+      () => graph.ctx.suspend(),
+      (error) => this.reportIfCurrentGraph(graph, error),
     );
   }
 
@@ -453,11 +586,26 @@ export class WebAudioSoundPlayer<
     );
   }
 
-  /** Schedules up to the remaining voice cap and returns how many started. */
+  /** Evicts oldest active voices so `voices` fit within `MAX_ACTIVE_VOICES`. */
+  private evictOldestVoicesFor(neededSlots: number): void {
+    while (
+      this.activeVoiceCleanups.size + neededSlots > MAX_ACTIVE_VOICES &&
+      this.activeVoiceCleanups.size > 0
+    ) {
+      const oldest = this.activeVoiceCleanups.values().next().value;
+      if (!oldest) {
+        break;
+      }
+      oldest(/* stopSource= */ true);
+    }
+  }
+
+  /** Schedules all `voices`, stealing oldest slots if needed to stay in cap. */
   private scheduleRecipeVoices(
     graph: AudioGraph<TBuffer>,
     voices: readonly SoundVoiceRecipe[],
   ): number {
+    this.evictOldestVoicesFor(voices.length);
     const now = graph.ctx.currentTime;
     let started = 0;
     for (const voice of voices) {
@@ -484,23 +632,6 @@ export class WebAudioSoundPlayer<
     return this.scheduleNoiseVoice(graph, voice, timing);
   }
 
-  /** Connects an optional filter chain into `gain -> masterGain`. */
-  private connectVoiceOutput(
-    source: AudioNodeLike,
-    gain: GainNodeLike,
-    filter: BiquadFilterNodeLike | null,
-  ): void {
-    if (filter) {
-      source.connect(filter);
-      filter.connect(gain);
-    } else {
-      source.connect(gain);
-    }
-    if (this.graph) {
-      gain.connect(this.graph.masterGain);
-    }
-  }
-
   /** Schedules a damped acoustic oscillator voice with automatic cleanup. */
   private scheduleToneVoice(
     graph: AudioGraph<TBuffer>,
@@ -521,7 +652,7 @@ export class WebAudioSoundPlayer<
       osc.type = toDomOscillatorType(voice.waveform);
       scheduleFrequencyCurve(osc.frequency, voice, timing);
       scheduleGainEnvelope(gain.gain, voice.peakGain, timing);
-      this.connectVoiceOutput(osc, gain, filter);
+      connectChain([osc, ...(filter ? [filter] : []), gain, graph.masterGain]);
 
       return this.startTrackedSource(osc, nodes, () => {
         osc.start(timing.startTime);
@@ -532,14 +663,6 @@ export class WebAudioSoundPlayer<
       this.reportError(error);
       return false;
     }
-  }
-
-  /** Computes a normalized `[0, NOISE_BUFFER_DURATION_SEC)` noise offset. */
-  private normalizeNoiseOffset(rawOffset: number): number {
-    return (
-      ((rawOffset % NOISE_BUFFER_DURATION_SEC) + NOISE_BUFFER_DURATION_SEC) %
-      NOISE_BUFFER_DURATION_SEC
-    );
   }
 
   /** Schedules a filtered pink/brown noise burst from the session buffer. */
@@ -559,11 +682,10 @@ export class WebAudioSoundPlayer<
       source.loop = true;
       source.playbackRate.setValueAtTime(voice.playbackRate, timing.startTime);
       scheduleGainEnvelope(gain.gain, voice.peakGain, timing);
-      this.connectVoiceOutput(source, gain, filter);
+      connectChain([source, filter, gain, graph.masterGain]);
 
-      const offset = this.normalizeNoiseOffset(voice.bufferOffsetSec);
       return this.startTrackedSource(source, nodes, () => {
-        source.start(timing.startTime, offset);
+        source.start(timing.startTime, voice.bufferOffsetSec);
         source.stop(timing.stopTime);
       });
     } catch (error: unknown) {
@@ -573,9 +695,9 @@ export class WebAudioSoundPlayer<
     }
   }
 
-  /** Registers `onended` cleanup and runs `startAndStop`, cleaning up on throw. */
+  /** Registers `onended` cleanup and runs `startAndStop`, cleaning up once on throw. */
   private startTrackedSource(
-    source: { onended: AudioEndedHandler | null },
+    source: TrackedAudioSource,
     nodes: readonly AudioNodeLike[],
     startAndStop: () => void,
   ): boolean {
@@ -584,37 +706,57 @@ export class WebAudioSoundPlayer<
       startAndStop();
       return true;
     } catch (error: unknown) {
-      cleanup();
-      throw error;
+      cleanup(/* stopSource= */ true);
+      this.reportError(error);
+      return false;
     }
   }
 
   /** Registers an idempotent `onended` cleanup callback for one active voice. */
   private registerVoiceCleanup(
-    source: { onended: AudioEndedHandler | null },
+    source: TrackedAudioSource,
     nodes: readonly AudioNodeLike[],
-  ): () => void {
+  ): VoiceCleanup {
     let cleaned = false;
-    const cleanup = (): void => {
+    const cleanup: VoiceCleanup = (stopSource = false): void => {
       if (cleaned) {
         return;
       }
       cleaned = true;
       source.onended = null;
       this.activeVoiceCleanups.delete(cleanup);
+      if (stopSource) {
+        try {
+          source.stop();
+        } catch {
+          // Source may not have started or may already have stopped.
+        }
+      }
       disconnectAll(nodes);
     };
     this.activeVoiceCleanups.add(cleanup);
-    source.onended = cleanup;
+    source.onended = () => {
+      cleanup(/* stopSource= */ false);
+    };
     return cleanup;
   }
 
-  /** Runs all pending voice cleanups during player teardown. */
+  /** Stops and disconnects all pending active voices. */
   private cleanupAllActiveVoices(): void {
     for (const cleanup of [...this.activeVoiceCleanups]) {
-      cleanup();
+      cleanup(/* stopSource= */ true);
     }
     this.activeVoiceCleanups.clear();
+  }
+
+  /** Forwards runtime errors only while `graph` is still active on the player. */
+  private reportIfCurrentGraph(
+    graph: AudioGraph<TBuffer>,
+    error: unknown,
+  ): void {
+    if (!this.destroyed && this.graph === graph) {
+      this.reportError(error);
+    }
   }
 
   /** Forwards unexpected runtime errors to the optional `onError` callback. */
@@ -623,7 +765,15 @@ export class WebAudioSoundPlayer<
   }
 }
 
-/** Creates a `SoundPlayer` backed by the procedural Web Audio synthesizer. */
+/**
+ * Creates a `SoundPlayer` backed by the procedural Web Audio synthesizer.
+ *
+ * Initialization is attempted once per player: if `createAudioContext()`
+ * returns `null` or graph construction throws, the player permanently becomes
+ * a silent no-op (after reporting any thrown error via `onError`). If an
+ * active `AudioContext` is later closed externally, the next `unlock()`
+ * transparently allocates a fresh graph.
+ */
 export function createWebAudioSoundPlayer<
   TBuffer extends AudioBufferLike = AudioBufferLike,
 >(options: WebAudioSoundPlayerOptions<TBuffer>): SoundPlayer {

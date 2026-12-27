@@ -26,12 +26,14 @@ function parseStoredPreference(raw: string | null): boolean | null {
   return null;
 }
 
-/** Reads and parses the stored boolean flag, returning `null` on failure. */
-function readStoredPreference(storage: KeyValueStorage): boolean | null {
+/** Reads and parses the stored boolean flag, returning `'error'` on throws. */
+function readStoredPreference(
+  storage: KeyValueStorage,
+): boolean | null | 'error' {
   try {
     return parseStoredPreference(storage.getItem(SOUND_PREFERENCE_STORAGE_KEY));
   } catch {
-    return null;
+    return 'error';
   }
 }
 
@@ -52,10 +54,10 @@ export function createSoundPreferenceStore(
         return fallbackEnabled;
       }
       const parsed = readStoredPreference(storage);
-      if (parsed !== null) {
-        fallbackEnabled = parsed;
-        return parsed;
+      if (parsed === 'error') {
+        return fallbackEnabled;
       }
+      fallbackEnabled = parsed ?? DEFAULT_SOUND_ENABLED;
       return fallbackEnabled;
     },
     setEnabled(enabled: boolean): void {
