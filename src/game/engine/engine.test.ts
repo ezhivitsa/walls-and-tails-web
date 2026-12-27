@@ -15,10 +15,13 @@ import {
   createTestGameState,
 } from '../testing/testUtils';
 import {
+  type CellCoord,
   Direction,
   type GameState,
   GameStatus,
   MoveBlockReason,
+  type MovedMoveOutcome,
+  type MoveOutcome,
   MoveOutcomeStatus,
   MoveTransitionKind,
   TargetType,
@@ -1475,6 +1478,15 @@ describe('state invariant validation', () => {
 });
 
 describe('resolveMove() transition outcomes and move() parity', () => {
+  /** Asserts that `outcome` is `MOVED` and narrows its type for tests. */
+  function expectMovedOutcome(outcome: MoveOutcome): MovedMoveOutcome {
+    expect(outcome.status).toBe(MoveOutcomeStatus.MOVED);
+    if (outcome.status !== MoveOutcomeStatus.MOVED) {
+      throw new Error(`Expected MOVED outcome, got ${outcome.status}`);
+    }
+    return outcome;
+  }
+
   it('returns ignored with exact nextState identity when status is GAME_OVER', () => {
     const randomSpy = spyOn(Math, 'random');
     const gameOverState = createTestGameState({
@@ -1490,24 +1502,47 @@ describe('resolveMove() transition outcomes and move() parity', () => {
     });
     expect(outcome.nextState).toBe(gameOverState);
     expect(randomSpy).not.toHaveBeenCalled();
-
-    // Malformed GAME_OVER steps and invalid directions still fail fast.
-    expect(() =>
-      resolveMove(
-        createTestGameState({ status: GameStatus.GAME_OVER, steps: [] }),
-        Direction.UP,
-      ),
-    ).toThrow(RangeError);
-    expect(() => resolveMove(gameOverState, 'DIAGONAL' as Direction)).toThrow(
-      RangeError,
-    );
   });
 
-  it('reports wall, tail, and locked_target blockers in precedence order with wrapped flag', () => {
+  it('ignores invalid runtime directions on GAME_OVER, matching canMove()', () => {
     const randomSpy = spyOn(Math, 'random');
+    const gameOverState = createTestGameState({
+      status: GameStatus.GAME_OVER,
+      steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
+    });
+    const invalidDirection = 'DIAGONAL' as Direction;
 
-    // 1. Wall blocker (canonical WallEdge) evaluated first, including at step 0
-    //    and on torus wrap borders.
+    const outcome = resolveMove(gameOverState, invalidDirection);
+
+    expect(canMove(gameOverState, invalidDirection)).toBe(false);
+    expect(outcome).toEqual({
+      status: MoveOutcomeStatus.IGNORED,
+      nextState: gameOverState,
+    });
+    expect(outcome.nextState).toBe(gameOverState);
+    expect(move(gameOverState, invalidDirection)).toBe(gameOverState);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('throws RangeError on malformed GAME_OVER steps or invalid PLAYING direction without RNG', () => {
+    const randomSpy = spyOn(Math, 'random');
+    const emptyGameOver = createTestGameState({
+      status: GameStatus.GAME_OVER,
+      steps: [],
+    });
+    const playingState = createTestGameState({
+      steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+    });
+
+    expect(() => resolveMove(emptyGameOver, Direction.UP)).toThrow(RangeError);
+    expect(() => resolveMove(playingState, 'DIAGONAL' as Direction)).toThrow(
+      RangeError,
+    );
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('reports wall blocker first on a wrap edge at step 0 with exact state identity', () => {
+    const randomSpy = spyOn(Math, 'random');
     const wrapWall = wallForStep({ row: 0, col: 2 }, Direction.UP);
     const wallAtZero = createTestGameState({
       steps: [
@@ -1517,8 +1552,10 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       target: { cell: { row: 5, col: 2 }, type: TargetType.ADD_WALL },
       activeWalls: [wrapWall],
     });
-    const wallOutcome = resolveMove(wallAtZero, Direction.UP);
-    expect(wallOutcome).toEqual({
+
+    const outcome = resolveMove(wallAtZero, Direction.UP);
+
+    expect(outcome).toEqual({
       status: MoveOutcomeStatus.BLOCKED,
       nextState: wallAtZero,
       fromCell: { row: 0, col: 2 },
@@ -1526,18 +1563,24 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       wrapped: true,
       blocker: { kind: MoveBlockReason.WALL, wall: wrapWall },
     });
-    expect(wallOutcome.nextState).toBe(wallAtZero);
+    expect(outcome.nextState).toBe(wallAtZero);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
 
-    // Non-wrapping interior wall mapped via canonical BOTTOM -> neighbor TOP.
+  it('reports canonical TOP wall blocker on an interior DOWN move', () => {
+    const randomSpy = spyOn(Math, 'random');
     const interiorWall = wallForStep({ row: 2, col: 2 }, Direction.DOWN);
-    const interiorWallState = createTestGameState({
+    const state = createTestGameState({
       steps: [{ cell: { row: 2, col: 2 }, number: 3 }],
       target: { cell: { row: 3, col: 2 }, type: TargetType.ADD_WALL },
       activeWalls: [interiorWall],
     });
-    expect(resolveMove(interiorWallState, Direction.DOWN)).toEqual({
+
+    const outcome = resolveMove(state, Direction.DOWN);
+
+    expect(outcome).toEqual({
       status: MoveOutcomeStatus.BLOCKED,
-      nextState: interiorWallState,
+      nextState: state,
       fromCell: { row: 2, col: 2 },
       direction: Direction.DOWN,
       wrapped: false,
@@ -1546,9 +1589,13 @@ describe('resolveMove() transition outcomes and move() parity', () => {
         wall: { row: 3, col: 2, side: WallSide.TOP },
       },
     });
+    expect(outcome.nextState).toBe(state);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
 
-    // 2. Tail blocker takes precedence over a locked target on the same cell.
-    const tailWrapState = createTestGameState({
+  it('reports tail blocker ahead of a locked target on the same wrapped cell', () => {
+    const randomSpy = spyOn(Math, 'random');
+    const state = createTestGameState({
       startSteps: 4,
       steps: [
         { cell: { row: 2, col: 5 }, number: 4 },
@@ -1556,27 +1603,34 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       ],
       target: { cell: { row: 2, col: 5 }, type: TargetType.ADD_WALL },
     });
-    const tailOutcome = resolveMove(tailWrapState, Direction.LEFT);
-    expect(tailOutcome).toEqual({
+
+    const outcome = resolveMove(state, Direction.LEFT);
+
+    expect(outcome).toEqual({
       status: MoveOutcomeStatus.BLOCKED,
-      nextState: tailWrapState,
+      nextState: state,
       fromCell: { row: 2, col: 0 },
       direction: Direction.LEFT,
       wrapped: true,
       blocker: { kind: MoveBlockReason.TAIL, cell: { row: 2, col: 5 } },
     });
-    expect(tailOutcome.nextState).toBe(tailWrapState);
+    expect(outcome.nextState).toBe(state);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
 
-    // 3. Locked target blocker when head.number > MAX_SEIZABLE_STEP (2).
-    const lockedTargetState = createTestGameState({
+  it('reports locked_target blocker when head.number > MAX_SEIZABLE_STEP', () => {
+    const randomSpy = spyOn(Math, 'random');
+    const state = createTestGameState({
       startSteps: 3,
       steps: [{ cell: { row: 5, col: 1 }, number: 3 }],
       target: { cell: { row: 0, col: 1 }, type: TargetType.ADD_WALL },
     });
-    const lockedOutcome = resolveMove(lockedTargetState, Direction.DOWN);
-    expect(lockedOutcome).toEqual({
+
+    const outcome = resolveMove(state, Direction.DOWN);
+
+    expect(outcome).toEqual({
       status: MoveOutcomeStatus.BLOCKED,
-      nextState: lockedTargetState,
+      nextState: state,
       fromCell: { row: 5, col: 1 },
       direction: Direction.DOWN,
       wrapped: true,
@@ -1585,15 +1639,42 @@ describe('resolveMove() transition outcomes and move() parity', () => {
         cell: { row: 0, col: 1 },
       },
     });
-    expect(lockedOutcome.nextState).toBe(lockedTargetState);
+    expect(outcome.nextState).toBe(state);
     expect(randomSpy).not.toHaveBeenCalled();
   });
 
-  it('returns STEP outcomes across interior, all 4 torus wrap edges, and becameGameOver', () => {
+  it('normalizes aliased head and wall coordinates on BLOCKED while keeping state identity', () => {
+    const randomSpy = spyOn(Math, 'random');
+    const aliasedWall: WallEdge = { row: 6, col: 2, side: WallSide.TOP };
+    const state = createTestGameState({
+      steps: [{ cell: { row: 6, col: -4 }, number: 2 }],
+      target: { cell: { row: 3, col: 3 }, type: TargetType.ADD_WALL },
+      activeWalls: [aliasedWall],
+    });
+
+    const outcome = resolveMove(state, Direction.UP);
+
+    expect(outcome).toEqual({
+      status: MoveOutcomeStatus.BLOCKED,
+      nextState: state,
+      fromCell: { row: 0, col: 2 },
+      direction: Direction.UP,
+      wrapped: true,
+      blocker: {
+        kind: MoveBlockReason.WALL,
+        wall: { row: 0, col: 2, side: WallSide.TOP },
+      },
+    });
+    expect(outcome.nextState).toBe(state);
+    expect(state.steps[0]?.cell).toEqual({ row: 6, col: -4 });
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  describe('reports wrapped STEP outcomes across all 4 torus edges', () => {
     const wrapCases: readonly {
-      readonly from: { readonly row: number; readonly col: number };
+      readonly from: CellCoord;
       readonly direction: Direction;
-      readonly to: { readonly row: number; readonly col: number };
+      readonly to: CellCoord;
     }[] = [
       {
         from: { row: 0, col: 2 },
@@ -1618,35 +1699,74 @@ describe('resolveMove() transition outcomes and move() parity', () => {
     ];
 
     for (const { from, direction, to } of wrapCases) {
-      const state = createTestGameState({
-        startSteps: 3,
-        steps: [{ cell: from, number: 3 }],
-        target: { cell: { row: 3, col: 3 }, type: TargetType.ADD_WALL },
-      });
-      const outcome = resolveMove(state, direction);
-      expect(outcome.status).toBe(MoveOutcomeStatus.MOVED);
-      if (outcome.status !== MoveOutcomeStatus.MOVED) {
-        continue;
-      }
-      expect(outcome).toEqual({
-        status: MoveOutcomeStatus.MOVED,
-        kind: MoveTransitionKind.STEP,
-        nextState: outcome.nextState,
-        fromCell: from,
-        toCell: to,
-        direction,
-        wrapped: true,
-        capturedTarget: null,
-        spawnedTarget: null,
-        addedWalls: [],
-        removedWalls: [],
-        clearedTail: [],
-        becameGameOver: false,
+      it(`wraps ${direction} from (${from.row},${from.col}) to (${to.row},${to.col})`, () => {
+        const state = createTestGameState({
+          startSteps: 3,
+          steps: [{ cell: from, number: 3 }],
+          target: { cell: { row: 3, col: 3 }, type: TargetType.ADD_WALL },
+        });
+
+        const outcome = resolveMove(state, direction);
+
+        expect(outcome).toEqual({
+          status: MoveOutcomeStatus.MOVED,
+          kind: MoveTransitionKind.STEP,
+          nextState: {
+            ...state,
+            steps: [
+              { cell: from, number: 3 },
+              { cell: to, number: 2 },
+            ],
+          },
+          fromCell: from,
+          toCell: to,
+          direction,
+          wrapped: true,
+          capturedTarget: null,
+          spawnedTarget: null,
+          addedWalls: [],
+          removedWalls: [],
+          clearedTail: [],
+          becameGameOver: false,
+        });
       });
     }
+  });
 
-    // Interior step that traps head >= 1 reports wrapped: false and becameGameOver: true.
-    const trapCell = { row: 2, col: 2 };
+  it('reports interior non-lethal STEP with wrapped: false and becameGameOver: false', () => {
+    const state = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 3 }],
+      target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+    });
+
+    const outcome = resolveMove(state, Direction.RIGHT);
+
+    expect(outcome).toEqual({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.STEP,
+      nextState: {
+        ...state,
+        steps: [
+          { cell: { row: 2, col: 2 }, number: 3 },
+          { cell: { row: 2, col: 3 }, number: 2 },
+        ],
+      },
+      fromCell: { row: 2, col: 2 },
+      toCell: { row: 2, col: 3 },
+      direction: Direction.RIGHT,
+      wrapped: false,
+      capturedTarget: null,
+      spawnedTarget: null,
+      addedWalls: [],
+      removedWalls: [],
+      clearedTail: [],
+      becameGameOver: false,
+    });
+  });
+
+  it('reports interior lethal STEP with wrapped: false and becameGameOver: true', () => {
+    const trapCell: CellCoord = { row: 2, col: 2 };
     const lethalState = createTestGameState({
       startSteps: 4,
       steps: [
@@ -1660,22 +1780,52 @@ describe('resolveMove() transition outcomes and move() parity', () => {
         wallForStep(trapCell, Direction.RIGHT),
       ],
     });
-    const lethalOutcome = resolveMove(lethalState, Direction.RIGHT);
-    expect(lethalOutcome.status).toBe(MoveOutcomeStatus.MOVED);
-    if (lethalOutcome.status === MoveOutcomeStatus.MOVED) {
-      expect(lethalOutcome.kind).toBe(MoveTransitionKind.STEP);
-      expect(lethalOutcome.wrapped).toBe(false);
-      expect(lethalOutcome.becameGameOver).toBe(true);
-      expect(lethalOutcome.nextState.status).toBe(GameStatus.GAME_OVER);
-      expect(lethalOutcome.clearedTail).toEqual([]);
-    }
+
+    const outcome = expectMovedOutcome(
+      resolveMove(lethalState, Direction.RIGHT),
+    );
+
+    expect(outcome.kind).toBe(MoveTransitionKind.STEP);
+    expect(outcome.wrapped).toBe(false);
+    expect(outcome.becameGameOver).toBe(true);
+    expect(outcome.nextState.status).toBe(GameStatus.GAME_OVER);
+    expect(outcome.clearedTail).toEqual([]);
   });
 
-  it('returns CAPTURE outcomes with exact wall deltas, wallAddNoOp, clamped removals, and clearedTail', () => {
-    const randomSpy = spyOn(Math, 'random');
+  it('normalizes unnormalized fromCell, clearedTail, and capturedTarget.cell on CAPTURE', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const state = createTestGameState({
+      startSteps: 3,
+      steps: [
+        { cell: { row: 6, col: -2 }, number: 2 },
+        { cell: { row: 6, col: -1 }, number: 1 },
+      ],
+      target: { cell: { row: -6, col: 6 }, type: TargetType.ADD_WALL },
+      activeWalls: [],
+    });
 
-    // 1. AddWall capture adds exactly 1 canonical wall and clears the trail.
-    randomSpy.mockReturnValue(0);
+    const outcome = expectMovedOutcome(resolveMove(state, Direction.RIGHT));
+
+    expect(outcome.kind).toBe(MoveTransitionKind.CAPTURE);
+    expect(outcome.fromCell).toEqual({ row: 0, col: 5 });
+    expect(outcome.toCell).toEqual({ row: 0, col: 0 });
+    expect(outcome.wrapped).toBe(true);
+    expect(outcome.capturedTarget).toEqual({
+      cell: { row: 0, col: 0 },
+      type: TargetType.ADD_WALL,
+    });
+    expect(outcome.clearedTail).toEqual([
+      { cell: { row: 0, col: 4 }, number: 2 },
+      { cell: { row: 0, col: 5 }, number: 1 },
+    ]);
+    // Verify original input state retains its unnormalized coordinates.
+    expect(state.steps[0]?.cell).toEqual({ row: 6, col: -2 });
+    expect(state.steps[1]?.cell).toEqual({ row: 6, col: -1 });
+    expect(state.target.cell).toEqual({ row: -6, col: 6 });
+  });
+
+  it('reports CAPTURE with 1 added canonical wall and clearedTail on AddWall', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
     const addTrail = [
       { cell: { row: 0, col: 4 }, number: 2 },
       { cell: { row: 0, col: 5 }, number: 1 },
@@ -1686,23 +1836,24 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       target: { cell: { row: 0, col: 0 }, type: TargetType.ADD_WALL },
       activeWalls: [],
     });
-    const addOutcome = resolveMove(addState, Direction.RIGHT);
-    expect(addOutcome.status).toBe(MoveOutcomeStatus.MOVED);
-    if (addOutcome.status === MoveOutcomeStatus.MOVED) {
-      expect(addOutcome.kind).toBe(MoveTransitionKind.CAPTURE);
-      expect(addOutcome.fromCell).toEqual({ row: 0, col: 5 });
-      expect(addOutcome.toCell).toEqual({ row: 0, col: 0 });
-      expect(addOutcome.wrapped).toBe(true);
-      expect(addOutcome.capturedTarget).toEqual(addState.target);
-      expect(addOutcome.spawnedTarget).toEqual(addOutcome.nextState.target);
-      expect(addOutcome.addedWalls).toHaveLength(1);
-      expect(addOutcome.nextState.activeWalls).toEqual(addOutcome.addedWalls);
-      expect(addOutcome.removedWalls).toEqual([]);
-      expect(addOutcome.clearedTail).toEqual(addTrail);
-      expect(addOutcome.becameGameOver).toBe(false);
-    }
 
-    // 2. wallAddNoOp on saturated 26-wall board reports addedWalls: [].
+    const outcome = expectMovedOutcome(resolveMove(addState, Direction.RIGHT));
+
+    expect(outcome.kind).toBe(MoveTransitionKind.CAPTURE);
+    expect(outcome.fromCell).toEqual({ row: 0, col: 5 });
+    expect(outcome.toCell).toEqual({ row: 0, col: 0 });
+    expect(outcome.wrapped).toBe(true);
+    expect(outcome.capturedTarget).toEqual(addState.target);
+    expect(outcome.spawnedTarget).toEqual(outcome.nextState.target);
+    expect(outcome.addedWalls).toHaveLength(1);
+    expect(outcome.nextState.activeWalls).toEqual(outcome.addedWalls);
+    expect(outcome.removedWalls).toEqual([]);
+    expect(outcome.clearedTail).toEqual(addTrail);
+    expect(outcome.becameGameOver).toBe(false);
+  });
+
+  it('reports addedWalls: [] on a saturated 26-wall wallAddNoOp CAPTURE', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
     const saturated26 = buildSubCapSaturatedBiconnectedWalls();
     const satState = createTestGameState({
       startSteps: 4,
@@ -1710,17 +1861,19 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       target: { cell: { row: 0, col: 1 }, type: TargetType.ADD_WALL },
       activeWalls: saturated26,
     });
-    const satOutcome = resolveMove(satState, Direction.RIGHT);
-    expect(satOutcome.status).toBe(MoveOutcomeStatus.MOVED);
-    if (satOutcome.status === MoveOutcomeStatus.MOVED) {
-      expect(satOutcome.kind).toBe(MoveTransitionKind.CAPTURE);
-      expect(satOutcome.addedWalls).toEqual([]);
-      expect(satOutcome.removedWalls).toEqual([]);
-      expect(satOutcome.nextState.activeWalls).toBe(saturated26);
-      expect(satOutcome.spawnedTarget?.type).toBe(TargetType.REMOVE_WALL);
-    }
 
-    // 3. Clamped AddTailRemoveTwoWall with only 1 active wall reports 1 removed wall.
+    const outcome = expectMovedOutcome(resolveMove(satState, Direction.RIGHT));
+
+    expect(outcome.kind).toBe(MoveTransitionKind.CAPTURE);
+    expect(outcome.addedWalls).toEqual([]);
+    expect(outcome.removedWalls).toEqual([]);
+    expect(outcome.nextState.activeWalls).toBe(saturated26);
+    expect(outcome.spawnedTarget).toEqual(outcome.nextState.target);
+    expect(outcome.nextState.target.type).toBe(TargetType.REMOVE_WALL);
+  });
+
+  it('reports clamped single removedWall on AddTailRemoveTwoWall with 1 active wall', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
     const singleWall = FOUR_WALLS[0];
     const clampedState = createTestGameState({
       startSteps: 3,
@@ -1731,16 +1884,19 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       },
       activeWalls: [singleWall],
     });
-    const clampedOutcome = resolveMove(clampedState, Direction.RIGHT);
-    expect(clampedOutcome.status).toBe(MoveOutcomeStatus.MOVED);
-    if (clampedOutcome.status === MoveOutcomeStatus.MOVED) {
-      expect(clampedOutcome.kind).toBe(MoveTransitionKind.CAPTURE);
-      expect(clampedOutcome.addedWalls).toEqual([]);
-      expect(clampedOutcome.removedWalls).toEqual([singleWall]);
-      expect(clampedOutcome.nextState.activeWalls).toEqual([]);
-    }
 
-    // 4. AddTailRemoveTwoWall with 4 walls removes exactly 2 canonical walls.
+    const outcome = expectMovedOutcome(
+      resolveMove(clampedState, Direction.RIGHT),
+    );
+
+    expect(outcome.kind).toBe(MoveTransitionKind.CAPTURE);
+    expect(outcome.addedWalls).toEqual([]);
+    expect(outcome.removedWalls).toEqual([singleWall]);
+    expect(outcome.nextState.activeWalls).toEqual([]);
+  });
+
+  it('reports 2 canonical removedWalls on AddTailRemoveTwoWall with 4 active walls', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
     const removeTwoState = createTestGameState({
       startSteps: 3,
       steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
@@ -1750,26 +1906,46 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       },
       activeWalls: FOUR_WALLS,
     });
-    const removeTwoOutcome = resolveMove(removeTwoState, Direction.RIGHT);
-    expect(removeTwoOutcome.status).toBe(MoveOutcomeStatus.MOVED);
-    if (removeTwoOutcome.status === MoveOutcomeStatus.MOVED) {
-      expect(removeTwoOutcome.addedWalls).toEqual([]);
-      expect(removeTwoOutcome.removedWalls).toEqual([
-        FOUR_WALLS[0],
-        FOUR_WALLS[1],
-      ]);
-      expect(removeTwoOutcome.nextState.activeWalls).toEqual([
-        FOUR_WALLS[2],
-        FOUR_WALLS[3],
-      ]);
-    }
+
+    const outcome = expectMovedOutcome(
+      resolveMove(removeTwoState, Direction.RIGHT),
+    );
+
+    expect(outcome.kind).toBe(MoveTransitionKind.CAPTURE);
+    expect(outcome.addedWalls).toEqual([]);
+    expect(outcome.removedWalls).toEqual([FOUR_WALLS[0], FOUR_WALLS[1]]);
+    expect(outcome.nextState.activeWalls).toEqual([
+      FOUR_WALLS[2],
+      FOUR_WALLS[3],
+    ]);
   });
 
-  it('returns ZERO_STEP_RESET outcomes including target-cell steps, same-cell respawns, and becameGameOver', () => {
-    const randomSpy = spyOn(Math, 'random');
+  it('sets becameGameOver: true on a defensively trapped CAPTURE', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const landing: CellCoord = { row: 0, col: 1 };
+    const trappedCapture = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 0, col: 0 }, number: 2 }],
+      target: { cell: landing, type: TargetType.ADD_WALL },
+      activeWalls: [
+        wallForStep(landing, Direction.UP),
+        wallForStep(landing, Direction.DOWN),
+        wallForStep(landing, Direction.RIGHT),
+      ],
+    });
 
-    // Stepping onto the active target cell at step 0 resets without capturing.
-    randomSpy.mockReturnValue(0);
+    const outcome = expectMovedOutcome(
+      resolveMove(trappedCapture, Direction.RIGHT),
+    );
+
+    expect(outcome.kind).toBe(MoveTransitionKind.CAPTURE);
+    expect(outcome.becameGameOver).toBe(true);
+    expect(outcome.nextState.status).toBe(GameStatus.GAME_OVER);
+    expect(outcome.nextState.target.cell).toEqual({ row: 0, col: 0 });
+  });
+
+  it('returns ZERO_STEP_RESET without capturing when stepping onto the target at step 0', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
     const trail = [
       { cell: { row: 2, col: 1 }, number: 1 },
       { cell: { row: 2, col: 2 }, number: 0 },
@@ -1781,41 +1957,44 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       steps: trail,
       target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
     });
-    const ontoTargetOutcome = resolveMove(ontoTargetState, Direction.RIGHT);
-    expect(ontoTargetOutcome.status).toBe(MoveOutcomeStatus.MOVED);
-    if (ontoTargetOutcome.status === MoveOutcomeStatus.MOVED) {
-      expect(ontoTargetOutcome.kind).toBe(MoveTransitionKind.ZERO_STEP_RESET);
-      expect(ontoTargetOutcome.capturedTarget).toBeNull();
-      expect(ontoTargetOutcome.spawnedTarget).toEqual(
-        ontoTargetOutcome.nextState.target,
-      );
-      expect(ontoTargetOutcome.addedWalls).toEqual([]);
-      expect(ontoTargetOutcome.removedWalls).toEqual([]);
-      expect(ontoTargetOutcome.clearedTail).toEqual(trail);
-      expect(ontoTargetOutcome.nextState.score).toBe(5);
-      expect(ontoTargetOutcome.becameGameOver).toBe(false);
-    }
 
-    // Same-cell target respawn still populates spawnedTarget explicitly.
+    const outcome = expectMovedOutcome(
+      resolveMove(ontoTargetState, Direction.RIGHT),
+    );
+
+    expect(outcome.kind).toBe(MoveTransitionKind.ZERO_STEP_RESET);
+    expect(outcome.capturedTarget).toBeNull();
+    expect(outcome.spawnedTarget).toEqual(outcome.nextState.target);
+    expect(outcome.addedWalls).toEqual([]);
+    expect(outcome.removedWalls).toEqual([]);
+    expect(outcome.clearedTail).toEqual(trail);
+    expect(outcome.nextState.score).toBe(5);
+    expect(outcome.becameGameOver).toBe(false);
+  });
+
+  it('populates spawnedTarget explicitly on a same-cell ZERO_STEP_RESET respawn', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
     const sameCellState = createTestGameState({
       startSteps: 3,
       steps: [{ cell: { row: 2, col: 2 }, number: 0 }],
       target: { cell: { row: 0, col: 0 }, type: TargetType.ADD_WALL },
     });
-    const sameCellOutcome = resolveMove(sameCellState, Direction.RIGHT);
-    expect(sameCellOutcome.status).toBe(MoveOutcomeStatus.MOVED);
-    if (sameCellOutcome.status === MoveOutcomeStatus.MOVED) {
-      expect(sameCellOutcome.kind).toBe(MoveTransitionKind.ZERO_STEP_RESET);
-      expect(sameCellOutcome.capturedTarget).toBeNull();
-      expect(sameCellOutcome.spawnedTarget).toEqual({
-        cell: { row: 0, col: 0 },
-        type: TargetType.ADD_WALL,
-      });
-    }
 
-    // Defensive 0-step reset into 3 walls + locked target sets becameGameOver: true.
-    randomSpy.mockImplementation(createSequenceRng([0, 0]));
-    const landing = { row: 0, col: 1 };
+    const outcome = expectMovedOutcome(
+      resolveMove(sameCellState, Direction.RIGHT),
+    );
+
+    expect(outcome.kind).toBe(MoveTransitionKind.ZERO_STEP_RESET);
+    expect(outcome.capturedTarget).toBeNull();
+    expect(outcome.spawnedTarget).toEqual({
+      cell: { row: 0, col: 0 },
+      type: TargetType.ADD_WALL,
+    });
+  });
+
+  it('sets becameGameOver: true on a ZERO_STEP_RESET into 3 walls and a locked target', () => {
+    spyOn(Math, 'random').mockImplementation(createSequenceRng([0, 0]));
+    const landing: CellCoord = { row: 0, col: 1 };
     const trappedResetState = createTestGameState({
       startSteps: 2,
       steps: [{ cell: { row: 0, col: 0 }, number: 0 }],
@@ -1826,44 +2005,67 @@ describe('resolveMove() transition outcomes and move() parity', () => {
         wallForStep(landing, Direction.RIGHT),
       ],
     });
-    const trappedReset = resolveMove(trappedResetState, Direction.RIGHT);
-    expect(trappedReset.status).toBe(MoveOutcomeStatus.MOVED);
-    if (trappedReset.status === MoveOutcomeStatus.MOVED) {
-      expect(trappedReset.kind).toBe(MoveTransitionKind.ZERO_STEP_RESET);
-      expect(trappedReset.becameGameOver).toBe(true);
-      expect(trappedReset.nextState.status).toBe(GameStatus.GAME_OVER);
-    }
+
+    const outcome = expectMovedOutcome(
+      resolveMove(trappedResetState, Direction.RIGHT),
+    );
+
+    expect(outcome.kind).toBe(MoveTransitionKind.ZERO_STEP_RESET);
+    expect(outcome.becameGameOver).toBe(true);
+    expect(outcome.nextState.status).toBe(GameStatus.GAME_OVER);
   });
 
-  it('keeps exact parity between move(state, dir) and resolveMove(state, dir).nextState', () => {
+  it('validates non-head trail cells before calling Math.random() on ZERO_STEP_RESET', () => {
     const randomSpy = spyOn(Math, 'random');
-    const scenarios: readonly {
+    const malformedTrailState = createTestGameState({
+      startSteps: 3,
+      steps: [
+        { cell: { row: 0.5, col: 1 }, number: 1 },
+        { cell: { row: 0, col: 0 }, number: 0 },
+      ],
+      target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+      activeWalls: [],
+    });
+
+    expect(() => resolveMove(malformedTrailState, Direction.RIGHT)).toThrow(
+      RangeError,
+    );
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  describe('keeps exact parity between move(state, dir) and resolveMove(state, dir).nextState', () => {
+    interface ParityScenario {
+      readonly label: string;
       readonly state: GameState;
       readonly direction: Direction;
-      readonly identity: boolean;
-    }[] = [
+    }
+
+    const unchangedScenarios: readonly ParityScenario[] = [
       {
+        label: 'GAME_OVER',
         state: createTestGameState({ status: GameStatus.GAME_OVER }),
         direction: Direction.UP,
-        identity: true,
       },
       {
+        label: 'wall-blocked move',
         state: createTestGameState({
           activeWalls: [wallForStep({ row: 2, col: 2 }, Direction.RIGHT)],
         }),
         direction: Direction.RIGHT,
-        identity: true,
       },
+    ];
+    const transitionScenarios: readonly ParityScenario[] = [
       {
+        label: 'normal step',
         state: createTestGameState({
           startSteps: 3,
           steps: [{ cell: { row: 0, col: 0 }, number: 3 }],
           target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
         }),
         direction: Direction.UP,
-        identity: false,
       },
       {
+        label: 'target capture',
         state: createTestGameState({
           startSteps: 3,
           steps: [{ cell: { row: 1, col: 1 }, number: 2 }],
@@ -1871,31 +2073,40 @@ describe('resolveMove() transition outcomes and move() parity', () => {
           activeWalls: FOUR_WALLS,
         }),
         direction: Direction.RIGHT,
-        identity: false,
       },
       {
+        label: 'zero-step reset',
         state: createTestGameState({
           startSteps: 3,
           steps: [{ cell: { row: 1, col: 1 }, number: 0 }],
           target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
         }),
         direction: Direction.LEFT,
-        identity: false,
       },
     ];
 
-    for (const { state, direction, identity } of scenarios) {
-      randomSpy.mockImplementation(createSequenceRng([0.25, 0.5, 0.75]));
-      const resolved = resolveMove(state, direction);
-      randomSpy.mockImplementation(createSequenceRng([0.25, 0.5, 0.75]));
-      const moved = move(state, direction);
+    for (const { label, state, direction } of unchangedScenarios) {
+      it(`preserves reference identity on ${label}`, () => {
+        const resolved = resolveMove(state, direction);
+        const moved = move(state, direction);
 
-      if (identity) {
         expect(moved).toBe(state);
         expect(resolved.nextState).toBe(state);
-      } else {
+      });
+    }
+
+    for (const { label, state, direction } of transitionScenarios) {
+      it(`matches nextState on ${label}`, () => {
+        const randomSpy = spyOn(Math, 'random').mockImplementation(
+          createSequenceRng([0.25, 0.5, 0.75]),
+        );
+
+        const resolved = resolveMove(state, direction);
+        randomSpy.mockImplementation(createSequenceRng([0.25, 0.5, 0.75]));
+        const moved = move(state, direction);
+
         expect(moved).toEqual(resolved.nextState);
-      }
+      });
     }
   });
 });

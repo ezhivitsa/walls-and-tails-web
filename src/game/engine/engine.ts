@@ -12,13 +12,12 @@
 import {
   ALL_CELLS,
   cellsEqual,
-  doesStepWrap,
   normalizeCoord,
   pickRandomIndex,
   stepCell,
 } from '../grid';
 import {
-  applyTargetEffectWithDelta,
+  applyTargetEffect,
   createInitialTarget,
   getNextStartSteps,
   getTargetEffect,
@@ -49,6 +48,7 @@ import {
   countUniqueWalls,
   getWallSpawnSummary,
   isMoveBlockedByWall,
+  isWrapWall,
   wallForStep,
 } from '../walls';
 
@@ -574,6 +574,8 @@ function resolveZeroStepReset(
 ): ZeroStepResetMoveOutcome {
   const nextStartSteps = getResetStartSteps(state.startSteps);
   const wallSummary = getWallSpawnSummary(state.activeWalls);
+  // Validate all cleared trail cells before spawnTarget() calls Math.random().
+  const clearedTail = normalizeClearedTail(state.steps);
   const nextTarget = spawnTarget({
     headCell: resetMove.nextCell,
     activeWallCount: wallSummary.activeWallCount,
@@ -593,7 +595,7 @@ function resolveZeroStepReset(
     spawnedTarget: nextState.target,
     addedWalls: [],
     removedWalls: [],
-    clearedTail: normalizeClearedTail(state.steps),
+    clearedTail,
     becameGameOver: nextState.status === GameStatus.GAME_OVER,
   };
 }
@@ -604,7 +606,7 @@ function computeTargetCapture(
   nextCell: CellCoord,
 ): TargetCaptureResolution {
   // Apply wall mutations first so spawnTarget uses the updated board state.
-  const effect = applyTargetEffectWithDelta(
+  const effect = applyTargetEffect(
     { walls: state.activeWalls, startSteps: state.startSteps },
     state.target.type,
   );
@@ -757,15 +759,15 @@ export function resolveMove(
   state: GameState,
   direction: Direction,
 ): MoveOutcome {
-  // Validate head and direction before the status early return so malformed
-  // GAME_OVER states or invalid directions still throw.
+  // Validate steps before the status early return so malformed GAME_OVER
+  // states still throw, matching canMove().
   const head = getHeadStep(state);
-  const fromCell = normalizeCoord(head.cell);
-  const wrapped = doesStepWrap(fromCell, direction);
   if (!isPlayingStatus(state.status)) {
     return { status: MoveOutcomeStatus.IGNORED, nextState: state };
   }
   assertValidRoundCounters(state);
+  const fromCell = normalizeCoord(head.cell);
+  const wrapped = isWrapWall(wallForStep(fromCell, direction));
   const geometry: MoveGeometry = { fromCell, direction, wrapped };
   const classified = classifyMove(state, direction);
   switch (classified.kind) {

@@ -3,7 +3,6 @@
  */
 export {
   applyTargetEffect,
-  applyTargetEffectWithDelta,
   createInitialTarget,
   getNextStartSteps,
   getTargetEffect,

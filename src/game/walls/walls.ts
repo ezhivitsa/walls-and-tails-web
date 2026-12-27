@@ -465,11 +465,10 @@ export function getWallSpawnSummary(
 
 /**
  * Adds one uniformly chosen valid wall edge and returns both the updated wall
- * list and the exact added edge (or empty delta when capped or saturated).
+ * list and the exact added canonical edge, or returns `walls` unchanged with
+ * empty deltas when capped or saturated.
  */
-export function addRandomWallWithDelta(
-  walls: readonly WallEdge[],
-): WallMutationResult {
+export function addRandomWall(walls: readonly WallEdge[]): WallMutationResult {
   const candidates = getCandidateWalls(walls);
   if (candidates.length === 0) {
     return { walls, addedWalls: [], removedWalls: [] };
@@ -487,19 +486,12 @@ export function addRandomWallWithDelta(
 }
 
 /**
- * Adds one uniformly chosen valid wall edge and returns the updated wall list,
- * or returns the existing wall list unchanged when capped or saturated.
- */
-export function addRandomWall(walls: readonly WallEdge[]): readonly WallEdge[] {
-  return addRandomWallWithDelta(walls).walls;
-}
-
-/**
  * Removes up to `count` distinct active walls uniformly at random, returning
  * both the remaining walls and the exact removed canonical edges in removal
- * order (fractional counts are floored; non-positive or NaN counts are no-ops).
+ * order (fractional counts are floored; non-positive or NaN counts return
+ * `walls` unchanged with empty deltas).
  */
-export function removeRandomWallsWithDelta(
+export function removeRandomWalls(
   walls: readonly WallEdge[],
   count: number,
 ): WallMutationResult {
@@ -520,16 +512,4 @@ export function removeRandomWallsWithDelta(
     }
   }
   return { walls: remaining, addedWalls: [], removedWalls };
-}
-
-/**
- * Removes up to count distinct active walls uniformly at random without
- * duplicates or errors (fractional counts are floored; non-positive or NaN
- * counts return walls unchanged).
- */
-export function removeRandomWalls(
-  walls: readonly WallEdge[],
-  count: number,
-): readonly WallEdge[] {
-  return removeRandomWallsWithDelta(walls, count).walls;
 }

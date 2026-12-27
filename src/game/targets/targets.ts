@@ -19,11 +19,7 @@ import {
   TargetType,
   type WallEdge,
 } from '../types';
-import {
-  addRandomWallWithDelta,
-  MAX_ACTIVE_WALLS,
-  removeRandomWallsWithDelta,
-} from '../walls';
+import { addRandomWall, MAX_ACTIVE_WALLS, removeRandomWalls } from '../walls';
 
 /** Minimum structural startSteps accepted for restored legacy states. */
 export const MIN_VALID_START_STEPS = 1;
@@ -288,8 +284,10 @@ export function getNextStartSteps(
  * Applies a captured target's wall mutations and clamped `startSteps` change,
  * returning the updated wall list, next round's `startSteps`, and the exact
  * canonical walls added or removed.
+ * Callers should apply this effect before calling `spawnTarget` with the
+ * resulting deduplicated active wall count, `startSteps`, and candidate status.
  */
-export function applyTargetEffectWithDelta(
+export function applyTargetEffect(
   state: TargetEffectState,
   targetType: TargetType,
 ): TargetEffectOutcome {
@@ -300,8 +298,8 @@ export function applyTargetEffectWithDelta(
   );
   const wallResult =
     effect.wallDelta > 0
-      ? addRandomWallWithDelta(state.walls)
-      : removeRandomWallsWithDelta(state.walls, -effect.wallDelta);
+      ? addRandomWall(state.walls)
+      : removeRandomWalls(state.walls, -effect.wallDelta);
 
   return {
     walls: wallResult.walls,
@@ -309,20 +307,6 @@ export function applyTargetEffectWithDelta(
     addedWalls: wallResult.addedWalls,
     removedWalls: wallResult.removedWalls,
   };
-}
-
-/**
- * Applies a captured target's wall mutations and clamped startSteps change,
- * returning the updated wall list and next round's displayed startSteps.
- * Callers should apply this effect before calling spawnTarget with the
- * resulting deduplicated active wall count, startSteps, and candidate status.
- */
-export function applyTargetEffect(
-  state: TargetEffectState,
-  targetType: TargetType,
-): TargetEffectState {
-  const { walls, startSteps } = applyTargetEffectWithDelta(state, targetType);
-  return { walls, startSteps };
 }
 
 /**

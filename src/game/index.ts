@@ -32,7 +32,7 @@ export {
   StepPhase,
   type ZeroResetMove,
 } from './engine';
-export { doesStepWrap, normalizeCoord, stepCell } from './grid';
+export { normalizeCoord, stepCell } from './grid';
 export {
   getNextStartSteps,
   getTargetEffect,

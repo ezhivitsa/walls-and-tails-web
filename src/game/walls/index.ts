@@ -4,7 +4,6 @@
  */
 export {
   addRandomWall,
-  addRandomWallWithDelta,
   ALL_WALLS,
   canPlaceWall,
   countUniqueWalls,
@@ -16,7 +15,6 @@ export {
   isWrapWall,
   MAX_ACTIVE_WALLS,
   removeRandomWalls,
-  removeRandomWallsWithDelta,
   wallForStep,
   wallKey,
   type WallMutationResult,
