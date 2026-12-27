@@ -520,7 +520,9 @@ async function collectPreservedLiveKeys(
       request.revisions,
       key,
     );
-    if (rev > incomingClearRev && rev >= incomingEff) {
+    const inScope =
+      request.scope.allGameKeys || request.scope.gameKeys.has(key);
+    if (rev > incomingClearRev && (!inScope || rev >= incomingEff)) {
       const value = await gameStore.get(key);
       if (value !== undefined) {
         preserved.set(key, value);
@@ -554,14 +556,14 @@ async function applyClearRevInTx(
       request.revisions,
       key,
     );
-    if (
-      incomingEff > getTrackedKeyRevision(liveRevs, key) &&
-      Object.hasOwn(incomingKeyed, key)
-    ) {
+    if (incomingEff <= getTrackedKeyRevision(liveRevs, key)) {
+      continue;
+    }
+    if (Object.hasOwn(incomingKeyed, key)) {
       await gameStore.put(incomingKeyed[key], key);
-      if (incomingEff > incomingClearRev) {
-        appliedKeys[key] = incomingEff;
-      }
+    }
+    if (incomingEff > incomingClearRev) {
+      appliedKeys[key] = incomingEff;
     }
   }
   return { changed: true, appliedClearRev: incomingClearRev, appliedKeys };
@@ -644,13 +646,27 @@ async function syncLeaderboardInTx(
   return { changed: true, appliedRev: request.revisions.leaderboard };
 }
 
+/** Writes merged `SYNC_META` or removes a stale zeroed record on disk. */
+async function writeMergedSyncMeta(
+  gameStore: DatabaseStore,
+  mergedRevs: SyncRevisions,
+  rawMeta: unknown,
+): Promise<void> {
+  if (hasTrackedRevisions(mergedRevs)) {
+    await gameStore.put(createSyncMetaRecord(mergedRevs), SYNC_META_RECORD_KEY);
+  } else if (rawMeta !== undefined) {
+    await gameStore.delete(SYNC_META_RECORD_KEY);
+  }
+}
+
 /** Executes the conditional sync comparison and writes inside one open tx. */
 async function runConditionalSyncTx(
   tx: DatabaseTransaction,
   request: ConditionalSyncRequest,
 ): Promise<ConditionalSyncOutcome> {
   const gameStore = tx.store(ObjectStoreName.GAME_STATE);
-  const liveRevs = parseSyncMeta(await gameStore.get(SYNC_META_RECORD_KEY));
+  const rawMeta = await gameStore.get(SYNC_META_RECORD_KEY);
+  const liveRevs = parseSyncMeta(rawMeta);
   if (
     request.conflictCheck &&
     hasLiveConflict(liveRevs, request.conflictCheck)
@@ -676,9 +692,7 @@ async function runConditionalSyncTx(
     gameStateKeys: gameResult.appliedKeys,
     leaderboard: boardResult.appliedRev,
   });
-  if (hasTrackedRevisions(mergedRevs)) {
-    await gameStore.put(createSyncMetaRecord(mergedRevs), SYNC_META_RECORD_KEY);
-  }
+  await writeMergedSyncMeta(gameStore, mergedRevs, rawMeta);
   return { status: SyncStatus.FULL };
 }
 

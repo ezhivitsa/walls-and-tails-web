@@ -408,16 +408,25 @@ function selectWinningLeaderboard(
   throw new RangeError('Expected at least one eligible tier snapshot entry');
 }
 
-/** Builds a deduplication signature for a candidate leaderboard row. */
-function leaderboardRowKey(row: unknown): string | null {
-  if (!isRecord(row)) {
+/** Serializes an untrusted non-entry leaderboard row into a fallback key. */
+function serializeRawRowKey(row: unknown): string | null {
+  try {
+    const serialized = JSON.stringify(row);
+    return serialized === undefined ? null : `raw:${serialized}`;
+  } catch {
     return null;
   }
-  const { score, endedAt } = row;
-  if (typeof score === 'number' && typeof endedAt === 'string') {
-    return `${score}:${endedAt}`;
+}
+
+/** Builds a deduplication signature for a candidate leaderboard row. */
+function leaderboardRowKey(row: unknown): string | null {
+  if (isRecord(row)) {
+    const { score, endedAt } = row;
+    if (typeof score === 'number' && typeof endedAt === 'string') {
+      return `entry:${score}:${endedAt}`;
+    }
   }
-  return null;
+  return serializeRawRowKey(row);
 }
 
 /** Collects deduplication keys for existing winning leaderboard rows. */
@@ -432,7 +441,7 @@ function collectSeenLeaderboardKeys(rows: readonly unknown[]): Set<string> {
   return seen;
 }
 
-/** Appends unique legacy rows from one entry into `merged`, returning count. */
+/** Appends unique legacy rows into `merged`, returning whether any appended. */
 function appendLegacyRowsFromEntry(
   rows: readonly unknown[],
   seen: Set<string>,
@@ -441,12 +450,10 @@ function appendLegacyRowsFromEntry(
   let added = false;
   for (const row of rows) {
     const key = leaderboardRowKey(row);
-    if (key !== null && seen.has(key)) {
+    if (key === null || seen.has(key)) {
       continue;
     }
-    if (key !== null) {
-      seen.add(key);
-    }
+    seen.add(key);
     merged.push(row);
     added = true;
   }

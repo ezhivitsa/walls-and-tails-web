@@ -58,6 +58,7 @@ import {
   type DatabaseTransactionOptions,
   DbTransactionMode,
   type DemoteCleanupTarget,
+  DomExceptionName,
   GameStateRecordKey,
   type KeyValueStorage,
   type ManagedDatabase,
@@ -87,7 +88,6 @@ interface MutableUnpersisted {
 interface CapturedReconciliation {
   readonly reconciled: ReconciledSnapshots;
   readonly readableTiers: ReadonlySet<ManagedDatabase>;
-  readonly unreadableTiers: ReadonlySet<ManagedDatabase>;
   readonly capturedRevsByTier: ReadonlyMap<ManagedDatabase, SyncRevisions>;
   readonly deleteContext: DeletePresenceContext;
 }
@@ -151,7 +151,6 @@ interface StagedCommitPlan {
   readonly clean: DatabaseSnapshot;
   readonly revisions: SyncRevisions;
   readonly alreadyFailed?: FailedTierInfo;
-  readonly canRetryConflict: boolean;
 }
 
 interface TierPersistRequest {
@@ -277,12 +276,12 @@ async function runPrimaryTxCallback<T>(
   },
 ): Promise<T> {
   const { request, state, capture } = params;
-  capture.workInvoked = true;
   const preWorkLiveRevs = await readPreWorkLiveRevs(
     realTx,
     params.hasGameStore,
     request.captured.reconciled.revisions,
   );
+  capture.workInvoked = true;
   const result = await request.work(
     createScopedRecordingTx(realTx, params.allowedStores, {
       state,
@@ -413,6 +412,17 @@ async function tryPersistToTier(
   return tryDeleteOnlyReplayFallback(request, outcome.error);
 }
 
+/** Releases an already-failed tier if needed and throws a conflict abort. */
+function abortExhaustedStagedConflict(alreadyFailed?: FailedTierInfo): never {
+  if (alreadyFailed?.shouldClose) {
+    alreadyFailed.tier.close();
+  }
+  throw new DOMException(
+    'Write aborted due to concurrent storage conflict',
+    DomExceptionName.ABORT_ERROR,
+  );
+}
+
 /** Safely resolves browser `indexedDB`, returning null if blocked or absent. */
 function resolveBrowserIndexedDb(): IDBFactory | null {
   try {
@@ -510,7 +520,6 @@ export class FallbackDatabase implements Database {
   private async captureReconciliation(): Promise<CapturedReconciliation> {
     const entries: TierSnapshotEntry[] = [];
     const readableTiers = new Set<ManagedDatabase>();
-    const unreadableTiers = new Set<ManagedDatabase>();
     const capturedRevsByTier = new Map<ManagedDatabase, SyncRevisions>();
     for (const tier of this.durableTiers) {
       try {
@@ -521,7 +530,7 @@ export class FallbackDatabase implements Database {
         readableTiers.add(tier);
         capturedRevsByTier.set(tier, revisions);
       } catch {
-        unreadableTiers.add(tier);
+        // Unreadable durable tier is skipped for this operation and retried later.
       }
     }
     const memory = stripSyncMetaFromSnapshot(await this.memoryDb.snapshotAll());
@@ -531,7 +540,7 @@ export class FallbackDatabase implements Database {
       clean: memory.clean,
       revisions: memory.revisions,
     });
-    const hasUnreadableDurable = unreadableTiers.size > 0;
+    const hasUnreadableDurable = readableTiers.size < this.durableTiers.length;
     const reconciled = reconcileTierSnapshots(entries, {
       unpersisted: this.unpersisted,
       hasUnreadableDurable,
@@ -539,7 +548,6 @@ export class FallbackDatabase implements Database {
     return {
       reconciled,
       readableTiers,
-      unreadableTiers,
       capturedRevsByTier,
       deleteContext: buildDeleteContext(entries, hasUnreadableDurable),
     };
@@ -923,9 +931,11 @@ export class FallbackDatabase implements Database {
       clean,
       revisions,
       alreadyFailed: request.alreadyFailed,
-      canRetryConflict: request.conflictAttempt < MAX_STAGED_CONFLICT_RETRIES,
     });
     if (conflict) {
+      if (request.conflictAttempt >= MAX_STAGED_CONFLICT_RETRIES) {
+        abortExhaustedStagedConflict(request.alreadyFailed);
+      }
       return this.executeWrite(
         request.options,
         request.work,
@@ -950,7 +960,7 @@ export class FallbackDatabase implements Database {
     for (const tier of targets) {
       const expectedBaseRevs = commit.captured.capturedRevsByTier.get(tier);
       const conflictCheck =
-        !anyFull && commit.canRetryConflict && expectedBaseRevs
+        !anyFull && expectedBaseRevs
           ? { expectedBaseRevs, watchedStores: commit.options.stores }
           : undefined;
       const outcome = await tryPersistToTier({

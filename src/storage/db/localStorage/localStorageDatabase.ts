@@ -204,23 +204,26 @@ function collectCommitSegments(
   return segments;
 }
 
-/** Rolls back written segments in reverse order, reporting unrolled removals. */
+/** Rolls back written segments in reverse order; true iff all removals failed. */
 function rollbackWrittenSegments(
   storage: KeyValueStorage,
   written: RollbackEntry[],
 ): boolean {
   let unrolledRemoval = false;
+  let restoredAny = false;
   for (const entry of written.reverse()) {
     const restored = restoreRawKey(
       storage,
       entry.storageKey,
       entry.previousRaw,
     );
-    if (!restored && entry.wasRemoval) {
+    if (restored) {
+      restoredAny = true;
+    } else if (entry.wasRemoval) {
       unrolledRemoval = true;
     }
   }
-  return unrolledRemoval;
+  return unrolledRemoval && !restoredAny;
 }
 
 /** Writes all physical segments with full reverse rollback on any failure. */
@@ -250,11 +253,11 @@ function writePhysicalSegments(
   } catch (error) {
     const onlyRemovalsWritten =
       written.length > 0 && written.every((entry) => entry.wasRemoval);
-    const unrolledRemoval = rollbackWrittenSegments(storage, written);
+    const allRemovalsUnrolled = rollbackWrittenSegments(storage, written);
     if (
       currentKey === LocalStorageKey.SYNC_META &&
       onlyRemovalsWritten &&
-      unrolledRemoval
+      allRemovalsUnrolled
     ) {
       throw new PartialDeleteCommitError();
     }
@@ -291,6 +294,46 @@ function sanitizeCorruptRevisions(
   };
 }
 
+/** Reads `GAME_STATE` across physical keys, sanitizing corrupt revisions. */
+function readSanitizedGameState(
+  storage: KeyValueStorage,
+  boardCorrupt?: boolean,
+): MutableStoreData {
+  const gamePrimary = parseStoreEnvelopeDetailed(
+    storage.getItem(LocalStorageKey.GAME_STATE),
+  );
+  const tutorialEnv = parseStoreEnvelopeDetailed(
+    storage.getItem(LocalStorageKey.TUTORIAL),
+  );
+  const metaEnv = parseStoreEnvelopeDetailed(
+    storage.getItem(LocalStorageKey.SYNC_META),
+  );
+  const gameData: MutableStoreData = {
+    keyed: { ...gamePrimary.data.keyed },
+    rows: [...gamePrimary.data.rows],
+  };
+  if (Object.hasOwn(tutorialEnv.data.keyed, GameStateRecordKey.TUTORIAL)) {
+    gameData.keyed[GameStateRecordKey.TUTORIAL] =
+      tutorialEnv.data.keyed[GameStateRecordKey.TUTORIAL];
+  }
+  if (Object.hasOwn(metaEnv.data.keyed, SYNC_META_RECORD_KEY)) {
+    const leaderboardCorrupt =
+      boardCorrupt ??
+      parseStoreEnvelopeDetailed(storage.getItem(LocalStorageKey.LEADERBOARD))
+        .corrupt;
+    const sanitized = sanitizeCorruptRevisions(
+      parseSyncMeta(metaEnv.data.keyed[SYNC_META_RECORD_KEY]),
+      {
+        gameStateCorrupt: gamePrimary.corrupt,
+        tutorialCorrupt: tutorialEnv.corrupt,
+        leaderboardCorrupt,
+      },
+    );
+    gameData.keyed[SYNC_META_RECORD_KEY] = createSyncMetaRecord(sanitized);
+  }
+  return gameData;
+}
+
 /** `localStorage`-backed implementation of `ManagedDatabase`. */
 export class LocalStorageDatabase implements ManagedDatabase {
   private readonly storage: KeyValueStorage;
@@ -319,37 +362,10 @@ export class LocalStorageDatabase implements ManagedDatabase {
 
   /** Captures a snapshot of all stores, zeroing revisions on corrupt keys. */
   async snapshotAll(): Promise<DatabaseSnapshot> {
-    const gamePrimary = parseStoreEnvelopeDetailed(
-      this.storage.getItem(LocalStorageKey.GAME_STATE),
-    );
-    const tutorialEnv = parseStoreEnvelopeDetailed(
-      this.storage.getItem(LocalStorageKey.TUTORIAL),
-    );
-    const metaEnv = parseStoreEnvelopeDetailed(
-      this.storage.getItem(LocalStorageKey.SYNC_META),
-    );
     const boardEnv = parseStoreEnvelopeDetailed(
       this.storage.getItem(LocalStorageKey.LEADERBOARD),
     );
-    const gameData: MutableStoreData = {
-      keyed: { ...gamePrimary.data.keyed },
-      rows: [...gamePrimary.data.rows],
-    };
-    if (Object.hasOwn(tutorialEnv.data.keyed, GameStateRecordKey.TUTORIAL)) {
-      gameData.keyed[GameStateRecordKey.TUTORIAL] =
-        tutorialEnv.data.keyed[GameStateRecordKey.TUTORIAL];
-    }
-    if (Object.hasOwn(metaEnv.data.keyed, SYNC_META_RECORD_KEY)) {
-      const sanitized = sanitizeCorruptRevisions(
-        parseSyncMeta(metaEnv.data.keyed[SYNC_META_RECORD_KEY]),
-        {
-          gameStateCorrupt: gamePrimary.corrupt,
-          tutorialCorrupt: tutorialEnv.corrupt,
-          leaderboardCorrupt: boardEnv.corrupt,
-        },
-      );
-      gameData.keyed[SYNC_META_RECORD_KEY] = createSyncMetaRecord(sanitized);
-    }
+    const gameData = readSanitizedGameState(this.storage, boardEnv.corrupt);
     return {
       [ObjectStoreName.GAME_STATE]: toStoreSnapshot(gameData),
       [ObjectStoreName.LEADERBOARD]: toStoreSnapshot(boardEnv.data),
@@ -378,20 +394,11 @@ export class LocalStorageDatabase implements ManagedDatabase {
 
   /** Reads and parses one logical store from `localStorage`. */
   private readStore(name: ObjectStoreName): MutableStoreData {
-    const data = parseStoreEnvelopeDetailed(
+    if (name === ObjectStoreName.GAME_STATE) {
+      return readSanitizedGameState(this.storage);
+    }
+    return parseStoreEnvelopeDetailed(
       this.storage.getItem(storageKeyForStore(name)),
     ).data;
-    if (name !== ObjectStoreName.GAME_STATE) {
-      return data;
-    }
-    for (const entry of ISOLATED_GAME_STATE_KEYS) {
-      const isolatedStore = parseStoreEnvelopeDetailed(
-        this.storage.getItem(entry.storageKey),
-      ).data;
-      if (Object.hasOwn(isolatedStore.keyed, entry.recordKey)) {
-        data.keyed[entry.recordKey] = isolatedStore.keyed[entry.recordKey];
-      }
-    }
-    return data;
   }
 }

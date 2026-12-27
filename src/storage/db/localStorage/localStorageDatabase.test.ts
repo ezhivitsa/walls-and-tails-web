@@ -642,4 +642,76 @@ describe('LocalStorageDatabase', () => {
       leaderboard: 0,
     });
   });
+
+  it('rethrows plain QuotaExceededError instead of PartialDeleteCommitError on half-rolled-back multi-key delete', async () => {
+    const handle = createFaultyLocalStorage();
+    let rejectBoardAndMeta = false;
+    const storage: KeyValueStorage = {
+      getItem: (key) => handle.storage.getItem(key),
+      removeItem: (key) => handle.storage.removeItem(key),
+      setItem: (key, value) => {
+        if (
+          rejectBoardAndMeta &&
+          (key === LocalStorageKey.LEADERBOARD ||
+            key === LocalStorageKey.SYNC_META)
+        ) {
+          throw new DOMException(
+            'Quota exceeded',
+            DomExceptionName.QUOTA_EXCEEDED_ERROR,
+          );
+        }
+        handle.storage.setItem(key, value);
+      },
+    };
+    const db = new LocalStorageDatabase(storage);
+
+    await db.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        const game = tx.store(ObjectStoreName.GAME_STATE);
+        await game.put({ score: 5 }, GameStateRecordKey.ACTIVE);
+        await game.put(
+          {
+            __wallsAndTailsSyncMeta: true,
+            version: 1,
+            gameStateClearRev: 0,
+            gameStateKeys: { [GameStateRecordKey.ACTIVE]: 1 },
+            leaderboard: 1,
+          },
+          SYNC_META_RECORD_KEY,
+        );
+        await tx.store(ObjectStoreName.LEADERBOARD).add({ score: 20 });
+      },
+    );
+
+    // SYNC_META hits quota; rollback restores ACTIVE but cannot restore LEADERBOARD.
+    rejectBoardAndMeta = true;
+    let caught: unknown;
+    try {
+      await db.transaction(
+        { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+        async (tx) => {
+          const game = tx.store(ObjectStoreName.GAME_STATE);
+          await game.delete(GameStateRecordKey.ACTIVE);
+          await tx.store(ObjectStoreName.LEADERBOARD).clear();
+          await game.put(
+            {
+              __wallsAndTailsSyncMeta: true,
+              version: 1,
+              gameStateClearRev: 0,
+              gameStateKeys: { [GameStateRecordKey.ACTIVE]: 2 },
+              leaderboard: 2,
+            },
+            SYNC_META_RECORD_KEY,
+          );
+        },
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(DOMException);
+    expect(caught).not.toBeInstanceOf(PartialDeleteCommitError);
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).not.toBeNull();
+  });
 });
