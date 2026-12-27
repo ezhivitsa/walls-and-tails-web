@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { createMockCanvasContext } from 'src/renderer/testing/testUtils';
 
-import { SketchPen } from './sketchPen';
+import { type ClipRect, SketchPen } from './sketchPen';
 
 const TEST_INK_COLOR = '#2f323b';
 const TEST_GRAIN_COLOR = 'rgb(130 122 106 / 6%)';
@@ -48,6 +48,241 @@ describe('SketchPen', () => {
           throw new Error('frame failed');
         }),
       ).toThrow('frame failed');
+      expect(restoreSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('withAlpha', () => {
+    it('composes multiplicatively across drawStroke, fillTintCircle, and drawCenteredText', () => {
+      const mockCtx = createMockCanvasContext();
+      const fillAlphas: number[] = [];
+      const textAlphas: number[] = [];
+      spyOn(mockCtx.ctx, 'fill').mockImplementation(() => {
+        fillAlphas.push(mockCtx.ctx.globalAlpha);
+      });
+      spyOn(mockCtx.ctx, 'fillText').mockImplementation(() => {
+        textAlphas.push(mockCtx.ctx.globalAlpha);
+      });
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.withAlpha(/* alpha= */ 0.5, () => {
+        pen.drawStroke(
+          {
+            points: [
+              { x: 0, y: 0, width: 2 },
+              { x: 10, y: 0, width: 2 },
+            ],
+            alpha: 0.8,
+          },
+          TEST_INK_COLOR,
+        );
+        pen.fillTintCircle({ cx: 20, cy: 20, radius: 10 }, TEST_TINT_COLOR);
+        pen.drawCenteredText({
+          text: '2',
+          x: 20,
+          y: 20,
+          fontSize: 16,
+          color: TEST_INK_COLOR,
+        });
+      });
+
+      expect(fillAlphas).toHaveLength(2);
+      expect(fillAlphas[0]).toBeCloseTo(0.4, /* numDigits= */ 6);
+      expect(fillAlphas[1]).toBeCloseTo(0.5, /* numDigits= */ 6);
+      expect(textAlphas).toHaveLength(1);
+      expect(textAlphas[0]).toBeCloseTo(0.5, /* numDigits= */ 6);
+      expect(mockCtx.ctx.globalAlpha).toBe(1);
+    });
+
+    it('nests multiplicative alpha scopes and clamps values above 1', () => {
+      const mockCtx = createMockCanvasContext();
+      const observedAlphas: number[] = [];
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.withAlpha(/* alpha= */ 0.5, () => {
+        observedAlphas.push(mockCtx.ctx.globalAlpha);
+        pen.withAlpha(/* alpha= */ 0.4, () => {
+          observedAlphas.push(mockCtx.ctx.globalAlpha);
+        });
+        pen.withAlpha(/* alpha= */ 1.5, () => {
+          observedAlphas.push(mockCtx.ctx.globalAlpha);
+        });
+        observedAlphas.push(mockCtx.ctx.globalAlpha);
+      });
+
+      expect(observedAlphas).toHaveLength(4);
+      expect(observedAlphas[0]).toBeCloseTo(0.5, /* numDigits= */ 6);
+      expect(observedAlphas[1]).toBeCloseTo(0.2, /* numDigits= */ 6);
+      expect(observedAlphas[2]).toBeCloseTo(0.5, /* numDigits= */ 6);
+      expect(observedAlphas[3]).toBeCloseTo(0.5, /* numDigits= */ 6);
+      expect(mockCtx.ctx.globalAlpha).toBe(1);
+    });
+
+    for (const alpha of [
+      0,
+      -0.25,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ]) {
+      it(`skips draw callback without mutating canvas for alpha ${alpha}`, () => {
+        const mockCtx = createMockCanvasContext();
+        const saveSpy = spyOn(mockCtx.ctx, 'save');
+        const draw = mock(() => undefined);
+        const pen = new SketchPen(mockCtx.ctx);
+
+        pen.withAlpha(alpha, draw);
+
+        expect(draw).not.toHaveBeenCalled();
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(mockCtx.ctx.globalAlpha).toBe(1);
+      });
+    }
+
+    it('restores globalAlpha even when the draw callback throws', () => {
+      const mockCtx = createMockCanvasContext();
+      mockCtx.ctx.globalAlpha = 0.75;
+      const restoreSpy = spyOn(mockCtx.ctx, 'restore');
+      const pen = new SketchPen(mockCtx.ctx);
+
+      expect(() =>
+        pen.withAlpha(/* alpha= */ 0.5, () => {
+          throw new Error('alpha failed');
+        }),
+      ).toThrow('alpha failed');
+      expect(restoreSpy).toHaveBeenCalledTimes(1);
+      expect(mockCtx.ctx.globalAlpha).toBe(0.75);
+    });
+  });
+
+  describe('withClipRect', () => {
+    it('saves, defines rect clip path, draws, and restores canvas state', () => {
+      const mockCtx = createMockCanvasContext();
+      const events: string[] = [];
+      spyOn(mockCtx.ctx, 'save').mockImplementation(() => {
+        events.push('save');
+      });
+      spyOn(mockCtx.ctx, 'beginPath').mockImplementation(() => {
+        events.push('beginPath');
+      });
+      const rectSpy = spyOn(mockCtx.ctx, 'rect').mockImplementation(() => {
+        events.push('rect');
+      });
+      spyOn(mockCtx.ctx, 'clip').mockImplementation(() => {
+        events.push('clip');
+      });
+      spyOn(mockCtx.ctx, 'restore').mockImplementation(() => {
+        events.push('restore');
+      });
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.withClipRect({ x: 20, y: 30, width: 360, height: 360 }, () => {
+        events.push('draw');
+      });
+
+      expect(rectSpy).toHaveBeenCalledWith(20, 30, 360, 360);
+      expect(events).toEqual([
+        'save',
+        'beginPath',
+        'rect',
+        'clip',
+        'draw',
+        'restore',
+      ]);
+    });
+
+    it('restores canvas state even when the clipped draw callback throws', () => {
+      const mockCtx = createMockCanvasContext();
+      const restoreSpy = spyOn(mockCtx.ctx, 'restore');
+      const pen = new SketchPen(mockCtx.ctx);
+
+      expect(() =>
+        pen.withClipRect({ x: 10, y: 10, width: 100, height: 100 }, () => {
+          throw new Error('clip failed');
+        }),
+      ).toThrow('clip failed');
+      expect(restoreSpy).toHaveBeenCalledTimes(1);
+    });
+
+    const invalidRects: readonly {
+      readonly label: string;
+      readonly rect: ClipRect;
+    }[] = [
+      { label: 'zero width', rect: { x: 0, y: 0, width: 0, height: 100 } },
+      { label: 'zero height', rect: { x: 0, y: 0, width: 100, height: 0 } },
+      { label: 'negative width', rect: { x: 0, y: 0, width: -5, height: 100 } },
+      {
+        label: 'negative height',
+        rect: { x: 0, y: 0, width: 100, height: -5 },
+      },
+      {
+        label: 'NaN x',
+        rect: { x: Number.NaN, y: 0, width: 100, height: 100 },
+      },
+      {
+        label: 'infinite height',
+        rect: { x: 0, y: 0, width: 100, height: Number.POSITIVE_INFINITY },
+      },
+    ];
+
+    for (const { label, rect } of invalidRects) {
+      it(`skips drawing for ${label} without touching canvas state`, () => {
+        const mockCtx = createMockCanvasContext();
+        const saveSpy = spyOn(mockCtx.ctx, 'save');
+        const draw = mock(() => undefined);
+        const pen = new SketchPen(mockCtx.ctx);
+
+        pen.withClipRect(rect, draw);
+
+        expect(draw).not.toHaveBeenCalled();
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(mockCtx.getClipCalls()).toBe(0);
+      });
+    }
+  });
+
+  describe('blitImage', () => {
+    it('sets identity transform, draws source at (0, 0), and restores state', () => {
+      const mockCtx = createMockCanvasContext();
+      const events: string[] = [];
+      spyOn(mockCtx.ctx, 'save').mockImplementation(() => {
+        events.push('save');
+      });
+      const transformSpy = spyOn(
+        mockCtx.ctx,
+        'setTransform',
+      ).mockImplementation(() => {
+        events.push('setTransform');
+      });
+      const drawImageSpy = spyOn(mockCtx.ctx, 'drawImage').mockImplementation(
+        () => {
+          events.push('drawImage');
+        },
+      );
+      spyOn(mockCtx.ctx, 'restore').mockImplementation(() => {
+        events.push('restore');
+      });
+      const fakeSource = {} as CanvasImageSource;
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.blitImage(fakeSource);
+
+      expect(transformSpy).toHaveBeenCalledWith(1, 0, 0, 1, 0, 0);
+      expect(drawImageSpy).toHaveBeenCalledWith(fakeSource, 0, 0);
+      expect(events).toEqual(['save', 'setTransform', 'drawImage', 'restore']);
+    });
+
+    it('restores canvas state even when drawImage throws', () => {
+      const mockCtx = createMockCanvasContext();
+      const restoreSpy = spyOn(mockCtx.ctx, 'restore');
+      spyOn(mockCtx.ctx, 'drawImage').mockImplementation(() => {
+        throw new Error('blit failed');
+      });
+      const pen = new SketchPen(mockCtx.ctx);
+
+      expect(() => pen.blitImage({} as CanvasImageSource)).toThrow(
+        'blit failed',
+      );
       expect(restoreSpy).toHaveBeenCalledTimes(1);
     });
   });
@@ -99,6 +334,67 @@ describe('SketchPen', () => {
       expect(saveSpy).toHaveBeenCalledTimes(0);
       expect(mockCtx.getFillCalls()).toBe(0);
     });
+
+    it('multiplies stroke alpha into active globalAlpha instead of overwriting it', () => {
+      const mockCtx = createMockCanvasContext();
+      mockCtx.ctx.globalAlpha = 0.5;
+      let capturedAlpha = -1;
+      spyOn(mockCtx.ctx, 'fill').mockImplementation(() => {
+        capturedAlpha = mockCtx.ctx.globalAlpha;
+      });
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.drawStroke(
+        {
+          points: [
+            { x: 0, y: 0, width: 2 },
+            { x: 10, y: 0, width: 2 },
+          ],
+          alpha: 0.8,
+        },
+        TEST_INK_COLOR,
+      );
+
+      expect(capturedAlpha).toBeCloseTo(0.4, /* numDigits= */ 6);
+      expect(mockCtx.ctx.globalAlpha).toBe(0.5);
+    });
+
+    it('clamps stroke alpha above 1 when multiplying into active globalAlpha', () => {
+      const mockCtx = createMockCanvasContext();
+      mockCtx.ctx.globalAlpha = 0.5;
+      let capturedAlpha = -1;
+      spyOn(mockCtx.ctx, 'fill').mockImplementation(() => {
+        capturedAlpha = mockCtx.ctx.globalAlpha;
+      });
+      const pen = new SketchPen(mockCtx.ctx);
+
+      pen.drawStroke(
+        {
+          points: [
+            { x: 0, y: 0, width: 2 },
+            { x: 10, y: 0, width: 2 },
+          ],
+          alpha: 1.5,
+        },
+        TEST_INK_COLOR,
+      );
+
+      expect(capturedAlpha).toBeCloseTo(0.5, /* numDigits= */ 6);
+      expect(mockCtx.ctx.globalAlpha).toBe(0.5);
+    });
+
+    for (const alpha of [0, -0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      it(`skips drawing when stroke alpha is invalid (${alpha})`, () => {
+        const mockCtx = createMockCanvasContext();
+        const saveSpy = spyOn(mockCtx.ctx, 'save');
+        const pen = new SketchPen(mockCtx.ctx);
+
+        pen.drawStroke({ points: [{ x: 10, y: 20, width: 4 }], alpha }, '#000');
+
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(mockCtx.getFillCalls()).toBe(0);
+      });
+    }
 
     it('draws a circular dot for a single-point stroke', () => {
       const mockCtx = createMockCanvasContext();

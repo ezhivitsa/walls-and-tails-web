@@ -14,6 +14,7 @@ import { calculateViewportLayout, type ViewportLayout } from '../viewport';
 
 /** Primitive draw categories recorded chronologically by `RecordingSketchPen`. */
 export enum DrawCallKind {
+  BLIT_IMAGE = 'blit_image',
   PAPER_GRAIN = 'paper_grain',
   LINE = 'line',
   CIRCLE = 'circle',
@@ -54,6 +55,8 @@ export interface MockCanvasContextResult {
   readonly ctx: CanvasRenderingContext2D;
   readonly getArcCalls: () => number;
   readonly getClearRectCalls: () => number;
+  readonly getClipCalls: () => number;
+  readonly getDrawImageCalls: () => number;
   readonly getFillCalls: () => number;
   readonly getFillTextCalls: () => number;
 }
@@ -76,50 +79,102 @@ export function requireItem<T>(items: readonly T[], index: number): T {
   return item;
 }
 
-/**
- * Creates a lightweight no-op 2D canvas context stub that counts draw
- * invocations for DOM-free SketchPen, BoardRenderer, and facade unit tests.
- */
-export function createMockCanvasContext(): MockCanvasContextResult {
-  let arcCalls = 0;
-  let clearRectCalls = 0;
-  let fillCalls = 0;
-  let fillTextCalls = 0;
+interface SavedCanvasState {
+  readonly fillStyle: string;
+  readonly globalAlpha: number;
+  readonly font: string;
+  readonly textAlign: string;
+  readonly textBaseline: string;
+}
 
-  const stub = {
+interface CanvasCallCounters {
+  arc: number;
+  clearRect: number;
+  clip: number;
+  drawImage: number;
+  fill: number;
+  fillText: number;
+}
+
+/** Builds the default mutable Canvas2D style properties and stack methods. */
+function createCanvasStateStub() {
+  const stateStack: SavedCanvasState[] = [];
+  const state = {
     fillStyle: '',
     globalAlpha: 1,
     font: '',
     textAlign: 'start',
     textBaseline: 'alphabetic',
-    save: () => undefined,
-    restore: () => undefined,
-    setTransform: () => undefined,
-    clearRect: () => {
-      clearRectCalls += 1;
+    save: () => {
+      stateStack.push({
+        fillStyle: state.fillStyle,
+        globalAlpha: state.globalAlpha,
+        font: state.font,
+        textAlign: state.textAlign,
+        textBaseline: state.textBaseline,
+      });
     },
-    beginPath: () => undefined,
-    moveTo: () => undefined,
-    lineTo: () => undefined,
-    quadraticCurveTo: () => undefined,
-    closePath: () => undefined,
-    fillText: () => {
-      fillTextCalls += 1;
+    restore: () => {
+      const saved = stateStack.pop();
+      if (saved) {
+        Object.assign(state, saved);
+      }
     },
-    arc: () => {
-      arcCalls += 1;
-    },
-    fill: () => {
-      fillCalls += 1;
-    },
+  };
+  return state;
+}
+
+/** Builds a stateful Canvas2D stub backed by the provided call counters. */
+function buildCanvasContextStub(
+  counters: CanvasCallCounters,
+): CanvasRenderingContext2D {
+  const noop = () => undefined;
+  const count = (key: keyof CanvasCallCounters) => () => {
+    counters[key] += 1;
+  };
+  const stub = Object.assign(createCanvasStateStub(), {
+    setTransform: noop,
+    clearRect: count('clearRect'),
+    beginPath: noop,
+    rect: noop,
+    clip: count('clip'),
+    drawImage: count('drawImage'),
+    isContextLost: () => false,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    closePath: noop,
+    fillText: count('fillText'),
+    arc: count('arc'),
+    fill: count('fill'),
+  });
+  // Partial stub implementing only the Canvas2D members invoked by SketchPen
+  // and renderer unit tests; full CanvasRenderingContext2D is DOM-owned.
+  return stub as unknown as CanvasRenderingContext2D;
+}
+
+/**
+ * Creates a lightweight no-op 2D canvas context stub that tracks save/restore
+ * graphics state and counts draw invocations for DOM-free renderer unit tests.
+ */
+export function createMockCanvasContext(): MockCanvasContextResult {
+  const counters: CanvasCallCounters = {
+    arc: 0,
+    clearRect: 0,
+    clip: 0,
+    drawImage: 0,
+    fill: 0,
+    fillText: 0,
   };
 
   return {
-    ctx: stub as unknown as CanvasRenderingContext2D,
-    getArcCalls: () => arcCalls,
-    getClearRectCalls: () => clearRectCalls,
-    getFillCalls: () => fillCalls,
-    getFillTextCalls: () => fillTextCalls,
+    ctx: buildCanvasContextStub(counters),
+    getArcCalls: () => counters.arc,
+    getClearRectCalls: () => counters.clearRect,
+    getClipCalls: () => counters.clip,
+    getDrawImageCalls: () => counters.drawImage,
+    getFillCalls: () => counters.fill,
+    getFillTextCalls: () => counters.fillText,
   };
 }
 
@@ -129,6 +184,7 @@ export function createMockCanvasContext(): MockCanvasContextResult {
  */
 export class RecordingSketchPen extends SketchPen {
   readonly drawOrder: DrawCallKind[] = [];
+  readonly blitCalls: CanvasImageSource[] = [];
   readonly paperGrainCalls: PaperGrainOptions[] = [];
   readonly lineCalls: RecordedLineCall[] = [];
   readonly circleCalls: RecordedCircleCall[] = [];
@@ -144,6 +200,12 @@ export class RecordingSketchPen extends SketchPen {
   /** Invokes the frame draw callback directly without DOM transforms. */
   override withFrame(_frame: FrameBounds, draw: () => void): void {
     draw();
+  }
+
+  /** Records a 1:1 bitmap blit invocation. */
+  override blitImage(source: CanvasImageSource): void {
+    this.drawOrder.push(DrawCallKind.BLIT_IMAGE);
+    this.blitCalls.push(source);
   }
 
   /** Records a paper grain invocation. */

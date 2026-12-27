@@ -5,9 +5,14 @@
  * push immutable `BoardRenderState` snapshots without touching `SketchPen`,
  * `CanvasViewport`, or per-entity renderers directly.
  */
+import { BackdropCache } from './backdropCache';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
 import { SketchPen } from './sketch/pen';
-import { CanvasViewport, type ViewportLayout } from './viewport';
+import {
+  CanvasViewport,
+  createOffscreenBackdropSurface,
+  type ViewportLayout,
+} from './viewport';
 
 export type { BoardRenderState } from './boardRenderer';
 export {
@@ -28,8 +33,24 @@ export {
 export interface BoardCanvas {
   /** Renders the next board state and remembers it for resize redraws. */
   render(state: BoardRenderState): void;
-  /** Detaches resize listeners and ignores any subsequent render() calls. */
+  /**
+   * Detaches resize listeners, releases the cached backdrop bitmap, and
+   * ignores any subsequent render() calls.
+   */
   destroy(): void;
+}
+
+/** Attaches `viewport`, releasing `renderer` resources if initial mount fails. */
+function attachViewportOrCleanup(
+  viewport: CanvasViewport,
+  renderer: BoardRenderer,
+): void {
+  try {
+    viewport.attach();
+  } catch (error) {
+    renderer.destroy();
+    throw error;
+  }
 }
 
 /**
@@ -49,13 +70,16 @@ export function createBoardCanvas(
   // calling viewport.update() and triggering getBoundingClientRect() reflows.
   let boardState: BoardRenderState | undefined;
   let currentLayout: ViewportLayout | null = null;
-  const renderer = new BoardRenderer(new SketchPen(ctx));
+  const backdropCache = new BackdropCache(() =>
+    createOffscreenBackdropSurface(canvas),
+  );
+  const renderer = new BoardRenderer(new SketchPen(ctx), backdropCache);
   const viewport = new CanvasViewport(canvas, stage, (layout) => {
     currentLayout = layout;
     renderer.render(layout, boardState);
   });
 
-  viewport.attach();
+  attachViewportOrCleanup(viewport, renderer);
 
   return {
     render(state: BoardRenderState): void {
@@ -69,6 +93,7 @@ export function createBoardCanvas(
     },
     destroy(): void {
       viewport.detach();
+      renderer.destroy();
       currentLayout = null;
       boardState = undefined;
     },

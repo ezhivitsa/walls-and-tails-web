@@ -19,6 +19,7 @@ import {
   type Target,
   type WallEdge,
 } from '../game';
+import type { BackdropCache } from './backdropCache';
 import { drawPaperAndGrid } from './entities/grid';
 import {
   type BoardOverlay,
@@ -77,10 +78,15 @@ function resolveTargetVisualState(
 /** Orchestrates z-ordered rendering of the 6x6 board onto a SketchPen. */
 export class BoardRenderer {
   private readonly pen: SketchPen;
+  private readonly backdropCache: BackdropCache | null;
 
-  /** Creates a board renderer backed by a bound SketchPen instance. */
-  constructor(pen: SketchPen) {
+  /**
+   * Creates a board renderer backed by a bound SketchPen instance and an
+   * optional static backdrop cache.
+   */
+  constructor(pen: SketchPen, backdropCache?: BackdropCache) {
     this.pen = pen;
+    this.backdropCache = backdropCache ?? null;
   }
 
   /**
@@ -90,8 +96,11 @@ export class BoardRenderer {
    * head steps when a target is present).
    */
   render(layout: ViewportLayout, state?: BoardRenderState): void {
+    // Prepare the cached backdrop before clearing the visible canvas so a
+    // throwing offscreen rebuild preserves the previous rendered frame.
+    const backdrop = this.backdropCache?.getOrRender(layout) ?? null;
     this.pen.withFrame(layout, () => {
-      drawPaperAndGrid(this.pen, layout);
+      this.drawBackdrop(layout, backdrop);
       if (!state) {
         return;
       }
@@ -112,5 +121,22 @@ export class BoardRenderer {
         drawOverlays(this.pen, layout, state.overlays);
       }
     });
+  }
+
+  /** Releases any cached offscreen backdrop bitmap backing store. */
+  destroy(): void {
+    this.backdropCache?.destroy();
+  }
+
+  /** Blits the cached backdrop bitmap or paints paper and grid directly. */
+  private drawBackdrop(
+    layout: ViewportLayout,
+    backdrop: CanvasImageSource | null,
+  ): void {
+    if (backdrop) {
+      this.pen.blitImage(backdrop);
+      return;
+    }
+    drawPaperAndGrid(this.pen, layout);
   }
 }

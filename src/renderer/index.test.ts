@@ -2,7 +2,7 @@
  * Unit tests for the `createBoardCanvas` renderer facade and `CanvasViewport`
  * resize lifecycle (`src/renderer/index.ts`, `src/renderer/viewport.ts`).
  */
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { type BoardRenderState, createBoardCanvas } from './index';
 import { OPENING_BOARD_STATE } from './testing/testData';
@@ -106,28 +106,90 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
   };
 }
 
+interface FakeOffscreenCanvas {
+  width: number;
+  height: number;
+  readonly getContext: (type: string) => CanvasRenderingContext2D | null;
+  readonly addEventListener: (type: string, listener: EventListener) => void;
+  readonly removeEventListener: (type: string, listener: EventListener) => void;
+  readonly getListenerCount: () => number;
+}
+
+interface DomDoublesOptions {
+  readonly offscreenCtx?: CanvasRenderingContext2D | null;
+}
+
 /** Creates minimal canvas and stage doubles backed by a mock 2D context. */
-function createDomDoubles(ctx: CanvasRenderingContext2D | null) {
+function createDomDoubles(
+  ctx: CanvasRenderingContext2D | null,
+  options: DomDoublesOptions = {},
+) {
   let rectReads = 0;
+  let stageWidth = 600;
+  let stageHeight = 600;
+  const offscreenCanvases: FakeOffscreenCanvas[] = [];
+
   const stage = {
     getBoundingClientRect: () => {
       rectReads += 1;
-      return { width: 600, height: 600 };
+      return { width: stageWidth, height: stageHeight };
     },
   } as unknown as HTMLElement;
+  const ownerDocument = {
+    createElement: (tag: string) => {
+      if (tag !== 'canvas') {
+        return null;
+      }
+      const listeners = new Map<string, Set<EventListener>>();
+      const created: FakeOffscreenCanvas = {
+        width: 0,
+        height: 0,
+        getContext: (type: string) =>
+          type === '2d' ? (options.offscreenCtx ?? null) : null,
+        addEventListener: (type: string, listener: EventListener) => {
+          const set = listeners.get(type) ?? new Set<EventListener>();
+          set.add(listener);
+          listeners.set(type, set);
+        },
+        removeEventListener: (type: string, listener: EventListener) => {
+          listeners.get(type)?.delete(listener);
+        },
+        getListenerCount: () => {
+          let total = 0;
+          for (const set of listeners.values()) {
+            total += set.size;
+          }
+          return total;
+        },
+      };
+      offscreenCanvases.push(created);
+      return created;
+    },
+  };
   const canvas = {
     width: 0,
     height: 0,
     style: { width: '', height: '' },
+    ownerDocument,
     getContext: () => ctx,
   } as unknown as HTMLCanvasElement;
 
-  return { canvas, stage, getRectReads: () => rectReads };
+  return {
+    canvas,
+    stage,
+    getRectReads: () => rectReads,
+    getOffscreenCanvases: () => offscreenCanvases,
+    setStageSize: (width: number, height: number) => {
+      stageWidth = width;
+      stageHeight = height;
+    },
+  };
 }
 
 let activeFakes: BrowserFakeEnv | null = null;
 
 afterEach(() => {
+  mock.restore();
   activeFakes?.restore();
   activeFakes = null;
 });
@@ -194,6 +256,82 @@ describe('createBoardCanvas', () => {
     activeFakes.triggerResize();
     board.render(OPENING_BOARD_STATE);
     expect(mockCtx.getClearRectCalls()).toBe(clearsAfterDestroy);
+  });
+
+  it('caches paper/grid offscreen, rebuilds on resize, and releases on destroy', () => {
+    activeFakes = installBrowserFakes();
+    const mainCtx = createMockCanvasContext();
+    const offscreenCtx = createMockCanvasContext();
+    const { canvas, stage, getOffscreenCanvases, setStageSize } =
+      createDomDoubles(mainCtx.ctx, { offscreenCtx: offscreenCtx.ctx });
+
+    const board = createBoardCanvas(canvas, stage);
+    const offscreen = getOffscreenCanvases()[0];
+    expect(offscreen).toBeDefined();
+    expect(offscreen?.width).toBe(1200);
+    expect(offscreen?.height).toBe(1200);
+    expect(offscreenCtx.getClearRectCalls()).toBe(1);
+    expect(mainCtx.getDrawImageCalls()).toBe(1);
+
+    // Consecutive state render reuses the cached offscreen bitmap.
+    board.render(OPENING_BOARD_STATE);
+    expect(offscreenCtx.getClearRectCalls()).toBe(1);
+    expect(mainCtx.getDrawImageCalls()).toBe(2);
+
+    // Viewport resize invalidates and repaints the offscreen bitmap.
+    setStageSize(/* width= */ 400, /* height= */ 500);
+    activeFakes.triggerResize();
+    expect(offscreen?.width).toBe(800);
+    expect(offscreen?.height).toBe(1000);
+    expect(offscreenCtx.getClearRectCalls()).toBe(2);
+    expect(mainCtx.getDrawImageCalls()).toBe(3);
+
+    // Destroy releases the offscreen backing store (width = 0, height = 0)
+    // and detaches its context listeners.
+    board.destroy();
+    expect(offscreen?.width).toBe(0);
+    expect(offscreen?.height).toBe(0);
+    expect(offscreen?.getListenerCount()).toBe(0);
+  });
+
+  it('releases the offscreen canvas and viewport listeners if initial mount throws', () => {
+    activeFakes = installBrowserFakes();
+    const mainCtx = createMockCanvasContext();
+    const offscreenCtx = createMockCanvasContext();
+    const { canvas, stage, getOffscreenCanvases } = createDomDoubles(
+      mainCtx.ctx,
+      { offscreenCtx: offscreenCtx.ctx },
+    );
+    spyOn(mainCtx.ctx, 'drawImage').mockImplementation(() => {
+      throw new Error('initial blit failed');
+    });
+
+    expect(() => createBoardCanvas(canvas, stage)).toThrow(
+      'initial blit failed',
+    );
+    const offscreen = getOffscreenCanvases()[0];
+    expect(offscreenCtx.getClearRectCalls()).toBe(1);
+    expect(offscreen?.width).toBe(0);
+    expect(offscreen?.height).toBe(0);
+    expect(offscreen?.getListenerCount()).toBe(0);
+    expect(activeFakes.getDisconnectCount()).toBe(1);
+    expect(activeFakes.getWindowListenerCount()).toBe(0);
+  });
+
+  it('falls back to direct paper/grid drawing when offscreen 2D context is null', () => {
+    activeFakes = installBrowserFakes();
+    const mainCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mainCtx.ctx, {
+      offscreenCtx: null,
+    });
+
+    const board = createBoardCanvas(canvas, stage);
+    board.render(OPENING_BOARD_STATE);
+
+    expect(mainCtx.getDrawImageCalls()).toBe(0);
+    expect(mainCtx.getArcCalls()).toBeGreaterThan(0);
+    expect(mainCtx.getFillTextCalls()).toBe(1);
+    board.destroy();
   });
 });
 
