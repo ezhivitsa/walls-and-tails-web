@@ -508,7 +508,10 @@ describe('FallbackDatabase and createDatabase', () => {
         tx
           .store(ObjectStoreName.GAME_STATE)
           .put(
-            { score: 9, payload: 'next-memory-only-active-run' },
+            {
+              score: 9,
+              payload: 'next-memory-only-active-run-exceeding-local-capacity',
+            },
             GameStateRecordKey.ACTIVE,
           ),
     );

@@ -52,7 +52,7 @@ afterEach(() => {
 describe('CQRS save and resume lifecycle', () => {
   it('persists and resumes midgame state with intact wall graph', async () => {
     const indexedDb = createTestIndexedDb();
-    const writer = createGameStorage({ indexedDb });
+    const writer = createGameStorage({ indexedDb, localStorage: null });
     await writer.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
       state: VALID_MIDGAME_STATE,
@@ -60,7 +60,7 @@ describe('CQRS save and resume lifecycle', () => {
     writer.close();
 
     // Fresh instance simulates page reload backed by the same IndexedDB.
-    const reader = createGameStorage({ indexedDb });
+    const reader = createGameStorage({ indexedDb, localStorage: null });
     try {
       expect(
         await reader.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
@@ -85,7 +85,7 @@ describe('CQRS save and resume lifecycle', () => {
 
   it('persists and resumes score-0 and zero-head active states', async () => {
     const indexedDb = createTestIndexedDb();
-    const storage = createGameStorage({ indexedDb });
+    const storage = createGameStorage({ indexedDb, localStorage: null });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -112,7 +112,7 @@ describe('CQRS save and resume lifecycle', () => {
 
   it('clears saved state directly and on GAME_OVER save', async () => {
     const indexedDb = createTestIndexedDb();
-    const storage = createGameStorage({ indexedDb });
+    const storage = createGameStorage({ indexedDb, localStorage: null });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -146,7 +146,7 @@ describe('CQRS save and resume lifecycle', () => {
 
   it('rejects saving invalid PLAYING states with RangeError', async () => {
     const indexedDb = createTestIndexedDb();
-    const storage = createGameStorage({ indexedDb });
+    const storage = createGameStorage({ indexedDb, localStorage: null });
     try {
       await expect(
         storage.commandBus.dispatch({
@@ -170,7 +170,7 @@ describe('CQRS save and resume lifecycle', () => {
 
   it('transparently reopens IndexedDB after close()', async () => {
     const indexedDb = createTestIndexedDb();
-    const storage = createGameStorage({ indexedDb });
+    const storage = createGameStorage({ indexedDb, localStorage: null });
     await storage.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
       state: VALID_MIDGAME_STATE,
@@ -188,7 +188,10 @@ describe('CQRS leaderboard commands and queries', () => {
   it('skips score 0 without write tx or calling Date.now', async () => {
     const handle = createFaultyIndexedDb();
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
-    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    const storage = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage: null,
+    });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.RECORD_SCORE,
@@ -209,7 +212,7 @@ describe('CQRS leaderboard commands and queries', () => {
     const timestamps = Array.from({ length: 12 }, (_, idx) =>
       isoUtcAtMinute(idx),
     );
-    const storage = createGameStorage({ indexedDb });
+    const storage = createGameStorage({ indexedDb, localStorage: null });
     try {
       const scores = [5, 10, 2, 10, 8, 12, 3, 7, 15, 1, 9, 4];
       for (const [idx, score] of scores.entries()) {
@@ -237,7 +240,10 @@ describe('CQRS leaderboard commands and queries', () => {
 
   it('skips DB write when score does not beat Top-10 cutoff', async () => {
     const handle = createFaultyIndexedDb();
-    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    const storage = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage: null,
+    });
     try {
       for (let idx = 1; idx <= MAX_LEADERBOARD_ENTRIES; idx += 1) {
         clock.pin(isoUtcAtMinute(idx));
@@ -267,7 +273,10 @@ describe('CQRS leaderboard commands and queries', () => {
         type: CommandType.RECORD_SCORE,
         score: 999,
       });
-      const reloaded = createGameStorage({ indexedDb: handle.indexedDb });
+      const reloaded = createGameStorage({
+        indexedDb: handle.indexedDb,
+        localStorage: null,
+      });
       try {
         const board = await reloaded.queryBus.execute({
           type: QueryType.GET_LEADERBOARD,
@@ -282,7 +291,10 @@ describe('CQRS leaderboard commands and queries', () => {
   });
 
   it('rejects negative, fractional, NaN, and unsafe scores', async () => {
-    const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
+    const storage = createGameStorage({
+      indexedDb: createTestIndexedDb(),
+      localStorage: null,
+    });
     try {
       for (const score of [-1, 2.5, Number.NaN, 1e308]) {
         await expect(
@@ -302,7 +314,10 @@ describe('CQRS atomic multi-store command transitions', () => {
   it('RecordGameOver clears saved run and logs positive score', async () => {
     const handle = createFaultyIndexedDb();
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
-    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    const storage = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage: null,
+    });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -332,7 +347,10 @@ describe('CQRS atomic multi-store command transitions', () => {
   });
 
   it('RecordGameOver clears run and skips leaderboard at score 0', async () => {
-    const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
+    const storage = createGameStorage({
+      indexedDb: createTestIndexedDb(),
+      localStorage: null,
+    });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -354,7 +372,10 @@ describe('CQRS atomic multi-store command transitions', () => {
   });
 
   it('RecordGameOver rejects PLAYING states without mutating', async () => {
-    const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
+    const storage = createGameStorage({
+      indexedDb: createTestIndexedDb(),
+      localStorage: null,
+    });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -380,7 +401,10 @@ describe('CQRS atomic multi-store command transitions', () => {
   it('AbandonSavedGame archives unfinished run once', async () => {
     const handle = createFaultyIndexedDb();
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
-    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    const storage = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage: null,
+    });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -428,7 +452,10 @@ describe('CQRS atomic multi-store command transitions', () => {
   it('StartNewRun archives active run and avoids Try Again dupes', async () => {
     const handle = createFaultyIndexedDb();
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
-    const storage = createGameStorage({ indexedDb: handle.indexedDb });
+    const storage = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage: null,
+    });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -467,7 +494,10 @@ describe('CQRS atomic multi-store command transitions', () => {
   });
 
   it('StartNewRun validates nextState before mutating storage', async () => {
-    const storage = createGameStorage({ indexedDb: createTestIndexedDb() });
+    const storage = createGameStorage({
+      indexedDb: createTestIndexedDb(),
+      localStorage: null,
+    });
     try {
       await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -501,7 +531,7 @@ describe('CQRS FIFO serialization and failure resilience', () => {
   it('serializes concurrent commands FIFO and survives rejection', async () => {
     const indexedDb = createTestIndexedDb();
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
-    const storage = createGameStorage({ indexedDb });
+    const storage = createGameStorage({ indexedDb, localStorage: null });
     try {
       const stateA = { ...VALID_MIDGAME_STATE, score: 4 };
       const stateB = { ...VALID_MIDGAME_STATE, score: 9 };
@@ -548,7 +578,7 @@ describe('CQRS FIFO serialization and failure resilience', () => {
     await seedRawLeaderboardRecords(indexedDb, [{ score: -1, endedAt: 'bad' }]);
     clock.pin(SAMPLE_TIMESTAMPS[0]!);
 
-    const storage = createGameStorage({ indexedDb });
+    const storage = createGameStorage({ indexedDb, localStorage: null });
     try {
       expect(
         await storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }),
