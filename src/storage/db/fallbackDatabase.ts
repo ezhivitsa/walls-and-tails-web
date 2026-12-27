@@ -144,6 +144,16 @@ interface StagedWriteRequest<T> {
   readonly conflictAttempt: number;
 }
 
+interface StagedCommitPlan {
+  readonly captured: CapturedReconciliation;
+  readonly options: DatabaseTransactionOptions;
+  readonly state: RecordingState;
+  readonly clean: DatabaseSnapshot;
+  readonly revisions: SyncRevisions;
+  readonly alreadyFailed?: FailedTierInfo;
+  readonly canRetryConflict: boolean;
+}
+
 interface TierPersistRequest {
   readonly tier: ManagedDatabase;
   readonly clean: DatabaseSnapshot;
@@ -926,15 +936,9 @@ export class FallbackDatabase implements Database {
   }
 
   /** Persists staged state to readable tiers, returning true on conflict. */
-  private async commitStagedAcrossReadableTiers(commit: {
-    readonly captured: CapturedReconciliation;
-    readonly options: DatabaseTransactionOptions;
-    readonly state: RecordingState;
-    readonly clean: DatabaseSnapshot;
-    readonly revisions: SyncRevisions;
-    readonly alreadyFailed?: FailedTierInfo;
-    readonly canRetryConflict: boolean;
-  }): Promise<boolean> {
+  private async commitStagedAcrossReadableTiers(
+    commit: StagedCommitPlan,
+  ): Promise<boolean> {
     const targets = this.selectReadableSiblings(
       commit.captured.readableTiers,
       commit.alreadyFailed?.tier,
@@ -945,6 +949,10 @@ export class FallbackDatabase implements Database {
     let anyFull = false;
     for (const tier of targets) {
       const expectedBaseRevs = commit.captured.capturedRevsByTier.get(tier);
+      const conflictCheck =
+        !anyFull && commit.canRetryConflict && expectedBaseRevs
+          ? { expectedBaseRevs, watchedStores: commit.options.stores }
+          : undefined;
       const outcome = await tryPersistToTier({
         tier,
         clean: commit.clean,
@@ -952,10 +960,7 @@ export class FallbackDatabase implements Database {
         scope: FULL_PARTITION_SCOPE,
         options: commit.options,
         state: commit.state,
-        conflictCheck:
-          !anyFull && commit.canRetryConflict && expectedBaseRevs
-            ? { expectedBaseRevs, watchedStores: commit.options.stores }
-            : undefined,
+        conflictCheck,
       });
       if (outcome.conflict) {
         return true;
