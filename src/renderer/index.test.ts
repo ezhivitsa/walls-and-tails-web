@@ -4,6 +4,19 @@
  */
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
+import {
+  type BlockedMoveOutcome,
+  Direction,
+  type GameState,
+  GameStatus,
+  MoveBlockReason,
+  MoveOutcomeStatus,
+  MoveTransitionKind,
+  type StepMoveOutcome,
+  TargetType,
+  WallSide,
+} from '../game';
+import { ANIMATION_TIMING } from './animation';
 import { type BoardRenderState, createBoardCanvas } from './index';
 import { OPENING_BOARD_STATE } from './testing/testData';
 import { createMockCanvasContext } from './testing/testUtils';
@@ -12,6 +25,7 @@ import { CanvasViewport } from './viewport';
 enum GlobalKey {
   WINDOW = 'window',
   RESIZE_OBSERVER = 'ResizeObserver',
+  PERFORMANCE = 'performance',
 }
 
 interface BrowserFakeEnv {
@@ -21,11 +35,19 @@ interface BrowserFakeEnv {
   readonly getDisconnectCount: () => number;
   readonly getWindowAddCount: () => number;
   readonly getWindowListenerCount: () => number;
+  readonly setNowMs: (nowMs: number) => void;
+  readonly getPendingRafCount: () => number;
+  readonly getCancelRafCount: () => number;
+  readonly flushNextRaf: (timestampMs?: number) => boolean;
+  readonly getMediaListenerCount: () => number;
+  readonly setReducedMotion: (matches: boolean) => void;
   readonly restore: () => void;
 }
 
 interface BrowserFakeOptions {
   readonly withResizeObserver?: boolean;
+  readonly withRaf?: boolean;
+  readonly initialReducedMotion?: boolean;
 }
 
 /** Restores a global property descriptor or deletes it if originally absent. */
@@ -42,7 +64,11 @@ function restoreGlobal(
 
 /** Installs lightweight window and ResizeObserver fakes for facade tests. */
 function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
-  const { withResizeObserver = true } = options;
+  const {
+    withResizeObserver = true,
+    withRaf = true,
+    initialReducedMotion = false,
+  } = options;
   const originalWindow = Object.getOwnPropertyDescriptor(
     globalThis,
     GlobalKey.WINDOW,
@@ -51,7 +77,17 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     globalThis,
     GlobalKey.RESIZE_OBSERVER,
   );
+  const originalPerformance = Object.getOwnPropertyDescriptor(
+    globalThis,
+    GlobalKey.PERFORMANCE,
+  );
   const resizeListeners = new Set<() => void>();
+  const mediaListeners = new Set<(event: MediaQueryListEvent) => void>();
+  const pendingRafs = new Map<number, (timestampMs: number) => void>();
+  let nextRafId = 1;
+  let cancelRafCount = 0;
+  let nowMs = 1000;
+  let reducedMotion = initialReducedMotion;
   let observerCount = 0;
   let disconnectCount = 0;
   let windowAddCount = 0;
@@ -66,10 +102,48 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     }
   }
 
+  const fakeMediaQuery = {
+    get matches(): boolean {
+      return reducedMotion;
+    },
+    addEventListener: (
+      type: string,
+      listener: (event: MediaQueryListEvent) => void,
+    ) => {
+      if (type === 'change') {
+        mediaListeners.add(listener);
+      }
+    },
+    removeEventListener: (
+      type: string,
+      listener: (event: MediaQueryListEvent) => void,
+    ) => {
+      if (type === 'change') {
+        mediaListeners.delete(listener);
+      }
+    },
+  };
+
   const fakeWindow = {
     innerWidth: 600,
     innerHeight: 600,
     devicePixelRatio: 2,
+    matchMedia: () => fakeMediaQuery,
+    requestAnimationFrame: withRaf
+      ? (callback: (timestampMs: number) => void): number => {
+          const id = nextRafId;
+          nextRafId += 1;
+          pendingRafs.set(id, callback);
+          return id;
+        }
+      : undefined,
+    cancelAnimationFrame: withRaf
+      ? (id: number): void => {
+          if (pendingRafs.delete(id)) {
+            cancelRafCount += 1;
+          }
+        }
+      : undefined,
     addEventListener: (_type: string, listener: () => void) => {
       windowAddCount += 1;
       resizeListeners.add(listener);
@@ -89,6 +163,11 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     configurable: true,
     writable: true,
   });
+  Object.defineProperty(globalThis, GlobalKey.PERFORMANCE, {
+    value: { now: () => nowMs },
+    configurable: true,
+    writable: true,
+  });
 
   return {
     triggerResize: () => {
@@ -103,9 +182,35 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     getDisconnectCount: () => disconnectCount,
     getWindowAddCount: () => windowAddCount,
     getWindowListenerCount: () => resizeListeners.size,
+    setNowMs: (nextNow: number) => {
+      nowMs = nextNow;
+    },
+    getPendingRafCount: () => pendingRafs.size,
+    getCancelRafCount: () => cancelRafCount,
+    flushNextRaf: (timestampMs?: number) => {
+      const next = pendingRafs.entries().next();
+      if (next.done) {
+        return false;
+      }
+      const [id, callback] = next.value;
+      pendingRafs.delete(id);
+      const frameTime = timestampMs ?? nowMs;
+      nowMs = frameTime;
+      callback(frameTime);
+      return true;
+    },
+    getMediaListenerCount: () => mediaListeners.size,
+    setReducedMotion: (matches: boolean) => {
+      reducedMotion = matches;
+      const event = { matches } as MediaQueryListEvent;
+      for (const listener of mediaListeners) {
+        listener(event);
+      }
+    },
     restore: () => {
       restoreGlobal(GlobalKey.WINDOW, originalWindow);
       restoreGlobal(GlobalKey.RESIZE_OBSERVER, originalResizeObserver);
+      restoreGlobal(GlobalKey.PERFORMANCE, originalPerformance);
     },
   };
 }
@@ -181,6 +286,8 @@ function createDomDoubles(
   let canvasHeightWrites = 0;
   const offscreenCanvases: FakeOffscreenCanvas[] = [];
   const canvasEvents = createCanvasEventRegistry();
+  const docEvents = createCanvasEventRegistry();
+  let visibilityState: DocumentVisibilityState = 'visible';
 
   const stage = {
     getBoundingClientRect: () => {
@@ -189,6 +296,11 @@ function createDomDoubles(
     },
   } as unknown as HTMLElement;
   const ownerDocument = {
+    get visibilityState(): DocumentVisibilityState {
+      return visibilityState;
+    },
+    addEventListener: docEvents.addEventListener,
+    removeEventListener: docEvents.removeEventListener,
     createElement: (tag: string) => {
       if (tag !== 'canvas') {
         return null;
@@ -249,6 +361,11 @@ function createDomDoubles(
     getCanvasHeightWrites: () => canvasHeightWrites,
     getCanvasListenerCount: canvasEvents.getCount,
     dispatchCanvasEvent: canvasEvents.dispatch,
+    getDocListenerCount: docEvents.getCount,
+    setVisibilityState: (nextState: DocumentVisibilityState) => {
+      visibilityState = nextState;
+      docEvents.dispatch('visibilitychange');
+    },
     getOffscreenCanvases: () => offscreenCanvases,
     setStageSize: (width: number, height: number) => {
       stageWidth = width;
@@ -402,6 +519,216 @@ describe('createBoardCanvas', () => {
     expect(mainCtx.getDrawImageCalls()).toBe(0);
     expect(mainCtx.getArcCalls()).toBeGreaterThan(0);
     expect(mainCtx.getFillTextCalls()).toBe(1);
+    board.destroy();
+  });
+
+  function makeStepMoveOutcome(): StepMoveOutcome {
+    const nextState: GameState = {
+      status: GameStatus.PLAYING,
+      score: 0,
+      round: 1,
+      startSteps: 3,
+      steps: [
+        { cell: { row: 2, col: 2 }, number: 2 },
+        { cell: { row: 2, col: 3 }, number: 1 },
+      ],
+      target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+      activeWalls: [],
+    };
+    return {
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.STEP,
+      nextState,
+      fromCell: { row: 2, col: 2 },
+      toCell: { row: 2, col: 3 },
+      direction: Direction.RIGHT,
+      wrapped: false,
+      addedWalls: [],
+      removedWalls: [],
+      clearedTail: [],
+      capturedTarget: null,
+      spawnedTarget: null,
+      becameGameOver: false,
+    };
+  }
+
+  function makeBlockedWallOutcome(): BlockedMoveOutcome {
+    const wall = { row: 2, col: 2, side: WallSide.TOP };
+    return {
+      status: MoveOutcomeStatus.BLOCKED,
+      nextState: {
+        status: GameStatus.PLAYING,
+        score: 0,
+        round: 1,
+        startSteps: 3,
+        steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+        target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+        activeWalls: [wall],
+      },
+      fromCell: { row: 2, col: 2 },
+      direction: Direction.UP,
+      wrapped: false,
+      blocker: { kind: MoveBlockReason.WALL, wall },
+    };
+  }
+
+  it('starts rAF on animateMove, stops after resting t = 1, and ignores IGNORED outcomes', () => {
+    activeFakes = installBrowserFakes();
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+
+    const clearsBefore = mockCtx.getClearRectCalls();
+    board.animateMove({
+      status: MoveOutcomeStatus.IGNORED,
+      nextState: makeStepMoveOutcome().nextState,
+    });
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBefore);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+
+    board.animateMove(makeStepMoveOutcome());
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+    const clearsAfterStart = mockCtx.getClearRectCalls();
+
+    // Mid-animation frame paints and re-schedules one rAF.
+    expect(activeFakes.flushNextRaf(/* timestampMs= */ 1050)).toBe(true);
+    expect(mockCtx.getClearRectCalls()).toBe(clearsAfterStart + 1);
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+
+    // Final resting frame at t = 1 paints resting state and stops rAF (0% idle CPU).
+    expect(
+      activeFakes.flushNextRaf(
+        /* timestampMs= */ 1000 + ANIMATION_TIMING.headGlideMs,
+      ),
+    ).toBe(true);
+    expect(mockCtx.getClearRectCalls()).toBe(clearsAfterStart + 2);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    board.destroy();
+  });
+
+  it('cancels active tracks and rAF on board.render, visibilitychange hidden, and destroy', () => {
+    activeFakes = installBrowserFakes();
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage, getDocListenerCount, setVisibilityState } =
+      createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+
+    expect(activeFakes.getMediaListenerCount()).toBe(1);
+    expect(getDocListenerCount('visibilitychange')).toBe(1);
+
+    // Resting board.render cancels pending rAF immediately.
+    board.animateMove(makeStepMoveOutcome());
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+    board.render(OPENING_BOARD_STATE);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    expect(activeFakes.getCancelRafCount()).toBe(1);
+
+    // Hiding tab flushes active tracks, cancels rAF, and snaps to resting state.
+    board.animateMove(makeStepMoveOutcome());
+    const clearsBeforeHide = mockCtx.getClearRectCalls();
+    setVisibilityState('hidden');
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    expect(activeFakes.getCancelRafCount()).toBe(2);
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeHide + 1);
+
+    // destroy() detaches media & visibility listeners and turns animateMove into a no-op.
+    board.animateMove(makeStepMoveOutcome());
+    board.destroy();
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    expect(activeFakes.getMediaListenerCount()).toBe(0);
+    expect(getDocListenerCount('visibilitychange')).toBe(0);
+    const clearsAfterDestroy = mockCtx.getClearRectCalls();
+    board.animateMove(makeStepMoveOutcome());
+    expect(mockCtx.getClearRectCalls()).toBe(clearsAfterDestroy);
+  });
+
+  it('respects prefers-reduced-motion initially and flushes live tracks on dynamic matchMedia change', () => {
+    activeFakes = installBrowserFakes({ initialReducedMotion: true });
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+
+    // Under reduce, MOVED renders resting state synchronously with 0 rAF.
+    board.animateMove(makeStepMoveOutcome());
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+
+    // Under reduce, BLOCKED retains stationary soft-fade highlight rAF (~200ms).
+    board.animateMove(makeBlockedWallOutcome());
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+    activeFakes.flushNextRaf(
+      /* timestampMs= */ 1000 + ANIMATION_TIMING.blockerReducedHighlightMs,
+    );
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+
+    // Switch back to full motion, start a glide, then dynamically enable reduce.
+    activeFakes.setReducedMotion(false);
+    activeFakes.setNowMs(/* nowMs= */ 2000);
+    board.animateMove(makeStepMoveOutcome());
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+
+    const clearsBeforeSwitch = mockCtx.getClearRectCalls();
+    activeFakes.setNowMs(/* nowMs= */ 2040);
+    activeFakes.setReducedMotion(true);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeSwitch + 1);
+    board.destroy();
+  });
+
+  it('recovers cleanly when an animation frame throws, snapping to resting state and calling onError', () => {
+    activeFakes = installBrowserFakes();
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage } = createDomDoubles(mockCtx.ctx);
+    const reportedErrors: unknown[] = [];
+    const board = createBoardCanvas(canvas, stage, {
+      onError: (error) => reportedErrors.push(error),
+    });
+
+    board.animateMove(makeStepMoveOutcome());
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+
+    let failedOnce = false;
+    const fillSpy = spyOn(mockCtx.ctx, 'fill').mockImplementation(() => {
+      if (!failedOnce) {
+        failedOnce = true;
+        throw new Error('corrupt frame draw');
+      }
+    });
+
+    const clearsBeforeFrame = mockCtx.getClearRectCalls();
+    activeFakes.flushNextRaf(/* timestampMs= */ 1040);
+    fillSpy.mockRestore();
+
+    expect(reportedErrors).toHaveLength(1);
+    expect((reportedErrors[0] as Error).message).toBe('corrupt frame draw');
+    // Failed frame cleared once, then recovery snapped to resting state once.
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeFrame + 2);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    board.destroy();
+  });
+
+  it('snaps cleanly to resting state when requestAnimationFrame is unavailable and projects resizes mid-animation', () => {
+    activeFakes = installBrowserFakes({ withRaf: false });
+    const noRafCtx = createMockCanvasContext();
+    const noRafDom = createDomDoubles(noRafCtx.ctx);
+    const noRafBoard = createBoardCanvas(noRafDom.canvas, noRafDom.stage);
+    const clearsBefore = noRafCtx.getClearRectCalls();
+    noRafBoard.animateMove(makeStepMoveOutcome());
+    // Frame 0 + immediate resting snap because rAF is absent.
+    expect(noRafCtx.getClearRectCalls()).toBe(clearsBefore + 2);
+    noRafBoard.destroy();
+    activeFakes.restore();
+
+    activeFakes = installBrowserFakes({ withRaf: true });
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage, setStageSize } = createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+    board.animateMove(makeStepMoveOutcome());
+    const clearsBeforeResize = mockCtx.getClearRectCalls();
+    activeFakes.setNowMs(/* nowMs= */ 1040);
+    setStageSize(/* width= */ 420, /* height= */ 420);
+    activeFakes.triggerResize();
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeResize + 1);
+    expect(activeFakes.getPendingRafCount()).toBe(1);
     board.destroy();
   });
 });

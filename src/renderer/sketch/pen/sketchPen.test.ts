@@ -647,4 +647,96 @@ describe('SketchPen', () => {
       expect(restoreSpy).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('progressive stroke reveals', () => {
+    const segment = { from: { x: 10, y: 20 }, to: { x: 110, y: 20 } };
+    const circle = { cx: 60, cy: 60, radius: 24 };
+    const baseOpts = { baseWidth: 3, wobble: 1, seed: 42, retraceCount: 1 };
+
+    it('skips drawing at progress <= 0 or NaN and matches full draw at progress >= 1', () => {
+      const zeroCtx = createMockCanvasContext();
+      const zeroPen = new SketchPen(zeroCtx.ctx);
+      zeroPen.drawLineReveal(segment, TEST_INK_COLOR, {
+        ...baseOpts,
+        progress: 0,
+      });
+      zeroPen.drawCircleReveal(circle, TEST_INK_COLOR, {
+        ...baseOpts,
+        progress: -0.2,
+      });
+      zeroPen.drawDashedCircleReveal(circle, TEST_INK_COLOR, {
+        baseWidth: 3,
+        wobble: 1,
+        seed: 42,
+        dashCount: 8,
+        progress: Number.NaN,
+      });
+      expect(zeroCtx.getFillCalls()).toBe(0);
+
+      const fullCtx = createMockCanvasContext();
+      const revealCtx = createMockCanvasContext();
+      const fullPen = new SketchPen(fullCtx.ctx);
+      const revealPen = new SketchPen(revealCtx.ctx);
+
+      fullPen.drawLine(segment, TEST_INK_COLOR, baseOpts);
+      revealPen.drawLineReveal(segment, TEST_INK_COLOR, {
+        ...baseOpts,
+        progress: 1,
+      });
+      fullPen.drawCircle(circle, TEST_INK_COLOR, baseOpts);
+      revealPen.drawCircleReveal(circle, TEST_INK_COLOR, {
+        ...baseOpts,
+        progress: 1.5,
+      });
+      fullPen.drawDashedCircle(circle, TEST_INK_COLOR, {
+        baseWidth: 3,
+        wobble: 1,
+        seed: 42,
+        dashCount: 8,
+      });
+      revealPen.drawDashedCircleReveal(circle, TEST_INK_COLOR, {
+        baseWidth: 3,
+        wobble: 1,
+        seed: 42,
+        dashCount: 8,
+        progress: 1,
+      });
+
+      expect(revealCtx.getFillCalls()).toBe(fullCtx.getFillCalls());
+    });
+
+    it('reveals partial line, solid circle, and dashed circle prefixes smoothly without PRNG boil', () => {
+      const lineCtx = createMockCanvasContext();
+      const circleCtx = createMockCanvasContext();
+      const dashCtx = createMockCanvasContext();
+
+      new SketchPen(lineCtx.ctx).drawLineReveal(segment, TEST_INK_COLOR, {
+        ...baseOpts,
+        progress: 0.25,
+      });
+      new SketchPen(circleCtx.ctx).drawCircleReveal(circle, TEST_INK_COLOR, {
+        ...baseOpts,
+        progress: 0.25,
+      });
+      new SketchPen(dashCtx.ctx).drawDashedCircleReveal(
+        circle,
+        TEST_INK_COLOR,
+        {
+          baseWidth: 3,
+          wobble: 1,
+          seed: 42,
+          dashCount: 8,
+          overtraceCount: 1,
+          progress: 0.25,
+        },
+      );
+
+      // At progress=0.25 (< 0.35), only the primary pass paints on line/circle,
+      // and fewer than all 16 dashes paint on the dashed circle.
+      expect(lineCtx.getFillCalls()).toBe(1);
+      expect(circleCtx.getFillCalls()).toBe(1);
+      expect(dashCtx.getFillCalls()).toBeGreaterThan(0);
+      expect(dashCtx.getFillCalls()).toBeLessThan(16);
+    });
+  });
 });

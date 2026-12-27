@@ -3,6 +3,8 @@ export {
   type ClipRect,
   type FrameBounds,
   type PaperGrainOptions,
+  type SketchDashedCircleRevealOptions,
   SketchPen,
+  type SketchStrokeRevealOptions,
   type SketchTextOptions,
 } from './sketchPen';

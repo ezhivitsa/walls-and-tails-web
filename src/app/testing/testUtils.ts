@@ -2,7 +2,7 @@
  * Mock BoardCanvas, GameUi, and InputController harness for testing `GameApp`
  * in pure Bun without DOM or canvas dependencies (`src/app/testing/`).
  */
-import type { Direction } from 'src/game';
+import type { Direction, MoveOutcome } from 'src/game';
 import type { InputController } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
 import {
@@ -45,6 +45,7 @@ export interface MockUiHarness {
 export interface MockBoardHarness {
   readonly board: BoardCanvas;
   readonly renders: BoardRenderState[];
+  readonly animatedOutcomes: MoveOutcome[];
   isDestroyed(): boolean;
 }
 
@@ -62,13 +63,18 @@ export interface MockInputHarness {
 /** Creates a mock BoardCanvas recording every rendered BoardRenderState. */
 export function createMockBoard(): MockBoardHarness {
   const renders: BoardRenderState[] = [];
+  const animatedOutcomes: MoveOutcome[] = [];
   let destroyed = false;
   return {
     renders,
+    animatedOutcomes,
     isDestroyed: () => destroyed,
     board: {
       render(state) {
         renders.push(state);
+      },
+      animateMove(outcome) {
+        animatedOutcomes.push(outcome);
       },
       destroy() {
         destroyed = true;

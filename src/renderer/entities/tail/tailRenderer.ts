@@ -15,6 +15,59 @@ const TAIL_SEED_STEPS = {
   row: 151,
   col: 43,
 } as const;
+const BLOCKER_HALO_RADIUS_SCALE = 1.24;
+const BLOCKER_HALO_ALPHA_SCALE = 0.6;
+const BLOCKER_RING_WIDTH_BOOST = 0.48;
+const HEAD_NUMERAL_PULSE_SCALE = 0.16;
+
+/** Fractional logical cell coordinates for animated head placement. */
+export interface TailCellPosition {
+  readonly row: number;
+  readonly col: number;
+}
+
+/** Highlight spec for a blocking tail circle cell. */
+export interface TailBlockerHighlight {
+  readonly cell: CellCoord;
+  readonly intensity: number;
+}
+
+/** Highlight spec pulsing the active head's `>= 3` numeral on locked target. */
+export interface HeadNumeralHighlight {
+  readonly intensity: number;
+  readonly reducedMotion: boolean;
+}
+
+/** Inputs for rendering a faded prior-round cleared tail ghost layer. */
+export interface TailGhostLayerSpec {
+  readonly steps: readonly TailStep[];
+  readonly alpha: number;
+}
+
+/** Inputs for rendering tail circles with animated head positions/highlights. */
+export interface AnimatedTailSpec {
+  readonly steps: readonly TailStep[];
+  /** Override logical positions for the active head (2 entries on torus wrap). */
+  readonly headPositions?: readonly TailCellPosition[];
+  /** Clips active head circles strictly inside the 6x6 board rect. */
+  readonly clipHeadToField?: boolean;
+  readonly tailHighlight?: TailBlockerHighlight;
+  readonly headNumeralHighlight?: HeadNumeralHighlight;
+}
+
+interface TailDrawContext {
+  readonly pen: SketchPen;
+  readonly layout: ViewportLayout;
+  readonly metrics: TailMetrics;
+}
+
+interface SingleStepDrawSpec {
+  readonly step: TailStep;
+  readonly position: TailCellPosition;
+  readonly isHead: boolean;
+  readonly highlightIntensity?: number;
+  readonly numeralHighlight?: HeadNumeralHighlight;
+}
 
 interface TailMetrics {
   readonly radius: number;
@@ -50,44 +103,216 @@ function tailCircleSeed(cell: CellCoord): number {
   );
 }
 
+/** Returns true when two board cells match after canonical torus wrapping. */
+function isSameCell(a: CellCoord, b: CellCoord): boolean {
+  const normA = normalizeCoord(a);
+  const normB = normalizeCoord(b);
+  return normA.row === normB.row && normA.col === normB.col;
+}
+
+/** Paints the warm luminance halo behind a highlighted tail or head circle. */
+function drawStepHalo(
+  context: TailDrawContext,
+  center: { readonly cx: number; readonly cy: number },
+  intensity: number,
+): void {
+  if (intensity <= 0) {
+    return;
+  }
+  context.pen.withAlpha(intensity * BLOCKER_HALO_ALPHA_SCALE, () => {
+    context.pen.fillTintCircle(
+      {
+        cx: center.cx,
+        cy: center.cy,
+        radius: context.metrics.radius * BLOCKER_HALO_RADIUS_SCALE,
+      },
+      BOARD_THEME.blockerHalo,
+    );
+  });
+}
+
+/** Computes the final step numeral font size with optional pulse scaling. */
+function resolveStepFontSize(
+  cellSize: number,
+  stepNumber: number,
+  numeralHighlight?: HeadNumeralHighlight,
+): number {
+  const baseFont = computeStepFontSize(cellSize, stepNumber);
+  if (!numeralHighlight || numeralHighlight.reducedMotion) {
+    return baseFont;
+  }
+  return Math.round(
+    baseFont * (1 + HEAD_NUMERAL_PULSE_SCALE * numeralHighlight.intensity),
+  );
+}
+
+/** Draws a single numbered tail or active head circle at a logical position. */
+function drawSingleStep(
+  context: TailDrawContext,
+  spec: SingleStepDrawSpec,
+): void {
+  const { pen, layout, metrics } = context;
+  const { step, position, isHead, highlightIntensity = 0 } = spec;
+  const rect = cellToCanvas(layout, position.row, position.col);
+  const circle = { cx: rect.cx, cy: rect.cy, radius: metrics.radius };
+  const haloIntensity = Math.max(
+    highlightIntensity,
+    spec.numeralHighlight?.intensity ?? 0,
+  );
+  drawStepHalo(context, rect, haloIntensity);
+  if (isHead) {
+    pen.fillTintCircle(circle, BOARD_THEME.headTint);
+  }
+  const inkColor = isHead ? BOARD_THEME.headInk : BOARD_THEME.tailInk;
+  const baseWidth = isHead ? metrics.headWidth : metrics.tailWidth;
+  pen.drawCircle(circle, inkColor, {
+    baseWidth: baseWidth * (1 + BLOCKER_RING_WIDTH_BOOST * haloIntensity),
+    wobble: metrics.wobble,
+    seed: tailCircleSeed(step.cell),
+    retraceCount: isHead ? 3 : 2,
+  });
+  pen.drawCenteredText({
+    text: String(step.number),
+    x: rect.cx,
+    y: rect.cy,
+    fontSize: resolveStepFontSize(
+      layout.cellSize,
+      step.number,
+      spec.numeralHighlight,
+    ),
+    color: inkColor,
+    bold: isHead || highlightIntensity > 0,
+  });
+}
+
 /** Draws numbered charcoal tail circles, emphasizing the active head step. */
 export function drawTail(
   pen: SketchPen,
   layout: ViewportLayout,
   steps: readonly TailStep[],
 ): void {
-  const metrics = computeTailMetrics(layout.cellSize);
+  const context: TailDrawContext = {
+    pen,
+    layout,
+    metrics: computeTailMetrics(layout.cellSize),
+  };
   // The final entry in `steps` is always the player's current active head;
   // draw it last with a fill tint, bolder ink, extra retrace, and bold text.
   const lastIndex = steps.length - 1;
 
   for (const [i, step] of steps.entries()) {
-    const isHead = i === lastIndex;
-    const { row, col } = normalizeCoord(step.cell);
-    const rect = cellToCanvas(layout, row, col);
-    const circle = { cx: rect.cx, cy: rect.cy, radius: metrics.radius };
-
-    if (isHead) {
-      pen.fillTintCircle(circle, BOARD_THEME.headTint);
-    }
-
-    const inkColor = isHead ? BOARD_THEME.headInk : BOARD_THEME.tailInk;
-    pen.drawCircle(circle, inkColor, {
-      baseWidth: isHead ? metrics.headWidth : metrics.tailWidth,
-      wobble: metrics.wobble,
-      seed: tailCircleSeed(step.cell),
-      retraceCount: isHead ? 3 : 2,
-    });
-
-    pen.drawCenteredText({
-      text: String(step.number),
-      x: rect.cx,
-      y: rect.cy,
-      fontSize: computeStepFontSize(layout.cellSize, step.number),
-      color: inkColor,
-      bold: isHead,
+    drawSingleStep(context, {
+      step,
+      position: normalizeCoord(step.cell),
+      isHead: i === lastIndex,
     });
   }
+}
+
+/**
+ * Draws a prior round's cleared tail as a faded non-head ghost trail so the
+ * new round's gliding head and target paint cleanly on top.
+ */
+export function drawTailGhostLayer(
+  pen: SketchPen,
+  layout: ViewportLayout,
+  spec: TailGhostLayerSpec,
+): void {
+  if (!Number.isFinite(spec.alpha) || spec.alpha <= 0) {
+    return;
+  }
+  const context: TailDrawContext = {
+    pen,
+    layout,
+    metrics: computeTailMetrics(layout.cellSize),
+  };
+  pen.withAlpha(spec.alpha, () => {
+    for (const step of spec.steps) {
+      drawSingleStep(context, {
+        step,
+        position: normalizeCoord(step.cell),
+        isHead: false,
+      });
+    }
+  });
+}
+
+/** Draws resting non-head tail circles (`0 .. steps.length - 2`). */
+function drawRestingTailPrefix(
+  context: TailDrawContext,
+  steps: readonly TailStep[],
+  tailHighlight?: TailBlockerHighlight,
+): void {
+  const lastIndex = steps.length - 1;
+  for (let i = 0; i < lastIndex; i += 1) {
+    const step = steps[i];
+    if (!step) {
+      continue;
+    }
+    const highlightIntensity =
+      tailHighlight && isSameCell(step.cell, tailHighlight.cell)
+        ? tailHighlight.intensity
+        : 0;
+    drawSingleStep(context, {
+      step,
+      position: normalizeCoord(step.cell),
+      isHead: false,
+      highlightIntensity,
+    });
+  }
+}
+
+/** Draws active head circle(s), optionally clipped strictly to the 6x6 board. */
+function drawAnimatedHeadStep(
+  context: TailDrawContext,
+  headStep: TailStep,
+  spec: AnimatedTailSpec,
+): void {
+  const positions =
+    spec.headPositions && spec.headPositions.length > 0
+      ? spec.headPositions
+      : [normalizeCoord(headStep.cell)];
+  const paintHeads = (): void => {
+    for (const position of positions) {
+      drawSingleStep(context, {
+        step: headStep,
+        position,
+        isHead: true,
+        numeralHighlight: spec.headNumeralHighlight,
+      });
+    }
+  };
+  if (spec.clipHeadToField) {
+    const { fieldX, fieldY, fieldSize } = context.layout;
+    context.pen.withClipRect(
+      { x: fieldX, y: fieldY, width: fieldSize, height: fieldSize },
+      paintHeads,
+    );
+    return;
+  }
+  paintHeads();
+}
+
+/**
+ * Draws the round's resting tail circles plus an animated active head (single
+ * glide/recoil or clipped dual-ghost torus wrap) and optional blocker cues.
+ */
+export function drawAnimatedTail(
+  pen: SketchPen,
+  layout: ViewportLayout,
+  spec: AnimatedTailSpec,
+): void {
+  const headStep = spec.steps[spec.steps.length - 1];
+  if (!headStep) {
+    return;
+  }
+  const context: TailDrawContext = {
+    pen,
+    layout,
+    metrics: computeTailMetrics(layout.cellSize),
+  };
+  drawRestingTailPrefix(context, spec.steps, spec.tailHighlight);
+  drawAnimatedHeadStep(context, headStep, spec);
 }
 
 /** Internal tail seed helper exposed only for unit tests. */

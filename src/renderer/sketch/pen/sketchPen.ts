@@ -56,12 +56,83 @@ export interface SketchTextOptions {
   readonly bold?: boolean;
 }
 
+/** Line or circle options extended with a `[0, 1]` progressive reveal fraction. */
+export interface SketchStrokeRevealOptions extends SketchStrokeOptions {
+  readonly progress: number;
+}
+
+/** Dashed circle options extended with a `[0, 1]` progressive reveal fraction. */
+export interface SketchDashedCircleRevealOptions extends SketchDashedCircleOptions {
+  readonly progress: number;
+}
+
 interface RibbonEdges {
   readonly left: readonly Point[];
   readonly right: readonly Point[];
 }
 
 const TEXT_FONT_FAMILY = "'Avenir Next', 'Segoe UI', system-ui, sans-serif";
+const PRIMARY_REVEAL_END = 0.85;
+const SECONDARY_REVEAL_START = 0.35;
+
+/** Maps global reveal progress `[0, 1]` into a sub-window `[start, end]`. */
+function mapRevealWindow(progress: number, start: number, end: number): number {
+  if (progress <= start) {
+    return 0;
+  }
+  if (progress >= end) {
+    return 1;
+  }
+  return (progress - start) / (end - start);
+}
+
+/**
+ * Slices a pre-built stroke to a `[0, 1]` prefix without touching the PRNG,
+ * interpolating one smooth pen tip between adjacent vertices.
+ */
+function sliceStrokePrefix(
+  stroke: SketchStroke,
+  progress: number,
+): SketchStroke {
+  if (!Number.isFinite(progress) || progress <= 0) {
+    return { points: [], alpha: stroke.alpha };
+  }
+  if (progress >= 1 || stroke.points.length <= 1) {
+    return stroke;
+  }
+  const maxIndex = stroke.points.length - 1;
+  const exact = progress * maxIndex;
+  const whole = Math.floor(exact);
+  const frac = exact - whole;
+  const prefix = stroke.points.slice(/* start= */ 0, whole + 1);
+  const current = stroke.points[whole];
+  const next = stroke.points[whole + 1];
+  if (frac > 0 && current && next) {
+    prefix.push({
+      x: current.x + (next.x - current.x) * frac,
+      y: current.y + (next.y - current.y) * frac,
+      width: (current.width + (next.width - current.width) * frac) * 0.85,
+    });
+  }
+  return { points: prefix, alpha: stroke.alpha };
+}
+
+/** Draws a multi-pass stroke list progressively while preserving PRNG geometry. */
+function drawStrokeListReveal(
+  pen: SketchPen,
+  strokes: readonly SketchStroke[],
+  spec: { readonly color: string; readonly progress: number },
+): void {
+  for (const [i, stroke] of strokes.entries()) {
+    const passProgress =
+      i === 0
+        ? mapRevealWindow(spec.progress, /* start= */ 0, PRIMARY_REVEAL_END)
+        : mapRevealWindow(spec.progress, SECONDARY_REVEAL_START, /* end= */ 1);
+    if (passProgress > 0) {
+      pen.drawStroke(sliceStrokePrefix(stroke, passProgress), spec.color);
+    }
+  }
+}
 
 /** Clamps a finite positive alpha to `[0, 1]`, or returns `null` to skip. */
 function normalizeAlpha(alpha: number): number | null {
@@ -286,6 +357,26 @@ export class SketchPen {
     }
   }
 
+  /** Progressively reveals a hand-drawn line with zero PRNG stroke boil. */
+  drawLineReveal(
+    segment: Segment,
+    color: string,
+    options: SketchStrokeRevealOptions,
+  ): void {
+    const { progress } = options;
+    if (!Number.isFinite(progress) || progress <= 0) {
+      return;
+    }
+    if (progress >= 1) {
+      this.drawLine(segment, color, options);
+      return;
+    }
+    drawStrokeListReveal(this, buildHandDrawnLine(segment, options), {
+      color,
+      progress,
+    });
+  }
+
   /** Builds and renders a complete multi-pass hand-drawn circle. */
   drawCircle(
     circle: Circle,
@@ -298,6 +389,26 @@ export class SketchPen {
     }
   }
 
+  /** Progressively sweeps a hand-drawn circle with zero PRNG stroke boil. */
+  drawCircleReveal(
+    circle: Circle,
+    color: string,
+    options: SketchStrokeRevealOptions,
+  ): void {
+    const { progress } = options;
+    if (!Number.isFinite(progress) || progress <= 0) {
+      return;
+    }
+    if (progress >= 1) {
+      this.drawCircle(circle, color, options);
+      return;
+    }
+    drawStrokeListReveal(this, buildHandDrawnCircle(circle, options), {
+      color,
+      progress,
+    });
+  }
+
   /** Builds and renders a complete multi-pass hand-drawn dashed circle. */
   drawDashedCircle(
     circle: Circle,
@@ -307,6 +418,39 @@ export class SketchPen {
     const strokes = buildHandDrawnDashedCircle(circle, options);
     for (const stroke of strokes) {
       this.drawStroke(stroke, color);
+    }
+  }
+
+  /** Progressively reveals a dashed circle sequentially around its loop. */
+  drawDashedCircleReveal(
+    circle: Circle,
+    color: string,
+    options: SketchDashedCircleRevealOptions,
+  ): void {
+    const { progress, dashCount } = options;
+    if (!Number.isFinite(progress) || progress <= 0) {
+      return;
+    }
+    if (progress >= 1) {
+      this.drawDashedCircle(circle, color, options);
+      return;
+    }
+    const strokes = buildHandDrawnDashedCircle(circle, options);
+    for (const [i, stroke] of strokes.entries()) {
+      const passIndex = Math.floor(i / dashCount);
+      const dashIndex = i % dashCount;
+      const passProgress =
+        passIndex === 0
+          ? mapRevealWindow(progress, /* start= */ 0, PRIMARY_REVEAL_END)
+          : mapRevealWindow(progress, SECONDARY_REVEAL_START, /* end= */ 1);
+      const dashProgress = mapRevealWindow(
+        passProgress,
+        dashIndex / dashCount,
+        (dashIndex + 1) / dashCount,
+      );
+      if (dashProgress > 0) {
+        this.drawStroke(sliceStrokePrefix(stroke, dashProgress), color);
+      }
     }
   }
 
