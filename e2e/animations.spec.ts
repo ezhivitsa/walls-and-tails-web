@@ -103,7 +103,7 @@ async function installSoundFlashObserver(page: Page): Promise<void> {
       };
       Reflect.set(window, historyKey, seen);
       const observer = new MutationObserver(record);
-      observer.observe(document.documentElement, {
+      observer.observe(document, {
         childList: true,
         subtree: true,
         attributes: true,

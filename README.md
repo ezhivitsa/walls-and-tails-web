@@ -213,10 +213,11 @@ Game`, `Reload`, `Main Menu`, and `Tutorial`) on synchronous resting
   interrupting swipes, and updates a visually-hidden polite `role="status"`
   live region in `GameUiShell` or inside the open top-layer `<dialog>`
   (suppressed on initial mount).
-- **Deterministic Playwright E2E (`e2e/`):** Static visual specs
-  (`e2e/ui-screens.spec.ts`, `e2e/board-entities.spec.ts`) run with
-  `test.use({ reducedMotion: 'reduce' })` for deterministic screenshots and
-  continuous reduced-motion coverage, while `e2e/animations.spec.ts` runs with
+- **Deterministic Playwright E2E (`e2e/`):** Static visual and offline specs
+  (`e2e/ui-screens.spec.ts`, `e2e/board-entities.spec.ts`,
+  `e2e/pwa-offline.spec.ts`) run with `test.use({ reducedMotion: 'reduce' })`
+  for deterministic screenshots and continuous reduced-motion coverage, while
+  `e2e/animations.spec.ts` runs with
   `test.use({ reducedMotion: 'no-preference' })` and Playwright's built-in
   `page.clock` (`install()`, `pauseAt()`, `runFor()`) with zero custom
   production animation hooks to verify mid-flight frames, byte-for-byte resting

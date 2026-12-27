@@ -347,7 +347,7 @@ async function verifyOfflineReloadAndPersistence(page: Page): Promise<void> {
 }
 
 test.describe('PWA installability and offline support', () => {
-  test.use({ serviceWorkers: 'allow' });
+  test.use({ serviceWorkers: 'allow', reducedMotion: 'reduce' });
 
   test('installs Service Worker, precaches shell, and persists offline play', async ({
     context,
