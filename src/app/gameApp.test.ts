@@ -101,7 +101,6 @@ interface MountTestAppOptions {
   readonly storageOverride?: GameStorage;
   readonly onError?: (error: unknown) => void;
   readonly initialSoundEnabled?: boolean;
-  readonly passInitialSoundEnabled?: boolean;
   readonly soundPlayerInitialEnabled?: boolean;
 }
 
@@ -134,9 +133,6 @@ function mountTestAppWithOptions(
     storage,
     soundPlayer: sound.player,
     soundPreference: soundPreference.store,
-    initialSoundEnabled: options.passInitialSoundEnabled
-      ? initialSound
-      : undefined,
     onError: options.onError,
     createUi: (callbacks) => {
       uiHarness = createMockUi(callbacks, initialSound);
@@ -1410,7 +1406,9 @@ describe('createGameApp', () => {
     getInput().triggerMove(Direction.UP);
     await flushAsyncWork();
     const activeAfterMove = app.getActiveState();
-    expect(activeAfterMove).not.toBeNull();
+    if (activeAfterMove === null) {
+      throw new Error('Expected active state after move.');
+    }
     expect(board.renders).toHaveLength(1);
 
     // Returning to Main Menu snaps the live board to its resting state.
@@ -1419,9 +1417,9 @@ describe('createGameApp', () => {
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(board.renders).toHaveLength(2);
     expect(board.renders[1]).toEqual({
-      activeWalls: activeAfterMove?.activeWalls,
-      steps: activeAfterMove?.steps,
-      target: activeAfterMove?.target,
+      activeWalls: activeAfterMove.activeWalls,
+      steps: activeAfterMove.steps,
+      target: activeAfterMove.target,
     });
 
     // Leaderboard -> Main Menu has no live play session so board is untouched.

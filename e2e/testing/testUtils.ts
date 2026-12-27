@@ -321,28 +321,6 @@ interface WallBandEvalParams {
   readonly threshold: number;
 }
 
-/** Sums wall red-ink channel excess (`R - max(G, B)`) across the full canvas. */
-export async function measureCanvasWallRedInk(page: Page): Promise<number> {
-  return page
-    .locator(GAME_CANVAS_SELECTOR)
-    .evaluate((canvas: HTMLCanvasElement, threshold: number) => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        throw new Error('Expected 2D context on #game-canvas.');
-      }
-      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      let total = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const excess =
-          (data[i] ?? 0) - Math.max(data[i + 1] ?? 0, data[i + 2] ?? 0);
-        if (excess >= threshold) {
-          total += excess;
-        }
-      }
-      return total;
-    }, WALL_RED_EXCESS_THRESHOLD);
-}
-
 /** Browser-side evaluator summing wall red-ink excess inside each band group. */
 function evaluateWallBandsRedInk(
   canvas: HTMLCanvasElement,
@@ -365,10 +343,10 @@ function evaluateWallBandsRedInk(
     for (let py = y0; py < y1; py += 1) {
       for (let px = x0; px < x1; px += 1) {
         const i = (py * width + px) * 4;
-        const excess =
+        const rawExcess =
           (data[i] ?? 0) - Math.max(data[i + 1] ?? 0, data[i + 2] ?? 0);
-        if (excess >= params.threshold) {
-          total += excess;
+        if (rawExcess >= params.threshold) {
+          total += (rawExcess * (data[i + 3] ?? 0)) / 255;
         }
       }
     }

@@ -33,6 +33,14 @@ import {
 } from 'src/domIds';
 
 import {
+  FIELD_COLS,
+  FIELD_ROWS,
+  type WallEdge,
+  wallKey,
+  WallSide,
+} from 'src/game';
+
+import {
   E2E_MIDGAME_STATE,
   E2E_ONE_MOVE_FROM_GAME_OVER,
   E2E_RAPID_SWIPE_EXPECTED_STATE,
@@ -43,7 +51,6 @@ import {
 import {
   attachAppErrorCollector,
   dispatchAppTestEvent,
-  measureCanvasWallRedInk,
   measureWallEdgesRedInk,
   openSeededPlayState,
   readCanvasDataUrl,
@@ -60,12 +67,24 @@ const STAGE_SWIPE_DISTANCE_PX = 80;
 const INITIAL_CLOCK_ISO = '2026-12-27T12:00:00.000Z';
 const CLOCK_PAUSE_AHEAD_MS = 10_000;
 const MID_FLIGHT_MS = 50;
-const MID_WALL_DRAW_STEP_MS = 90;
-const MID_WALL_ERASE_STEP_MS = 70;
+const MID_WALL_DRAW_STEP_MS = 40;
+const MID_WALL_ERASE_STEP_MS = 35;
 const RAPID_SWIPE_GAP_MS = 35;
 const SETTLE_REMAINDER_MS = 300;
 const FULL_SETTLE_MS = 350;
 const POST_SETTLE_CHECK_MS = 100;
+const ADDED_WALL_MIN_RED_INK = 500;
+
+const ALL_CANONICAL_WALLS: readonly WallEdge[] = Array.from(
+  { length: FIELD_ROWS * FIELD_COLS },
+  (_, index) => ({
+    row: Math.floor(index / FIELD_COLS),
+    col: index % FIELD_COLS,
+  }),
+).flatMap(({ row, col }) => [
+  { row, col, side: WallSide.TOP },
+  { row, col, side: WallSide.RIGHT },
+]);
 
 test.use({ reducedMotion: 'no-preference' });
 
@@ -198,28 +217,48 @@ test('torus wrap-around glide and wall-adding capture animate mid-flight and set
 
   // Move 2: capture LEFT onto ADD_WALL target at (1, 4) (score 5 -> 6).
   await pauseClockNow(page);
+  const existingWallKeys = new Set(
+    E2E_WRAP_AND_CAPTURE_STATE.activeWalls.map(wallKey),
+  );
+  const candidateWalls = ALL_CANONICAL_WALLS.filter(
+    (wall) => !existingWallKeys.has(wallKey(wall)),
+  );
   const preCapturePng = await readCanvasDataUrl(page);
-  const preCaptureRedInk = await measureCanvasWallRedInk(page);
+  const preCandidateInks = await measureWallEdgesRedInk(page, candidateWalls);
   await page.keyboard.press(ARROW_LEFT_KEY);
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('6');
   await page.clock.runFor(MID_FLIGHT_MS);
   const midCaptureHeadPng = await readCanvasDataUrl(page);
   await page.clock.runFor(MID_WALL_DRAW_STEP_MS);
   const midCaptureWallPng = await readCanvasDataUrl(page);
-  const midCaptureWallRedInk = await measureCanvasWallRedInk(page);
+  const midCandidateInks = await measureWallEdgesRedInk(page, candidateWalls);
   await page.clock.runFor(SETTLE_REMAINDER_MS);
   const settledCapturePng = await readCanvasDataUrl(page);
-  const settledCaptureRedInk = await measureCanvasWallRedInk(page);
+  const settledCandidateInks = await measureWallEdgesRedInk(
+    page,
+    candidateWalls,
+  );
 
   expect(midCaptureHeadPng).not.toBe(preCapturePng);
   expect(midCaptureHeadPng).not.toBe(settledCapturePng);
   expect(midCaptureWallPng).not.toBe(midCaptureHeadPng);
   expect(midCaptureWallPng).not.toBe(settledCapturePng);
-  // Isolate wall red ink from target sweep: partial clip-wipe at 140 ms.
-  expect(preCaptureRedInk).toBeGreaterThan(0);
-  expect(settledCaptureRedInk).toBeGreaterThan(preCaptureRedInk * 1.15);
-  expect(midCaptureWallRedInk).toBeGreaterThan(preCaptureRedInk * 1.05);
-  expect(midCaptureWallRedInk).toBeLessThan(settledCaptureRedInk * 0.95);
+  // Isolate the single newly drawn wall band from target glyph/sweep pixels.
+  const addedIndices = candidateWalls
+    .map((_, index) => index)
+    .filter(
+      (index) =>
+        (settledCandidateInks[index] ?? 0) - (preCandidateInks[index] ?? 0) >
+        ADDED_WALL_MIN_RED_INK,
+    );
+  expect(addedIndices).toHaveLength(1);
+  const addedIndex = addedIndices[0] ?? -1;
+  const addedPre = preCandidateInks[addedIndex] ?? 0;
+  const addedMid = midCandidateInks[addedIndex] ?? 0;
+  const addedSettled = settledCandidateInks[addedIndex] ?? 0;
+  expect(addedPre).toBeLessThan(addedSettled * 0.05);
+  expect(addedMid).toBeGreaterThan(addedSettled * 0.15);
+  expect(addedMid).toBeLessThan(addedSettled * 0.85);
   expect(settledCapturePng).toBe(await captureSyncedRestingBoard(page));
   expect(appErrors).toEqual([]);
 });
