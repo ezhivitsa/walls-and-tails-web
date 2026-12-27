@@ -31,6 +31,9 @@ export interface SyncRevisions {
 export interface RawSyncMetaRecord {
   readonly [SYNC_META_MARKER]: true;
   readonly version: unknown;
+  readonly gameStateClearRev?: unknown;
+  readonly gameStateKeys?: unknown;
+  readonly leaderboard?: unknown;
 }
 
 /** Validated internal sync metadata record persisted inside `game_state`. */
@@ -125,11 +128,10 @@ export function parseSyncMeta(value: unknown): SyncRevisions {
   if (!isSyncMetaRecord(value) || value.version !== SYNC_META_VERSION) {
     return emptySyncRevisions();
   }
-  const raw: Record<string, unknown> = value;
   return {
-    gameStateClearRev: parseRevisionNumber(raw.gameStateClearRev),
-    gameStateKeys: parseGameStateKeyRevisions(raw.gameStateKeys),
-    leaderboard: parseRevisionNumber(raw.leaderboard),
+    gameStateClearRev: parseRevisionNumber(value.gameStateClearRev),
+    gameStateKeys: parseGameStateKeyRevisions(value.gameStateKeys),
+    leaderboard: parseRevisionNumber(value.leaderboard),
   };
 }
 

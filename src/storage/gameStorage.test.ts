@@ -73,10 +73,10 @@ async function readReplicasIndependently(
   const directLocal = new LocalStorageDatabase(localStorage);
   try {
     return {
-      idbSaved: await createGameStateRepository(directIdb).load(),
-      localSaved: await createGameStateRepository(directLocal).load(),
-      idbBoard: await createLeaderboardRepository(directIdb).getAll(),
-      localBoard: await createLeaderboardRepository(directLocal).getAll(),
+      idbSaved: await createGameStateRepository(directIdb).findActive(),
+      localSaved: await createGameStateRepository(directLocal).findActive(),
+      idbBoard: await createLeaderboardRepository(directIdb).findTop(),
+      localBoard: await createLeaderboardRepository(directLocal).findTop(),
     };
   } finally {
     directIdb.close();

@@ -104,12 +104,9 @@ export enum SyncStatus {
 
 /** Result returned by `conditionalSyncTier`. */
 export type ConditionalSyncOutcome =
-  | {
-      readonly status:
-        | SyncStatus.FULL
-        | SyncStatus.UP_TO_DATE
-        | SyncStatus.CONFLICT;
-    }
+  | { readonly status: SyncStatus.FULL }
+  | { readonly status: SyncStatus.UP_TO_DATE }
+  | { readonly status: SyncStatus.CONFLICT }
   | { readonly status: SyncStatus.FAILED; readonly error: unknown };
 
 /** Sibling-tab conflict check applied inside a staged write sync tx. */
@@ -651,14 +648,14 @@ async function syncLeaderboardInTx(
 async function runConditionalSyncTx(
   tx: DatabaseTransaction,
   request: ConditionalSyncRequest,
-): Promise<SyncStatus.FULL | SyncStatus.UP_TO_DATE | SyncStatus.CONFLICT> {
+): Promise<ConditionalSyncOutcome> {
   const gameStore = tx.store(ObjectStoreName.GAME_STATE);
   const liveRevs = parseSyncMeta(await gameStore.get(SYNC_META_RECORD_KEY));
   if (
     request.conflictCheck &&
     hasLiveConflict(liveRevs, request.conflictCheck)
   ) {
-    return SyncStatus.CONFLICT;
+    return { status: SyncStatus.CONFLICT };
   }
   const shouldClear =
     request.scope.gameClear &&
@@ -672,7 +669,7 @@ async function runConditionalSyncTx(
     request,
   );
   if (!gameResult.changed && !boardResult.changed) {
-    return SyncStatus.UP_TO_DATE;
+    return { status: SyncStatus.UP_TO_DATE };
   }
   const mergedRevs = mergeMaxRevisions(liveRevs, {
     gameStateClearRev: gameResult.appliedClearRev,
@@ -682,7 +679,7 @@ async function runConditionalSyncTx(
   if (hasTrackedRevisions(mergedRevs)) {
     await gameStore.put(createSyncMetaRecord(mergedRevs), SYNC_META_RECORD_KEY);
   }
-  return SyncStatus.FULL;
+  return { status: SyncStatus.FULL };
 }
 
 /**
@@ -694,11 +691,10 @@ export async function conditionalSyncTier(
   request: ConditionalSyncRequest,
 ): Promise<ConditionalSyncOutcome> {
   try {
-    const status = await request.tier.transaction(
+    return await request.tier.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
       (tx) => runConditionalSyncTx(tx, request),
     );
-    return { status };
   } catch (error) {
     return { status: SyncStatus.FAILED, error };
   }
