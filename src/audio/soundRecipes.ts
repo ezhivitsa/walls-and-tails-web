@@ -110,43 +110,80 @@ function normalizeWallCount(count: number): number {
   return Math.trunc(count);
 }
 
-/** Builds a soft pen-nib tap recipe with subtle pitch lift on torus wraps. */
-function buildStepRecipe(wrapped: boolean): SoundCueRecipe {
-  const noiseVoice: NoiseVoiceRecipe = {
+const NORMAL_STEP_VOICES: readonly SoundVoiceRecipe[] = [
+  {
     kind: SoundVoiceKind.NOISE,
     delaySec: 0,
-    durationSec: wrapped ? 0.032 : 0.028,
+    durationSec: 0.028,
     attackSec: 0.002,
-    bufferOffsetSec: wrapped ? 0.27 : 0.05,
-    playbackRate: wrapped ? 1.12 : 1,
-    peakGain: wrapped ? 0.15 : 0.14,
+    bufferOffsetSec: 0.05,
+    playbackRate: 1,
+    peakGain: 0.14,
     filter: {
       type: FilterType.BANDPASS,
-      startFreqHz: wrapped ? 2150 : 1800,
-      endFreqHz: wrapped ? 1500 : 1200,
+      startFreqHz: 1800,
+      endFreqHz: 1200,
       q: 2.2,
     },
-  };
-  const bodyVoice: ToneVoiceRecipe = {
+  },
+  {
     kind: SoundVoiceKind.TONE,
     delaySec: 0,
-    durationSec: wrapped ? 0.048 : 0.042,
+    durationSec: 0.042,
     attackSec: 0.003,
     waveform: OscillatorWaveform.TRIANGLE,
-    startFreqHz: wrapped ? 345 : 290,
-    endFreqHz: wrapped ? 265 : 210,
-    peakGain: wrapped ? 0.12 : 0.11,
+    startFreqHz: 290,
+    endFreqHz: 210,
+    peakGain: 0.11,
     filter: {
       type: FilterType.LOWPASS,
-      startFreqHz: wrapped ? 1100 : 900,
-      endFreqHz: wrapped ? 700 : 580,
+      startFreqHz: 900,
+      endFreqHz: 580,
       q: 0.8,
     },
-  };
+  },
+];
+
+const WRAPPED_STEP_VOICES: readonly SoundVoiceRecipe[] = [
+  {
+    kind: SoundVoiceKind.NOISE,
+    delaySec: 0,
+    durationSec: 0.032,
+    attackSec: 0.002,
+    bufferOffsetSec: 0.27,
+    playbackRate: 1.12,
+    peakGain: 0.15,
+    filter: {
+      type: FilterType.BANDPASS,
+      startFreqHz: 2150,
+      endFreqHz: 1500,
+      q: 2.2,
+    },
+  },
+  {
+    kind: SoundVoiceKind.TONE,
+    delaySec: 0,
+    durationSec: 0.048,
+    attackSec: 0.003,
+    waveform: OscillatorWaveform.TRIANGLE,
+    startFreqHz: 345,
+    endFreqHz: 265,
+    peakGain: 0.12,
+    filter: {
+      type: FilterType.LOWPASS,
+      startFreqHz: 1100,
+      endFreqHz: 700,
+      q: 0.8,
+    },
+  },
+];
+
+/** Builds a soft pen-nib tap recipe with subtle pitch lift on torus wraps. */
+function buildStepRecipe(wrapped: boolean): SoundCueRecipe {
   return {
     category: SoundCategory.STEP,
     cooldownMs: CATEGORY_COOLDOWN_MS[SoundCategory.STEP],
-    voices: [noiseVoice, bodyVoice],
+    voices: wrapped ? WRAPPED_STEP_VOICES : NORMAL_STEP_VOICES,
   };
 }
 

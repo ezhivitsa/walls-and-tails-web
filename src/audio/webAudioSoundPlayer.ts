@@ -345,7 +345,7 @@ export class WebAudioSoundPlayer<
     if (this.graph) {
       return this.graph;
     }
-    let ctx: AudioContextLike<TBuffer> | null = null;
+    let ctx: AudioContextLike<TBuffer> | null;
     try {
       ctx = this.createAudioContext();
     } catch (error: unknown) {
