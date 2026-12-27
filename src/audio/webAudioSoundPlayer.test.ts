@@ -330,7 +330,9 @@ describe('WebAudioSoundPlayer', () => {
 
     expect(() => absentPlayer.unlock()).not.toThrow();
     expect(() => absentPlayer.unlock()).not.toThrow();
-    expect(() => absentPlayer.play({ type: SoundEventType.STEP })).not.toThrow();
+    expect(() =>
+      absentPlayer.play({ type: SoundEventType.STEP }),
+    ).not.toThrow();
     expect(absentFactory).toHaveBeenCalledTimes(1);
     expect(absentOnError).not.toHaveBeenCalled();
 
