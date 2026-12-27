@@ -24,6 +24,7 @@ import {
 import { CACHE_NAME_PREFIX } from 'src/pwa';
 
 import {
+  attachAppErrorCollector,
   readCanvasDataUrl,
   waitForAnimationFrame,
   waitForCanvasStageMatch,
@@ -36,7 +37,6 @@ const BOARD_E2E_URL = '/?e2e=board';
 const SERVICE_WORKER_PATH = '/sw.js';
 const EXPECTED_MANIFEST_HREF = './manifest.webmanifest';
 const EXPECTED_MANIFEST_ID = '/walls-and-tails-web/';
-const APP_RUNTIME_ERROR_PREFIX = 'Walls and Tails runtime error:';
 const SW_ACTIVATION_TIMEOUT_MS = 15_000;
 const DIRECTIONAL_KEYS = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
 
@@ -73,23 +73,6 @@ interface CacheSnapshot {
 /** Checks whether a value is a non-null, non-array object. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Records uncaught page errors and app-reported runtime `console.error`s. */
-function attachAppErrorCollector(page: Page): string[] {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => {
-    errors.push(error.message);
-  });
-  page.on('console', (message) => {
-    if (
-      message.type() === 'error' &&
-      message.text().startsWith(APP_RUNTIME_ERROR_PREFIX)
-    ) {
-      errors.push(message.text());
-    }
-  });
-  return errors;
 }
 
 /** Parses one `manifest.icons` object entry and validates its `src` string. */

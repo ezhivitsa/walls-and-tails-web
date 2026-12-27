@@ -21,6 +21,17 @@ export interface GameAppOptions {
   readonly storage: GameStorage;
   readonly soundPlayer: SoundPlayer;
   readonly soundPreference: SoundPreferenceStore;
+  /**
+   * Optional initial sound-effects preference read once by bootstrap so UI,
+   * `soundPlayer`, and `GameApp` stay aligned without a second storage read;
+   * defaults to `soundPreference.isEnabled()`.
+   */
+  readonly initialSoundEnabled?: boolean;
+  /**
+   * Binds `GameUi` callbacks to the mounted UI host. Callers must pre-seed the
+   * mounted UI with the same `initialSoundEnabled` state so the first toggle
+   * stays aligned.
+   */
   readonly createUi: (callbacks: GameUiCallbacks) => GameUi;
   readonly createInput: (callbacks: AppInputCallbacks) => InputController;
   /** Optional sink receiving unexpected storage/transition errors. */

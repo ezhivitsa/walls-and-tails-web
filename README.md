@@ -124,7 +124,7 @@ visible from either side.
 | `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
 | `src/ui/components/dialog/`          | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
 | `src/ui/components/hud/`             | React Game HUD (`Score`, Sound, Guide `?`, Menu, Reload) + CSS Module.  |
-| `src/ui/components/menu/`            | React Main Menu (`New Game`, `Continue`, `Leaderboard`, `How to Play`). |
+| `src/ui/components/menu/`            | React Main Menu (game, `Leaderboard`, `How to Play`, & Sound buttons).  |
 | `src/ui/components/menuEmblem/`      | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
 | `src/ui/components/gameOver/`        | React modal `<dialog>` Game Over overlay and colocated CSS Module.      |
 | `src/ui/components/leaderboard/`     | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
@@ -198,21 +198,24 @@ Game`, `Reload`, `Main Menu`, and `Tutorial`) on synchronous resting
   and `onended` node cleanup.
 - **Synchronous iOS unlock & mute persistence:** `src/main.ts` reads
   `walls_and_tails:sound_enabled` synchronously from `localStorage` (with
-  in-memory fallback) once before mounting `GameUi` so frame 1 never flickers
-  `ON -> OFF`, wraps `createBrowserSoundPlayer` with `bindSoundGestureUnlock`
-  (passive capture-phase `pointerdown`, `keydown`, and `click` listeners that
-  unlock/resume `AudioContext` before async transitions), sets
-  `navigator.audioSession.type = 'ambient'` where supported, recovers iOS
-  `'interrupted'`/`'suspended'` states, and suspends audio when hidden.
+  in-memory fallback) once and passes that `initialSoundEnabled` value into
+  `mountReactGameUi`, `createBrowserSoundPlayer`, and `createGameApp` so frame
+  1 never flickers `ON -> OFF`, wraps `createBrowserSoundPlayer` with
+  `bindSoundGestureUnlock` (passive capture-phase `pointerdown`, `keydown`, and
+  `click` listeners that unlock/resume `AudioContext` before async transitions),
+  sets `navigator.audioSession.type = 'ambient'` where supported, recovers iOS
+  `'interrupted'`/`'suspended'` states, and suspends audio when hidden (resuming
+  opportunistically when returning to foreground).
 - **Sound controls, `KeyM`, & accessible feedback:** The shared hand-drawn
   `SoundIcon` toggle appears in the Main Menu utility row and the Game HUD
   (distinguishing ON waves vs. OFF bold slash by geometry with `aria-pressed`).
-  Pressing the physical `M` key (`event.code === 'KeyM'`, layout-independent
-  and ignored inside editable fields or with modifiers) toggles sound
-  optimistically across every screen and modal without locking transitions or
-  interrupting swipes, and updates a visually-hidden polite `role="status"`
-  live region in `GameUiShell` or inside the open top-layer `<dialog>`
-  (suppressed on initial mount).
+  Clicking either Sound button or pressing the physical `M` key
+  (`event.code === 'KeyM'`, layout-independent and ignored inside editable
+  fields or with modifiers) toggles sound optimistically across every screen
+  and modal without locking transitions or interrupting swipes, and updates a
+  visually-hidden polite `role="status"` live region in `GameUiShell` or inside
+  the open top-layer `<dialog>` (deferred until `busy` clears during async
+  transitions, and suppressed on initial mount).
 - **Deterministic Playwright E2E (`e2e/`):** Static visual and offline specs
   (`e2e/ui-screens.spec.ts`, `e2e/board-entities.spec.ts`,
   `e2e/pwa-offline.spec.ts`) run with `test.use({ reducedMotion: 'reduce' })`

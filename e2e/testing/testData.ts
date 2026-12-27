@@ -111,3 +111,33 @@ export const E2E_REMOVE_WALLS_CAPTURE_STATE: GameState = {
     { row: 4, col: 4, side: WallSide.RIGHT },
   ],
 };
+
+/**
+ * Deterministic starting state for 3 rapid consecutive swipes (`LEFT`, `LEFT`,
+ * `DOWN`) with zero walls and a distant target so every move is pure motion.
+ */
+export const E2E_RAPID_SWIPE_START_STATE: GameState = {
+  status: GameStatus.PLAYING,
+  score: 5,
+  round: 6,
+  startSteps: 3,
+  steps: [{ cell: { row: 1, col: 0 }, number: 3 }],
+  target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+  activeWalls: [],
+};
+
+/** Exact resting state expected after `LEFT -> LEFT -> DOWN` from `E2E_RAPID_SWIPE_START_STATE`. */
+export const E2E_RAPID_SWIPE_EXPECTED_STATE: GameState = {
+  status: GameStatus.PLAYING,
+  score: 5,
+  round: 6,
+  startSteps: 3,
+  steps: [
+    { cell: { row: 1, col: 0 }, number: 3 },
+    { cell: { row: 1, col: 5 }, number: 2 },
+    { cell: { row: 1, col: 4 }, number: 1 },
+    { cell: { row: 2, col: 4 }, number: 0 },
+  ],
+  target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+  activeWalls: [],
+};

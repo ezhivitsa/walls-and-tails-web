@@ -149,6 +149,7 @@ export interface GameUiState {
   readonly soundEnabled: boolean;
   readonly soundAnnouncement: string;
   readonly soundAnnouncementModal: ActiveModal | null;
+  readonly pendingBusySoundAnnouncement: boolean;
   readonly hudScore: number;
   readonly canContinue: boolean;
   readonly menuFocusToken: number;

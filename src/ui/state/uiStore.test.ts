@@ -360,6 +360,56 @@ describe('Redux Toolkit UI store', () => {
     expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
   });
 
+  it('defers busy-time sound announcements to the destination non-busy view without re-announcing old toggles', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
+    // Toggling while closing Game Over defers announcement to the shell.
+    ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    ui.setBusy(true);
+    ui.setSoundEnabled(false);
+    expect(selectSoundEnabled(store.getState())).toBe(false);
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+
+    ui.setView(BaseScreen.MAIN_MENU);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+
+    ui.setBusy(false);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe(
+      SOUND_STATUS_OFF_TEXT,
+    );
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+
+    // A later busy cycle with no toggle does not re-announce previous text.
+    ui.setBusy(true);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    ui.setBusy(false);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+
+    // Failed navigation leaving Game Over open delivers inside Game Over.
+    ui.setBusy(true);
+    ui.setSoundEnabled(true);
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+    ui.setBusy(false);
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe(
+      SOUND_STATUS_ON_TEXT,
+    );
+    expect(selectShellSoundAnnouncement(store.getState())).toBe('');
+
+    // Multiple toggles while busy flush the final state once busy lifts.
+    ui.setBusy(true);
+    ui.setSoundEnabled(false);
+    ui.setSoundEnabled(true);
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe('');
+    ui.setBusy(false);
+    expect(selectGameOverSoundAnnouncement(store.getState())).toBe(
+      SOUND_STATUS_ON_TEXT,
+    );
+  });
+
   for (const expected of VIEW_SELECTOR_CASES) {
     it(`derives layout and visibility selectors cleanly for ${expected.label}`, () => {
       const store = createGameUiStore();

@@ -6,6 +6,7 @@ import type { SoundEvent, SoundPlayer, SoundPreferenceStore } from 'src/audio';
 import type { Direction, MoveOutcome } from 'src/game';
 import type { InputController } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
+import type { CommandType, GameStorage, QueryType } from 'src/storage';
 import {
   ActiveModal,
   BaseScreen,
@@ -58,7 +59,6 @@ export interface MockSoundPlayerHarness {
   readonly playedEvents: SoundEvent[];
   readonly setEnabledHistory: boolean[];
   readonly callLog: string[];
-  getUnlockCount(): number;
   isEnabled(): boolean;
   isDestroyed(): boolean;
 }
@@ -110,7 +110,6 @@ export function createMockSoundPlayer(
   initialEnabled = true,
 ): MockSoundPlayerHarness {
   let enabled = initialEnabled;
-  let unlockCount = 0;
   let destroyed = false;
   const playedEvents: SoundEvent[] = [];
   const setEnabledHistory: boolean[] = [];
@@ -120,12 +119,10 @@ export function createMockSoundPlayer(
     playedEvents,
     setEnabledHistory,
     callLog,
-    getUnlockCount: () => unlockCount,
     isEnabled: () => enabled,
     isDestroyed: () => destroyed,
     player: {
       unlock: () => {
-        unlockCount += 1;
         callLog.push('unlock');
         return Promise.resolve();
       },
@@ -328,6 +325,35 @@ export function createMockInput(
       reset: () => {
         resetCount += 1;
       },
+    },
+  };
+}
+
+/** Wraps `storage` with spies recording executed queries and commands. */
+export function createSpyStorage(storage: GameStorage): {
+  readonly storage: GameStorage;
+  readonly queries: QueryType[];
+  readonly commands: CommandType[];
+} {
+  const queries: QueryType[] = [];
+  const commands: CommandType[] = [];
+  return {
+    queries,
+    commands,
+    storage: {
+      queryBus: {
+        execute(query) {
+          queries.push(query.type);
+          return storage.queryBus.execute(query);
+        },
+      },
+      commandBus: {
+        dispatch(command) {
+          commands.push(command.type);
+          return storage.commandBus.dispatch(command);
+        },
+      },
+      close: () => storage.close(),
     },
   };
 }

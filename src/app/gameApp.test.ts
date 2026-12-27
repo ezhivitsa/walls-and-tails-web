@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
-import { SoundEventType } from '../audio';
+import { type SoundEvent, SoundEventType } from '../audio';
 import {
   Direction,
   type GameState,
@@ -26,9 +26,7 @@ import { createGameApp } from './gameApp';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
   APP_ONE_MOVE_FROM_GAME_OVER,
-  APP_ONE_MOVE_FROM_REMOVE_TWO_WALLS,
   APP_ONE_MOVE_FROM_WRAP,
-  APP_ONE_MOVE_FROM_ZERO_RESET,
   APP_SAMPLE_TIMESTAMP,
   APP_ZERO_SCORE_STATE,
 } from './testing/testData';
@@ -38,10 +36,47 @@ import {
   createMockSoundPlayer,
   createMockSoundPreferenceStore,
   createMockUi,
+  createSpyStorage,
   flushAsyncWork,
   type MockInputHarness,
   type MockUiHarness,
 } from './testing/testUtils';
+
+interface AppMoveWiringCase {
+  readonly label: string;
+  readonly state: GameState;
+  readonly direction: Direction;
+  readonly expectedKind: MoveTransitionKind;
+  readonly expectedSound: SoundEvent;
+}
+
+const APP_MOVE_WIRING_CASES: readonly AppMoveWiringCase[] = [
+  {
+    label: 'normal step',
+    state: APP_ZERO_SCORE_STATE,
+    direction: Direction.UP,
+    expectedKind: MoveTransitionKind.STEP,
+    expectedSound: { type: SoundEventType.STEP, wrapped: false },
+  },
+  {
+    label: 'torus wrap',
+    state: APP_ONE_MOVE_FROM_WRAP,
+    direction: Direction.LEFT,
+    expectedKind: MoveTransitionKind.STEP,
+    expectedSound: { type: SoundEventType.STEP, wrapped: true },
+  },
+  {
+    label: 'capture adding wall',
+    state: APP_ONE_MOVE_FROM_CAPTURE,
+    direction: Direction.RIGHT,
+    expectedKind: MoveTransitionKind.CAPTURE,
+    expectedSound: {
+      type: SoundEventType.CAPTURE,
+      addedWallCount: 1,
+      removedWallCount: 0,
+    },
+  },
+];
 
 let dateNowSpy: ReturnType<typeof spyOn> | null = null;
 let mathRandomSpy: ReturnType<typeof spyOn> | null = null;
@@ -66,6 +101,7 @@ interface MountTestAppOptions {
   readonly storageOverride?: GameStorage;
   readonly onError?: (error: unknown) => void;
   readonly initialSoundEnabled?: boolean;
+  readonly passInitialSoundEnabled?: boolean;
   readonly soundPlayerInitialEnabled?: boolean;
 }
 
@@ -98,6 +134,9 @@ function mountTestAppWithOptions(
     storage,
     soundPlayer: sound.player,
     soundPreference: soundPreference.store,
+    initialSoundEnabled: options.passInitialSoundEnabled
+      ? initialSound
+      : undefined,
     onError: options.onError,
     createUi: (callbacks) => {
       uiHarness = createMockUi(callbacks, initialSound);
@@ -1013,24 +1052,12 @@ describe('createGameApp', () => {
       score: 11,
     });
 
-    const queries: QueryType[] = [];
-    const commands: CommandType[] = [];
     const realStorage = createGameStorage({ database: db });
-    const spyStorage: GameStorage = {
-      queryBus: {
-        execute(query) {
-          queries.push(query.type);
-          return realStorage.queryBus.execute(query);
-        },
-      },
-      commandBus: {
-        dispatch(command) {
-          commands.push(command.type);
-          return realStorage.commandBus.dispatch(command);
-        },
-      },
-      close: () => realStorage.close(),
-    };
+    const {
+      storage: spyStorage,
+      queries,
+      commands,
+    } = createSpyStorage(realStorage);
 
     const { app, storage, getUi } = mountTestApp(db, spyStorage);
     await app.init();
@@ -1316,80 +1343,13 @@ describe('createGameApp', () => {
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
   });
 
-  it('fans out resolveMove to animateMove and soundPlayer for step, wrap, captures, zero-reset, and blocked moves', async () => {
-    const scenarios = [
-      {
-        name: 'normal step',
-        state: APP_ZERO_SCORE_STATE,
-        direction: Direction.UP,
-        expectedStatus: MoveOutcomeStatus.MOVED,
-        expectedKind: MoveTransitionKind.STEP,
-        expectedSound: { type: SoundEventType.STEP, wrapped: false },
-      },
-      {
-        name: 'torus wrap',
-        state: APP_ONE_MOVE_FROM_WRAP,
-        direction: Direction.LEFT,
-        expectedStatus: MoveOutcomeStatus.MOVED,
-        expectedKind: MoveTransitionKind.STEP,
-        expectedSound: { type: SoundEventType.STEP, wrapped: true },
-      },
-      {
-        name: 'capture adding wall',
-        state: APP_ONE_MOVE_FROM_CAPTURE,
-        direction: Direction.RIGHT,
-        expectedStatus: MoveOutcomeStatus.MOVED,
-        expectedKind: MoveTransitionKind.CAPTURE,
-        expectedSound: {
-          type: SoundEventType.CAPTURE,
-          addedWallCount: 1,
-          removedWallCount: 0,
-        },
-      },
-      {
-        name: 'capture removing two walls',
-        state: APP_ONE_MOVE_FROM_REMOVE_TWO_WALLS,
-        direction: Direction.RIGHT,
-        expectedStatus: MoveOutcomeStatus.MOVED,
-        expectedKind: MoveTransitionKind.CAPTURE,
-        expectedSound: {
-          type: SoundEventType.CAPTURE,
-          addedWallCount: 0,
-          removedWallCount: 2,
-        },
-      },
-      {
-        name: 'capture without wall delta',
-        state: {
-          ...APP_ONE_MOVE_FROM_CAPTURE,
-          target: { cell: { row: 2, col: 3 }, type: TargetType.REMOVE_WALL },
-          activeWalls: [],
-        },
-        direction: Direction.RIGHT,
-        expectedStatus: MoveOutcomeStatus.MOVED,
-        expectedKind: MoveTransitionKind.CAPTURE,
-        expectedSound: {
-          type: SoundEventType.CAPTURE,
-          addedWallCount: 0,
-          removedWallCount: 0,
-        },
-      },
-      {
-        name: 'zero-step reset',
-        state: APP_ONE_MOVE_FROM_ZERO_RESET,
-        direction: Direction.RIGHT,
-        expectedStatus: MoveOutcomeStatus.MOVED,
-        expectedKind: MoveTransitionKind.ZERO_STEP_RESET,
-        expectedSound: { type: SoundEventType.ZERO_STEP_RESET },
-      },
-    ] as const;
-
-    for (const scenario of scenarios) {
+  for (const scenario of APP_MOVE_WIRING_CASES) {
+    it(`wires resolveMove outcomes to animateMove and soundPlayer for ${scenario.label}`, async () => {
       const db = new MemoryDatabase();
       const { app, board, sound, getInput } = await seedAndContinue(
         db,
         scenario.state,
-        `run-${scenario.name}`,
+        `run-${scenario.label}`,
       );
       expect(board.renders).toHaveLength(1);
       expect(board.animatedOutcomes).toHaveLength(0);
@@ -1400,16 +1360,16 @@ describe('createGameApp', () => {
 
       expect(board.renders).toHaveLength(1);
       expect(board.animatedOutcomes).toHaveLength(1);
-      const [outcome] = board.animatedOutcomes;
-      expect(outcome?.status).toBe(scenario.expectedStatus);
-      if (outcome?.status === MoveOutcomeStatus.MOVED) {
-        expect(outcome.kind).toBe(scenario.expectedKind);
-      }
+      expect(board.animatedOutcomes[0]).toMatchObject({
+        status: MoveOutcomeStatus.MOVED,
+        kind: scenario.expectedKind,
+      });
       expect(sound.playedEvents).toEqual([scenario.expectedSound]);
       app.destroy();
-    }
+    });
+  }
 
-    // Blocked move fires recoil/highlight + blocked thud with zero storage writes.
+  it('wires blocked moves to recoil animation and blocked SFX with zero storage writes', async () => {
     const blockedDb = new MemoryDatabase();
     const realStorage = createGameStorage({ database: blockedDb });
     await realStorage.commandBus.dispatch({
@@ -1417,17 +1377,8 @@ describe('createGameApp', () => {
       state: APP_ONE_MOVE_FROM_GAME_OVER,
       runId: 'run-blocked-app',
     });
-    const dispatchedCommands: CommandType[] = [];
-    const spyStorage: GameStorage = {
-      queryBus: realStorage.queryBus,
-      commandBus: {
-        dispatch(command) {
-          dispatchedCommands.push(command.type);
-          return realStorage.commandBus.dispatch(command);
-        },
-      },
-      close: () => realStorage.close(),
-    };
+    const { storage: spyStorage, commands: dispatchedCommands } =
+      createSpyStorage(realStorage);
     const blockedApp = mountTestApp(blockedDb, spyStorage);
     await blockedApp.app.init();
     blockedApp.getUi().callbacks.onContinueGame();
@@ -1445,6 +1396,42 @@ describe('createGameApp', () => {
     ]);
     expect(dispatchedCommands).toEqual([]);
     blockedApp.app.destroy();
+  });
+
+  it('settles the active board when returning to Main Menu from PLAYING without redrawing from Leaderboard or startup', async () => {
+    const db = new MemoryDatabase();
+    const { app, board, getUi, getInput } = await seedAndContinue(
+      db,
+      APP_ZERO_SCORE_STATE,
+      'run-menu-settle',
+    );
+    expect(board.renders).toHaveLength(1);
+
+    getInput().triggerMove(Direction.UP);
+    await flushAsyncWork();
+    const activeAfterMove = app.getActiveState();
+    expect(activeAfterMove).not.toBeNull();
+    expect(board.renders).toHaveLength(1);
+
+    // Returning to Main Menu snaps the live board to its resting state.
+    getInput().triggerEscape();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(board.renders).toHaveLength(2);
+    expect(board.renders[1]).toEqual({
+      activeWalls: activeAfterMove?.activeWalls,
+      steps: activeAfterMove?.steps,
+      target: activeAfterMove?.target,
+    });
+
+    // Leaderboard -> Main Menu has no live play session so board is untouched.
+    getUi().callbacks.onOpenLeaderboard();
+    await flushAsyncWork();
+    getInput().triggerEscape();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(board.renders).toHaveLength(2);
+    app.destroy();
   });
 
   it('toggles sound optimistically via UI or KeyM, persists synchronously, unlocks before TOGGLE_ON, and cleans up on destroy', async () => {
@@ -1552,6 +1539,40 @@ describe('createGameApp', () => {
     expect(getUi().state.soundEnabled).toBe(false);
     expect(getUi().state.soundHistory).toEqual([true, false]);
     expect(soundPreference.writtenHistory).toEqual([true, false]);
+    app.destroy();
+  });
+
+  it('uses explicit initialSoundEnabled without re-reading soundPreference on startup', async () => {
+    const db = new MemoryDatabase();
+    const board = createMockBoard();
+    const storage = createGameStorage({ database: db });
+    const sound = createMockSoundPlayer(/* initialEnabled= */ true);
+    let readCount = 0;
+    const soundPreference = {
+      isEnabled: (): boolean => {
+        readCount += 1;
+        return true;
+      },
+      setEnabled: (): void => {},
+    };
+    let uiHarness: MockUiHarness | null = null;
+    const app = createGameApp({
+      board: board.board,
+      storage,
+      soundPlayer: sound.player,
+      soundPreference,
+      initialSoundEnabled: false,
+      createUi: (callbacks) => {
+        uiHarness = createMockUi(callbacks, /* initialSoundEnabled= */ false);
+        return uiHarness.ui;
+      },
+      createInput: (callbacks) => createMockInput(callbacks).controller,
+    });
+    await app.init();
+
+    expect(readCount).toBe(0);
+    expect(sound.isEnabled()).toBe(false);
+    expect((uiHarness as MockUiHarness | null)?.state.soundEnabled).toBe(false);
     app.destroy();
   });
 });

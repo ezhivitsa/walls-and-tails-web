@@ -25,7 +25,12 @@ import { APP_ROOT_ELEMENT_ID } from './domIds';
 import { createInputController } from './input';
 import { registerServiceWorker } from './pwa';
 import { type BoardCanvas, createBoardCanvas } from './renderer';
-import { createDatabase, createGameStorage } from './storage';
+import {
+  createDatabase,
+  createGameStorage,
+  type Database,
+  type GameStorage,
+} from './storage';
 import { mountReactGameUi } from './ui';
 
 const TEST_HOOK_ENABLED = import.meta.env.VITE_ENABLE_TEST_HOOK === 'true';
@@ -72,14 +77,18 @@ function createAppRuntime(appRoot: HTMLElement) {
     board = createBoardCanvas(uiHost.canvas, uiHost.stage, {
       onError: reportRuntimeError,
     });
-    soundPlayer = bindSoundGestureUnlock(
-      createBrowserSoundPlayer({
-        initialEnabled: initialSoundEnabled,
-        onError: reportRuntimeError,
-      }),
-      window,
-    );
-    return { uiHost, board, soundPlayer, soundPreference };
+    soundPlayer = createBrowserSoundPlayer({
+      initialEnabled: initialSoundEnabled,
+      onError: reportRuntimeError,
+    });
+    soundPlayer = bindSoundGestureUnlock(soundPlayer, window);
+    return {
+      uiHost,
+      board,
+      soundPlayer,
+      soundPreference,
+      initialSoundEnabled,
+    };
   } catch (error) {
     soundPlayer?.destroy();
     board?.destroy();
@@ -88,19 +97,21 @@ function createAppRuntime(appRoot: HTMLElement) {
   }
 }
 
-/** Mounts the React UI host, Canvas2D renderer, audio, CQRS store, & GameApp. */
-function mountFullApp(appRoot: HTMLElement): void {
-  const { uiHost, board, soundPlayer, soundPreference } =
-    createAppRuntime(appRoot);
-  const database = createDatabase();
-  const storage = createGameStorage({ database });
-  let app;
+/** Wires CQRS storage and `GameApp` onto an already-mounted app runtime. */
+function createAppWithStorage(runtime: ReturnType<typeof createAppRuntime>) {
+  const { uiHost, board, soundPlayer, soundPreference, initialSoundEnabled } =
+    runtime;
+  let database: Database | null = null;
+  let storage: GameStorage | null = null;
   try {
-    app = createGameApp({
+    database = createDatabase();
+    storage = createGameStorage({ database });
+    const app = createGameApp({
       board,
       storage,
       soundPlayer,
       soundPreference,
+      initialSoundEnabled,
       createUi: (callbacks) => uiHost.bindCallbacks(callbacks),
       createInput: (callbacks) =>
         createInputController({
@@ -110,13 +121,24 @@ function mountFullApp(appRoot: HTMLElement): void {
         }),
       onError: reportRuntimeError,
     });
+    return { app, database };
   } catch (error) {
-    storage.close();
+    if (storage) {
+      storage.close();
+    } else {
+      database?.close();
+    }
     soundPlayer.destroy();
     board.destroy();
     uiHost.unmount();
     throw error;
   }
+}
+
+/** Mounts the React UI host, Canvas2D renderer, audio, CQRS store, & GameApp. */
+function mountFullApp(appRoot: HTMLElement): void {
+  const runtime = createAppRuntime(appRoot);
+  const { app, database } = createAppWithStorage(runtime);
 
   if (TEST_HOOK_ENABLED) {
     attachAppTestHook(window, database);

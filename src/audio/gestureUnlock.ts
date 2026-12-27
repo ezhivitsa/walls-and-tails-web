@@ -74,8 +74,11 @@ export function bindSoundGestureUnlock(
       soundPlayer.play(event);
     },
     destroy: () => {
-      detachListeners();
-      soundPlayer.destroy();
+      try {
+        detachListeners();
+      } finally {
+        soundPlayer.destroy();
+      }
     },
   };
 }

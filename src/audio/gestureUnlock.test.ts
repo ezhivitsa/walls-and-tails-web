@@ -20,31 +20,53 @@ interface RegisteredListener {
   readonly options: GestureUnlockListenerOptions;
 }
 
+interface MockUnlockTargetOptions {
+  readonly throwOnAddType?: GestureUnlockEventType;
+  readonly throwOnRemoveType?: GestureUnlockEventType;
+}
+
+/** Matches DOM listener identity where capture participates and passive does not. */
+function matchesRegistration(
+  a: RegisteredListener,
+  b: RegisteredListener,
+): boolean {
+  return (
+    a.type === b.type &&
+    a.listener === b.listener &&
+    a.options.capture === b.options.capture
+  );
+}
+
 /** Creates an injectable event target recording capture listener lifecycles. */
-function createMockUnlockTarget(throwOnType?: GestureUnlockEventType) {
+function createMockUnlockTarget(options: MockUnlockTargetOptions = {}) {
   const active: RegisteredListener[] = [];
   const added: RegisteredListener[] = [];
   const removed: RegisteredListener[] = [];
 
   const target: GestureUnlockTarget = {
-    addEventListener(type, listener, options) {
-      if (type === throwOnType) {
+    addEventListener(type, listener, listenerOptions) {
+      if (type === options.throwOnAddType) {
         throw new Error(`Failed to attach ${type}`);
       }
-      const entry = { type, listener, options };
+      const entry = { type, listener, options: listenerOptions };
       active.push(entry);
       added.push(entry);
     },
-    removeEventListener(type, listener, options) {
-      removed.push({ type, listener, options });
-      const index = active.findIndex(
-        (entry) =>
-          entry.type === type &&
-          entry.listener === listener &&
-          entry.options.capture === options.capture,
+    removeEventListener(type, listener, listenerOptions) {
+      const removal: RegisteredListener = {
+        type,
+        listener,
+        options: listenerOptions,
+      };
+      removed.push(removal);
+      const index = active.findIndex((entry) =>
+        matchesRegistration(entry, removal),
       );
       if (index >= 0) {
         active.splice(index, 1);
+      }
+      if (type === options.throwOnRemoveType) {
+        throw new Error(`Failed to detach ${type}`);
       }
     },
   };
@@ -158,7 +180,7 @@ describe('bindSoundGestureUnlock', () => {
   });
 
   it('rolls back attached listeners when addEventListener throws midway', () => {
-    const mockTarget = createMockUnlockTarget('click');
+    const mockTarget = createMockUnlockTarget({ throwOnAddType: 'click' });
     const recording = createRecordingPlayer();
 
     expect(() =>
@@ -170,5 +192,14 @@ describe('bindSoundGestureUnlock', () => {
       'pointerdown',
       'keydown',
     ]);
+  });
+
+  it('still destroys the wrapped soundPlayer when removeEventListener throws in destroy()', () => {
+    const mockTarget = createMockUnlockTarget({ throwOnRemoveType: 'keydown' });
+    const recording = createRecordingPlayer();
+    const wrapped = bindSoundGestureUnlock(recording.player, mockTarget.target);
+
+    expect(() => wrapped.destroy()).toThrow('Failed to detach keydown');
+    expect(recording.getDestroyCalls()).toBe(1);
   });
 });

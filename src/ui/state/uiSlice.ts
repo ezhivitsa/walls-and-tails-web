@@ -29,6 +29,7 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   soundEnabled: true,
   soundAnnouncement: '',
   soundAnnouncementModal: null,
+  pendingBusySoundAnnouncement: false,
   hudScore: 0,
   canContinue: false,
   menuFocusToken: 0,
@@ -72,12 +73,27 @@ const uiSlice = createSlice({
     },
     setBusy(state, action: PayloadAction<boolean>) {
       state.busy = action.payload;
+      if (!action.payload && state.pendingBusySoundAnnouncement) {
+        state.pendingBusySoundAnnouncement = false;
+        state.soundAnnouncement = state.soundEnabled
+          ? SOUND_STATUS_ON_TEXT
+          : SOUND_STATUS_OFF_TEXT;
+        state.soundAnnouncementModal = resolveOpenModal(state);
+      }
     },
     setSoundEnabled(state, action: PayloadAction<boolean>) {
       if (state.soundEnabled === action.payload) {
         return;
       }
       state.soundEnabled = action.payload;
+      if (state.busy) {
+        // Defer live-region delivery until busy clears so announcements never
+        // land in an inert dialog or aria-busy main, or get wiped mid-close.
+        state.soundAnnouncement = '';
+        state.soundAnnouncementModal = null;
+        state.pendingBusySoundAnnouncement = true;
+        return;
+      }
       state.soundAnnouncement = action.payload
         ? SOUND_STATUS_ON_TEXT
         : SOUND_STATUS_OFF_TEXT;

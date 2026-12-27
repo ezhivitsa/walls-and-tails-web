@@ -52,6 +52,13 @@ interface AudioGraph<TBuffer extends AudioBufferLike> {
   readonly noiseBuffer: TBuffer;
 }
 
+interface ResumeFailure<TBuffer extends AudioBufferLike> {
+  readonly token: number;
+  readonly graph: AudioGraph<TBuffer>;
+  readonly error: unknown;
+  readonly reportErrors: boolean;
+}
+
 interface VoiceTiming {
   readonly startTime: number;
   readonly attackEnd: number;
@@ -256,6 +263,7 @@ export class WebAudioSoundPlayer<
     this.onError = options.onError;
     this.handleVisibilityChange = () => {
       this.suspendIfHidden();
+      this.resumeIfVisible();
     };
   }
 
@@ -372,14 +380,17 @@ export class WebAudioSoundPlayer<
   }
 
   /** Invokes `ctx.resume()` synchronously and returns a never-rejecting promise. */
-  private resumeGraph(graph: AudioGraph<TBuffer>): Promise<void> {
+  private resumeGraph(
+    graph: AudioGraph<TBuffer>,
+    reportErrors = true,
+  ): Promise<void> {
     const token = ++this.resumeToken;
     this.pendingResumeToken = token;
     let resumePromise: Promise<void>;
     try {
       resumePromise = Promise.resolve(graph.ctx.resume());
     } catch (error: unknown) {
-      this.handleResumeFailure(token, graph, error);
+      this.handleResumeFailure({ token, graph, error, reportErrors });
       return Promise.resolve();
     }
     return resumePromise.then(
@@ -387,7 +398,7 @@ export class WebAudioSoundPlayer<
         this.handleResumeSuccess(token, graph);
       },
       (error: unknown) => {
-        this.handleResumeFailure(token, graph, error);
+        this.handleResumeFailure({ token, graph, error, reportErrors });
       },
     );
   }
@@ -429,16 +440,14 @@ export class WebAudioSoundPlayer<
   }
 
   /** Handles a failed `ctx.resume()`, ignoring stale or post-destroy graphs. */
-  private handleResumeFailure(
-    token: number,
-    graph: AudioGraph<TBuffer>,
-    error: unknown,
-  ): void {
-    if (this.pendingResumeToken === token) {
+  private handleResumeFailure(failure: ResumeFailure<TBuffer>): void {
+    if (this.pendingResumeToken === failure.token) {
       this.pendingResumeToken = null;
       this.pendingToggleOn = false;
     }
-    this.reportIfCurrentGraph(graph, error);
+    if (failure.reportErrors) {
+      this.reportIfCurrentGraph(failure.graph, failure.error);
+    }
   }
 
   /** Reports whether the page is currently hidden via `visibilityDocument`. */
@@ -551,6 +560,20 @@ export class WebAudioSoundPlayer<
       this.handleVisibilityChange,
     );
     this.visibilityAttached = false;
+  }
+
+  /** Opportunistically resumes a previously unlocked context when visible. */
+  private resumeIfVisible(): void {
+    if (this.destroyed || !this.enabled || this.isPageHidden() || !this.graph) {
+      return;
+    }
+    const { state } = this.graph.ctx;
+    if (
+      state !== AudioContextLifecycleState.RUNNING &&
+      state !== AudioContextLifecycleState.CLOSED
+    ) {
+      void this.resumeGraph(this.graph, /* reportErrors= */ false);
+    }
   }
 
   /** Flushes active voices and suspends `AudioContext` when page is hidden. */

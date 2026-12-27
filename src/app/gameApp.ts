@@ -90,7 +90,8 @@ class WallsAndTailsApp implements GameApp {
     this.soundPlayer = options.soundPlayer;
     this.soundPreference = options.soundPreference;
     this.onError = options.onError;
-    this.soundEnabled = this.soundPreference.isEnabled();
+    this.soundEnabled =
+      options.initialSoundEnabled ?? this.soundPreference.isEnabled();
     if (this.soundPlayer.isEnabled() !== this.soundEnabled) {
       this.soundPlayer.setEnabled(this.soundEnabled);
     }
@@ -418,6 +419,7 @@ class WallsAndTailsApp implements GameApp {
     if (this.destroyed) {
       return;
     }
+    this.playSession.settleBoard();
     this.ui.menu.setCanContinue(canContinueSavedGame(saved));
     this.input.reset();
     this.setView(BaseScreen.MAIN_MENU);

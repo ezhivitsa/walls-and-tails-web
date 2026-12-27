@@ -179,11 +179,28 @@ export class PlaySessionController {
 
   /**
    * Marks the controller destroyed and clears active run references without
-   * destroying `board` or closing `storage` (both remain caller-owned).
+   * destroying `board` or `soundPlayer`, or closing `storage` (all remain
+   * caller-owned).
    */
   destroy(): void {
     this.destroyed = true;
     this.clear();
+  }
+
+  /**
+   * Snaps the board to the active run's resting state (cancelling in-flight
+   * animations) without clearing session references. No-ops when destroyed or
+   * no live run is active; forwards best-effort render errors to `onError`.
+   */
+  settleBoard(): void {
+    if (this.destroyed || this.activeState === null) {
+      return;
+    }
+    try {
+      this.board.render(toBoardRenderState(this.activeState));
+    } catch (error) {
+      this.onError?.(error);
+    }
   }
 
   /**
@@ -271,10 +288,12 @@ export class PlaySessionController {
       return;
     }
     const nextRunId = createRunId();
+    // Render frame 0 before committing state/runId/HUD/storage so a throwing
+    // synchronous draw leaves memory, UI, and CAS runId aligned with canvas.
+    this.board.animateMove(outcome);
     this.activeState = outcome.nextState;
     this.activeRunId = nextRunId;
     this.hud.setScore(outcome.nextState.score);
-    this.board.animateMove(outcome);
     this.enqueuePersist(() =>
       this.storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -299,12 +318,12 @@ export class PlaySessionController {
   /** Keeps the trapped animated board visible behind modal Game Over dialog. */
   private presentGameOver(outcome: MovedMoveOutcome): void {
     const { nextState } = outcome;
+    this.resetInput();
+    this.board.animateMove(outcome);
     this.activeState = nextState;
     this.activeRunId = null;
-    this.resetInput();
     this.hud.setScore(nextState.score);
     this.gameOver.setFinalScore(nextState.score);
-    this.board.animateMove(outcome);
     this.onEnterGameOver();
   }
 

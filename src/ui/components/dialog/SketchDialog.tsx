@@ -485,7 +485,9 @@ export function SketchDialog(props: SketchDialogProps): ReactElement {
       inert={inert}
     >
       <div className={buildCardClassName(cardClassName)}>{children}</div>
-      <DialogStatusRegion message={statusAnnouncement ?? ''} />
+      {statusAnnouncement !== undefined && (
+        <DialogStatusRegion message={open ? statusAnnouncement : ''} />
+      )}
     </dialog>
   );
 }

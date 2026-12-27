@@ -327,5 +327,22 @@ describe('GameUiShell', () => {
     });
     expect(shellStatus.textContent).toBe('');
     expect(gameOverStatus?.textContent).toBe('Sound effects on');
+
+    // Toggling while busy closing Game Over suppresses inert/aria-busy writes
+    // and announces on the destination shell once busy clears.
+    act(() => {
+      ui.setBusy(true);
+      ui.setSoundEnabled(false);
+    });
+    expect(gameOverDialog.inert).toBe(true);
+    expect(gameOverStatus?.textContent).toBe('');
+    expect(shellStatus.textContent).toBe('');
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU);
+      ui.setBusy(false);
+    });
+    expect(gameOverStatus?.textContent).toBe('');
+    expect(shellStatus.textContent).toBe('Sound effects off');
   });
 });

@@ -18,15 +18,28 @@ import {
   MENU_CONTINUE_BUTTON_ID,
   STAGE_ELEMENT_ID,
 } from 'src/domIds';
-import type { CellCoord, GameState } from 'src/game';
+import {
+  type CellCoord,
+  type GameState,
+  isWrapWall,
+  normalizeCoord,
+  type WallEdge,
+  WallSide,
+} from 'src/game';
 import {
   type BoardRenderState,
   calculateViewportLayout,
   cellToCanvas,
+  type ViewportLayout,
 } from 'src/renderer';
 
 const GAME_CANVAS_SELECTOR = `#${GAME_CANVAS_ELEMENT_ID}`;
 const CANVAS_PNG_MIME_TYPE = 'image/png';
+const APP_RUNTIME_ERROR_PREFIX = 'Walls and Tails runtime error:';
+const WALL_RED_EXCESS_THRESHOLD = 24;
+const WALL_BAND_HALF_RATIO = 0.14;
+const WALL_BAND_INSET_RATIO = 0.1;
+const MIN_WALL_BAND_HALF_PX = 4;
 
 /** Page-space screenshot clip rectangle covering one 6x6 board cell. */
 export interface ClipRect {
@@ -34,6 +47,23 @@ export interface ClipRect {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+}
+
+/** Records uncaught page errors and app-reported runtime `console.error`s. */
+export function attachAppErrorCollector(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => {
+    errors.push(error.message);
+  });
+  page.on('console', (message) => {
+    if (
+      message.type() === 'error' &&
+      message.text().startsWith(APP_RUNTIME_ERROR_PREFIX)
+    ) {
+      errors.push(message.text());
+    }
+  });
+  return errors;
 }
 
 /** Waits until the game canvas is visible with non-zero backing dimensions. */
@@ -243,4 +273,127 @@ export async function getCellClipRect(
     width: rect.size,
     height: rect.size,
   };
+}
+
+/** Builds canvas-CSS strip rects covering one canonical wall (and wrap twin). */
+function buildWallBandCssRects(
+  layout: ViewportLayout,
+  wall: WallEdge,
+): readonly ClipRect[] {
+  const { row, col } = normalizeCoord(wall);
+  const { fieldX, fieldY, fieldSize, cellSize } = layout;
+  const half = Math.max(
+    MIN_WALL_BAND_HALF_PX,
+    Math.ceil(cellSize * WALL_BAND_HALF_RATIO),
+  );
+  const inset = cellSize * WALL_BAND_INSET_RATIO;
+  const x = fieldX + col * cellSize;
+  const y = fieldY + row * cellSize;
+  if (wall.side === WallSide.TOP) {
+    const primary: ClipRect = {
+      x: x + inset,
+      y: y - half,
+      width: cellSize - inset * 2,
+      height: half * 2,
+    };
+    if (!isWrapWall(wall)) {
+      return [primary];
+    }
+    return [primary, { ...primary, y: fieldY + fieldSize - half }];
+  }
+  const edgeX = x + cellSize;
+  const primary: ClipRect = {
+    x: edgeX - half,
+    y: y + inset,
+    width: half * 2,
+    height: cellSize - inset * 2,
+  };
+  if (!isWrapWall(wall)) {
+    return [primary];
+  }
+  return [primary, { ...primary, x: fieldX - half }];
+}
+
+interface WallBandEvalParams {
+  readonly cssWidth: number;
+  readonly cssHeight: number;
+  readonly bands: readonly (readonly ClipRect[])[];
+  readonly threshold: number;
+}
+
+/** Sums wall red-ink channel excess (`R - max(G, B)`) across the full canvas. */
+export async function measureCanvasWallRedInk(page: Page): Promise<number> {
+  return page
+    .locator(GAME_CANVAS_SELECTOR)
+    .evaluate((canvas: HTMLCanvasElement, threshold: number) => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Expected 2D context on #game-canvas.');
+      }
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let total = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const excess =
+          (data[i] ?? 0) - Math.max(data[i + 1] ?? 0, data[i + 2] ?? 0);
+        if (excess >= threshold) {
+          total += excess;
+        }
+      }
+      return total;
+    }, WALL_RED_EXCESS_THRESHOLD);
+}
+
+/** Browser-side evaluator summing wall red-ink excess inside each band group. */
+function evaluateWallBandsRedInk(
+  canvas: HTMLCanvasElement,
+  params: WallBandEvalParams,
+): readonly number[] {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Expected 2D context on #game-canvas.');
+  }
+  const { width, height } = canvas;
+  const { data } = ctx.getImageData(0, 0, width, height);
+  const sx = width / params.cssWidth;
+  const sy = height / params.cssHeight;
+  const sumBand = (rect: ClipRect): number => {
+    const x0 = Math.max(0, Math.floor(rect.x * sx));
+    const y0 = Math.max(0, Math.floor(rect.y * sy));
+    const x1 = Math.min(width, Math.ceil((rect.x + rect.width) * sx));
+    const y1 = Math.min(height, Math.ceil((rect.y + rect.height) * sy));
+    let total = 0;
+    for (let py = y0; py < y1; py += 1) {
+      for (let px = x0; px < x1; px += 1) {
+        const i = (py * width + px) * 4;
+        const excess =
+          (data[i] ?? 0) - Math.max(data[i + 1] ?? 0, data[i + 2] ?? 0);
+        if (excess >= params.threshold) {
+          total += excess;
+        }
+      }
+    }
+    return total;
+  };
+  return params.bands.map((rects) =>
+    rects.reduce((acc, rect) => acc + sumBand(rect), /* initialValue= */ 0),
+  );
+}
+
+/** Sums wall red-ink channel excess inside each wall's edge band(s). */
+export async function measureWallEdgesRedInk(
+  page: Page,
+  walls: readonly WallEdge[],
+): Promise<readonly number[]> {
+  const box = await page.locator(GAME_CANVAS_SELECTOR).boundingBox();
+  if (!box) {
+    throw new Error('Expected #game-canvas to have a visible bounding box.');
+  }
+  const layout = calculateViewportLayout(box.width, box.height);
+  const bands = walls.map((wall) => buildWallBandCssRects(layout, wall));
+  return page.locator(GAME_CANVAS_SELECTOR).evaluate(evaluateWallBandsRedInk, {
+    cssWidth: box.width,
+    cssHeight: box.height,
+    bands,
+    threshold: WALL_RED_EXCESS_THRESHOLD,
+  });
 }
