@@ -42,7 +42,7 @@ const TUTORIAL_SELF_PATTERN = {
 const TUTORIAL_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|input|storage|ui|app|dev|pwa|main|domIds|styles)' +
+    '(?:renderer|input|storage|audio|ui|app|dev|pwa|main|domIds|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/tutorial may only import src/game and its own internals.',
 };
@@ -85,7 +85,7 @@ const INPUT_SUBMODULE_DEEP_PATTERN = {
 const INPUT_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|tutorial|dev|pwa|main|domIds|storage|ui|app|styles)' +
+    '(?:renderer|tutorial|audio|dev|pwa|main|domIds|storage|ui|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/input may only import src/game and its own internals.',
 };
@@ -165,7 +165,7 @@ const REDUX_FORBIDDEN_PATTERN = {
 const STORAGE_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|input|tutorial|dev|pwa|main|domIds|ui|app|styles)' +
+    '(?:renderer|input|tutorial|audio|dev|pwa|main|domIds|ui|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/storage may only import src/game and its own internals.',
 };
@@ -232,19 +232,21 @@ const UI_STATE_CROSS_SUBMODULE_PATTERN = {
 const UI_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|input|tutorial|dev|pwa|main|app|styles)' +
+    '(?:renderer|input|tutorial|audio|dev|pwa|main|app|styles)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message:
-    'src/ui cannot import renderer, input, tutorial, app, dev, pwa, or main.',
+    'src/ui cannot import renderer, input, tutorial, audio, app, dev, pwa, ' +
+    'or main.',
 };
 
 const UI_COMPONENT_FORBIDDEN_SLICES_PATTERN = {
   regex:
-    '^(?:src/(?:renderer|input|tutorial|dev|pwa|main|app|styles)|' +
-    '\\.{1,2}/(?:renderer|input|dev|pwa|main|app|styles))' +
+    '^(?:src/(?:renderer|input|tutorial|audio|dev|pwa|main|app|styles)|' +
+    '\\.{1,2}/(?:renderer|input|audio|dev|pwa|main|app|styles))' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message:
-    'src/ui cannot import renderer, input, tutorial, app, dev, pwa, or main.',
+    'src/ui cannot import renderer, input, tutorial, audio, app, dev, pwa, ' +
+    'or main.',
 };
 
 const APP_DEEP_PATTERN = {
@@ -287,9 +289,41 @@ const DEV_SELF_PATTERN = {
 const DEV_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:input|tutorial|ui|app|pwa|main|styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+    '(?:input|tutorial|audio|ui|app|pwa|main|styles)' +
+    '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message:
     'src/dev may only import game, renderer, storage, domIds, and itself.',
+};
+
+const AUDIO_DEEP_PATTERN = {
+  regex: '^(?:\\.{1,2}/|(?:\\.{1,2}/)?src/)audio/',
+  message: 'Import from the src/audio barrel instead of deep internals.',
+};
+
+const AUDIO_ROOT_PARENT_PATTERN = {
+  regex: '^\\.\\.(?:/|$)',
+  message: 'Root files in src/audio cannot import parent directories.',
+};
+
+const AUDIO_SELF_PATTERN = {
+  regex: '^(?:\\.{1,2}/|src/)audio(?:/|$)',
+  message: 'Use direct relative imports inside src/audio instead of /audio.',
+};
+
+const AUDIO_PROD_FORBIDDEN_SLICES_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:game|renderer|input|storage|tutorial|ui|app|dev|pwa|main|domIds|' +
+    'styles|testing)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+  message: 'src/audio must stay pure with zero sibling slice imports.',
+};
+
+const AUDIO_TEST_FORBIDDEN_SLICES_PATTERN = {
+  regex:
+    '^(?:\\.{1,2}/|src/)' +
+    '(?:game|renderer|input|storage|tutorial|ui|app|dev|pwa|main|domIds|' +
+    'styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+  message: 'src/audio tests must stay pure with zero sibling slice imports.',
 };
 
 const PWA_DEEP_PATTERN = {
@@ -310,16 +344,16 @@ const PWA_SELF_PATTERN = {
 const PWA_PROD_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:game|renderer|input|storage|tutorial|ui|app|dev|main|domIds|styles|' +
-    'testing)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+    '(?:game|renderer|input|storage|tutorial|audio|ui|app|dev|main|domIds|' +
+    'styles|testing)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/pwa must stay pure with zero sibling slice or DOM imports.',
 };
 
 const PWA_TEST_FORBIDDEN_SLICES_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:game|renderer|input|storage|tutorial|ui|app|dev|main|domIds|styles)' +
-    '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+    '(?:game|renderer|input|storage|tutorial|audio|ui|app|dev|main|domIds|' +
+    'styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/pwa tests must stay pure with zero sibling slice imports.',
 };
 
@@ -331,7 +365,7 @@ const DEV_PATTERN = {
 const UPPER_LAYERS_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:main|domIds|input|storage|tutorial|ui|app|pwa)' +
+    '(?:main|domIds|input|storage|tutorial|audio|ui|app|pwa)' +
     '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'Lower layers cannot import bootstrap, DOM IDs, or upper slices.',
 };
@@ -349,16 +383,16 @@ const EXTERNAL_TESTING_PATTERN = {
 const GAME_PROD_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|dev|pwa|main|domIds|input|storage|tutorial|ui|app|styles|' +
-    'testing)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+    '(?:renderer|dev|pwa|main|domIds|input|storage|tutorial|audio|ui|app|' +
+    'styles|testing)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/game must stay pure with zero renderer, DOM, or test imports.',
 };
 
 const GAME_TEST_PATTERN = {
   regex:
     '^(?:\\.{1,2}/|src/)' +
-    '(?:renderer|dev|pwa|main|domIds|input|storage|tutorial|ui|app|styles)' +
-    '(?:\\.[cm]?[jt]sx?)?(?:/|$)',
+    '(?:renderer|dev|pwa|main|domIds|input|storage|tutorial|audio|ui|app|' +
+    'styles)(?:\\.[cm]?[jt]sx?)?(?:/|$)',
   message: 'src/game tests must stay pure with zero renderer or DOM imports.',
 };
 
@@ -509,6 +543,7 @@ const APP_PROD_PATTERNS = [
   INPUT_DEEP_PATTERN,
   STORAGE_DEEP_PATTERN,
   TUTORIAL_DEEP_PATTERN,
+  AUDIO_DEEP_PATTERN,
   UI_DEEP_PATTERN,
   APP_SELF_PATTERN,
   APP_FORBIDDEN_SLICES_PATTERN,
@@ -523,6 +558,7 @@ const APP_TEST_PATTERNS = [
   INPUT_DEEP_PATTERN,
   STORAGE_DEEP_PATTERN,
   TUTORIAL_DEEP_PATTERN,
+  AUDIO_DEEP_PATTERN,
   UI_DEEP_PATTERN,
   APP_SELF_PATTERN,
   APP_FORBIDDEN_SLICES_PATTERN,
@@ -535,6 +571,7 @@ const DEV_BASE_PATTERNS = [
   RENDERER_DEEP_PATTERN,
   INPUT_DEEP_PATTERN,
   STORAGE_DEEP_PATTERN,
+  AUDIO_DEEP_PATTERN,
   UI_DEEP_PATTERN,
   APP_DEEP_PATTERN,
   DEV_SELF_PATTERN,
@@ -547,6 +584,33 @@ const DEV_TEST_PATTERNS = [
   ...DEV_BASE_PATTERNS,
   {
     regex: '^src/(?!dev/)(?:[^/]+/)*testing(?:/|$)',
+    message: 'Tests cannot import external testing folders.',
+  },
+];
+
+const AUDIO_PROD_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  {
+    regex: '^(?!\\.{1,2}/)',
+    message:
+      'src/audio production code may only import local relative modules.',
+  },
+  AUDIO_SELF_PATTERN,
+  AUDIO_PROD_FORBIDDEN_SLICES_PATTERN,
+  TESTING_PATTERN,
+];
+
+const AUDIO_TEST_PATTERNS = [
+  DEEP_RELATIVE_PATTERN,
+  {
+    regex: '^(?!\\.{1,2}/|bun:test$)',
+    message:
+      'src/audio tests may only import bun:test and local relative modules.',
+  },
+  AUDIO_SELF_PATTERN,
+  AUDIO_TEST_FORBIDDEN_SLICES_PATTERN,
+  {
+    regex: '^src/(?!audio/)(?:[^/]+/)*testing(?:/|$)',
     message: 'Tests cannot import external testing folders.',
   },
 ];
@@ -594,6 +658,12 @@ const PURE_RESTRICTED_GLOBALS = [
   ...BASE_RESTRICTED_GLOBALS,
   'localStorage',
   'indexedDB',
+];
+
+const AUDIO_PURE_RESTRICTED_GLOBALS = [
+  ...PURE_RESTRICTED_GLOBALS,
+  'AudioContext',
+  'webkitAudioContext',
 ];
 
 const NODE_FILES = [
@@ -1595,6 +1665,7 @@ export default defineConfig([
             INPUT_DEEP_PATTERN,
             STORAGE_DEEP_PATTERN,
             TUTORIAL_DEEP_PATTERN,
+            AUDIO_DEEP_PATTERN,
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
             DEV_DEEP_PATTERN,
@@ -1626,6 +1697,66 @@ export default defineConfig([
         'error',
         { patterns: [DEEP_RELATIVE_PATTERN, PWA_DEEP_PATTERN] },
       ],
+    },
+  },
+  {
+    files: ['src/audio/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'src/audio/browserAudioAdapter.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...AUDIO_PROD_PATTERNS, AUDIO_ROOT_PARENT_PATTERN] },
+      ],
+      'no-restricted-globals': AUDIO_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/audio/browserAudioAdapter.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...AUDIO_PROD_PATTERNS, AUDIO_ROOT_PARENT_PATTERN] },
+      ],
+    },
+  },
+  {
+    files: ['src/audio/**/*.{ts,tsx}'],
+    ignores: [
+      'src/audio/*.{ts,tsx}',
+      '**/*.test.{ts,tsx}',
+      'src/audio/testing/**/*.{ts,tsx}',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: AUDIO_PROD_PATTERNS }],
+      'no-restricted-globals': AUDIO_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/audio/*.test.{ts,tsx}'],
+    ignores: ['src/audio/browserAudioAdapter.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...AUDIO_TEST_PATTERNS, AUDIO_ROOT_PARENT_PATTERN] },
+      ],
+      'no-restricted-globals': AUDIO_PURE_RESTRICTED_GLOBALS,
+    },
+  },
+  {
+    files: ['src/audio/browserAudioAdapter.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [...AUDIO_TEST_PATTERNS, AUDIO_ROOT_PARENT_PATTERN] },
+      ],
+    },
+  },
+  {
+    files: ['src/audio/**/*.test.{ts,tsx}', 'src/audio/testing/**/*.{ts,tsx}'],
+    ignores: ['src/audio/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: AUDIO_TEST_PATTERNS }],
+      'no-restricted-globals': AUDIO_PURE_RESTRICTED_GLOBALS,
     },
   },
   {
@@ -1677,6 +1808,7 @@ export default defineConfig([
       'src/input/**/*.{ts,tsx}',
       'src/storage/**/*.{ts,tsx}',
       'src/tutorial/**/*.{ts,tsx}',
+      'src/audio/**/*.{ts,tsx}',
       'src/ui/**/*.{ts,tsx}',
       'src/app/**/*.{ts,tsx}',
       'src/dev/**/*.{ts,tsx}',
@@ -1697,6 +1829,7 @@ export default defineConfig([
             INPUT_DEEP_PATTERN,
             STORAGE_DEEP_PATTERN,
             TUTORIAL_DEEP_PATTERN,
+            AUDIO_DEEP_PATTERN,
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
             PWA_DEEP_PATTERN,
@@ -1715,6 +1848,7 @@ export default defineConfig([
       'src/input/**/*.{ts,tsx}',
       'src/storage/**/*.{ts,tsx}',
       'src/tutorial/**/*.{ts,tsx}',
+      'src/audio/**/*.{ts,tsx}',
       'src/ui/**/*.{ts,tsx}',
       'src/app/**/*.{ts,tsx}',
       'src/dev/**/*.{ts,tsx}',
@@ -1732,6 +1866,7 @@ export default defineConfig([
             INPUT_DEEP_PATTERN,
             STORAGE_DEEP_PATTERN,
             TUTORIAL_DEEP_PATTERN,
+            AUDIO_DEEP_PATTERN,
             UI_DEEP_PATTERN,
             APP_DEEP_PATTERN,
             PWA_DEEP_PATTERN,
@@ -1792,6 +1927,7 @@ export default defineConfig([
               message:
                 'Import from the src/dev barrel instead of deep internals.',
             },
+            AUDIO_DEEP_PATTERN,
             PWA_DEEP_PATTERN,
             {
               regex: '^(?:\\.\\./src/|src/)main(?:\\.[cm]?[jt]sx?)?$',
