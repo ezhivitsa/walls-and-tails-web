@@ -2034,17 +2034,26 @@ describe('resolveMove() transition outcomes and move() parity', () => {
   });
 
   describe('keeps exact parity between move(state, dir) and resolveMove(state, dir).nextState', () => {
-    interface ParityScenario {
+    interface UnchangedParityScenario {
       readonly label: string;
       readonly state: GameState;
       readonly direction: Direction;
+      readonly expectedStatus: MoveOutcomeStatus;
     }
 
-    const unchangedScenarios: readonly ParityScenario[] = [
+    interface TransitionParityScenario {
+      readonly label: string;
+      readonly state: GameState;
+      readonly direction: Direction;
+      readonly expectedKind: MoveTransitionKind;
+    }
+
+    const unchangedScenarios: readonly UnchangedParityScenario[] = [
       {
         label: 'GAME_OVER',
         state: createTestGameState({ status: GameStatus.GAME_OVER }),
         direction: Direction.UP,
+        expectedStatus: MoveOutcomeStatus.IGNORED,
       },
       {
         label: 'wall-blocked move',
@@ -2052,9 +2061,10 @@ describe('resolveMove() transition outcomes and move() parity', () => {
           activeWalls: [wallForStep({ row: 2, col: 2 }, Direction.RIGHT)],
         }),
         direction: Direction.RIGHT,
+        expectedStatus: MoveOutcomeStatus.BLOCKED,
       },
     ];
-    const transitionScenarios: readonly ParityScenario[] = [
+    const transitionScenarios: readonly TransitionParityScenario[] = [
       {
         label: 'normal step',
         state: createTestGameState({
@@ -2063,16 +2073,18 @@ describe('resolveMove() transition outcomes and move() parity', () => {
           target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
         }),
         direction: Direction.UP,
+        expectedKind: MoveTransitionKind.STEP,
       },
       {
         label: 'target capture',
         state: createTestGameState({
           startSteps: 3,
-          steps: [{ cell: { row: 1, col: 1 }, number: 2 }],
-          target: { cell: { row: 1, col: 2 }, type: TargetType.ADD_WALL },
+          steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+          target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
           activeWalls: FOUR_WALLS,
         }),
         direction: Direction.RIGHT,
+        expectedKind: MoveTransitionKind.CAPTURE,
       },
       {
         label: 'zero-step reset',
@@ -2082,30 +2094,44 @@ describe('resolveMove() transition outcomes and move() parity', () => {
           target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
         }),
         direction: Direction.LEFT,
+        expectedKind: MoveTransitionKind.ZERO_STEP_RESET,
       },
     ];
 
-    for (const { label, state, direction } of unchangedScenarios) {
+    for (const {
+      label,
+      state,
+      direction,
+      expectedStatus,
+    } of unchangedScenarios) {
       it(`preserves reference identity on ${label}`, () => {
         const resolved = resolveMove(state, direction);
         const moved = move(state, direction);
 
+        expect(resolved.status).toBe(expectedStatus);
         expect(moved).toBe(state);
         expect(resolved.nextState).toBe(state);
       });
     }
 
-    for (const { label, state, direction } of transitionScenarios) {
+    for (const {
+      label,
+      state,
+      direction,
+      expectedKind,
+    } of transitionScenarios) {
       it(`matches nextState on ${label}`, () => {
         const randomSpy = spyOn(Math, 'random').mockImplementation(
           createSequenceRng([0.25, 0.5, 0.75]),
         );
 
-        const resolved = resolveMove(state, direction);
+        const resolved = expectMovedOutcome(resolveMove(state, direction));
         randomSpy.mockImplementation(createSequenceRng([0.25, 0.5, 0.75]));
         const moved = move(state, direction);
 
+        expect(resolved.kind).toBe(expectedKind);
         expect(moved).toEqual(resolved.nextState);
+        expect(moved).not.toBe(state);
       });
     }
   });
