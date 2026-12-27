@@ -140,6 +140,21 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/** Maps progress in `[0, 1]` linearly into a clamped sub-window `[start, end]`. */
+export function mapRevealWindow(
+  progress: number,
+  start: number,
+  end: number,
+): number {
+  if (!Number.isFinite(progress) || progress <= start) {
+    return 0;
+  }
+  if (progress >= end || end <= start) {
+    return 1;
+  }
+  return (progress - start) / (end - start);
+}
+
 /**
  * Creates a deterministic Mulberry32 pseudo-random generator in [0, 1) so
  * hand-drawn strokes remain identical across redraws and screenshot tests.

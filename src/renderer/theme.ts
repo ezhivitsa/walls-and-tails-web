@@ -21,6 +21,7 @@ export const BOARD_THEME = {
   overlayWallAccentInk: '#c26e0c',
   overlayWallHalo: 'rgb(250 198 58 / 36%)',
   overlayCellTint: 'rgb(245 188 52 / 14%)',
+  blockerHalo: 'rgb(250 220 130 / 62%)',
 } as const;
 
 /** Reserved base offsets preventing seed collisions between board layers. */

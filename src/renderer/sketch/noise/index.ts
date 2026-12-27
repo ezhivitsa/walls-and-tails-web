@@ -5,6 +5,7 @@ export {
   createSeededRandom,
   DEFAULT_INK_RECIPE,
   endpointTaper,
+  mapRevealWindow,
   type NumericRange,
   type PassNoiseProfile,
   type Point,

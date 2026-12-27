@@ -4,7 +4,12 @@
  */
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
-import { Direction, TargetType, WallSide } from '../game';
+import { Direction, TargetType, wallKey, WallSide } from '../game';
+import {
+  BlockerHighlightKind,
+  type BoardAnimationFrame,
+  HeadMotionKind,
+} from './animation';
 import { BackdropCache } from './backdropCache';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
 import { BoardOverlayKind } from './entities/overlay';
@@ -429,6 +434,410 @@ describe('BoardRenderer', () => {
         'offscreen rebuild failed',
       );
       expect(mainCtx.getClearRectCalls()).toBe(0);
+    });
+  });
+
+  describe('keyed board animation rendering', () => {
+    it('clips torus wrap-glide dual ghosts strictly inside fieldRect without bleeding into paper margin', () => {
+      const pen = new RecordingSketchPen();
+      const animation: BoardAnimationFrame = {
+        headMotion: {
+          kind: HeadMotionKind.WRAP_GLIDE,
+          exitPosition: { row: 2, col: 5.5 },
+          enterPosition: { row: 2, col: -0.5 },
+          numeralAlpha: 1,
+        },
+        wallDrawIns: [],
+        wallFadeOuts: [],
+        targetSpawn: null,
+        capturedTargets: [],
+        clearedTails: [],
+        blockerHighlight: null,
+      };
+      const state: BoardRenderState = {
+        activeWalls: [],
+        steps: [
+          { cell: { row: 2, col: 5 }, number: 2 },
+          { cell: { row: 2, col: 0 }, number: 1 },
+        ],
+        target: null,
+      };
+
+      new BoardRenderer(pen).render(TEST_LAYOUT, state, animation);
+
+      expect(pen.clipRectCalls).toEqual([
+        {
+          x: TEST_LAYOUT.fieldX,
+          y: TEST_LAYOUT.fieldY,
+          width: TEST_LAYOUT.fieldSize,
+          height: TEST_LAYOUT.fieldSize,
+        },
+      ]);
+      // 1 resting tail at (2, 5) + 2 wrap-glide head ghosts at (2, 5.5) & (2, -0.5).
+      expect(pen.circleCalls).toHaveLength(3);
+      expect(pen.tintCalls).toHaveLength(2);
+      expect(pen.textCalls.map((call) => call.text)).toEqual(['2', '1', '1']);
+    });
+
+    it('renders capture micro-stagger with clip-wiped added walls, faded removed walls, popped target, cleared tail, and target reveal', () => {
+      const pen = new RecordingSketchPen();
+      const addedWall = { row: 1, col: 1, side: WallSide.TOP };
+      const removedWall = { row: 3, col: 4, side: WallSide.RIGHT };
+      const spawnedTarget = {
+        cell: { row: 4, col: 4 },
+        type: TargetType.ADD_WALL,
+      };
+      const animation: BoardAnimationFrame = {
+        headMotion: {
+          kind: HeadMotionKind.GLIDE,
+          position: { row: 2, col: 2.5 },
+          numeralAlpha: 1,
+        },
+        wallDrawIns: [
+          { key: wallKey(addedWall), wall: addedWall, progress: 0.5 },
+        ],
+        wallFadeOuts: [
+          {
+            key: wallKey(removedWall),
+            wall: removedWall,
+            alpha: 0.4,
+            clipProgress: 1,
+          },
+        ],
+        targetSpawn: { target: spawnedTarget, progress: 0.6 },
+        capturedTargets: [
+          {
+            target: { cell: { row: 2, col: 3 }, type: TargetType.REMOVE_WALL },
+            progress: 0.4,
+            alpha: 0.6,
+            revealProgress: 1,
+          },
+        ],
+        clearedTails: [
+          {
+            steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
+            alpha: 0.5,
+          },
+        ],
+        blockerHighlight: null,
+      };
+      const state: BoardRenderState = {
+        activeWalls: [addedWall],
+        steps: [{ cell: { row: 2, col: 3 }, number: 3 }],
+        target: spawnedTarget,
+      };
+
+      new BoardRenderer(pen).render(TEST_LAYOUT, state, animation);
+
+      // Added wall is rendered once via clip wipe (not duplicated as a resting wall).
+      const redWallLines = pen.lineCalls.filter(
+        (call) => call.color === BOARD_THEME.wallInk,
+      );
+      const addedWallSegmentY = TEST_LAYOUT.fieldY + TEST_LAYOUT.cellSize;
+      const addedWallLines = redWallLines.filter(
+        (call) =>
+          call.segment.from.y === addedWallSegmentY &&
+          call.segment.to.y === addedWallSegmentY,
+      );
+      expect(addedWallLines).toHaveLength(1);
+      expect(pen.clipRectCalls).toHaveLength(1);
+      expect(pen.alphaCalls).toContain(0.5);
+      expect(pen.alphaCalls).toContain(0.4);
+      expect(pen.alphaCalls).toContain(0.6);
+      // Spawned target draws through progressive reveal primitives rather than resting circle.
+      expect(pen.dashedCircleRevealCalls).toHaveLength(1);
+      expect(pen.lineRevealCalls.length).toBeGreaterThan(0);
+    });
+
+    it('highlights contacted wrap-wall border at 100% and mirrored twin at 45%', () => {
+      const pen = new RecordingSketchPen();
+      const wrapWall = { row: 0, col: 2, side: WallSide.TOP };
+      const animation: BoardAnimationFrame = {
+        headMotion: null,
+        wallDrawIns: [],
+        wallFadeOuts: [],
+        targetSpawn: null,
+        capturedTargets: [],
+        clearedTails: [],
+        blockerHighlight: {
+          kind: BlockerHighlightKind.WALL,
+          wall: wrapWall,
+          direction: Direction.DOWN,
+          intensity: 0.8,
+          reducedMotion: true,
+        },
+      };
+
+      new BoardRenderer(pen).render(
+        TEST_LAYOUT,
+        {
+          activeWalls: [wrapWall],
+          steps: [{ cell: { row: 5, col: 2 }, number: 2 }],
+          target: null,
+        },
+        animation,
+      );
+
+      const haloLines = pen.lineCalls.filter(
+        (call) => call.color === BOARD_THEME.blockerHalo,
+      );
+      expect(haloLines).toHaveLength(2);
+      // Moving DOWN from row 5 hits segment 1 (bottom outer border) at 100%,
+      // while segment 0 (top outer border) is the mirrored twin at 45%.
+      expect(pen.alphaCalls[0]).toBeCloseTo(
+        0.8 * 0.45 * 0.65,
+        /* numDigits= */ 5,
+      );
+      expect(pen.alphaCalls[1]).toBeCloseTo(0.8 * 0.65, /* numDigits= */ 5);
+    });
+
+    it('highlights blocking tail circle and pulses locked target + head >= 3 numeral (stationary under reduced motion)', () => {
+      const tailPen = new RecordingSketchPen();
+      new BoardRenderer(tailPen).render(
+        TEST_LAYOUT,
+        {
+          activeWalls: [],
+          steps: [
+            { cell: { row: 2, col: 1 }, number: 3 },
+            { cell: { row: 2, col: 2 }, number: 2 },
+          ],
+          target: null,
+        },
+        {
+          headMotion: null,
+          wallDrawIns: [],
+          wallFadeOuts: [],
+          targetSpawn: null,
+          capturedTargets: [],
+          clearedTails: [],
+          blockerHighlight: {
+            kind: BlockerHighlightKind.TAIL,
+            cell: { row: 2, col: 1 },
+            intensity: 0.9,
+            reducedMotion: false,
+          },
+        },
+      );
+      expect(
+        tailPen.tintCalls.some(
+          (call) => call.color === BOARD_THEME.blockerHalo,
+        ),
+      ).toBe(true);
+
+      const fullMotionPen = new RecordingSketchPen();
+      const reducedMotionPen = new RecordingSketchPen();
+      const lockedState: BoardRenderState = {
+        activeWalls: [],
+        steps: [{ cell: { row: 2, col: 2 }, number: 3 }],
+        target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+      };
+      const baseFrame = {
+        headMotion: null,
+        wallDrawIns: [],
+        wallFadeOuts: [],
+        targetSpawn: null,
+        capturedTargets: [],
+        clearedTails: [],
+      } as const;
+
+      new BoardRenderer(fullMotionPen).render(TEST_LAYOUT, lockedState, {
+        ...baseFrame,
+        blockerHighlight: {
+          kind: BlockerHighlightKind.LOCKED_TARGET,
+          targetCell: { row: 2, col: 3 },
+          headCell: { row: 2, col: 2 },
+          intensity: 1,
+          reducedMotion: false,
+        },
+      });
+      new BoardRenderer(reducedMotionPen).render(TEST_LAYOUT, lockedState, {
+        ...baseFrame,
+        blockerHighlight: {
+          kind: BlockerHighlightKind.LOCKED_TARGET,
+          targetCell: { row: 2, col: 3 },
+          headCell: { row: 2, col: 2 },
+          intensity: 1,
+          reducedMotion: true,
+        },
+      });
+
+      // Both modes paint luminance halos on target AND head; only full motion scales numeral font size.
+      expect(
+        fullMotionPen.tintCalls.filter(
+          (call) => call.color === BOARD_THEME.blockerHalo,
+        ),
+      ).toHaveLength(2);
+      expect(
+        reducedMotionPen.tintCalls.filter(
+          (call) => call.color === BOARD_THEME.blockerHalo,
+        ),
+      ).toHaveLength(2);
+      expect(fullMotionPen.textCalls[0]?.fontSize ?? 0).toBeGreaterThan(
+        reducedMotionPen.textCalls[0]?.fontSize ?? 0,
+      );
+
+      // Target blocker halo TINT must precede target ring & interior glyph ink so glyphs stay un-veiled.
+      const firstTintIdx = fullMotionPen.drawOrder.indexOf(DrawCallKind.TINT);
+      const firstTargetRingIdx = fullMotionPen.drawOrder.indexOf(
+        DrawCallKind.DASHED_CIRCLE,
+      );
+      const targetGlyphIdx = fullMotionPen.drawOrder.indexOf(
+        DrawCallKind.LINE,
+        firstTargetRingIdx,
+      );
+      const accentRingIdx = fullMotionPen.drawOrder.lastIndexOf(
+        DrawCallKind.DASHED_CIRCLE,
+      );
+      expect(firstTintIdx).toBeGreaterThan(-1);
+      expect(firstTintIdx).toBeLessThan(firstTargetRingIdx);
+      expect(targetGlyphIdx).toBeGreaterThan(firstTargetRingIdx);
+      expect(accentRingIdx).toBeGreaterThan(targetGlyphIdx);
+    });
+
+    it('suppresses locked-target head numeral pulse once the head steps away from headCell', () => {
+      const movedHeadPen = new RecordingSketchPen();
+      const restingHeadPen = new RecordingSketchPen();
+      const movedState: BoardRenderState = {
+        activeWalls: [],
+        steps: [
+          { cell: { row: 2, col: 2 }, number: 5 },
+          { cell: { row: 1, col: 2 }, number: 4 },
+        ],
+        target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+      };
+
+      new BoardRenderer(restingHeadPen).render(TEST_LAYOUT, movedState);
+      new BoardRenderer(movedHeadPen).render(TEST_LAYOUT, movedState, {
+        headMotion: null,
+        wallDrawIns: [],
+        wallFadeOuts: [],
+        targetSpawn: null,
+        capturedTargets: [],
+        clearedTails: [],
+        blockerHighlight: {
+          kind: BlockerHighlightKind.LOCKED_TARGET,
+          targetCell: { row: 2, col: 3 },
+          headCell: { row: 2, col: 2 },
+          intensity: 1,
+          reducedMotion: false,
+        },
+      });
+
+      // Only the locked target receives a blocker halo; the moved head (1, 2) does not.
+      expect(
+        movedHeadPen.tintCalls.filter(
+          (call) => call.color === BOARD_THEME.blockerHalo,
+        ),
+      ).toHaveLength(1);
+      expect(movedHeadPen.textCalls[1]?.fontSize).toBe(
+        restingHeadPen.textCalls[1]?.fontSize,
+      );
+    });
+
+    it('prevents frame-zero stacked numerals and suppresses zero-reset landing ghost numeral', () => {
+      const frameZeroPen = new RecordingSketchPen();
+      const resetLandingPen = new RecordingSketchPen();
+
+      new BoardRenderer(frameZeroPen).render(
+        TEST_LAYOUT,
+        {
+          activeWalls: [],
+          steps: [
+            { cell: { row: 2, col: 2 }, number: 2 },
+            { cell: { row: 2, col: 3 }, number: 1 },
+          ],
+          target: null,
+        },
+        {
+          headMotion: {
+            kind: HeadMotionKind.GLIDE,
+            position: { row: 2, col: 2 },
+            numeralAlpha: 0,
+          },
+          wallDrawIns: [],
+          wallFadeOuts: [],
+          targetSpawn: null,
+          capturedTargets: [],
+          clearedTails: [],
+          blockerHighlight: null,
+        },
+      );
+
+      new BoardRenderer(resetLandingPen).render(
+        TEST_LAYOUT,
+        {
+          activeWalls: [],
+          steps: [{ cell: { row: 2, col: 3 }, number: 3 }],
+          target: null,
+        },
+        {
+          headMotion: {
+            kind: HeadMotionKind.GLIDE,
+            position: { row: 2, col: 2.8 },
+            numeralAlpha: 1,
+          },
+          wallDrawIns: [],
+          wallFadeOuts: [],
+          targetSpawn: null,
+          capturedTargets: [],
+          clearedTails: [
+            {
+              steps: [
+                { cell: { row: 2, col: 3 }, number: 1 },
+                { cell: { row: 2, col: 2 }, number: 0 },
+              ],
+              alpha: 0.5,
+            },
+          ],
+          blockerHighlight: null,
+        },
+      );
+
+      expect(frameZeroPen.textCalls.map((call) => call.text)).toEqual(['2']);
+      // Old ghost numeral '1' at landing cell (2, 3) is suppressed; departing '0' and incoming '3' remain.
+      expect(resetLandingPen.textCalls.map((call) => call.text)).toEqual([
+        '0',
+        '3',
+      ]);
+
+      // Rapid follow-up step keeps ghost numeral '1' suppressed behind resting new-round step '3' at (2, 3).
+      const followUpPen = new RecordingSketchPen();
+      new BoardRenderer(followUpPen).render(
+        TEST_LAYOUT,
+        {
+          activeWalls: [],
+          steps: [
+            { cell: { row: 2, col: 3 }, number: 3 },
+            { cell: { row: 2, col: 4 }, number: 2 },
+          ],
+          target: null,
+        },
+        {
+          headMotion: {
+            kind: HeadMotionKind.GLIDE,
+            position: { row: 2, col: 3 },
+            numeralAlpha: 0,
+          },
+          wallDrawIns: [],
+          wallFadeOuts: [],
+          targetSpawn: null,
+          capturedTargets: [],
+          clearedTails: [
+            {
+              steps: [
+                { cell: { row: 2, col: 3 }, number: 1 },
+                { cell: { row: 2, col: 2 }, number: 0 },
+              ],
+              alpha: 0.25,
+            },
+          ],
+          blockerHighlight: null,
+        },
+      );
+      expect(followUpPen.textCalls.map((call) => call.text)).toEqual([
+        '0',
+        '3',
+      ]);
     });
   });
 });

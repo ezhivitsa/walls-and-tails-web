@@ -647,4 +647,240 @@ describe('SketchPen', () => {
       expect(restoreSpy).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('progressive stroke reveals', () => {
+    const segment = { from: { x: 10, y: 20 }, to: { x: 110, y: 20 } };
+    const circle = { cx: 60, cy: 60, radius: 24 };
+    const baseOpts = { baseWidth: 3, wobble: 1, seed: 42, retraceCount: 1 };
+    const dashedOpts = {
+      baseWidth: 3,
+      wobble: 1,
+      seed: 42,
+      dashCount: 8,
+      overtraceCount: 1,
+    };
+
+    interface CapturedStroke {
+      readonly points: readonly {
+        readonly x: number;
+        readonly y: number;
+        readonly width: number;
+      }[];
+      readonly alpha: number;
+    }
+
+    interface CapturedDrawResult {
+      readonly strokes: readonly CapturedStroke[];
+      readonly clipCalls: number;
+      readonly fillCalls: number;
+    }
+
+    function captureStrokes(
+      draw: (pen: SketchPen) => void,
+    ): CapturedDrawResult {
+      const mockCtx = createMockCanvasContext();
+      const pen = new SketchPen(mockCtx.ctx);
+      const strokes: CapturedStroke[] = [];
+      const originalDrawStroke = pen.drawStroke.bind(pen);
+      spyOn(pen, 'drawStroke').mockImplementation((stroke, color) => {
+        strokes.push(stroke);
+        originalDrawStroke(stroke, color);
+      });
+      draw(pen);
+      return {
+        strokes,
+        clipCalls: mockCtx.getClipCalls(),
+        fillCalls: mockCtx.getFillCalls(),
+      };
+    }
+
+    it('skips drawing at progress <= 0 or NaN and matches full draw strokes at progress >= 1', () => {
+      const zero = captureStrokes((pen) => {
+        pen.drawLineReveal(segment, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress: 0,
+        });
+        pen.drawCircleReveal(circle, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress: -0.2,
+        });
+        pen.drawDashedCircleReveal(circle, TEST_INK_COLOR, {
+          ...dashedOpts,
+          progress: Number.NaN,
+        });
+      });
+
+      expect(zero.fillCalls).toBe(0);
+      expect(zero.clipCalls).toBe(0);
+
+      const full = captureStrokes((pen) => {
+        pen.drawLine(segment, TEST_INK_COLOR, baseOpts);
+        pen.drawCircle(circle, TEST_INK_COLOR, baseOpts);
+        pen.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts);
+      });
+      const revealed = captureStrokes((pen) => {
+        pen.drawLineReveal(segment, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress: 1,
+        });
+        pen.drawCircleReveal(circle, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress: 1.5,
+        });
+        pen.drawDashedCircleReveal(circle, TEST_INK_COLOR, {
+          ...dashedOpts,
+          progress: 1,
+        });
+      });
+
+      expect(revealed.clipCalls).toBe(0);
+      expect(revealed.strokes).toEqual(full.strokes);
+    });
+
+    it('clips resting line and circle passes monotonically with identical stroke geometry (zero PRNG boil)', () => {
+      const fullLine = captureStrokes((pen) => {
+        pen.drawLine(segment, TEST_INK_COLOR, baseOpts);
+      });
+      const lineAt20 = captureStrokes((pen) => {
+        pen.drawLineReveal(segment, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress: 0.2,
+        });
+      });
+      const lineAt30 = captureStrokes((pen) => {
+        pen.drawLineReveal(segment, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress: 0.3,
+        });
+      });
+
+      expect(lineAt20.clipCalls).toBe(1);
+      expect(lineAt30.clipCalls).toBe(1);
+      expect(lineAt20.strokes).toEqual(fullLine.strokes);
+      expect(lineAt30.strokes).toEqual(fullLine.strokes);
+
+      const fullCircle = captureStrokes((pen) => {
+        pen.drawCircle(circle, TEST_INK_COLOR, baseOpts);
+      });
+      const circleAt20 = captureStrokes((pen) => {
+        pen.drawCircleReveal(circle, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress: 0.2,
+        });
+      });
+      const circleAt30 = captureStrokes((pen) => {
+        pen.drawCircleReveal(circle, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress: 0.3,
+        });
+      });
+
+      expect(circleAt20.clipCalls).toBe(1);
+      expect(circleAt30.clipCalls).toBe(1);
+      expect(circleAt20.strokes).toEqual(fullCircle.strokes);
+      expect(circleAt30.strokes).toEqual(fullCircle.strokes);
+    });
+
+    it('advances clip quad and radial wedge endpoints monotonically with progress', () => {
+      const lineXs: number[] = [];
+      for (const progress of [0.2, 0.6]) {
+        const mockCtx = createMockCanvasContext();
+        const xs: number[] = [];
+        spyOn(mockCtx.ctx, 'lineTo').mockImplementation((x) => {
+          if (mockCtx.getClipCalls() === 0) {
+            xs.push(x);
+          }
+        });
+        new SketchPen(mockCtx.ctx).drawLineReveal(segment, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress,
+        });
+        lineXs.push(Math.max(...xs));
+      }
+
+      const arcSpans: number[] = [];
+      for (const progress of [0.2, 0.6]) {
+        const mockCtx = createMockCanvasContext();
+        let span = 0;
+        spyOn(mockCtx.ctx, 'arc').mockImplementation((...args) => {
+          const [, , , startAngle, endAngle] = args;
+          span = endAngle - startAngle;
+        });
+        new SketchPen(mockCtx.ctx).drawCircleReveal(circle, TEST_INK_COLOR, {
+          ...baseOpts,
+          progress,
+        });
+        arcSpans.push(span);
+      }
+
+      expect(lineXs[0]).toBeGreaterThan(segment.from.x);
+      expect(lineXs[1]).toBeGreaterThan(lineXs[0] ?? 0);
+      expect(arcSpans[0]).toBeCloseTo(Math.PI * 2 * 0.2, /* numDigits= */ 6);
+      expect(arcSpans[1]).toBeCloseTo(Math.PI * 2 * 0.6, /* numDigits= */ 6);
+    });
+
+    it('slices dashed circle prefixes from exact full-stroke vertices without PRNG boil', () => {
+      const full = captureStrokes((pen) => {
+        pen.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts);
+      });
+      const at20 = captureStrokes((pen) => {
+        pen.drawDashedCircleReveal(circle, TEST_INK_COLOR, {
+          ...dashedOpts,
+          progress: 0.2,
+        });
+      });
+      const at30 = captureStrokes((pen) => {
+        pen.drawDashedCircleReveal(circle, TEST_INK_COLOR, {
+          ...dashedOpts,
+          progress: 0.3,
+        });
+      });
+
+      expect(at20.strokes.length).toBeGreaterThan(0);
+      expect(at30.strokes.length).toBeGreaterThanOrEqual(at20.strokes.length);
+      expect(at30.strokes.length).toBeLessThan(full.strokes.length);
+
+      for (const sample of [at20.strokes, at30.strokes]) {
+        for (const [strokeIndex, partial] of sample.entries()) {
+          const reference = full.strokes[strokeIndex];
+          expect(reference).toBeDefined();
+          // Every non-interpolated vertex must match the full resting stroke.
+          const wholeCount = Math.max(0, partial.points.length - 1);
+          expect(partial.points.slice(0, wholeCount)).toEqual(
+            reference?.points.slice(0, wholeCount) ?? [],
+          );
+        }
+      }
+    });
+
+    it('validates dashed circle options upfront and reveals degenerate radius <= 0 center dots cleanly', () => {
+      const mockCtx = createMockCanvasContext();
+      const pen = new SketchPen(mockCtx.ctx);
+
+      expect(() =>
+        pen.drawDashedCircleReveal(circle, TEST_INK_COLOR, {
+          ...dashedOpts,
+          dashCount: 0,
+          progress: 0,
+        }),
+      ).toThrow(RangeError);
+      expect(() =>
+        pen.drawDashedCircleReveal(circle, TEST_INK_COLOR, {
+          ...dashedOpts,
+          dashDuty: 1,
+          progress: Number.NaN,
+        }),
+      ).toThrow(RangeError);
+
+      const dotCtx = createMockCanvasContext();
+      new SketchPen(dotCtx.ctx).drawDashedCircleReveal(
+        { cx: 40, cy: 40, radius: 0 },
+        TEST_INK_COLOR,
+        { ...dashedOpts, progress: 0.25 },
+      );
+
+      // Only the primary center dot renders before DASHED_PRIMARY_REVEAL_END.
+      expect(dotCtx.getFillCalls()).toBe(1);
+    });
+  });
 });

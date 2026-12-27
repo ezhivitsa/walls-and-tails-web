@@ -66,16 +66,20 @@ interface DashedRingSample {
   readonly config: DashedRingPassConfig;
 }
 
-/** Validates dashed circle count and duty cycle bounds before synthesis. */
-function assertValidDashedOptions(dashCount: number, dashDuty: number): void {
-  if (!Number.isInteger(dashCount) || dashCount < 1) {
+/** Validates dashed circle count and duty cycle bounds, returning `dashDuty`. */
+export function validateDashedCircleOptions(
+  options: Pick<SketchDashedCircleOptions, 'dashCount' | 'dashDuty'>,
+): number {
+  const dashDuty = options.dashDuty ?? DEFAULT_DASH_DUTY;
+  if (!Number.isInteger(options.dashCount) || options.dashCount < 1) {
     throw new RangeError(
-      `Expected positive integer dashCount, got ${dashCount}`,
+      `Expected positive integer dashCount, got ${options.dashCount}`,
     );
   }
   if (!Number.isFinite(dashDuty) || dashDuty <= 0 || dashDuty >= 1) {
     throw new RangeError(`Expected dashDuty in (0, 1), got ${dashDuty}`);
   }
+  return dashDuty;
 }
 
 /** Normalizes optional dashed over-trace count into a non-negative integer. */
@@ -363,8 +367,7 @@ export function buildHandDrawnDashedCircle(
   circle: Circle,
   options: SketchDashedCircleOptions,
 ): readonly SketchStroke[] {
-  const dashDuty = options.dashDuty ?? DEFAULT_DASH_DUTY;
-  assertValidDashedOptions(options.dashCount, dashDuty);
+  const dashDuty = validateDashedCircleOptions(options);
   const overtraceCount = normalizeOvertraceCount(options.overtraceCount);
   const rand = createSeededRandom(options.seed);
 

@@ -351,6 +351,10 @@ const RENDERER_BASE = [
   NO_REACT,
   deepSlice('game'),
   {
+    regex: '^(?:\\.{1,2}/|src/renderer/)animation/',
+    message: 'Import animation engine modules through src/renderer/animation.',
+  },
+  {
     regex: '^(?:\\.{1,2}/|src/renderer/)entities/[^/]+/',
     message: 'Import entity renderers through their entities/<name> barrel.',
   },
@@ -397,6 +401,27 @@ const RENDERER_RULES = [
     globalsRule: PURE_GLOBALS,
   }),
   rule({
+    files: ['src/renderer/animation/**/*.{ts,tsx}'],
+    ignores: [TEST_GLOB],
+    patterns: [
+      ...RENDERER_PROD,
+      {
+        regex: '^(?:\\./)*\\.\\.(?:/|$)',
+        message: 'src/renderer/animation must stay pure and self-contained.',
+      },
+      {
+        regex: '^src/renderer(?:/|$)',
+        message: 'src/renderer/animation must stay pure and self-contained.',
+      },
+    ],
+    globalsRule: PURE_GLOBALS,
+  }),
+  rule({
+    files: ['src/renderer/animation/**/*.test.{ts,tsx}'],
+    patterns: RENDERER_BASE,
+    globalsRule: PURE_GLOBALS,
+  }),
+  rule({
     files: ['src/renderer/entities/**/*.{ts,tsx}'],
     ignores: [TEST_GLOB],
     patterns: [
@@ -410,6 +435,10 @@ const RENDERER_RULES = [
         message: 'Entity renderers cannot import sibling entity folders.',
       },
       {
+        regex: '^src/renderer/animation(?:/|$)',
+        message: 'Entity renderers cannot import src/renderer/animation.',
+      },
+      {
         regex: '^src/renderer(?:/(?:index|boardRenderer)' + EXT_SUFFIX + ')?$',
         message: 'Entity renderers cannot import boardRenderer or index.',
       },
@@ -420,7 +449,9 @@ const RENDERER_RULES = [
     files: ['src/renderer/**/*.{ts,tsx}'],
     ignores: [
       TEST_GLOB,
+      'src/renderer/animationDriver.ts',
       'src/renderer/viewport.ts',
+      'src/renderer/animation/**/*.{ts,tsx}',
       'src/renderer/sketch/**/*.{ts,tsx}',
       'src/renderer/entities/**/*.{ts,tsx}',
       'src/renderer/testing/**/*.{ts,tsx}',
@@ -428,13 +459,19 @@ const RENDERER_RULES = [
     patterns: RENDERER_PROD,
     globalsRule: PURE_GLOBALS,
   }),
-  rule({ files: ['src/renderer/viewport.ts'], patterns: RENDERER_PROD }),
+  rule({
+    files: ['src/renderer/animationDriver.ts', 'src/renderer/viewport.ts'],
+    patterns: RENDERER_PROD,
+  }),
   rule({
     files: [
       'src/renderer/**/*.test.{ts,tsx}',
       'src/renderer/testing/**/*.{ts,tsx}',
     ],
-    ignores: ['src/renderer/sketch/**/*.test.{ts,tsx}'],
+    ignores: [
+      'src/renderer/animation/**/*.test.{ts,tsx}',
+      'src/renderer/sketch/**/*.test.{ts,tsx}',
+    ],
     patterns: RENDERER_BASE,
   }),
 ];

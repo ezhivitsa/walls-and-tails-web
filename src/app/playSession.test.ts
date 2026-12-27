@@ -400,6 +400,7 @@ describe('PlaySessionController', () => {
           throw new Error('Canvas context lost');
         }
       },
+      animateMove: () => {},
       destroy: () => {},
     };
     const harness = createPlaySessionHarness({ boardOverride: throwingBoard });
@@ -426,6 +427,7 @@ describe('PlaySessionController', () => {
         events.push('render');
         baseBoard.board.render(state);
       },
+      animateMove: (outcome) => baseBoard.board.animateMove(outcome),
       destroy: () => baseBoard.board.destroy(),
     };
     const harness = createPlaySessionHarness({ boardOverride: recordingBoard });

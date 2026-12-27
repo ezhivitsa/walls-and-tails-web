@@ -7,7 +7,12 @@ import {
 } from 'src/renderer/testing/testUtils';
 import { BOARD_THEME } from 'src/renderer/theme';
 
-import { drawTail, TEST_ONLY } from './tailRenderer';
+import {
+  drawAnimatedTail,
+  drawTail,
+  drawTailGhostLayer,
+  TEST_ONLY,
+} from './tailRenderer';
 
 const { tailCircleSeed } = TEST_ONLY;
 const TEST_LAYOUT = createTestLayout();
@@ -72,5 +77,46 @@ describe('tailCircleSeed and drawTail', () => {
     expect(aliasedPen.tintCalls).toEqual(canonicalPen.tintCalls);
     expect(aliasedPen.circleCalls).toEqual(canonicalPen.circleCalls);
     expect(aliasedPen.textCalls).toEqual(canonicalPen.textCalls);
+  });
+
+  it('suppresses gliding head numeral at opacity 0 and fades it smoothly when partial', () => {
+    const frameZeroPen = new RecordingSketchPen();
+    const partialPen = new RecordingSketchPen();
+    const steps = [
+      { cell: { row: 2, col: 2 }, number: 2 },
+      { cell: { row: 2, col: 3 }, number: 1 },
+    ];
+
+    drawAnimatedTail(frameZeroPen, TEST_LAYOUT, {
+      steps,
+      headPositions: [{ row: 2, col: 2 }],
+      headNumeralAlpha: 0,
+    });
+    drawAnimatedTail(partialPen, TEST_LAYOUT, {
+      steps,
+      headPositions: [{ row: 2, col: 2.4 }],
+      headNumeralAlpha: 0.5,
+    });
+
+    expect(frameZeroPen.textCalls.map((call) => call.text)).toEqual(['2']);
+    expect(partialPen.textCalls.map((call) => call.text)).toEqual(['2', '1']);
+    expect(partialPen.alphaCalls).toContain(0.5);
+  });
+
+  it('suppresses cleared-tail ghost numerals at occupied cells while keeping other numerals', () => {
+    const pen = new RecordingSketchPen();
+
+    drawTailGhostLayer(pen, TEST_LAYOUT, {
+      steps: [
+        { cell: { row: 2, col: 2 }, number: 1 },
+        { cell: { row: 2, col: 3 }, number: 0 },
+      ],
+      alpha: 0.7,
+      // Canonical torus alias of (2, 2).
+      suppressNumeralCells: [{ row: 8, col: -4 }],
+    });
+
+    expect(pen.circleCalls).toHaveLength(2);
+    expect(pen.textCalls.map((call) => call.text)).toEqual(['0']);
   });
 });

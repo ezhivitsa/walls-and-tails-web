@@ -2,9 +2,16 @@
  * Public facade for the hand-drawn Canvas2D board renderer (`src/renderer/`).
  *
  * External modules mount the board via `createBoardCanvas(canvas, stage)` and
- * push immutable `BoardRenderState` snapshots without touching `SketchPen`,
- * `CanvasViewport`, or per-entity renderers directly.
+ * push immutable `BoardRenderState` resting snapshots (`render`) or
+ * `resolveMove()` transition outcomes (`animateMove`) without touching
+ * `SketchPen`, `CanvasViewport`, animation tracks, or entity renderers.
  */
+import { type MoveOutcome, MoveOutcomeStatus } from '../game';
+import { type BoardAnimationFrame, BoardAnimationTimeline } from './animation';
+import {
+  type AnimationDriver,
+  createBrowserAnimationDriver,
+} from './animationDriver';
 import { BackdropCache } from './backdropCache';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
 import { SketchPen } from './sketch/pen';
@@ -29,27 +36,298 @@ export {
   type ViewportLayout,
 } from './viewport';
 
-/** Mounted board canvas controller supporting state redraws and teardown. */
+/** Optional configuration for `createBoardCanvas`. */
+export interface BoardCanvasOptions {
+  /**
+   * Optional error hook invoked when an asynchronous animation frame throws,
+   * after corrupt tracks are cleared and the canvas snaps to its resting state.
+   */
+  readonly onError?: (error: unknown) => void;
+}
+
+/** Mounted board canvas controller supporting resting redraws and animations. */
 export interface BoardCanvas {
-  /** Renders the next board state and remembers it for resize redraws. */
+  /**
+   * Cancels any active animations, renders the resting board state
+   * synchronously, and remembers it for resize redraws.
+   */
   render(state: BoardRenderState): void;
   /**
-   * Detaches resize listeners, releases the cached backdrop bitmap, and
-   * ignores any subsequent render() calls.
+   * Applies a `resolveMove()` outcome and runs non-blocking parallel board
+   * animations on demand (`IGNORED` outcomes are a no-op).
+   */
+  animateMove(outcome: MoveOutcome): void;
+  /**
+   * Cancels pending animation frames, detaches viewport, reduced-motion, and
+   * visibility listeners, releases cached bitmaps, and ignores further calls.
    */
   destroy(): void;
 }
 
-/** Attaches `viewport`, releasing `renderer` resources if initial mount fails. */
-function attachViewportOrCleanup(
-  viewport: CanvasViewport,
-  renderer: BoardRenderer,
-): void {
-  try {
-    viewport.attach();
-  } catch (error) {
-    renderer.destroy();
-    throw error;
+interface MountedBoardDependencies {
+  readonly renderer: BoardRenderer;
+  readonly driver: AnimationDriver;
+  readonly onError?: (error: unknown) => void;
+}
+
+/** Carries over active board overlays across non-mutating blocked attempts. */
+function resolveAnimatedNextState(
+  outcome: MoveOutcome,
+  currentState: BoardRenderState | undefined,
+): BoardRenderState {
+  if (outcome.status === MoveOutcomeStatus.BLOCKED && currentState?.overlays) {
+    return { ...outcome.nextState, overlays: currentState.overlays };
+  }
+  return outcome.nextState;
+}
+
+/** Coordinates resting renders, keyed animations, and lifecycle teardown. */
+class MountedBoardController implements BoardCanvas {
+  private readonly renderer: BoardRenderer;
+  private readonly driver: AnimationDriver;
+  private readonly onError?: (error: unknown) => void;
+  private readonly timeline = new BoardAnimationTimeline();
+  private viewport: CanvasViewport | null = null;
+  private boardState: BoardRenderState | undefined;
+  private currentLayout: ViewportLayout | null = null;
+  private rafId: number | null = null;
+  private reducedMotion = false;
+  private unsubscribeReducedMotion: (() => void) | null = null;
+  private unsubscribeHidden: (() => void) | null = null;
+
+  /** Creates a controller bound to its renderer and animation driver. */
+  constructor(deps: MountedBoardDependencies) {
+    this.renderer = deps.renderer;
+    this.driver = deps.driver;
+    this.onError = deps.onError;
+  }
+
+  /** Attaches viewport, reduced-motion, and visibility listeners atomically. */
+  mount(canvas: HTMLCanvasElement, stage: HTMLElement): void {
+    this.reducedMotion = this.driver.isReducedMotion();
+    this.viewport = new CanvasViewport(canvas, stage, (layout) => {
+      this.handleResize(layout);
+    });
+    try {
+      this.unsubscribeReducedMotion = this.driver.subscribeReducedMotion(
+        (reduced) => {
+          this.handleReducedMotionChange(reduced);
+        },
+      );
+      this.unsubscribeHidden = this.driver.subscribeHidden(() => {
+        this.handleVisibilityHidden();
+      });
+      this.viewport.attach();
+    } catch (error) {
+      this.destroy();
+      throw error;
+    }
+  }
+
+  /** Cancels active animations and snaps synchronously to resting `state`. */
+  render(state: BoardRenderState): void {
+    if (!this.currentLayout) {
+      return;
+    }
+    // Render before cancelling or committing boardState so a throwing render
+    // never freezes a running animation mid-flight or poisons resize redraws.
+    this.renderer.render(this.currentLayout, state);
+    this.cancelAnimations();
+    this.boardState = state;
+  }
+
+  /** Applies a `resolveMove()` outcome and drives on-demand parallel frames. */
+  animateMove(outcome: MoveOutcome): void {
+    if (!this.currentLayout || outcome.status === MoveOutcomeStatus.IGNORED) {
+      return;
+    }
+    const nextState = resolveAnimatedNextState(outcome, this.boardState);
+    if (this.driver.isHidden() || !this.driver.canRequestFrame()) {
+      this.render(nextState);
+      return;
+    }
+    const nowMs = this.driver.now();
+    this.timeline.applyOutcome(outcome, {
+      nowMs,
+      reducedMotion: this.reducedMotion,
+    });
+    const frame = this.timeline.sample(nowMs);
+    this.renderInitialAnimatedFrame(nextState, frame ?? undefined);
+    this.boardState = nextState;
+    if (frame !== null) {
+      this.scheduleNextFrame();
+    } else {
+      this.cancelPendingFrame();
+    }
+  }
+
+  /** Cancels pending frames, detaches all listeners, and releases bitmaps. */
+  destroy(): void {
+    this.cancelAnimations();
+    this.unsubscribeReducedMotion?.();
+    this.unsubscribeReducedMotion = null;
+    this.unsubscribeHidden?.();
+    this.unsubscribeHidden = null;
+    this.viewport?.detach();
+    this.viewport = null;
+    this.renderer.destroy();
+    this.currentLayout = null;
+    this.boardState = undefined;
+  }
+
+  /** Re-projects active logical tracks onto a newly resized viewport. */
+  private handleResize(layout: ViewportLayout): void {
+    this.currentLayout = layout;
+    const wasAnimating = this.rafId !== null;
+    const frame = this.boardState
+      ? this.timeline.sample(this.driver.now())
+      : null;
+    if (frame === null) {
+      this.cancelPendingFrame();
+    }
+    if (wasAnimating || frame !== null) {
+      this.renderWithRecovery(frame ?? undefined);
+      return;
+    }
+    this.renderer.render(layout, this.boardState);
+  }
+
+  /** Flushes spatial tracks immediately when reduced motion turns on. */
+  private handleReducedMotionChange(reduced: boolean): void {
+    this.reducedMotion = reduced;
+    if (!reduced || !this.currentLayout || !this.boardState) {
+      return;
+    }
+    const nowMs = this.driver.now();
+    const hadActive =
+      this.rafId !== null || this.timeline.sample(nowMs) !== null;
+    this.timeline.switchToReducedMotion(nowMs);
+    const frame = this.timeline.sample(nowMs);
+    if (frame === null) {
+      this.cancelPendingFrame();
+    }
+    if (hadActive) {
+      this.renderWithRecovery(frame ?? undefined);
+    }
+  }
+
+  /** Cancels active tracks and snaps to resting state when tab is hidden. */
+  private handleVisibilityHidden(): void {
+    const hadActive =
+      this.rafId !== null || this.timeline.sample(this.driver.now()) !== null;
+    this.cancelAnimations();
+    if (hadActive && this.currentLayout && this.boardState) {
+      this.renderWithRecovery();
+    }
+  }
+
+  /** Schedules one on-demand rAF tick, or snaps immediately if rAF is absent. */
+  private scheduleNextFrame(): void {
+    if (this.rafId !== null) {
+      return;
+    }
+    let settledSynchronously = false;
+    const id = this.driver.requestFrame((timestampMs) => {
+      settledSynchronously = true;
+      this.handleAnimationFrame(timestampMs);
+    });
+    if (id === null) {
+      this.timeline.clear();
+      if (this.currentLayout && this.boardState) {
+        this.renderWithRecovery();
+      }
+      return;
+    }
+    if (!settledSynchronously) {
+      this.rafId = id;
+    }
+  }
+
+  /** Renders frame 0 of `animateMove`, restoring the prior resting state on throw. */
+  private renderInitialAnimatedFrame(
+    nextState: BoardRenderState,
+    frame?: BoardAnimationFrame,
+  ): void {
+    if (!this.currentLayout) {
+      return;
+    }
+    try {
+      this.renderer.render(this.currentLayout, nextState, frame);
+    } catch (error) {
+      this.cancelAnimations();
+      if (this.boardState) {
+        try {
+          this.renderer.render(this.currentLayout, this.boardState);
+        } catch {
+          // Best-effort resting repaint of prior valid state before rethrowing.
+        }
+      }
+      throw error;
+    }
+  }
+
+  /** Clears `rafId` first, then paints the next animation frame safely. */
+  private handleAnimationFrame(timestampMs: number): void {
+    this.rafId = null;
+    if (!this.currentLayout || !this.boardState) {
+      this.timeline.clear();
+      return;
+    }
+    try {
+      const sampleNow = Number.isFinite(timestampMs)
+        ? timestampMs
+        : this.driver.now();
+      const frame = this.timeline.sample(sampleNow);
+      this.renderer.render(
+        this.currentLayout,
+        this.boardState,
+        frame ?? undefined,
+      );
+      if (frame !== null) {
+        this.scheduleNextFrame();
+      }
+    } catch (error) {
+      this.recoverFromFrameError(error);
+    }
+  }
+
+  /** Renders an async callback frame with error recovery and `onError`. */
+  private renderWithRecovery(frame?: BoardAnimationFrame): void {
+    if (!this.currentLayout || !this.boardState) {
+      return;
+    }
+    try {
+      this.renderer.render(this.currentLayout, this.boardState, frame);
+    } catch (error) {
+      this.recoverFromFrameError(error);
+    }
+  }
+
+  /** Clears corrupt tracks, snaps to resting state, and reports `error`. */
+  private recoverFromFrameError(error: unknown): void {
+    this.cancelAnimations();
+    if (this.currentLayout && this.boardState) {
+      try {
+        this.renderer.render(this.currentLayout, this.boardState);
+      } catch {
+        // Best-effort resting snap; preserve original failure for onError.
+      }
+    }
+    this.onError?.(error);
+  }
+
+  /** Cancels any pending rAF handle without mutating tracks. */
+  private cancelPendingFrame(): void {
+    if (this.rafId !== null) {
+      this.driver.cancelFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  /** Cancels any pending rAF handle and clears all active animation tracks. */
+  private cancelAnimations(): void {
+    this.cancelPendingFrame();
+    this.timeline.clear();
   }
 }
 
@@ -60,42 +338,23 @@ function attachViewportOrCleanup(
 export function createBoardCanvas(
   canvas: HTMLCanvasElement,
   stage: HTMLElement,
+  options?: BoardCanvasOptions,
 ): BoardCanvas {
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Failed to initialize 2D canvas context.');
   }
 
-  // Cache the latest layout from CanvasViewport so state-driven redraws avoid
-  // calling viewport.update() and triggering getBoundingClientRect() reflows.
-  let boardState: BoardRenderState | undefined;
-  let currentLayout: ViewportLayout | null = null;
   const backdropCache = new BackdropCache(() =>
     createOffscreenBackdropSurface(canvas),
   );
   const renderer = new BoardRenderer(new SketchPen(ctx), backdropCache);
-  const viewport = new CanvasViewport(canvas, stage, (layout) => {
-    currentLayout = layout;
-    renderer.render(layout, boardState);
+  const driver = createBrowserAnimationDriver(canvas.ownerDocument ?? null);
+  const controller = new MountedBoardController({
+    renderer,
+    driver,
+    onError: options?.onError,
   });
-
-  attachViewportOrCleanup(viewport, renderer);
-
-  return {
-    render(state: BoardRenderState): void {
-      if (!currentLayout) {
-        return;
-      }
-      // Render before committing boardState so a throwing render never poisons
-      // subsequent resize redraws with an invalid state.
-      renderer.render(currentLayout, state);
-      boardState = state;
-    },
-    destroy(): void {
-      viewport.detach();
-      renderer.destroy();
-      currentLayout = null;
-      boardState = undefined;
-    },
-  };
+  controller.mount(canvas, stage);
+  return controller;
 }

@@ -3,4 +3,5 @@ export {
   buildHandDrawnCircle,
   buildHandDrawnDashedCircle,
   type SketchDashedCircleOptions,
+  validateDashedCircleOptions,
 } from './handDrawnCircle';

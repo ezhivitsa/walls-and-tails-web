@@ -10,12 +10,14 @@ import {
   buildHandDrawnCircle,
   buildHandDrawnDashedCircle,
   type SketchDashedCircleOptions,
+  validateDashedCircleOptions,
 } from '../circle';
 import { buildHandDrawnLine } from '../line';
 import {
   type Circle,
   clamp,
   createSeededRandom,
+  mapRevealWindow,
   type Point,
   type Segment,
   type SketchPoint,
@@ -56,12 +58,122 @@ export interface SketchTextOptions {
   readonly bold?: boolean;
 }
 
+/** Line or circle options extended with a `[0, 1]` progressive reveal fraction. */
+export interface SketchStrokeRevealOptions extends SketchStrokeOptions {
+  readonly progress: number;
+}
+
+/** Dashed circle options extended with a `[0, 1]` progressive reveal fraction. */
+export interface SketchDashedCircleRevealOptions extends SketchDashedCircleOptions {
+  readonly progress: number;
+}
+
 interface RibbonEdges {
   readonly left: readonly Point[];
   readonly right: readonly Point[];
 }
 
+interface ClipWedge {
+  readonly cx: number;
+  readonly cy: number;
+  readonly radius: number;
+  readonly startAngle: number;
+  readonly endAngle: number;
+}
+
 const TEXT_FONT_FAMILY = "'Avenir Next', 'Segoe UI', system-ui, sans-serif";
+// Dashed circle passes share one `startOffset`, so secondary passes can overlap
+// the primary sweep cleanly without creating disconnected leading arcs.
+const DASHED_PRIMARY_REVEAL_END = 0.85;
+const DASHED_SECONDARY_REVEAL_START = 0.35;
+
+/** Returns a finite non-negative magnitude for stroke geometry padding. */
+function safeMagnitude(value: number): number {
+  return Number.isFinite(value) ? Math.abs(value) : 0;
+}
+
+/** Builds a directional clip quad revealing a line segment up to `progress`. */
+function buildLineRevealQuad(
+  segment: Segment,
+  options: SketchStrokeRevealOptions,
+): readonly Point[] | null {
+  const dx = segment.to.x - segment.from.x;
+  const dy = segment.to.y - segment.from.y;
+  const length = Math.hypot(dx, dy);
+  if (!Number.isFinite(length) || length === 0) {
+    return null;
+  }
+  const ux = dx / length;
+  const uy = dy / length;
+  const nx = -uy;
+  const ny = ux;
+  const pad =
+    safeMagnitude(options.baseWidth) * 2 +
+    safeMagnitude(options.wobble) * 3 +
+    4;
+  const endAlong = (length + pad) * options.progress;
+  const { x, y } = segment.from;
+  return [
+    { x: x - ux * pad - nx * pad, y: y - uy * pad - ny * pad },
+    { x: x + ux * endAlong - nx * pad, y: y + uy * endAlong - ny * pad },
+    { x: x + ux * endAlong + nx * pad, y: y + uy * endAlong + ny * pad },
+    { x: x - ux * pad + nx * pad, y: y - uy * pad + ny * pad },
+  ];
+}
+
+/** Builds a radial clip wedge revealing a circle from its touchdown angle. */
+function buildCircleRevealWedge(
+  circle: Circle,
+  firstPoint: SketchPoint | undefined,
+  options: SketchStrokeRevealOptions,
+): ClipWedge {
+  const startAngle = firstPoint
+    ? Math.atan2(firstPoint.y - circle.cy, firstPoint.x - circle.cx)
+    : -Math.PI / 2;
+  const radius =
+    circle.radius * 1.15 +
+    safeMagnitude(options.baseWidth) * 3 +
+    safeMagnitude(options.wobble) * 4 +
+    6;
+  return {
+    cx: circle.cx,
+    cy: circle.cy,
+    radius,
+    startAngle,
+    endAngle: startAngle + Math.PI * 2 * options.progress,
+  };
+}
+
+/**
+ * Slices a pre-built stroke to a `[0, 1]` prefix without touching the PRNG,
+ * interpolating one smooth pen tip between adjacent vertices.
+ */
+function sliceStrokePrefix(
+  stroke: SketchStroke,
+  progress: number,
+): SketchStroke {
+  if (!Number.isFinite(progress) || progress <= 0) {
+    return { points: [], alpha: stroke.alpha };
+  }
+  if (progress >= 1 || stroke.points.length <= 1) {
+    return stroke;
+  }
+  const maxIndex = stroke.points.length - 1;
+  const exact = progress * maxIndex;
+  const whole = Math.floor(exact);
+  const frac = exact - whole;
+  const prefix = stroke.points.slice(/* start= */ 0, whole + 1);
+  const current = stroke.points[whole];
+  const next = stroke.points[whole + 1];
+  if (frac > 0 && current && next) {
+    prefix.push({
+      x: current.x + (next.x - current.x) * frac,
+      y: current.y + (next.y - current.y) * frac,
+      width: (current.width + (next.width - current.width) * frac) * 0.85,
+    });
+  }
+  return { points: prefix, alpha: stroke.alpha };
+}
 
 /** Clamps a finite positive alpha to `[0, 1]`, or returns `null` to skip. */
 function normalizeAlpha(alpha: number): number | null {
@@ -280,10 +392,32 @@ export class SketchPen {
     color: string,
     options: SketchStrokeOptions,
   ): void {
-    const strokes = buildHandDrawnLine(segment, options);
-    for (const stroke of strokes) {
-      this.drawStroke(stroke, color);
+    this.drawStrokes(buildHandDrawnLine(segment, options), color);
+  }
+
+  /** Progressively reveals a hand-drawn line behind one advancing clip quad. */
+  drawLineReveal(
+    segment: Segment,
+    color: string,
+    options: SketchStrokeRevealOptions,
+  ): void {
+    const { progress } = options;
+    if (!Number.isFinite(progress) || progress <= 0) {
+      return;
     }
+    if (progress >= 1) {
+      this.drawLine(segment, color, options);
+      return;
+    }
+    const strokes = buildHandDrawnLine(segment, options);
+    const quad = buildLineRevealQuad(segment, options);
+    if (!quad) {
+      this.drawStrokes(strokes, color);
+      return;
+    }
+    this.withClipPolygon(quad, () => {
+      this.drawStrokes(strokes, color);
+    });
   }
 
   /** Builds and renders a complete multi-pass hand-drawn circle. */
@@ -292,10 +426,36 @@ export class SketchPen {
     color: string,
     options: SketchStrokeOptions,
   ): void {
-    const strokes = buildHandDrawnCircle(circle, options);
-    for (const stroke of strokes) {
-      this.drawStroke(stroke, color);
+    this.drawStrokes(buildHandDrawnCircle(circle, options), color);
+  }
+
+  /** Progressively sweeps a hand-drawn circle behind one radial clip wedge. */
+  drawCircleReveal(
+    circle: Circle,
+    color: string,
+    options: SketchStrokeRevealOptions,
+  ): void {
+    const { progress } = options;
+    if (!Number.isFinite(progress) || progress <= 0) {
+      return;
     }
+    if (progress >= 1) {
+      this.drawCircle(circle, color, options);
+      return;
+    }
+    const strokes = buildHandDrawnCircle(circle, options);
+    if (!Number.isFinite(circle.radius) || circle.radius <= 0) {
+      this.drawStrokes(strokes, color);
+      return;
+    }
+    const wedge = buildCircleRevealWedge(
+      circle,
+      strokes[0]?.points[0],
+      options,
+    );
+    this.withClipWedge(wedge, () => {
+      this.drawStrokes(strokes, color);
+    });
   }
 
   /** Builds and renders a complete multi-pass hand-drawn dashed circle. */
@@ -304,9 +464,48 @@ export class SketchPen {
     color: string,
     options: SketchDashedCircleOptions,
   ): void {
+    this.drawStrokes(buildHandDrawnDashedCircle(circle, options), color);
+  }
+
+  /** Progressively reveals a dashed circle sequentially around its loop. */
+  drawDashedCircleReveal(
+    circle: Circle,
+    color: string,
+    options: SketchDashedCircleRevealOptions,
+  ): void {
+    validateDashedCircleOptions(options);
+    const { progress, dashCount } = options;
+    if (!Number.isFinite(progress) || progress <= 0) {
+      return;
+    }
+    if (progress >= 1) {
+      this.drawDashedCircle(circle, color, options);
+      return;
+    }
     const strokes = buildHandDrawnDashedCircle(circle, options);
-    for (const stroke of strokes) {
-      this.drawStroke(stroke, color);
+    if (!Number.isFinite(circle.radius) || circle.radius <= 0) {
+      this.drawCenterDotReveal(strokes, color, progress);
+      return;
+    }
+    for (const [i, stroke] of strokes.entries()) {
+      const passIndex = Math.floor(i / dashCount);
+      const dashIndex = i % dashCount;
+      const passProgress =
+        passIndex === 0
+          ? mapRevealWindow(progress, /* start= */ 0, DASHED_PRIMARY_REVEAL_END)
+          : mapRevealWindow(
+              progress,
+              DASHED_SECONDARY_REVEAL_START,
+              /* end= */ 1,
+            );
+      const dashProgress = mapRevealWindow(
+        passProgress,
+        dashIndex / dashCount,
+        (dashIndex + 1) / dashCount,
+      );
+      if (dashProgress > 0) {
+        this.drawStroke(sliceStrokePrefix(stroke, dashProgress), color);
+      }
     }
   }
 
@@ -346,6 +545,75 @@ export class SketchPen {
       this.ctx.textBaseline = 'middle';
       // Slight downward nudge optically centers sans-serif digits in circles.
       this.ctx.fillText(text, x, y + fontSize * 0.03);
+    } finally {
+      this.ctx.restore();
+    }
+  }
+
+  /** Renders every stroke pass in a pre-built stroke list. */
+  private drawStrokes(strokes: readonly SketchStroke[], color: string): void {
+    for (const stroke of strokes) {
+      this.drawStroke(stroke, color);
+    }
+  }
+
+  /** Reveals degenerate center-dot passes sequentially after the primary dot. */
+  private drawCenterDotReveal(
+    strokes: readonly SketchStroke[],
+    color: string,
+    progress: number,
+  ): void {
+    for (const [i, stroke] of strokes.entries()) {
+      const passProgress =
+        i === 0
+          ? mapRevealWindow(progress, /* start= */ 0, DASHED_PRIMARY_REVEAL_END)
+          : mapRevealWindow(progress, DASHED_PRIMARY_REVEAL_END, /* end= */ 1);
+      if (passProgress > 0) {
+        this.drawStroke(sliceStrokePrefix(stroke, passProgress), color);
+      }
+    }
+  }
+
+  /** Clips drawing to a closed polygon and restores canvas state unconditionally. */
+  private withClipPolygon(points: readonly Point[], draw: () => void): void {
+    const first = points[0];
+    if (!first || points.length < 3) {
+      return;
+    }
+    this.ctx.save();
+    try {
+      this.ctx.beginPath();
+      this.ctx.moveTo(first.x, first.y);
+      for (let i = 1; i < points.length; i += 1) {
+        const point = points[i];
+        if (point) {
+          this.ctx.lineTo(point.x, point.y);
+        }
+      }
+      this.ctx.closePath();
+      this.ctx.clip();
+      draw();
+    } finally {
+      this.ctx.restore();
+    }
+  }
+
+  /** Clips drawing to a radial pie wedge and restores canvas state unconditionally. */
+  private withClipWedge(wedge: ClipWedge, draw: () => void): void {
+    this.ctx.save();
+    try {
+      this.ctx.beginPath();
+      this.ctx.moveTo(wedge.cx, wedge.cy);
+      this.ctx.arc(
+        wedge.cx,
+        wedge.cy,
+        wedge.radius,
+        wedge.startAngle,
+        wedge.endAngle,
+      );
+      this.ctx.closePath();
+      this.ctx.clip();
+      draw();
     } finally {
       this.ctx.restore();
     }

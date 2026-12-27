@@ -60,7 +60,9 @@ function mountFullApp(appRoot: HTMLElement): void {
   const uiHost = mountReactGameUi(appRoot);
   let board;
   try {
-    board = createBoardCanvas(uiHost.canvas, uiHost.stage);
+    board = createBoardCanvas(uiHost.canvas, uiHost.stage, {
+      onError: reportRuntimeError,
+    });
   } catch (error) {
     uiHost.unmount();
     throw error;
@@ -94,7 +96,9 @@ function mountBoardOnlyApp(appRoot: HTMLElement): void {
   const { stage, canvas } = mountBoardOnlyStage(appRoot);
   let board;
   try {
-    board = createBoardCanvas(canvas, stage);
+    board = createBoardCanvas(canvas, stage, {
+      onError: reportRuntimeError,
+    });
   } catch (error) {
     appRoot.replaceChildren();
     throw error;

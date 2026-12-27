@@ -5,9 +5,12 @@
 import type { SketchDashedCircleOptions } from '../sketch/circle';
 import type { Circle, Segment, SketchStrokeOptions } from '../sketch/noise';
 import {
+  type ClipRect,
   type FrameBounds,
   type PaperGrainOptions,
+  type SketchDashedCircleRevealOptions,
   SketchPen,
+  type SketchStrokeRevealOptions,
   type SketchTextOptions,
 } from '../sketch/pen';
 import { calculateViewportLayout, type ViewportLayout } from '../viewport';
@@ -17,8 +20,11 @@ export enum DrawCallKind {
   BLIT_IMAGE = 'blit_image',
   PAPER_GRAIN = 'paper_grain',
   LINE = 'line',
+  LINE_REVEAL = 'line_reveal',
   CIRCLE = 'circle',
+  CIRCLE_REVEAL = 'circle_reveal',
   DASHED_CIRCLE = 'dashed_circle',
+  DASHED_CIRCLE_REVEAL = 'dashed_circle_reveal',
   TINT = 'tint',
   TEXT = 'text',
 }
@@ -30,6 +36,13 @@ export interface RecordedLineCall {
   readonly options: SketchStrokeOptions;
 }
 
+/** Captured `SketchPen.drawLineReveal` call arguments. */
+export interface RecordedLineRevealCall {
+  readonly segment: Segment;
+  readonly color: string;
+  readonly options: SketchStrokeRevealOptions;
+}
+
 /** Captured `SketchPen.drawCircle` call arguments. */
 export interface RecordedCircleCall {
   readonly circle: Circle;
@@ -37,11 +50,25 @@ export interface RecordedCircleCall {
   readonly options: SketchStrokeOptions;
 }
 
+/** Captured `SketchPen.drawCircleReveal` call arguments. */
+export interface RecordedCircleRevealCall {
+  readonly circle: Circle;
+  readonly color: string;
+  readonly options: SketchStrokeRevealOptions;
+}
+
 /** Captured `SketchPen.drawDashedCircle` call arguments. */
 export interface RecordedDashedCircleCall {
   readonly circle: Circle;
   readonly color: string;
   readonly options: SketchDashedCircleOptions;
+}
+
+/** Captured `SketchPen.drawDashedCircleReveal` call arguments. */
+export interface RecordedDashedCircleRevealCall {
+  readonly circle: Circle;
+  readonly color: string;
+  readonly options: SketchDashedCircleRevealOptions;
 }
 
 /** Captured `SketchPen.fillTintCircle` call arguments. */
@@ -184,11 +211,16 @@ export function createMockCanvasContext(): MockCanvasContextResult {
  */
 export class RecordingSketchPen extends SketchPen {
   readonly drawOrder: DrawCallKind[] = [];
+  readonly alphaCalls: number[] = [];
+  readonly clipRectCalls: ClipRect[] = [];
   readonly blitCalls: CanvasImageSource[] = [];
   readonly paperGrainCalls: PaperGrainOptions[] = [];
   readonly lineCalls: RecordedLineCall[] = [];
+  readonly lineRevealCalls: RecordedLineRevealCall[] = [];
   readonly circleCalls: RecordedCircleCall[] = [];
+  readonly circleRevealCalls: RecordedCircleRevealCall[] = [];
   readonly dashedCircleCalls: RecordedDashedCircleCall[] = [];
+  readonly dashedCircleRevealCalls: RecordedDashedCircleRevealCall[] = [];
   readonly tintCalls: RecordedTintCall[] = [];
   readonly textCalls: SketchTextOptions[] = [];
 
@@ -200,6 +232,18 @@ export class RecordingSketchPen extends SketchPen {
   /** Invokes the frame draw callback directly without DOM transforms. */
   override withFrame(_frame: FrameBounds, draw: () => void): void {
     draw();
+  }
+
+  /** Records scoped opacity multipliers and delegates to `SketchPen`. */
+  override withAlpha(alpha: number, draw: () => void): void {
+    this.alphaCalls.push(alpha);
+    super.withAlpha(alpha, draw);
+  }
+
+  /** Records scoped logical clip rectangles and delegates to `SketchPen`. */
+  override withClipRect(rect: ClipRect, draw: () => void): void {
+    this.clipRectCalls.push(rect);
+    super.withClipRect(rect, draw);
   }
 
   /** Records a 1:1 bitmap blit invocation. */
@@ -224,6 +268,16 @@ export class RecordingSketchPen extends SketchPen {
     this.lineCalls.push({ segment, color, options });
   }
 
+  /** Records a progressive hand-drawn line reveal invocation. */
+  override drawLineReveal(
+    segment: Segment,
+    color: string,
+    options: SketchStrokeRevealOptions,
+  ): void {
+    this.drawOrder.push(DrawCallKind.LINE_REVEAL);
+    this.lineRevealCalls.push({ segment, color, options });
+  }
+
   /** Records a hand-drawn circle invocation. */
   override drawCircle(
     circle: Circle,
@@ -234,6 +288,16 @@ export class RecordingSketchPen extends SketchPen {
     this.circleCalls.push({ circle, color, options });
   }
 
+  /** Records a progressive hand-drawn circle reveal invocation. */
+  override drawCircleReveal(
+    circle: Circle,
+    color: string,
+    options: SketchStrokeRevealOptions,
+  ): void {
+    this.drawOrder.push(DrawCallKind.CIRCLE_REVEAL);
+    this.circleRevealCalls.push({ circle, color, options });
+  }
+
   /** Records a hand-drawn dashed circle invocation. */
   override drawDashedCircle(
     circle: Circle,
@@ -242,6 +306,16 @@ export class RecordingSketchPen extends SketchPen {
   ): void {
     this.drawOrder.push(DrawCallKind.DASHED_CIRCLE);
     this.dashedCircleCalls.push({ circle, color, options });
+  }
+
+  /** Records a progressive dashed circle reveal invocation. */
+  override drawDashedCircleReveal(
+    circle: Circle,
+    color: string,
+    options: SketchDashedCircleRevealOptions,
+  ): void {
+    this.drawOrder.push(DrawCallKind.DASHED_CIRCLE_REVEAL);
+    this.dashedCircleRevealCalls.push({ circle, color, options });
   }
 
   /** Records a solid circular tint fill invocation. */
