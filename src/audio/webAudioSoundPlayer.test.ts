@@ -487,31 +487,39 @@ describe('WebAudioSoundPlayer', () => {
       harness.advanceMs(100);
       harness.player.play({ type: SoundEventType.STEP, wrapped: false });
     }
-    expect(harness.ctx.oscillators).toHaveLength(4);
-    expect(harness.ctx.bufferSources).toHaveLength(4);
-    expect(harness.ctx.oscillators[0]?.disconnectCalls).toBe(0);
-    expect(harness.ctx.bufferSources[0]?.disconnectCalls).toBe(0);
+    expect(harness.ctx.oscillators.map((n) => n.disconnectCalls)).toEqual([
+      0, 0, 0, 0,
+    ]);
+    expect(harness.ctx.bufferSources.map((n) => n.disconnectCalls)).toEqual([
+      0, 0, 0, 0,
+    ]);
 
     // Playing BLOCKED (2 voices) evicts the oldest 2 voices (1st STEP) cleanly.
     harness.advanceMs(100);
     harness.player.play({ type: SoundEventType.BLOCKED });
-    expect(harness.ctx.oscillators[0]?.stopCalls).toBe(2);
-    expect(harness.ctx.oscillators[0]?.disconnectCalls).toBe(1);
-    expect(harness.ctx.bufferSources[0]?.stopCalls).toBe(2);
-    expect(harness.ctx.bufferSources[0]?.disconnectCalls).toBe(1);
-    // 2nd STEP remains untouched, and both BLOCKED voices started.
-    expect(harness.ctx.oscillators[1]?.disconnectCalls).toBe(0);
-    expect(harness.ctx.oscillators).toHaveLength(5);
-    expect(harness.ctx.bufferSources).toHaveLength(5);
+    expect(harness.ctx.oscillators.map((n) => n.stopCalls)).toEqual([
+      2, 1, 1, 1, 1,
+    ]);
+    expect(harness.ctx.oscillators.map((n) => n.disconnectCalls)).toEqual([
+      1, 0, 0, 0, 0,
+    ]);
+    expect(harness.ctx.bufferSources.map((n) => n.stopCalls)).toEqual([
+      2, 1, 1, 1, 1,
+    ]);
+    expect(harness.ctx.bufferSources.map((n) => n.disconnectCalls)).toEqual([
+      1, 0, 0, 0, 0,
+    ]);
 
     // Playing GAME_OVER (3 voices) evicts the next oldest 3 voices so all 3
     // resolving notes play in full while keeping active count <= MAX_ACTIVE_VOICES.
     harness.advanceMs(100);
     harness.player.play({ type: SoundEventType.GAME_OVER });
-    expect(harness.ctx.oscillators[1]?.disconnectCalls).toBe(1);
-    expect(harness.ctx.bufferSources[1]?.disconnectCalls).toBe(1);
-    expect(harness.ctx.oscillators[2]?.disconnectCalls).toBe(1);
-    expect(harness.ctx.bufferSources[2]?.disconnectCalls).toBe(0);
+    expect(harness.ctx.oscillators.map((n) => n.disconnectCalls)).toEqual([
+      1, 1, 1, 0, 0, 0, 0,
+    ]);
+    expect(harness.ctx.bufferSources.map((n) => n.disconnectCalls)).toEqual([
+      1, 1, 0, 0, 0, 0,
+    ]);
     const activeOscs = harness.ctx.oscillators.filter(
       (osc) => osc.disconnectCalls === 0,
     );
