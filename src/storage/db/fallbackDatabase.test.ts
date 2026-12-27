@@ -505,15 +505,13 @@ describe('FallbackDatabase and createDatabase', () => {
         mode: DbTransactionMode.READ_WRITE,
       },
       (tx) =>
-        tx
-          .store(ObjectStoreName.GAME_STATE)
-          .put(
-            {
-              score: 9,
-              payload: 'next-memory-only-active-run-exceeding-local-capacity',
-            },
-            GameStateRecordKey.ACTIVE,
-          ),
+        tx.store(ObjectStoreName.GAME_STATE).put(
+          {
+            score: 9,
+            payload: 'next-memory-only-active-run-exceeding-local-capacity',
+          },
+          GameStateRecordKey.ACTIVE,
+        ),
     );
 
     // Destination localStorage must have evicted stale ACTIVE but kept TUTORIAL.
