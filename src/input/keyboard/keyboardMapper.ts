@@ -1,10 +1,10 @@
 /**
  * Pure desktop keyboard mapper for Walls and Tails (`src/input/keyboard/`).
  *
- * Maps Arrow keys and WASD (`event.code`) to cardinal movement directions and
- * `Escape` to a generic escape intent while enforcing boolean capability
- * gating, held-key repeat suppression, IME/handled guards, and modifier
- * filtering.
+ * Maps Arrow keys and WASD (`event.code`) to cardinal movement directions,
+ * `Escape` to a generic escape intent, and `KeyM` to a sound toggle across all
+ * screens while enforcing capability gating, held-key repeat suppression,
+ * IME/handled guards, and modifier filtering.
  */
 import { Direction } from 'src/game';
 
@@ -14,6 +14,7 @@ import type { KeyboardEventLike } from '../types';
 export enum KeyboardActionType {
   MOVE = 'move',
   ESCAPE = 'escape',
+  TOGGLE_SOUND = 'toggle_sound',
 }
 
 /** Discriminated keyboard action dispatched by the input controller. */
@@ -22,7 +23,8 @@ export type KeyboardAction =
       readonly type: KeyboardActionType.MOVE;
       readonly direction: Direction;
     }
-  | { readonly type: KeyboardActionType.ESCAPE };
+  | { readonly type: KeyboardActionType.ESCAPE }
+  | { readonly type: KeyboardActionType.TOGGLE_SOUND };
 
 /** Boolean capability gates evaluated when resolving a keyboard event. */
 export interface KeyboardCapabilities {
@@ -41,6 +43,7 @@ export interface KeyboardDecision {
 }
 
 const ESCAPE_KEY_CODE = 'Escape';
+const TOGGLE_SOUND_KEY_CODE = 'KeyM';
 
 const MOVEMENT_KEY_MAP: ReadonlyMap<string, Direction> = new Map([
   ['ArrowUp', Direction.UP],
@@ -74,6 +77,9 @@ function resolveKeyAction(
   code: string,
   capabilities: KeyboardCapabilities,
 ): KeyboardAction | null {
+  if (code === TOGGLE_SOUND_KEY_CODE) {
+    return { type: KeyboardActionType.TOGGLE_SOUND };
+  }
   if (code === ESCAPE_KEY_CODE) {
     return capabilities.escapeEnabled
       ? { type: KeyboardActionType.ESCAPE }

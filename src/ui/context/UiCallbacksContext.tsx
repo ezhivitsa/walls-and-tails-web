@@ -77,6 +77,7 @@ function createGameplayForwarders(
   | 'onCloseHint'
   | 'onReloadGame'
   | 'onOpenMenu'
+  | 'onToggleSound'
   | 'onTryAgain'
   | 'onBackToMenu'
 > {
@@ -92,6 +93,9 @@ function createGameplayForwarders(
     },
     onOpenMenu: () => {
       slot.current?.onOpenMenu();
+    },
+    onToggleSound: () => {
+      slot.current?.onToggleSound();
     },
     onTryAgain: () => {
       slot.current?.onTryAgain();

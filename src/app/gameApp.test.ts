@@ -1277,4 +1277,40 @@ describe('createGameApp', () => {
     getUi().callbacks.onTutorialSkip();
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
   });
+
+  it('toggles sound optimistically via UI or KeyM across screens without blocking and stops after destroy', async () => {
+    const db = new MemoryDatabase();
+    const { app, getUi, getInput } = mountTestApp(db);
+    await app.init();
+
+    const busyCountBefore = getUi().state.busyHistory.length;
+    expect(getUi().state.soundEnabled).toBe(true);
+
+    // Toggle from Main Menu UI button.
+    getUi().callbacks.onToggleSound();
+    expect(getUi().state.soundEnabled).toBe(false);
+    expect(getUi().state.busyHistory).toHaveLength(busyCountBefore);
+
+    // Toggle from KeyM across screens (PLAYING and BOARD_GUIDE modal).
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    getUi().callbacks.onTutorialSkip();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+
+    getInput().triggerToggleSound();
+    expect(getUi().state.soundEnabled).toBe(true);
+
+    getUi().callbacks.onOpenHint();
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
+    getInput().triggerToggleSound();
+    expect(getUi().state.soundEnabled).toBe(false);
+
+    // Destroyed app ignores subsequent sound toggles.
+    app.destroy();
+    getUi().callbacks.onToggleSound();
+    getInput().triggerToggleSound();
+    expect(getUi().state.soundEnabled).toBe(false);
+    expect(getUi().state.soundHistory).toEqual([false, true, false]);
+  });
 });

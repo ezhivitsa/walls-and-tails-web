@@ -106,6 +106,11 @@ export function selectBusy(state: UiRootState): boolean {
   return state.ui.busy;
 }
 
+/** Selects whether synthesized sound effects are currently enabled. */
+export function selectSoundEnabled(state: UiRootState): boolean {
+  return state.ui.soundEnabled;
+}
+
 /** Selects whether the live Game HUD is visible. */
 export function selectHudVisible(state: UiRootState): boolean {
   return getBaseScreenLayout(state.ui.baseScreen).hudVisible;

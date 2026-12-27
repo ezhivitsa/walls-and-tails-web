@@ -11,7 +11,7 @@ import type { ActiveModal, BaseScreen, GameUi, GameUiCallbacks } from '../ui';
 /** Input capability predicates and callbacks wired into `InputController`. */
 export type AppInputCallbacks = Pick<
   InputControllerOptions,
-  'isMoveEnabled' | 'isEscapeEnabled' | 'onMove' | 'onEscape'
+  'isMoveEnabled' | 'isEscapeEnabled' | 'onMove' | 'onEscape' | 'onToggleSound'
 >;
 
 /** Dependencies injected into `createGameApp`. */

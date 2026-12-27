@@ -9,7 +9,9 @@ import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
+  MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  MENU_SOUND_BUTTON_ID,
 } from 'src/domIds';
 import {
   getRequiredElement,
@@ -78,23 +80,72 @@ describe('MainMenu', () => {
     expect(calls).toEqual(['continue']);
   });
 
-  it('invokes New Game, Leaderboard, and subtle How to Play callbacks on click', () => {
+  it('separates primary nav from the utility row and invokes button callbacks on click', () => {
     const { container, calls } = renderWithUiStore(<MainMenu />);
+
+    const primaryNav = screen.getByRole('navigation', {
+      name: 'Primary actions',
+    });
+    const navButtonIds = Array.from(primaryNav.querySelectorAll('button')).map(
+      (btn) => btn.id,
+    );
+    expect(navButtonIds).toEqual([
+      MENU_NEW_GAME_BUTTON_ID,
+      MENU_CONTINUE_BUTTON_ID,
+      MENU_LEADERBOARD_BUTTON_ID,
+    ]);
+
+    const utilityRow = container.querySelector(`.${styles.menu__utility}`);
+    expect(utilityRow).not.toBeNull();
+    expect(primaryNav.contains(utilityRow)).toBe(false);
 
     const howToPlayBtn = getRequiredElement(
       container,
       MENU_HOW_TO_PLAY_BUTTON_ID,
     );
+    const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
+    expect(utilityRow?.contains(howToPlayBtn)).toBe(true);
+    expect(utilityRow?.contains(soundBtn)).toBe(true);
     expect(howToPlayBtn.textContent).toBe('How to Play');
     expect(howToPlayBtn.classList.contains(styles['menu__subtle-button'])).toBe(
       true,
     );
+    expect(soundBtn.id).toBe(MENU_SOUND_BUTTON_ID);
+    expect(soundBtn.getAttribute('title')).toBe('Sound effects');
+    expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.click(screen.getByRole('button', { name: 'New Game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Leaderboard' }));
     fireEvent.click(screen.getByRole('button', { name: 'How to Play' }));
+    fireEvent.click(soundBtn);
 
-    expect(calls).toEqual(['new', 'leaderboard', 'open-tutorial']);
+    expect(calls).toEqual([
+      'new',
+      'leaderboard',
+      'open-tutorial',
+      'toggle-sound',
+    ]);
+  });
+
+  it('syncs Main Menu Sound button aria-pressed and icon geometry across state updates', () => {
+    const { ui } = renderWithUiStore(<MainMenu />, undefined, {
+      initialSoundEnabled: false,
+    });
+
+    const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
+    expect(soundBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(
+      soundBtn.querySelector('[data-sound-geometry="slash"]'),
+    ).not.toBeNull();
+
+    act(() => {
+      ui.setSoundEnabled(true);
+    });
+    expect(soundBtn.getAttribute('aria-label')).toBe('Sound effects');
+    expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      soundBtn.querySelector('[data-sound-geometry="waves"]'),
+    ).not.toBeNull();
   });
 
   it('focuses New Game or Continue once visible and no longer busy', () => {

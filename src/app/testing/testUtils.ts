@@ -26,6 +26,8 @@ export interface MockUiHarness {
     activeModal: ActiveModal | null;
     busy: boolean;
     busyHistory: boolean[];
+    soundEnabled: boolean;
+    soundHistory: boolean[];
     hudScore: number;
     canContinue: boolean;
     menuFocusCount: number;
@@ -58,6 +60,7 @@ export interface MockInputHarness {
   readonly isAttached: () => boolean;
   triggerMove(direction: Direction): void;
   triggerEscape(): void;
+  triggerToggleSound(): void;
 }
 
 /** Creates a mock BoardCanvas recording every rendered BoardRenderState. */
@@ -90,6 +93,8 @@ function createInitialMockUiState(): MockUiHarness['state'] {
     activeModal: null,
     busy: false,
     busyHistory: [],
+    soundEnabled: true,
+    soundHistory: [],
     hudScore: 0,
     canContinue: false,
     menuFocusCount: 0,
@@ -189,6 +194,10 @@ export function createMockUi(callbacks: GameUiCallbacks): MockUiHarness {
       state.busy = busy;
       state.busyHistory.push(busy);
     },
+    setSoundEnabled: (enabled) => {
+      state.soundEnabled = enabled;
+      state.soundHistory.push(enabled);
+    },
     destroy: () => {
       state.destroyed = true;
     },
@@ -217,6 +226,11 @@ export function createMockInput(
     triggerEscape: () => {
       if (attached && callbacks.isEscapeEnabled()) {
         callbacks.onEscape();
+      }
+    },
+    triggerToggleSound: () => {
+      if (attached) {
+        callbacks.onToggleSound();
       }
     },
     controller: {

@@ -26,6 +26,7 @@ export {
   selectMenuInert,
   selectMenuVisible,
   selectPlayingLayout,
+  selectSoundEnabled,
   selectStageCovered,
   selectTutorialCovered,
   selectTutorialFocusToken,
@@ -39,6 +40,7 @@ export {
   createGameUiAdapter,
   createGameUiStore,
   type GameUiStore,
+  type GameUiStoreOptions,
   type UiDispatch,
   type UiRootState,
 } from './uiStore';

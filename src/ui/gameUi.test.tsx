@@ -17,11 +17,13 @@ import {
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
+  HUD_SOUND_BUTTON_ID,
   LEADERBOARD_BACK_BUTTON_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  MENU_SOUND_BUTTON_ID,
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
@@ -124,6 +126,7 @@ describe('mountReactGameUi and GameUiShell', () => {
       fireEvent.click(
         getRequiredElement(mountNode, MENU_HOW_TO_PLAY_BUTTON_ID),
       );
+      fireEvent.click(getRequiredElement(mountNode, MENU_SOUND_BUTTON_ID));
       act(() => {
         ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
         ui.setView(BaseScreen.TUTORIAL);
@@ -133,6 +136,7 @@ describe('mountReactGameUi and GameUiShell', () => {
         ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
       });
       fireEvent.click(getRequiredElement(mountNode, TUTORIAL_NEXT_BUTTON_ID));
+      fireEvent.click(getRequiredElement(mountNode, HUD_SOUND_BUTTON_ID));
       fireEvent.click(getRequiredElement(mountNode, HUD_HINT_BUTTON_ID));
       fireEvent.click(
         getRequiredElement(mountNode, BOARD_GUIDE_CLOSE_BUTTON_ID),
@@ -152,8 +156,10 @@ describe('mountReactGameUi and GameUiShell', () => {
         'continue',
         'leaderboard',
         'open-tutorial',
+        'toggle-sound',
         'tutorial-skip',
         'tutorial-proceed',
+        'toggle-sound',
         'open-hint',
         'close-hint',
         'reload',
@@ -167,6 +173,47 @@ describe('mountReactGameUi and GameUiShell', () => {
         ui.destroy();
       });
       expect(mountNode.innerHTML).toBe('');
+      mountNode.remove();
+    }
+  });
+
+  it('mounts with initialSoundEnabled false without an ON-to-OFF flash and syncs both toggles', () => {
+    const mountNode = document.createElement('div');
+    document.body.append(mountNode);
+    let host!: MountedGameUiHost;
+    act(() => {
+      host = mountReactGameUi(mountNode, { initialSoundEnabled: false });
+    });
+    const { callbacks } = createRecordingCallbacks();
+    const ui = host.bindCallbacks(callbacks);
+
+    try {
+      const menuSound = getRequiredElement(mountNode, MENU_SOUND_BUTTON_ID);
+      const hudSound = getRequiredElement(mountNode, HUD_SOUND_BUTTON_ID);
+      expect(menuSound.getAttribute('aria-pressed')).toBe('false');
+      expect(hudSound.getAttribute('aria-pressed')).toBe('false');
+      expect(
+        menuSound.querySelector('[data-sound-geometry="slash"]'),
+      ).not.toBeNull();
+      expect(
+        hudSound.querySelector('[data-sound-geometry="slash"]'),
+      ).not.toBeNull();
+
+      act(() => {
+        ui.setSoundEnabled(true);
+      });
+      expect(menuSound.getAttribute('aria-pressed')).toBe('true');
+      expect(hudSound.getAttribute('aria-pressed')).toBe('true');
+      expect(
+        menuSound.querySelector('[data-sound-geometry="waves"]'),
+      ).not.toBeNull();
+      expect(
+        hudSound.querySelector('[data-sound-geometry="waves"]'),
+      ).not.toBeNull();
+    } finally {
+      act(() => {
+        ui.destroy();
+      });
       mountNode.remove();
     }
   });

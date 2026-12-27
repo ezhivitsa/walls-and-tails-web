@@ -343,4 +343,61 @@ describe('createInputController', () => {
     expect(buttonKey.defaultPrevented).toBe(true);
     expect(harness.moves).toEqual([Direction.RIGHT]);
   });
+
+  it('dispatches KeyM across screens while ignoring repeats, modifiers, and editable fields', () => {
+    const harness = createInputTestHarness({
+      initialMoveEnabled: false,
+      initialEscapeEnabled: false,
+    });
+
+    const muteKey = createKeyboardEvent({ code: 'KeyM' });
+    harness.pressKey(muteKey);
+    expect(muteKey.defaultPrevented).toBe(true);
+    expect(harness.getToggleSoundCount()).toBe(1);
+
+    const repeatMute = createKeyboardEvent({ code: 'KeyM', repeat: true });
+    harness.pressKey(repeatMute);
+    expect(repeatMute.defaultPrevented).toBe(true);
+
+    const ctrlMute = createKeyboardEvent({ code: 'KeyM', ctrlKey: true });
+    const metaMute = createKeyboardEvent({ code: 'KeyM', metaKey: true });
+    const altMute = createKeyboardEvent({ code: 'KeyM', altKey: true });
+    const inputMute = createKeyboardEvent({
+      code: 'KeyM',
+      target: createElementTarget('INPUT'),
+    });
+    const editableMute = createKeyboardEvent({
+      code: 'KeyM',
+      target: createElementTarget('DIV', /* isContentEditable= */ true),
+    });
+    harness.pressKey(ctrlMute);
+    harness.pressKey(metaMute);
+    harness.pressKey(altMute);
+    harness.pressKey(inputMute);
+    harness.pressKey(editableMute);
+
+    expect(ctrlMute.defaultPrevented).toBe(false);
+    expect(metaMute.defaultPrevented).toBe(false);
+    expect(altMute.defaultPrevented).toBe(false);
+    expect(inputMute.defaultPrevented).toBe(false);
+    expect(editableMute.defaultPrevented).toBe(false);
+    expect(harness.getToggleSoundCount()).toBe(1);
+  });
+
+  it('preserves an in-flight pointer swipe when KeyM toggles sound', () => {
+    const harness = createInputTestHarness();
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+    harness.pressKey(createKeyboardEvent({ code: 'KeyM' }));
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
+    );
+
+    expect(harness.getToggleSoundCount()).toBe(1);
+    expect(harness.moves).toEqual([Direction.RIGHT]);
+  });
 });

@@ -10,7 +10,7 @@ import { Provider } from 'react-redux';
 import { GameUiShell } from './components';
 import { createUiCallbacksBridge, UiCallbacksProvider } from './context';
 import { createGameUiAdapter, createGameUiStore } from './state';
-import type { MountedGameUiHost } from './types';
+import type { MountedGameUiHost, MountReactGameUiOptions } from './types';
 
 /** Builds an idempotent React root teardown callback clearing bindings. */
 function createUnmountHandler(
@@ -32,8 +32,11 @@ function createUnmountHandler(
  * Mounts the React UI shell into `rootElement` synchronously and returns the
  * stable `#stage` / `#game-canvas` nodes alongside a `GameUi` binder.
  */
-export function mountReactGameUi(rootElement: HTMLElement): MountedGameUiHost {
-  const store = createGameUiStore();
+export function mountReactGameUi(
+  rootElement: HTMLElement,
+  options?: MountReactGameUiOptions,
+): MountedGameUiHost {
+  const store = createGameUiStore(options);
   const callbacksBridge = createUiCallbacksBridge();
   const stageRef: { current: HTMLDivElement | null } = { current: null };
   const canvasRef: { current: HTMLCanvasElement | null } = { current: null };

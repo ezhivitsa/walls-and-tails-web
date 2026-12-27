@@ -20,6 +20,7 @@ export {
   type LeaderboardView,
   type MainMenuView,
   type MountedGameUiHost,
+  type MountReactGameUiOptions,
   TutorialFeedbackTone,
   type TutorialView,
   type TutorialViewState,

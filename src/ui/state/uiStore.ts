@@ -13,14 +13,30 @@ import type {
   MainMenuView,
   TutorialView,
 } from '../types';
-import { uiActions, uiReducer } from './uiSlice';
+import { INITIAL_GAME_UI_STATE, uiActions, uiReducer } from './uiSlice';
+
+/** Optional preloaded UI state values for `createGameUiStore`. */
+export interface GameUiStoreOptions {
+  /** Initial sound-effects toggle state rendered synchronously on frame 1. */
+  readonly initialSoundEnabled?: boolean;
+}
 
 /** Creates a fresh Redux Toolkit store holding the `ui` state slice. */
-export function createGameUiStore() {
+export function createGameUiStore(options?: GameUiStoreOptions) {
+  const initialSoundEnabled = options?.initialSoundEnabled;
   return configureStore({
     reducer: {
       ui: uiReducer,
     },
+    preloadedState:
+      initialSoundEnabled === undefined
+        ? undefined
+        : {
+            ui: {
+              ...INITIAL_GAME_UI_STATE,
+              soundEnabled: initialSoundEnabled,
+            },
+          },
   });
 }
 
@@ -112,6 +128,9 @@ export function createGameUiAdapter(
     },
     setBusy: (busy) => {
       dispatch(uiActions.setBusy(busy));
+    },
+    setSoundEnabled: (enabled) => {
+      dispatch(uiActions.setSoundEnabled(enabled));
     },
     destroy: () => {
       onDestroy?.();

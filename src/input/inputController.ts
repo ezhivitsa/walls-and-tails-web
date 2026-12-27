@@ -175,6 +175,9 @@ class DomInputController implements InputController {
         this.swipeTracker.reset();
         this.options.onEscape();
         return;
+      case KeyboardActionType.TOGGLE_SOUND:
+        this.options.onToggleSound();
+        return;
       default: {
         const unexpected: never = action;
         throw new RangeError(

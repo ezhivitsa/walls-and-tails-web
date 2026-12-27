@@ -11,6 +11,7 @@ import {
   createGameUiAdapter,
   createGameUiStore,
   type GameUiStore,
+  type GameUiStoreOptions,
 } from '../state';
 import type { GameUi, GameUiCallbacks } from '../types';
 import { createRecordingCallbacks } from './recordingCallbacks';
@@ -40,9 +41,10 @@ export function getRequiredElement<T extends Element = HTMLElement>(
 export function renderWithUiStore(
   element: ReactElement,
   overrides?: Partial<GameUiCallbacks>,
+  storeOptions?: GameUiStoreOptions,
 ): RenderedUiHarness {
   const recorded = createRecordingCallbacks(overrides);
-  const store = createGameUiStore();
+  const store = createGameUiStore(storeOptions);
   const ui = createGameUiAdapter(store);
   const rendered = render(
     <Provider store={store}>

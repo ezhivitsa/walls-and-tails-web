@@ -6,6 +6,7 @@ export const GAME_CANVAS_ELEMENT_ID = 'game-canvas';
 
 export const HUD_ELEMENT_ID = 'game-hud';
 export const HUD_SCORE_ELEMENT_ID = 'hud-score';
+export const HUD_SOUND_BUTTON_ID = 'hud-sound';
 export const HUD_HINT_BUTTON_ID = 'hud-hint';
 export const HUD_RELOAD_BUTTON_ID = 'hud-reload';
 export const HUD_MENU_BUTTON_ID = 'hud-menu';
@@ -19,6 +20,7 @@ export const MENU_NEW_GAME_BUTTON_ID = 'menu-new-game';
 export const MENU_CONTINUE_BUTTON_ID = 'menu-continue';
 export const MENU_LEADERBOARD_BUTTON_ID = 'menu-leaderboard';
 export const MENU_HOW_TO_PLAY_BUTTON_ID = 'menu-how-to-play';
+export const MENU_SOUND_BUTTON_ID = 'menu-sound';
 
 export const TUTORIAL_CHROME_ELEMENT_ID = 'tutorial-chrome';
 export const TUTORIAL_COPY_ELEMENT_ID = 'tutorial-copy';
