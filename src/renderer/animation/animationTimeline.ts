@@ -587,21 +587,33 @@ export class BoardAnimationTimeline {
     });
   }
 
+  /** Appends a canonicalized cleared-tail ghost fade track with cap. */
+  private recordClearedTail(
+    clearedTail: readonly TailStep[],
+    nowMs: number,
+  ): void {
+    const steps = clearedTail.map((step) => ({
+      cell: normalizeCoord(step.cell),
+      number: step.number,
+    }));
+    pushCappedTrack(
+      this.clearedTails,
+      {
+        steps,
+        startMs: nowMs,
+        durationMs: ANIMATION_TIMING.clearedTailFadeMs,
+      },
+      ANIMATION_TIMING.maxClearedTailGhosts,
+    );
+  }
+
   /** Queues capture pop, cleared-tail ghost fade, and spawned target sweep. */
   private applyRoundTransitionTracks(
     outcome: MovedMoveOutcome,
     nowMs: number,
   ): void {
     if (outcome.clearedTail.length > 0) {
-      const steps = outcome.clearedTail.map((step) => ({
-        cell: normalizeCoord(step.cell),
-        number: step.number,
-      }));
-      pushCappedTrack(
-        this.clearedTails,
-        { steps, startMs: nowMs, durationMs: ANIMATION_TIMING.clearedTailFadeMs },
-        ANIMATION_TIMING.maxClearedTailGhosts,
-      );
+      this.recordClearedTail(outcome.clearedTail, nowMs);
     }
     if (outcome.capturedTarget) {
       pushCappedTrack(

@@ -573,7 +573,9 @@ describe('BoardAnimationTimeline', () => {
 
     // Moved outcomes produce zero active tracks under reducedMotion.
     timeline.applyOutcome(
-      makeCaptureOutcome({ addedWalls: [{ row: 1, col: 1, side: WallSide.TOP }] }),
+      makeCaptureOutcome({
+        addedWalls: [{ row: 1, col: 1, side: WallSide.TOP }],
+      }),
       /* nowMs= */ 0,
       /* reducedMotion= */ true,
     );
