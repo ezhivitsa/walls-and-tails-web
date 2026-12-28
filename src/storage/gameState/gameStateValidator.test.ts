@@ -55,25 +55,31 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     };
 
     const restored = validateGameStateRecord(polluted);
-    expect(restored).not.toBeNull();
-    expect(Object.is(restored?.score, 0)).toBe(true);
-    expect(Object.is(restored?.captures, 0)).toBe(true);
-    expect(Object.is(restored?.captureStreak, 0)).toBe(true);
-    expect(Object.is(restored?.bestStreak, 0)).toBe(true);
-    expect(Object.is(restored?.steps[0]?.cell.row, 0)).toBe(true);
-    expect(Object.is(restored?.steps[0]?.cell.col, 0)).toBe(true);
-    expect(Object.is(restored?.activeWalls[0]?.row, 0)).toBe(true);
+    if (!restored) {
+      throw new Error('Expected polluted record to restore');
+    }
+    expect(Object.is(restored.score, 0)).toBe(true);
+    expect(Object.is(restored.captures, 0)).toBe(true);
+    expect(Object.is(restored.captureStreak, 0)).toBe(true);
+    expect(Object.is(restored.bestStreak, 0)).toBe(true);
+    expect(Object.is(restored.steps[0]?.cell.row, 0)).toBe(true);
+    expect(Object.is(restored.steps[0]?.cell.col, 0)).toBe(true);
+    expect(Object.is(restored.activeWalls[0]?.row, 0)).toBe(true);
     const restoredRecord = restored as unknown as Record<string, unknown>;
     expect('extraField' in restoredRecord).toBe(false);
   });
 
   it('defaults omitted legacy v1 capture and streak counters to zero', () => {
-    const {
-      captures: _c,
-      captureStreak: _s,
-      bestStreak: _b,
-      ...legacyRecord
-    } = toGameStateRecord(VALID_MIDGAME_STATE);
+    const record = toGameStateRecord(VALID_MIDGAME_STATE);
+    const legacyRecord = {
+      version: record.version,
+      score: record.score,
+      round: record.round,
+      startSteps: record.startSteps,
+      steps: record.steps,
+      target: record.target,
+      activeWalls: record.activeWalls,
+    };
 
     expect(validateGameStateRecord(legacyRecord)).toEqual({
       ...VALID_MIDGAME_STATE,
