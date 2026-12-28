@@ -23,6 +23,9 @@ import {
 const SAMPLE_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 5,
+  captures: 5,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 6,
   startSteps: 3,
   steps: [{ cell: { row: 1, col: 1 }, number: 3 }],
@@ -38,6 +41,9 @@ const SAMPLE_LEADERBOARD_ENTRY: LeaderboardEntry = {
 const TRAPPED_PLAYING_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 6,
+  captures: 6,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 7,
   startSteps: 4,
   steps: [

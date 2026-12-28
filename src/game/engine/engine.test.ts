@@ -6,6 +6,13 @@ import {
   cellsEqual,
   torusManhattanDistance,
 } from '../grid';
+import {
+  BASE_CAPTURE_SCORE,
+  computeParDurationMs,
+  MAX_CAPTURE_SCORE,
+  MAX_STREAK_BONUS,
+  TIME_BONUS_POINTS,
+} from '../scoring';
 import { FOUR_WALLS } from '../testing/testData';
 import {
   buildBridgeFreeCutVertexFixture,
@@ -25,6 +32,7 @@ import {
   MoveOutcomeStatus,
   MoveTransitionKind,
   TargetType,
+  TimingProfile,
   type WallEdge,
   WallSide,
 } from '../types';
@@ -66,6 +74,9 @@ describe('initial game state setup', () => {
     expect(state).toEqual({
       status: GameStatus.PLAYING,
       score: 0,
+      captures: 0,
+      captureStreak: 0,
+      bestStreak: 0,
       round: 1,
       startSteps: 3,
       steps: [{ cell: { row: 0, col: 0 }, number: 3 }],
@@ -108,7 +119,8 @@ describe('initial game state setup', () => {
   });
 
   it('exposes capture score delta and pure 0-step reset startSteps helper', () => {
-    expect(CAPTURE_SCORE_DELTA).toBe(1);
+    expect(CAPTURE_SCORE_DELTA).toBe(BASE_CAPTURE_SCORE);
+    expect(CAPTURE_SCORE_DELTA).toBe(10);
     expect(getResetStartSteps(/* startSteps= */ 1)).toBe(2);
     expect(getResetStartSteps(/* startSteps= */ 3)).toBe(4);
     expect(() => getResetStartSteps(/* startSteps= */ 0)).toThrow(RangeError);
@@ -358,7 +370,10 @@ describe('normal steps and move blocking rules', () => {
     ]);
     expect(capturedNull).toEqual({
       status: GameStatus.PLAYING,
-      score: 3,
+      score: 12,
+      captures: 1,
+      captureStreak: 1,
+      bestStreak: 1,
       round: 4,
       startSteps: 3,
       steps: [{ cell: { row: 2, col: 3 }, number: 3 }],
@@ -368,6 +383,9 @@ describe('normal steps and move blocking rules', () => {
     expect(resetNull).toEqual({
       status: GameStatus.PLAYING,
       score: 2,
+      captures: 0,
+      captureStreak: 0,
+      bestStreak: 0,
       round: 4,
       startSteps: 4,
       steps: [{ cell: { row: 2, col: 2 }, number: 4 }],
@@ -750,7 +768,10 @@ describe('target capture lifecycle and atomic effect ordering', () => {
 
     expect(next).toEqual({
       status: GameStatus.PLAYING,
-      score: 5,
+      score: 14,
+      captures: 1,
+      captureStreak: 1,
+      bestStreak: 1,
       round: 6,
       startSteps: 3,
       steps: [{ cell: { row: 0, col: 0 }, number: 3 }],
@@ -777,7 +798,10 @@ describe('target capture lifecycle and atomic effect ordering', () => {
     expect(canMove(state, Direction.RIGHT)).toBe(true);
     const next = move(state, Direction.RIGHT);
 
-    expect(next.score).toBe(3);
+    expect(next.score).toBe(12);
+    expect(next.captures).toBe(1);
+    expect(next.captureStreak).toBe(1);
+    expect(next.bestStreak).toBe(1);
     expect(next.round).toBe(4);
     expect(next.startSteps).toBe(3);
     expect(next.steps).toEqual([{ cell: { row: 2, col: 3 }, number: 3 }]);
@@ -799,7 +823,10 @@ describe('target capture lifecycle and atomic effect ordering', () => {
 
     const next = move(state, Direction.RIGHT);
 
-    expect(next.score).toBe(1);
+    expect(next.score).toBe(10);
+    expect(next.captures).toBe(1);
+    expect(next.captureStreak).toBe(1);
+    expect(next.bestStreak).toBe(1);
     expect(next.round).toBe(2);
     expect(next.startSteps).toBe(4);
     expect(next.steps).toEqual([{ cell: { row: 3, col: 2 }, number: 4 }]);
@@ -1114,6 +1141,9 @@ describe('0-step reset transitions', () => {
     expect(next).toEqual({
       status: GameStatus.PLAYING,
       score: 3,
+      captures: 0,
+      captureStreak: 0,
+      bestStreak: 0,
       round: 5,
       startSteps: 4,
       steps: [{ cell: { row: 2, col: 2 }, number: 4 }],
@@ -1970,7 +2000,239 @@ describe('resolveMove() transition outcomes and move() parity', () => {
     expect(outcome.removedWalls).toEqual([]);
     expect(outcome.clearedTail).toEqual(trail);
     expect(outcome.nextState.score).toBe(5);
+    expect(outcome.nextState.captureStreak).toBe(0);
     expect(outcome.becameGameOver).toBe(false);
+    if (outcome.kind === MoveTransitionKind.ZERO_STEP_RESET) {
+      expect(outcome.streakBroken).toBe(false);
+    }
+  });
+
+  it('tracks +10 base scoring, captureStreak, bestStreak, time bonus, and ScoreBreakdown across consecutive captures', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const parDesktop3 = computeParDurationMs(
+      /* startSteps= */ 3,
+      TimingProfile.DESKTOP,
+    );
+    const parTouch3 = computeParDurationMs(
+      /* startSteps= */ 3,
+      TimingProfile.TOUCH,
+    );
+
+    // Capture 1: no roundTiming -> +10 base, +0 streak, +0 time (streak 1).
+    const state1 = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
+    const out1 = expectMovedOutcome(resolveMove(state1, Direction.RIGHT));
+    expect(out1.kind).toBe(MoveTransitionKind.CAPTURE);
+    if (out1.kind !== MoveTransitionKind.CAPTURE) {
+      throw new Error('Expected CAPTURE outcome');
+    }
+    expect(out1.scoreBreakdown).toEqual({
+      total: BASE_CAPTURE_SCORE,
+      base: BASE_CAPTURE_SCORE,
+      streakBonus: 0,
+      timeBonus: 0,
+      nextStreak: 1,
+    });
+    expect(out1.nextState.score).toBe(10);
+    expect(out1.nextState.captures).toBe(1);
+    expect(out1.nextState.captureStreak).toBe(1);
+    expect(out1.nextState.bestStreak).toBe(1);
+
+    // Capture 2: fast within DESKTOP par -> +10 base, +1 streak, +2 time = +13.
+    const state2 = createTestGameState({
+      score: 10,
+      captures: 1,
+      captureStreak: 1,
+      bestStreak: 1,
+      round: 2,
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
+    const out2 = expectMovedOutcome(
+      resolveMove(state2, Direction.RIGHT, {
+        roundTiming: { elapsedMs: parDesktop3, profile: TimingProfile.DESKTOP },
+      }),
+    );
+    if (out2.kind !== MoveTransitionKind.CAPTURE) {
+      throw new Error('Expected CAPTURE outcome');
+    }
+    expect(out2.scoreBreakdown).toEqual({
+      total: 13,
+      base: 10,
+      streakBonus: 1,
+      timeBonus: TIME_BONUS_POINTS,
+      nextStreak: 2,
+    });
+    expect(out2.nextState.score).toBe(23);
+    expect(out2.nextState.captures).toBe(2);
+    expect(out2.nextState.captureStreak).toBe(2);
+    expect(out2.nextState.bestStreak).toBe(2);
+
+    // Capture 3: slower than desktop par but within touch par -> +10 + 2 + 2 = +14.
+    const state3 = createTestGameState({
+      score: 23,
+      captures: 2,
+      captureStreak: 2,
+      bestStreak: 2,
+      round: 3,
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
+    const out3 = expectMovedOutcome(
+      resolveMove(state3, Direction.RIGHT, {
+        roundTiming: { elapsedMs: parTouch3, profile: TimingProfile.TOUCH },
+      }),
+    );
+    if (out3.kind !== MoveTransitionKind.CAPTURE) {
+      throw new Error('Expected CAPTURE outcome');
+    }
+    expect(out3.scoreBreakdown).toEqual({
+      total: 14,
+      base: 10,
+      streakBonus: 2,
+      timeBonus: TIME_BONUS_POINTS,
+      nextStreak: 3,
+    });
+    expect(out3.nextState.score).toBe(37);
+    expect(out3.nextState.captureStreak).toBe(3);
+    expect(out3.nextState.bestStreak).toBe(3);
+
+    // Capture 4: capped at +3 streak + +2 time = 15 max per capture.
+    const state4 = createTestGameState({
+      score: 37,
+      captures: 3,
+      captureStreak: 3,
+      bestStreak: 3,
+      round: 4,
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
+    const out4 = expectMovedOutcome(
+      resolveMove(state4, Direction.RIGHT, {
+        roundTiming: { elapsedMs: 100, profile: TimingProfile.DESKTOP },
+      }),
+    );
+    if (out4.kind !== MoveTransitionKind.CAPTURE) {
+      throw new Error('Expected CAPTURE outcome');
+    }
+    expect(out4.scoreBreakdown).toEqual({
+      total: MAX_CAPTURE_SCORE,
+      base: BASE_CAPTURE_SCORE,
+      streakBonus: MAX_STREAK_BONUS,
+      timeBonus: TIME_BONUS_POINTS,
+      nextStreak: 4,
+    });
+    expect(out4.nextState.score).toBe(52);
+    expect(out4.nextState.captures).toBe(4);
+    expect(out4.nextState.captureStreak).toBe(4);
+    expect(out4.nextState.bestStreak).toBe(4);
+
+    // move() wrapper defaults to ineligible timing (+0 time, keeps streak bonus).
+    const compatNext = move(state4, Direction.RIGHT);
+    expect(compatNext.score).toBe(50);
+    expect(compatNext.captures).toBe(4);
+    expect(compatNext.captureStreak).toBe(4);
+    expect(compatNext.bestStreak).toBe(4);
+  });
+
+  it('resets captureStreak to 0, preserves bestStreak, and sets streakBroken on 0-step reset (including onto target cell)', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const activeStreakOntoTarget = createTestGameState({
+      score: 37,
+      captures: 3,
+      captureStreak: 3,
+      bestStreak: 3,
+      round: 4,
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 0 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
+
+    const resetOutcome = expectMovedOutcome(
+      resolveMove(activeStreakOntoTarget, Direction.RIGHT),
+    );
+    expect(resetOutcome.kind).toBe(MoveTransitionKind.ZERO_STEP_RESET);
+    if (resetOutcome.kind !== MoveTransitionKind.ZERO_STEP_RESET) {
+      throw new Error('Expected ZERO_STEP_RESET outcome');
+    }
+    expect(resetOutcome.streakBroken).toBe(true);
+    expect(resetOutcome.nextState.score).toBe(37);
+    expect(resetOutcome.nextState.captures).toBe(3);
+    expect(resetOutcome.nextState.captureStreak).toBe(0);
+    expect(resetOutcome.nextState.bestStreak).toBe(3);
+
+    // Subsequent capture restarts streak at 1 (+10) while keeping bestStreak = 3.
+    const postResetCapture = createTestGameState({
+      ...resetOutcome.nextState,
+      steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
+    const afterRecovery = expectMovedOutcome(
+      resolveMove(postResetCapture, Direction.RIGHT),
+    );
+    if (afterRecovery.kind !== MoveTransitionKind.CAPTURE) {
+      throw new Error('Expected CAPTURE outcome');
+    }
+    expect(afterRecovery.scoreBreakdown).toEqual({
+      total: 10,
+      base: 10,
+      streakBonus: 0,
+      timeBonus: 0,
+      nextStreak: 1,
+    });
+    expect(afterRecovery.nextState.captures).toBe(4);
+    expect(afterRecovery.nextState.captureStreak).toBe(1);
+    expect(afterRecovery.nextState.bestStreak).toBe(3);
+  });
+
+  it('rejects invalid capture/streak counters and invalid roundTiming before calling Math.random()', () => {
+    const randomSpy = spyOn(Math, 'random');
+    const validCaptureState = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+    });
+
+    const invalidStates: readonly GameState[] = [
+      createTestGameState({ captures: -1 }),
+      createTestGameState({ captureStreak: -1 }),
+      createTestGameState({ bestStreak: -1 }),
+      createTestGameState({ captures: 1, captureStreak: 2, bestStreak: 2 }),
+      createTestGameState({ captures: 3, captureStreak: 2, bestStreak: 1 }),
+      createTestGameState({ captures: 2, captureStreak: 1, bestStreak: 3 }),
+    ];
+    for (const badState of invalidStates) {
+      expect(() => resolveMove(badState, Direction.UP)).toThrow(RangeError);
+    }
+
+    expect(() =>
+      resolveMove(validCaptureState, Direction.RIGHT, {
+        roundTiming: { elapsedMs: -5, profile: TimingProfile.DESKTOP },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      resolveMove(validCaptureState, Direction.RIGHT, {
+        roundTiming: {
+          elapsedMs: Number.NaN,
+          profile: TimingProfile.TOUCH,
+        },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      resolveMove(validCaptureState, Direction.RIGHT, {
+        roundTiming: {
+          elapsedMs: null,
+          profile: 'unknown' as TimingProfile,
+        },
+      }),
+    ).toThrow(RangeError);
+    expect(randomSpy).not.toHaveBeenCalled();
   });
 
   it('populates spawnedTarget explicitly on a same-cell ZERO_STEP_RESET respawn', () => {

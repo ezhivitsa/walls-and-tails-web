@@ -318,7 +318,7 @@ describe('createGameApp', () => {
       'run-capture',
     );
 
-    // Move RIGHT captures target (score 4 -> 5), then Reload fires immediately.
+    // Move RIGHT captures target (score 4 -> 14), then Reload fires immediately.
     getInput().triggerMove(Direction.RIGHT);
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
@@ -327,7 +327,7 @@ describe('createGameApp', () => {
     expect(app.getActiveState()?.score).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 5, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 14, endedAt: APP_SAMPLE_TIMESTAMP }]);
     app.destroy();
   });
 
@@ -463,7 +463,7 @@ describe('createGameApp', () => {
     tabA.getInput().triggerMove(Direction.RIGHT);
     await flushAsyncWork();
     const tabAState = tabA.app.getActiveState();
-    expect(tabAState?.score).toBe(5);
+    expect(tabAState?.score).toBe(14);
 
     tabB.getInput().triggerMove(Direction.LEFT);
     await flushAsyncWork();
@@ -525,7 +525,7 @@ describe('createGameApp', () => {
     const tabASavedRun = await tabA.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
-    expect(tabASavedRun?.state.score).toBe(5);
+    expect(tabASavedRun?.state.score).toBe(14);
 
     // Tab B queues a stale move and clicks Reload before the conflict settles.
     tabB.getInput().triggerMove(Direction.LEFT);

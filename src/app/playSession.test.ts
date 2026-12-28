@@ -6,6 +6,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { type SoundEvent, SoundEventType } from '../audio';
 import {
+  CAPTURE_SCORE_DELTA,
   Direction,
   type GameState,
   GameStatus,
@@ -383,8 +384,8 @@ describe('PlaySessionController', () => {
     const saved = await harness.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
-    expect(harness.session.getActiveState()?.score).toBe(5);
-    expect(harness.hudScores).toEqual([4, 5]);
+    expect(harness.session.getActiveState()?.score).toBe(14);
+    expect(harness.hudScores).toEqual([4, 14]);
     expect(harness.getResetInputCount()).toBe(1);
     expect(harness.board.renders).toHaveLength(1);
     expect(harness.board.animatedOutcomes).toHaveLength(1);
@@ -398,7 +399,7 @@ describe('PlaySessionController', () => {
         removedWallCount: 0,
       },
     ]);
-    expect(saved?.state.score).toBe(5);
+    expect(saved?.state.score).toBe(14);
     expect(saved?.runId).not.toBe('run-capture-0');
     expect(harness.errors).toEqual([]);
   });
@@ -619,7 +620,7 @@ describe('PlaySessionController', () => {
     expect(harness.getRunConflicts()).toBe(0);
     expect(harness.errors).toEqual([]);
     expect(harness.session.getActiveState()?.score).toBe(
-      APP_ONE_MOVE_FROM_CAPTURE.score + 1,
+      APP_ONE_MOVE_FROM_CAPTURE.score + CAPTURE_SCORE_DELTA,
     );
   });
 

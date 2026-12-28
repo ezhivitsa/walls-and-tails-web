@@ -61,6 +61,13 @@ const PURE_GLOBALS = [
   'webkitAudioContext',
 ];
 
+const GAME_PURE_GLOBALS = [
+  ...PURE_GLOBALS,
+  'Date',
+  'performance',
+  'setTimeout',
+];
+
 const NODE_FILES = [
   'eslint.config.js',
   'vite.config.ts',
@@ -232,7 +239,7 @@ function fromSubmoduleSpec(spec, defaults) {
 // ---------------------------------------------------------------------------
 const GAME_SUB_DEEP = deepSubfolders(
   'game',
-  ['grid', 'walls', 'targets', 'engine'],
+  ['grid', 'walls', 'targets', 'scoring', 'engine'],
   'Import game submodules through their folder barrel.',
 );
 const GAME_PROD = [
@@ -251,9 +258,10 @@ const GAME_PROD = [
   NO_TESTING,
 ];
 const GAME_LAYERS = [
-  { dir: 'grid', deny: ['walls', 'targets', 'engine'] },
-  { dir: 'walls', deny: ['targets', 'engine'] },
-  { dir: 'targets', deny: ['engine'] },
+  { dir: 'grid', deny: ['walls', 'targets', 'scoring', 'engine'] },
+  { dir: 'walls', deny: ['targets', 'scoring', 'engine'] },
+  { dir: 'targets', deny: ['scoring', 'engine'] },
+  { dir: 'scoring', deny: ['grid', 'walls', 'targets', 'engine'] },
   { dir: 'engine', deny: null },
 ];
 const GAME_RULES = [
@@ -263,6 +271,7 @@ const GAME_RULES = [
         files: [`src/game/${dir}/**/*.{ts,tsx}`],
         deny,
         msg: deny ? `src/game/${dir} cannot import ${deny.join(', ')}.` : '',
+        globalsRule: GAME_PURE_GLOBALS,
       },
       {
         base: GAME_PROD,
@@ -281,7 +290,7 @@ const GAME_RULES = [
       'src/game/testing/**/*.{ts,tsx}',
     ],
     patterns: GAME_PROD,
-    globalsRule: PURE_GLOBALS,
+    globalsRule: GAME_PURE_GLOBALS,
   }),
   rule({
     files: ['src/game/**/*.test.{ts,tsx}', 'src/game/testing/**/*.{ts,tsx}'],
@@ -296,7 +305,7 @@ const GAME_RULES = [
       }),
       denyExternalTesting('game'),
     ],
-    globalsRule: PURE_GLOBALS,
+    globalsRule: GAME_PURE_GLOBALS,
   }),
 ];
 

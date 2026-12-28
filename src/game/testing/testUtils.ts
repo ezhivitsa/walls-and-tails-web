@@ -269,6 +269,9 @@ export function createTestGameState(
   return {
     status: GameStatus.PLAYING,
     score: 0,
+    captures: 0,
+    captureStreak: 0,
+    bestStreak: 0,
     round: 1,
     startSteps: 2,
     steps: [{ cell: { row: 2, col: 2 }, number: 2 }],

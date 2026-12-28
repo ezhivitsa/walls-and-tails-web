@@ -41,6 +41,9 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     const polluted = {
       ...valid,
       score: -0,
+      captures: -0,
+      captureStreak: -0,
+      bestStreak: -0,
       extraField: 'ignored',
       steps: [{ cell: { row: -0, col: -0, extra: 1 }, number: 2 }],
       target: {
@@ -54,11 +57,30 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     const restored = validateGameStateRecord(polluted);
     expect(restored).not.toBeNull();
     expect(Object.is(restored?.score, 0)).toBe(true);
+    expect(Object.is(restored?.captures, 0)).toBe(true);
+    expect(Object.is(restored?.captureStreak, 0)).toBe(true);
+    expect(Object.is(restored?.bestStreak, 0)).toBe(true);
     expect(Object.is(restored?.steps[0]?.cell.row, 0)).toBe(true);
     expect(Object.is(restored?.steps[0]?.cell.col, 0)).toBe(true);
     expect(Object.is(restored?.activeWalls[0]?.row, 0)).toBe(true);
     const restoredRecord = restored as unknown as Record<string, unknown>;
     expect('extraField' in restoredRecord).toBe(false);
+  });
+
+  it('defaults omitted legacy v1 capture and streak counters to zero', () => {
+    const {
+      captures: _c,
+      captureStreak: _s,
+      bestStreak: _b,
+      ...legacyRecord
+    } = toGameStateRecord(VALID_MIDGAME_STATE);
+
+    expect(validateGameStateRecord(legacyRecord)).toEqual({
+      ...VALID_MIDGAME_STATE,
+      captures: 0,
+      captureStreak: 0,
+      bestStreak: 0,
+    });
   });
 
   it('rejects non-record primitives, arrays, and null/undefined', () => {
@@ -87,6 +109,37 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     expect(validateGameStateRecord({ ...valid, round: 1e30 })).toBeNull();
     expect(validateGameStateRecord({ ...valid, startSteps: 0 })).toBeNull();
     expect(validateGameStateRecord({ ...valid, startSteps: 1e30 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, captures: -1 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, captures: 1.5 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, captures: unsafe })).toBeNull();
+    expect(
+      validateGameStateRecord({ ...valid, captureStreak: -1 }),
+    ).toBeNull();
+    expect(validateGameStateRecord({ ...valid, bestStreak: -1 })).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        captures: 2,
+        captureStreak: 3,
+        bestStreak: 3,
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        captures: 4,
+        captureStreak: 3,
+        bestStreak: 2,
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        captures: 2,
+        captureStreak: 1,
+        bestStreak: 3,
+      }),
+    ).toBeNull();
   });
 
   it('rejects out-of-bounds or non-integer cell coordinates', () => {
@@ -276,6 +329,9 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     expect(record).toEqual({
       version: GAME_STATE_RECORD_VERSION,
       score: 0,
+      captures: 0,
+      captureStreak: 0,
+      bestStreak: 0,
       round: VALID_ZERO_SCORE_STATE.round,
       startSteps: VALID_ZERO_SCORE_STATE.startSteps,
       steps: [{ cell: { row: 0, col: 0 }, number: 2 }],

@@ -36,6 +36,9 @@ export interface GameStateRecord {
   readonly version: typeof GAME_STATE_RECORD_VERSION;
   readonly runId?: string;
   readonly score: number;
+  readonly captures?: number;
+  readonly captureStreak?: number;
+  readonly bestStreak?: number;
   readonly round: number;
   readonly startSteps: number;
   readonly steps: readonly TailStep[];
@@ -52,6 +55,9 @@ export interface SavedGameRun {
 
 interface ParsedCounters {
   readonly score: number;
+  readonly captures: number;
+  readonly captureStreak: number;
+  readonly bestStreak: number;
   readonly round: number;
   readonly startSteps: number;
 }
@@ -198,18 +204,51 @@ function parseTarget(
   return overlapsTrail ? null : { cell, type };
 }
 
-/** Validates persisted score, round, and startSteps safe-integer counters. */
+/** Parses an optional non-negative safe integer counter (defaults to `0`). */
+function parseOptionalCounter(value: unknown): number | null {
+  if (value === undefined) {
+    return 0;
+  }
+  return isSafeIntegerAtLeast(value, /* min= */ 0)
+    ? normalizeZero(value)
+    : null;
+}
+
+/** Reports whether capture and streak counters satisfy `0 <= streak <= best <= captures`. */
+function hasValidStreakBounds(
+  captures: number,
+  captureStreak: number,
+  bestStreak: number,
+): boolean {
+  return (
+    captureStreak <= captures &&
+    bestStreak >= captureStreak &&
+    bestStreak <= captures
+  );
+}
+
+/** Validates persisted score, capture/streak, round, and startSteps counters. */
 function parseCounters(raw: Record<string, unknown>): ParsedCounters | null {
   const { score, round, startSteps } = raw;
+  const captures = parseOptionalCounter(raw.captures);
+  const captureStreak = parseOptionalCounter(raw.captureStreak);
+  const bestStreak = parseOptionalCounter(raw.bestStreak);
   if (
     !isSafeIntegerAtLeast(score, /* min= */ 0) ||
     !isSafeIntegerAtLeast(round, /* min= */ 1) ||
-    !isSafeIntegerAtLeast(startSteps, /* min= */ 1)
+    !isSafeIntegerAtLeast(startSteps, /* min= */ 1) ||
+    captures === null ||
+    captureStreak === null ||
+    bestStreak === null ||
+    !hasValidStreakBounds(captures, captureStreak, bestStreak)
   ) {
     return null;
   }
   return {
     score: normalizeZero(score),
+    captures,
+    captureStreak,
+    bestStreak,
     round,
     startSteps,
   };
@@ -253,6 +292,9 @@ export function validateGameStateRun(raw: unknown): SavedGameRun | null {
   const state: GameState = {
     status: GameStatus.PLAYING,
     score: counters.score,
+    captures: counters.captures,
+    captureStreak: counters.captureStreak,
+    bestStreak: counters.bestStreak,
     round: counters.round,
     startSteps: counters.startSteps,
     steps,
@@ -268,6 +310,24 @@ export function validateGameStateRun(raw: unknown): SavedGameRun | null {
  */
 export function validateGameStateRecord(raw: unknown): GameState | null {
   return validateGameStateRun(raw)?.state ?? null;
+}
+
+/** Projects raw state fields into an unvalidated v1 persistence candidate. */
+function buildCandidateRecord(
+  rawState: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    version: GAME_STATE_RECORD_VERSION,
+    score: rawState.score,
+    captures: rawState.captures,
+    captureStreak: rawState.captureStreak,
+    bestStreak: rawState.bestStreak,
+    round: rawState.round,
+    startSteps: rawState.startSteps,
+    steps: rawState.steps,
+    target: rawState.target,
+    activeWalls: rawState.activeWalls,
+  };
 }
 
 /**
@@ -289,15 +349,7 @@ export function toGameStateRecord(
   if (parseRunId(runId) === false) {
     throw new RangeError('runId must be a non-empty string when provided');
   }
-  const validated = validateGameStateRecord({
-    version: GAME_STATE_RECORD_VERSION,
-    score: rawState.score,
-    round: rawState.round,
-    startSteps: rawState.startSteps,
-    steps: rawState.steps,
-    target: rawState.target,
-    activeWalls: rawState.activeWalls,
-  });
+  const validated = validateGameStateRecord(buildCandidateRecord(rawState));
   if (validated === null) {
     throw new RangeError('Cannot persist invalid or terminal GameState');
   }
@@ -305,6 +357,9 @@ export function toGameStateRecord(
     version: GAME_STATE_RECORD_VERSION,
     ...(runId !== undefined ? { runId } : {}),
     score: validated.score,
+    captures: validated.captures,
+    captureStreak: validated.captureStreak,
+    bestStreak: validated.bestStreak,
     round: validated.round,
     startSteps: validated.startSteps,
     steps: validated.steps,

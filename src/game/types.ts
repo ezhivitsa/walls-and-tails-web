@@ -96,6 +96,33 @@ export interface TailStep {
   readonly number: number;
 }
 
+/** Input modality timing profile determining per-step par allowance. */
+export enum TimingProfile {
+  DESKTOP = 'desktop',
+  TOUCH = 'touch',
+}
+
+/** Optional per-round elapsed timing supplied to `resolveMove` for par bonus. */
+export interface RoundTiming {
+  /** Elapsed round milliseconds, or `null` when ineligible (paused/reloaded). */
+  readonly elapsedMs: number | null;
+  readonly profile: TimingProfile;
+}
+
+/** Structured point breakdown awarded by a single target capture. */
+export interface ScoreBreakdown {
+  /** Total points awarded (`base + streakBonus + timeBonus`). */
+  readonly total: number;
+  /** Base capture points (`10`). */
+  readonly base: number;
+  /** Consecutive capture-streak bonus (`0..3`). */
+  readonly streakBonus: number;
+  /** Binary hidden par time bonus (`0` or `2`). */
+  readonly timeBonus: number;
+  /** Updated post-capture `captureStreak` (`>= 1`). */
+  readonly nextStreak: number;
+}
+
 /** Immutable snapshot of a Walls and Tails game session. */
 export interface GameState {
   /**
@@ -103,8 +130,17 @@ export interface GameState {
    * status must derive it via isGameOver().
    */
   readonly status: GameStatus;
-  /** Total targets captured during the current run. */
+  /**
+   * Total accumulated points for the current run (base captures plus bounded
+   * capture-streak and time bonuses; does not equal `captures`).
+   */
   readonly score: number;
+  /** Total green targets captured during the current run (`>= 0`). */
+  readonly captures: number;
+  /** Consecutive targets captured without a `0`-step reset (`>= 0`). */
+  readonly captureStreak: number;
+  /** Highest `captureStreak` achieved during the current run (`>= captureStreak`). */
+  readonly bestStreak: number;
   /** 1-based round counter incremented on target capture or 0-step reset. */
   readonly round: number;
   /** Starting countdown budget assigned to the first circle of the round. */
@@ -229,6 +265,8 @@ export interface CaptureMoveOutcome extends MovedMoveOutcomeBase {
   readonly capturedTarget: Target;
   /** Newly spawned target for the next round. */
   readonly spawnedTarget: Target;
+  /** Deterministic breakdown of base, streak, and time points awarded. */
+  readonly scoreBreakdown: ScoreBreakdown;
 }
 
 /** Outcome for stepping from head `0` to reset the trail without scoring. */
@@ -240,6 +278,8 @@ export interface ZeroStepResetMoveOutcome extends MovedMoveOutcomeBase {
    * respawns on the same cell and type as the previous target.
    */
   readonly spawnedTarget: Target;
+  /** True when the reset ended a non-zero `captureStreak` (`>= 1`). */
+  readonly streakBroken: boolean;
 }
 
 /** Discriminated union of all accepted board transition outcomes. */

@@ -237,7 +237,7 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
 
     expect(formatCapturePoints(/* points= */ 1)).toBe('+1 point');
     expect(formatCapturePoints(/* points= */ 2)).toBe('+2 points');
-    expect(formatCapturePoints()).toBe('+1 point');
+    expect(formatCapturePoints()).toBe('+10 points');
   });
 
   for (const badValue of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
@@ -410,6 +410,9 @@ describe('complete 6-move tutorial walkthrough', () => {
     expect(b1Done.board).toEqual({
       status: GameStatus.PLAYING,
       score: CAPTURE_SCORE_DELTA,
+      captures: 1,
+      captureStreak: 1,
+      bestStreak: 1,
       round: 2,
       startSteps: INITIAL_START_STEPS,
       steps: [{ cell: { row: 2, col: 0 }, number: INITIAL_START_STEPS }],
@@ -449,6 +452,9 @@ describe('complete 6-move tutorial walkthrough', () => {
     expect(b2Done.board).toEqual({
       status: GameStatus.PLAYING,
       score: 0,
+      captures: 0,
+      captureStreak: 0,
+      bestStreak: 0,
       round: 2,
       startSteps: 4,
       steps: [{ cell: { row: 3, col: 3 }, number: 4 }],
@@ -475,6 +481,9 @@ describe('complete 6-move tutorial walkthrough', () => {
     expect(b2DoneDown.board).toEqual({
       status: GameStatus.PLAYING,
       score: 0,
+      captures: 0,
+      captureStreak: 0,
+      bestStreak: 0,
       round: 2,
       startSteps: 4,
       steps: [{ cell: { row: 4, col: 2 }, number: 4 }],

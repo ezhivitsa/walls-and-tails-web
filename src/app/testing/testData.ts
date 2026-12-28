@@ -10,6 +10,9 @@ export const APP_SAMPLE_TIMESTAMP = '2026-12-24T12:00:00.000Z';
 export const APP_ZERO_SCORE_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 0,
+  captures: 0,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 1,
   startSteps: 2,
   steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
@@ -24,6 +27,9 @@ export const APP_ZERO_SCORE_STATE: GameState = {
 export const APP_ONE_MOVE_FROM_GAME_OVER: GameState = {
   status: GameStatus.PLAYING,
   score: 6,
+  captures: 6,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 7,
   startSteps: 4,
   steps: [
@@ -40,11 +46,14 @@ export const APP_ONE_MOVE_FROM_GAME_OVER: GameState = {
 
 /**
  * Valid PLAYING run where moving RIGHT into `(2, 3)` captures the target at
- * head `2`, advancing score from `4` to `5`.
+ * head `2`, advancing score from `4` to `14`.
  */
 export const APP_ONE_MOVE_FROM_CAPTURE: GameState = {
   status: GameStatus.PLAYING,
   score: 4,
+  captures: 4,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 5,
   startSteps: 2,
   steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
@@ -56,6 +65,9 @@ export const APP_ONE_MOVE_FROM_CAPTURE: GameState = {
 export const APP_ONE_MOVE_FROM_WRAP: GameState = {
   status: GameStatus.PLAYING,
   score: 2,
+  captures: 2,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 3,
   startSteps: 3,
   steps: [{ cell: { row: 2, col: 0 }, number: 3 }],
@@ -67,6 +79,9 @@ export const APP_ONE_MOVE_FROM_WRAP: GameState = {
 export const APP_ONE_MOVE_FROM_ZERO_RESET: GameState = {
   status: GameStatus.PLAYING,
   score: 3,
+  captures: 3,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 4,
   startSteps: 3,
   steps: [
@@ -83,6 +98,9 @@ export const APP_ONE_MOVE_FROM_ZERO_RESET: GameState = {
 export const APP_ONE_MOVE_FROM_REMOVE_TWO_WALLS: GameState = {
   status: GameStatus.PLAYING,
   score: 7,
+  captures: 7,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 8,
   startSteps: 3,
   steps: [
@@ -103,6 +121,9 @@ export const APP_ONE_MOVE_FROM_REMOVE_TWO_WALLS: GameState = {
 export const APP_ONE_MOVE_FROM_LOCKED_TARGET: GameState = {
   status: GameStatus.PLAYING,
   score: 1,
+  captures: 1,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 2,
   startSteps: 3,
   steps: [{ cell: { row: 2, col: 2 }, number: 3 }],

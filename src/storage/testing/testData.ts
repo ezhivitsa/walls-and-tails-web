@@ -53,6 +53,9 @@ export const DEGREE_THREE_WALLS: readonly WallEdge[] = [
 export const VALID_MIDGAME_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 7,
+  captures: 7,
+  captureStreak: 2,
+  bestStreak: 4,
   round: 9,
   startSteps: 4,
   steps: [
@@ -68,6 +71,9 @@ export const VALID_MIDGAME_STATE: GameState = {
 export const VALID_ZERO_HEAD_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 3,
+  captures: 3,
+  captureStreak: 0,
+  bestStreak: 2,
   round: 5,
   startSteps: 3,
   steps: [
@@ -87,6 +93,9 @@ export const VALID_ZERO_HEAD_STATE: GameState = {
 export const VALID_ZERO_SCORE_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 0,
+  captures: 0,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 1,
   startSteps: 2,
   steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
@@ -98,6 +107,9 @@ export const VALID_ZERO_SCORE_STATE: GameState = {
 export const VALID_GAME_OVER_STATE: GameState = {
   status: GameStatus.GAME_OVER,
   score: 12,
+  captures: 12,
+  captureStreak: 1,
+  bestStreak: 5,
   round: 14,
   startSteps: 4,
   steps: [
