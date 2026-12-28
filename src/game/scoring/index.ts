@@ -1,11 +1,7 @@
 /**
  * Narrow barrel for pure Walls and Tails scoring math (`src/game/scoring/`).
  */
-export {
-  type RoundTiming,
-  type ScoreBreakdown,
-  TimingProfile,
-} from '../types';
+export { type RoundTiming, type ScoreBreakdown, TimingProfile } from '../types';
 export {
   BASE_CAPTURE_SCORE,
   type CaptureScoreInput,

@@ -118,9 +118,7 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     expect(validateGameStateRecord({ ...valid, captures: -1 })).toBeNull();
     expect(validateGameStateRecord({ ...valid, captures: 1.5 })).toBeNull();
     expect(validateGameStateRecord({ ...valid, captures: unsafe })).toBeNull();
-    expect(
-      validateGameStateRecord({ ...valid, captureStreak: -1 }),
-    ).toBeNull();
+    expect(validateGameStateRecord({ ...valid, captureStreak: -1 })).toBeNull();
     expect(validateGameStateRecord({ ...valid, bestStreak: -1 })).toBeNull();
     expect(
       validateGameStateRecord({
