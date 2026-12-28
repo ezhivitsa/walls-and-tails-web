@@ -118,8 +118,47 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     expect(validateGameStateRecord({ ...valid, captures: -1 })).toBeNull();
     expect(validateGameStateRecord({ ...valid, captures: 1.5 })).toBeNull();
     expect(validateGameStateRecord({ ...valid, captures: unsafe })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, captures: null })).toBeNull();
     expect(validateGameStateRecord({ ...valid, captureStreak: -1 })).toBeNull();
+    expect(
+      validateGameStateRecord({ ...valid, captureStreak: 1.5 }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({ ...valid, captureStreak: unsafe }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({ ...valid, captureStreak: null }),
+    ).toBeNull();
     expect(validateGameStateRecord({ ...valid, bestStreak: -1 })).toBeNull();
+    expect(validateGameStateRecord({ ...valid, bestStreak: 1.5 })).toBeNull();
+    expect(
+      validateGameStateRecord({ ...valid, bestStreak: unsafe }),
+    ).toBeNull();
+    expect(validateGameStateRecord({ ...valid, bestStreak: null })).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        captures: 5,
+        captureStreak: undefined,
+        bestStreak: undefined,
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        captures: 5,
+        captureStreak: undefined,
+        bestStreak: 2,
+      }),
+    ).toBeNull();
+    expect(
+      validateGameStateRecord({
+        ...valid,
+        captures: 5,
+        captureStreak: 1,
+        bestStreak: undefined,
+      }),
+    ).toBeNull();
     expect(
       validateGameStateRecord({
         ...valid,
@@ -311,6 +350,20 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     expect(() => toGameStateRecord(VALID_MIDGAME_STATE, 123 as never)).toThrow(
       RangeError,
     );
+    expect(() =>
+      toGameStateRecord({
+        ...VALID_MIDGAME_STATE,
+        captures: undefined,
+        captureStreak: undefined,
+        bestStreak: undefined,
+      } as never),
+    ).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({
+        ...VALID_MIDGAME_STATE,
+        captureStreak: undefined,
+      } as never),
+    ).toThrow(RangeError);
   });
 
   it('normalizes polluted write inputs and ignores spoofed metadata', () => {

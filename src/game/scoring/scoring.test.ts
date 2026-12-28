@@ -11,14 +11,10 @@ import {
   computeParDurationMs,
   computeStreakBonus,
   computeTimeBonus,
-  DESKTOP_PAR_BASE_MS,
-  DESKTOP_PAR_STEP_MS,
   MAX_CAPTURE_SCORE,
   MAX_STREAK_BONUS,
   TIME_BONUS_POINTS,
   TimingProfile,
-  TOUCH_PAR_BASE_MS,
-  TOUCH_PAR_STEP_MS,
 } from './index';
 
 const STREAK_BONUS_CASES: readonly {
@@ -37,6 +33,7 @@ const INVALID_POSITIVE_INTS = [
   0,
   -1,
   1.5,
+  Number.MAX_SAFE_INTEGER + 1,
   Number.NaN,
   Number.POSITIVE_INFINITY,
 ];
@@ -44,6 +41,7 @@ const INVALID_POSITIVE_INTS = [
 const INVALID_NON_NEGATIVE_INTS = [
   -1,
   0.5,
+  Number.MAX_SAFE_INTEGER + 1,
   Number.NaN,
   Number.POSITIVE_INFINITY,
 ];
@@ -103,28 +101,55 @@ describe('scoring constants and streak bonus schedule', () => {
 });
 
 describe('affine step-scaled par duration and time bonus boundaries', () => {
-  it('computes affine par for startSteps 3..15 with touch strictly greater than desktop', () => {
-    let prevDesktop = 0;
-    let prevTouch = 0;
-    for (let startSteps = 3; startSteps <= 15; startSteps += 1) {
-      const desktopMs = computeParDurationMs(startSteps, TimingProfile.DESKTOP);
-      const touchMs = computeParDurationMs(startSteps, TimingProfile.TOUCH);
-
-      expect(desktopMs).toBe(
-        DESKTOP_PAR_BASE_MS + startSteps * DESKTOP_PAR_STEP_MS,
-      );
-      expect(touchMs).toBe(TOUCH_PAR_BASE_MS + startSteps * TOUCH_PAR_STEP_MS);
-      expect(touchMs).toBeGreaterThan(desktopMs);
-      expect(desktopMs).toBeGreaterThan(prevDesktop);
-      expect(touchMs).toBeGreaterThan(prevTouch);
-      prevDesktop = desktopMs;
-      prevTouch = touchMs;
-    }
+  it('returns expected affine par anchors at startSteps 1, 2, 3, and 15', () => {
+    expect(
+      computeParDurationMs(/* startSteps= */ 1, TimingProfile.DESKTOP),
+    ).toBe(2250);
+    expect(computeParDurationMs(/* startSteps= */ 1, TimingProfile.TOUCH)).toBe(
+      2800,
+    );
+    expect(
+      computeParDurationMs(/* startSteps= */ 2, TimingProfile.DESKTOP),
+    ).toBe(2700);
+    expect(computeParDurationMs(/* startSteps= */ 2, TimingProfile.TOUCH)).toBe(
+      3400,
+    );
+    expect(
+      computeParDurationMs(/* startSteps= */ 3, TimingProfile.DESKTOP),
+    ).toBe(3150);
+    expect(computeParDurationMs(/* startSteps= */ 3, TimingProfile.TOUCH)).toBe(
+      4000,
+    );
+    expect(
+      computeParDurationMs(/* startSteps= */ 15, TimingProfile.DESKTOP),
+    ).toBe(8550);
+    expect(
+      computeParDurationMs(/* startSteps= */ 15, TimingProfile.TOUCH),
+    ).toBe(11200);
   });
 
-  it('awards +2 at or below par, +0 at par + 1 or null/omitted, without scaling points by startSteps', () => {
-    for (const profile of [TimingProfile.DESKTOP, TimingProfile.TOUCH]) {
-      for (const startSteps of [3, 6, 12]) {
+  for (let startSteps = 2; startSteps <= 15; startSteps += 1) {
+    it(`keeps touch par above desktop par and scales linearly at startSteps=${startSteps}`, () => {
+      const desktopMs = computeParDurationMs(startSteps, TimingProfile.DESKTOP);
+      const prevDesktopMs = computeParDurationMs(
+        startSteps - 1,
+        TimingProfile.DESKTOP,
+      );
+      const touchMs = computeParDurationMs(startSteps, TimingProfile.TOUCH);
+      const prevTouchMs = computeParDurationMs(
+        startSteps - 1,
+        TimingProfile.TOUCH,
+      );
+
+      expect(touchMs).toBeGreaterThan(desktopMs);
+      expect(desktopMs - prevDesktopMs).toBe(450);
+      expect(touchMs - prevTouchMs).toBe(600);
+    });
+  }
+
+  for (const profile of [TimingProfile.DESKTOP, TimingProfile.TOUCH]) {
+    for (const startSteps of [1, 2, 3, 6, 12]) {
+      it(`awards +2 at/below par and +0 above (including fractional ms) for ${profile} at startSteps=${startSteps}`, () => {
         const parMs = computeParDurationMs(startSteps, profile);
         expect(computeTimeBonus(startSteps)).toBe(0);
         expect(computeTimeBonus(startSteps, { elapsedMs: null, profile })).toBe(
@@ -137,14 +162,20 @@ describe('affine step-scaled par duration and time bonus boundaries', () => {
           TIME_BONUS_POINTS,
         );
         expect(
+          computeTimeBonus(startSteps, { elapsedMs: parMs - 0.1, profile }),
+        ).toBe(TIME_BONUS_POINTS);
+        expect(
           computeTimeBonus(startSteps, { elapsedMs: parMs, profile }),
         ).toBe(TIME_BONUS_POINTS);
         expect(
+          computeTimeBonus(startSteps, { elapsedMs: parMs + 0.1, profile }),
+        ).toBe(0);
+        expect(
           computeTimeBonus(startSteps, { elapsedMs: parMs + 1, profile }),
         ).toBe(0);
-      }
+      });
     }
-  });
+  }
 
   for (const badSteps of INVALID_POSITIVE_INTS) {
     it(`rejects invalid startSteps ${badSteps} in par and time-bonus helpers`, () => {
@@ -241,6 +272,15 @@ describe('computeCaptureScore and survival-dominance bounds', () => {
       ).toThrow(RangeError);
     });
   }
+
+  it('rejects currentStreak = MAX_SAFE_INTEGER when nextStreak would overflow', () => {
+    expect(() =>
+      computeCaptureScore({
+        currentStreak: Number.MAX_SAFE_INTEGER,
+        startSteps: 3,
+      }),
+    ).toThrow(RangeError);
+  });
 
   it('proves careful 40-capture survival dominates early-death and 33-capture rushers', () => {
     // 40-capture zero-streak careful survivor (reset before every capture).

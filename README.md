@@ -14,10 +14,10 @@ and Redux Toolkit (for non-game UI screens).
   cells for the rest of the round.
 - **Target capture:** You can only step onto the green target when the active
   head shows `1` or `2`. Capturing awards `+10` base points plus a consecutive
-  capture streak bonus (`+0` to `+3`, reset by `0`-step resets) and an optional
-  step-scaled par-time bonus (`+2`), increments `captures` and `round`, clears
-  the trail, applies the target's wall/`startSteps` mutation, and spawns a new
-  target on one of the 35 non-head cells.
+  capture streak bonus (`+0` to `+3`, reset by `0`-step resets), increments
+  `captures` and `round`, clears the trail, applies the target's
+  wall/`startSteps` mutation, and spawns a new target on one of the 35 non-head
+  cells.
 - **0-step reset:** Moving from a `0` head is never blocked by your tail or the
   target (only by walls). It clears the trail, increments `round` and
   `startSteps` by `1` without scoring, and re-rolls the target.

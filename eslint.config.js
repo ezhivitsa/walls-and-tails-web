@@ -66,6 +66,9 @@ const GAME_PURE_GLOBALS = [
   'Date',
   'performance',
   'setTimeout',
+  'setInterval',
+  'requestAnimationFrame',
+  'globalThis',
 ];
 
 const NODE_FILES = [

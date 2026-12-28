@@ -14,6 +14,7 @@ import {
   getTargetEffect,
   MAX_ACTIVE_WALLS,
   MAX_SEIZABLE_STEP,
+  MAX_STREAK_BONUS,
   MIN_START_STEPS,
   MIN_VALID_START_STEPS,
   StepPhase,
@@ -285,7 +286,9 @@ function projectCapturePhase(
   headNumber: number,
   hasTarget: boolean,
 ): StepPhaseHint {
-  const pointsLabel = `+${CAPTURE_SCORE_DELTA} ${pluralizePoints(CAPTURE_SCORE_DELTA)}`;
+  const pointsLabel =
+    `+${CAPTURE_SCORE_DELTA} ${pluralizePoints(CAPTURE_SCORE_DELTA)} ` +
+    `(plus up to +${MAX_STREAK_BONUS} for a capture streak)`;
   if (!hasTarget) {
     const range = formatCapturableRange(MAX_SEIZABLE_STEP);
     return {
