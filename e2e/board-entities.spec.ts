@@ -34,6 +34,8 @@ const MAX_BOARD_DIFF_PIXELS = 30;
 const MAX_GLYPH_DIFF_PIXELS = 0;
 const TARGET_CELL = { row: 1, col: 4 } as const;
 
+test.use({ reducedMotion: 'reduce' });
+
 interface BoardSnapshotScenario {
   readonly label: string;
   readonly snapshot: string;

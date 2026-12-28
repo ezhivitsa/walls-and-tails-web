@@ -111,6 +111,27 @@ export function selectSoundEnabled(state: UiRootState): boolean {
   return state.ui.soundEnabled;
 }
 
+/** Selects polite shell sound status text when no modal owns announcements. */
+export function selectShellSoundAnnouncement(state: UiRootState): string {
+  return state.ui.soundAnnouncementModal === null
+    ? state.ui.soundAnnouncement
+    : '';
+}
+
+/** Selects polite Board Guide modal sound status announcement text. */
+export function selectBoardGuideSoundAnnouncement(state: UiRootState): string {
+  return state.ui.soundAnnouncementModal === ActiveModal.BOARD_GUIDE
+    ? state.ui.soundAnnouncement
+    : '';
+}
+
+/** Selects polite Game Over modal sound status announcement text. */
+export function selectGameOverSoundAnnouncement(state: UiRootState): string {
+  return state.ui.soundAnnouncementModal === ActiveModal.GAME_OVER
+    ? state.ui.soundAnnouncement
+    : '';
+}
+
 /** Selects whether the live Game HUD is visible. */
 export function selectHudVisible(state: UiRootState): boolean {
   return getBaseScreenLayout(state.ui.baseScreen).hudVisible;

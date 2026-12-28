@@ -3,6 +3,7 @@ export const APP_ROOT_ELEMENT_ID = 'app-root';
 export const GAME_ROOT_ELEMENT_ID = 'game-root';
 export const STAGE_ELEMENT_ID = 'stage';
 export const GAME_CANVAS_ELEMENT_ID = 'game-canvas';
+export const SOUND_STATUS_ELEMENT_ID = 'sound-status';
 
 export const HUD_ELEMENT_ID = 'game-hud';
 export const HUD_SCORE_ELEMENT_ID = 'hud-score';

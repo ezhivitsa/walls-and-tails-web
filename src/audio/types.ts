@@ -244,3 +244,26 @@ export interface CreateBrowserSoundPlayerOptions {
   readonly initialEnabled?: boolean;
   readonly onError?: (error: unknown) => void;
 }
+
+/** Capture-phase gesture events used to unlock Web Audio on first input. */
+export type GestureUnlockEventType = 'pointerdown' | 'keydown' | 'click';
+
+/** Options passed when registering capture-phase audio unlock listeners. */
+export interface GestureUnlockListenerOptions {
+  readonly capture: boolean;
+  readonly passive?: boolean;
+}
+
+/** Narrow event-target surface satisfied by `window` for gesture unlock. */
+export interface GestureUnlockTarget {
+  addEventListener(
+    type: GestureUnlockEventType,
+    listener: () => void,
+    options: GestureUnlockListenerOptions,
+  ): void;
+  removeEventListener(
+    type: GestureUnlockEventType,
+    listener: () => void,
+    options: GestureUnlockListenerOptions,
+  ): void;
+}

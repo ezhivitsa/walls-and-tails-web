@@ -5,16 +5,19 @@
  * queue, `RunConflictError` recovery signal, and synchronous live move
  * handling so `gameApp.ts` stays a thin screen and transition router.
  */
+import { type SoundEvent, SoundEventType, type SoundPlayer } from '../audio';
 import {
   canContinueSavedGame,
   countUniqueWalls,
   createInitialGameState,
   type Direction,
   type GameState,
-  GameStatus,
   getHeadStep,
   isWrapWall,
-  move,
+  type MovedMoveOutcome,
+  MoveOutcomeStatus,
+  MoveTransitionKind,
+  resolveMove,
 } from '../game';
 import type { BoardCanvas, BoardRenderState } from '../renderer';
 import {
@@ -51,6 +54,28 @@ function toBoardRenderState(state: GameState): BoardRenderState {
   };
 }
 
+/** Maps an accepted `MovedMoveOutcome` into its primary transition SFX cue. */
+function toTransitionSoundEvent(outcome: MovedMoveOutcome): SoundEvent {
+  switch (outcome.kind) {
+    case MoveTransitionKind.STEP:
+      return { type: SoundEventType.STEP, wrapped: outcome.wrapped };
+    case MoveTransitionKind.CAPTURE:
+      return {
+        type: SoundEventType.CAPTURE,
+        addedWallCount: outcome.addedWalls.length,
+        removedWallCount: outcome.removedWalls.length,
+      };
+    case MoveTransitionKind.ZERO_STEP_RESET:
+      return { type: SoundEventType.ZERO_STEP_RESET };
+    default: {
+      const unexpected: never = outcome;
+      throw new RangeError(
+        `Unexpected move transition kind: ${String(unexpected)}`,
+      );
+    }
+  }
+}
+
 /** Options controlling `PlaySessionController.startFreshRun()`. */
 export interface StartFreshRunOptions {
   /** Reject with `RunConflictError` if another tab already saved a run. */
@@ -61,6 +86,7 @@ export interface StartFreshRunOptions {
 export interface PlaySessionOptions {
   readonly board: BoardCanvas;
   readonly storage: GameStorage;
+  readonly soundPlayer: SoundPlayer;
   readonly hud: GameHudView;
   readonly gameOver: GameOverOverlayView;
   /** Resets in-flight swipe gestures before presenting play or Game Over. */
@@ -86,6 +112,7 @@ export interface PlaySessionOptions {
 export class PlaySessionController {
   private readonly board: BoardCanvas;
   private readonly storage: GameStorage;
+  private readonly soundPlayer: SoundPlayer;
   private readonly hud: GameHudView;
   private readonly gameOver: GameOverOverlayView;
   private readonly resetInput: () => void;
@@ -98,10 +125,11 @@ export class PlaySessionController {
   private persistChain: Promise<void> = Promise.resolve();
   private destroyed = false;
 
-  /** Constructs a live play session bound to shared views and storage. */
+  /** Constructs a live play session bound to shared views, audio, & storage. */
   constructor(options: PlaySessionOptions) {
     this.board = options.board;
     this.storage = options.storage;
+    this.soundPlayer = options.soundPlayer;
     this.hud = options.hud;
     this.gameOver = options.gameOver;
     this.resetInput = options.resetInput;
@@ -151,11 +179,28 @@ export class PlaySessionController {
 
   /**
    * Marks the controller destroyed and clears active run references without
-   * destroying `board` or closing `storage` (both remain caller-owned).
+   * destroying `board` or `soundPlayer`, or closing `storage` (all remain
+   * caller-owned).
    */
   destroy(): void {
     this.destroyed = true;
     this.clear();
+  }
+
+  /**
+   * Snaps the board to the active run's resting state (cancelling in-flight
+   * animations) without clearing session references. No-ops when destroyed or
+   * no live run is active; forwards best-effort render errors to `onError`.
+   */
+  settleBoard(): void {
+    if (this.destroyed || this.activeState === null) {
+      return;
+    }
+    try {
+      this.board.render(toBoardRenderState(this.activeState));
+    } catch (error) {
+      this.onError?.(error);
+    }
   }
 
   /**
@@ -209,40 +254,55 @@ export class PlaySessionController {
     return true;
   }
 
-  /** Resolves one directional move synchronously and queues guarded writes. */
+  /** Resolves one directional move synchronously, fanning out visuals & SFX. */
   handleMove(direction: Direction): void {
     if (this.destroyed || this.activeState === null) {
       return;
     }
-    const nextState = move(this.activeState, direction);
-    if (nextState === this.activeState) {
+    const outcome = resolveMove(this.activeState, direction);
+    if (outcome.status === MoveOutcomeStatus.IGNORED) {
       return;
     }
+    if (outcome.status === MoveOutcomeStatus.BLOCKED) {
+      this.board.animateMove(outcome);
+      this.soundPlayer.play({ type: SoundEventType.BLOCKED });
+      return;
+    }
+    this.commitMovedOutcome(outcome);
+  }
+
+  /** Commits an accepted move, animates the board, persists CAS, & plays SFX. */
+  private commitMovedOutcome(outcome: MovedMoveOutcome): void {
     const expectedRunId = this.activeRunId;
-    if (nextState.status === GameStatus.GAME_OVER) {
-      this.presentGameOver(nextState);
+    if (outcome.becameGameOver) {
+      this.presentGameOver(outcome);
       this.enqueuePersist(() =>
         this.storage.commandBus.dispatch({
           type: CommandType.RECORD_GAME_OVER,
-          state: nextState,
+          state: outcome.nextState,
           expectedRunId,
         }),
       );
+      this.soundPlayer.play(toTransitionSoundEvent(outcome));
+      this.soundPlayer.play({ type: SoundEventType.GAME_OVER });
       return;
     }
     const nextRunId = createRunId();
-    this.activeState = nextState;
+    // Render frame 0 before committing state/runId/HUD/storage so a throwing
+    // synchronous draw leaves memory, UI, and CAS runId aligned with canvas.
+    this.board.animateMove(outcome);
+    this.activeState = outcome.nextState;
     this.activeRunId = nextRunId;
-    this.hud.setScore(nextState.score);
-    this.board.render(toBoardRenderState(nextState));
+    this.hud.setScore(outcome.nextState.score);
     this.enqueuePersist(() =>
       this.storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
-        state: nextState,
+        state: outcome.nextState,
         runId: nextRunId,
         expectedRunId,
       }),
     );
+    this.soundPlayer.play(toTransitionSoundEvent(outcome));
   }
 
   /** Updates active state/runId, resets input, transitions screen, renders. */
@@ -255,14 +315,15 @@ export class PlaySessionController {
     this.board.render(toBoardRenderState(state));
   }
 
-  /** Keeps trapped board visible behind the modal Game Over `<dialog>`. */
-  private presentGameOver(state: GameState): void {
-    this.activeState = state;
-    this.activeRunId = null;
+  /** Keeps the trapped animated board visible behind modal Game Over dialog. */
+  private presentGameOver(outcome: MovedMoveOutcome): void {
+    const { nextState } = outcome;
     this.resetInput();
-    this.hud.setScore(state.score);
-    this.gameOver.setFinalScore(state.score);
-    this.board.render(toBoardRenderState(state));
+    this.board.animateMove(outcome);
+    this.activeState = nextState;
+    this.activeRunId = null;
+    this.hud.setScore(nextState.score);
+    this.gameOver.setFinalScore(nextState.score);
     this.onEnterGameOver();
   }
 

@@ -61,9 +61,12 @@ import {
   dispatchAppTestEvent,
   openSeededPlayState,
   readCanvasDataUrl,
+  swipeStage,
   waitForAnimationFrame,
   waitForCanvasStageMatch,
 } from './testing/testUtils';
+
+test.use({ reducedMotion: 'reduce' });
 
 const APP_URL = '/';
 const ARROW_DOWN_KEY = 'ArrowDown';
@@ -617,20 +620,6 @@ async function readMenuButtonBoxes(page: Page): Promise<MenuButtonBoxes> {
     howToPlayBox: await readElementBox(page, MENU_HOW_TO_PLAY_BUTTON_ID),
     soundBox: await readElementBox(page, MENU_SOUND_BUTTON_ID),
   };
-}
-
-/** Dispatches a real pointer drag starting at `#stage` center. */
-async function swipeStage(page: Page, dx: number, dy: number): Promise<void> {
-  const stageBox = requireValue(
-    await page.locator(`#${STAGE_ELEMENT_ID}`).boundingBox(),
-    'Swipe stage box',
-  );
-  const startX = stageBox.x + stageBox.width / 2;
-  const startY = stageBox.y + stageBox.height / 2;
-  await page.mouse.move(startX, startY);
-  await page.mouse.down();
-  await page.mouse.move(startX + dx, startY + dy, { steps: 5 });
-  await page.mouse.up();
 }
 
 /** Returns a Playwright layout measurement or throws loudly when `null`. */
@@ -1302,7 +1291,6 @@ test('auto-launches Tutorial on first New Game, shows feedback, skips to play, a
 test('keeps Tutorial stage stable and overflow-free at narrow 320x568 viewport', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(APP_URL);
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
@@ -1315,7 +1303,6 @@ test('keeps Tutorial stage stable and overflow-free at narrow 320x568 viewport',
 for (const viewport of TUTORIAL_EDGE_VIEWPORTS) {
   const sizeLabel = `${viewport.width}x${viewport.height}`;
   test(`keeps first-run Tutorial stable at ${sizeLabel}`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize(viewport);
     await page.goto(APP_URL);
     await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
@@ -1331,7 +1318,6 @@ for (const viewport of SCALED_TUTORIAL_VIEWPORTS) {
   test(`keeps Tutorial playable without horizontal copy overflow at ${sizeLabel} under 200% text scaling`, async ({
     page,
   }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize(viewport);
     await page.goto(APP_URL);
     await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
@@ -1361,7 +1347,6 @@ for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
   test(`keeps landscape Tutorial copy readable, scroll-chained, and stage playable at ${sizeLabel} under 200% text scaling`, async ({
     page,
   }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize(viewport);
     await page.goto(APP_URL);
     await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
@@ -1440,7 +1425,6 @@ for (const viewport of SCALED_LANDSCAPE_TUTORIAL_VIEWPORTS) {
 test('keeps compact 320x280 landscape Tutorial free of horizontal overflow under 200% text scaling', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 280 });
   await page.goto(APP_URL);
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
@@ -1487,7 +1471,6 @@ async function verifyScaledBoard3Stability(
   page: Page,
   { width, height, fontSizePx, minNextHeightPx }: ScaledBoard3Case,
 ): Promise<ScaledBoard3Measurements> {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width, height });
   await page.goto(APP_URL);
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
@@ -1670,7 +1653,6 @@ test.describe('1x DPR border snapping', () => {
 test('keeps 320x568 Tutorial keyboard-scrollable, resets scroll, and keeps Board 3 unclipped under 200% text scaling', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(APP_URL);
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
@@ -1789,7 +1771,6 @@ test('keeps 320x568 Tutorial keyboard-scrollable, resets scroll, and keeps Board
 test('keeps heading and Next CTA pinned when ultra-short landscape copy scrolls', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 568, height: 280 });
   await page.goto(APP_URL);
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
@@ -2057,7 +2038,6 @@ test('keeps Menu, Leaderboard, Play HUD/stage, and Board Guide inside simulated 
 test('keeps Main Menu buttons steady when Continue Game becomes enabled', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(APP_URL);
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeDisabled();
@@ -2079,7 +2059,6 @@ test('keeps Main Menu buttons steady when Continue Game becomes enabled', async 
 test('keeps Leaderboard list, rows, and Back button steady when populated', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(APP_URL);
   await verifyLeaderboardStability(page, E2E_LEADERBOARD_ENTRIES, '42');
 });
@@ -2087,7 +2066,6 @@ test('keeps Leaderboard list, rows, and Back button steady when populated', asyn
 test('keeps 480x360 Leaderboard rows and Back button steady with 10 four-digit scores', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 480, height: 360 });
   await page.goto(APP_URL);
   await verifyLeaderboardStability(
@@ -2100,7 +2078,6 @@ test('keeps 480x360 Leaderboard rows and Back button steady with 10 four-digit s
 test('falls back to a single scrollable Leaderboard column at 320x280 without overlap', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 280 });
   await page.goto(APP_URL);
   await verifyLeaderboardStability(
@@ -2150,7 +2127,6 @@ test('falls back to a single scrollable Leaderboard column at 320x280 without ov
 test('keeps Game HUD and stage steady across Board Guide modal', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(APP_URL);
   await openSeededPlayState(page, E2E_MIDGAME_STATE);
   const hudBaseline = await readHudMetrics(page);
@@ -2171,7 +2147,6 @@ test('keeps Game HUD and stage steady across Board Guide modal', async ({
 test('keeps Game HUD steady and score unclipped at 4-digit score', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(APP_URL);
   await verifyFourDigitHudStability(page);
 });
@@ -2179,7 +2154,6 @@ test('keeps Game HUD steady and score unclipped at 4-digit score', async ({
 test('keeps Game HUD steady and contained at 7-digit score', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(APP_URL);
   await openSeededPlayState(page, E2E_MIDGAME_STATE);
   const hudBaseline = await readHudMetrics(page);
@@ -2202,7 +2176,6 @@ test('keeps Game HUD steady and contained at 7-digit score', async ({
 test('keeps narrow portrait Game HUD steady and unclipped at 4-digit scores', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(APP_URL);
   for (const viewport of NARROW_HUD_VIEWPORTS) {
     await page.setViewportSize(viewport);
@@ -2213,7 +2186,6 @@ test('keeps narrow portrait Game HUD steady and unclipped at 4-digit scores', as
 test('keeps all four HUD controls and 4-digit score inside viewport under enlarged root text sizes', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const { width, height, rootFontPx } of SCALED_HUD_CASES) {
     await page.setViewportSize({ width, height });
     await page.goto(APP_URL);

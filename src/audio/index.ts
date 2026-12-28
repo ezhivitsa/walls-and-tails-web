@@ -6,8 +6,12 @@ export {
   createBrowserSoundPlayer,
   createBrowserSoundPreferenceStore,
 } from './browserAudioAdapter';
+export { bindSoundGestureUnlock } from './gestureUnlock';
 export {
   type CreateBrowserSoundPlayerOptions,
+  type GestureUnlockEventType,
+  type GestureUnlockListenerOptions,
+  type GestureUnlockTarget,
   type SoundEvent,
   SoundEventType,
   type SoundPlayer,

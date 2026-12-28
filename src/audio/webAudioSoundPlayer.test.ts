@@ -593,9 +593,8 @@ describe('WebAudioSoundPlayer', () => {
       expect(source.onended).toBeNull();
     }
 
-    // Returning to foreground resumes on the next user gesture.
+    // Returning to foreground resumes proactively so the first move plays SFX.
     harness.visibilityDocument.setVisibility('visible');
-    void harness.player.unlock();
     expect(harness.ctx.state).toBe(AudioContextLifecycleState.RUNNING);
 
     // Start an in-flight sound before destroying.
@@ -645,6 +644,45 @@ describe('WebAudioSoundPlayer', () => {
     expect<AudioContextStateLike>(harness.ctx.state).toBe(
       AudioContextLifecycleState.SUSPENDED,
     );
+  });
+
+  it('resumes a suspended unlocked context on visible while skipping muted/closed contexts and suppressing opportunistic resume errors', async () => {
+    const harness = createPlayerHarness();
+    void harness.player.unlock();
+    harness.visibilityDocument.setVisibility('hidden');
+    expect(harness.ctx.state).toBe(AudioContextLifecycleState.SUSPENDED);
+
+    // Returning to visible resumes immediately so the first move plays audio.
+    harness.visibilityDocument.setVisibility('visible');
+    expect(harness.ctx.state).toBe(AudioContextLifecycleState.RUNNING);
+    harness.player.play({ type: SoundEventType.STEP, wrapped: false });
+    expect(harness.ctx.oscillators).toHaveLength(1);
+
+    // Returning to visible while muted must not wake the AudioContext.
+    harness.visibilityDocument.setVisibility('hidden');
+    harness.player.setEnabled(false);
+    const resumesBeforeVisible = harness.ctx.resumeCalls;
+    harness.visibilityDocument.setVisibility('visible');
+    expect(harness.ctx.resumeCalls).toBe(resumesBeforeVisible);
+    expect(harness.ctx.state).toBe(AudioContextLifecycleState.SUSPENDED);
+
+    // Returning to visible with a closed context must not create a new one.
+    harness.player.setEnabled(true);
+    harness.ctx.state = AudioContextLifecycleState.CLOSED;
+    harness.visibilityDocument.setVisibility('visible');
+    expect(harness.createAudioContext).toHaveBeenCalledTimes(1);
+
+    // Opportunistic visibility resume rejection (e.g. strict iOS policy) must
+    // not report a runtime error; the next user gesture unlock handles it.
+    const strictHarness = createPlayerHarness();
+    void strictHarness.player.unlock();
+    strictHarness.visibilityDocument.setVisibility('hidden');
+    spyOn(strictHarness.ctx, 'resume').mockImplementationOnce(() =>
+      Promise.reject(new Error('gesture required')),
+    );
+    strictHarness.visibilityDocument.setVisibility('visible');
+    await Promise.resolve();
+    expect(strictHarness.onError).not.toHaveBeenCalled();
   });
 
   it('recreates the audio graph on unlock() after an external AudioContext close', () => {

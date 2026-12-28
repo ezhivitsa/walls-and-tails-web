@@ -45,6 +45,8 @@ interface SketchDialogBaseProps {
   readonly restoreFocusOnClose?: boolean;
   /** Called when the browser fires a native `cancel` event while non-inert. */
   readonly onCancel?: () => void;
+  /** Optional polite status text announced inside the top-layer `<dialog>`. */
+  readonly statusAnnouncement?: string;
   /** Dialog body rendered inside the hand-drawn paper card. */
   readonly children: ReactNode;
 }
@@ -437,11 +439,26 @@ function buildCardClassName(cardClassName?: string): string {
     : styles['sketch-dialog__card'];
 }
 
+/** Renders a visually-hidden polite status region inside the top-layer dialog. */
+function DialogStatusRegion({ message }: { readonly message: string }) {
+  return (
+    <p
+      className={styles['sketch-dialog__sr-only']}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      {message}
+    </p>
+  );
+}
+
 /** Renders a controlled translucent paper modal dialog with focus safety. */
 export function SketchDialog(props: SketchDialogProps): ReactElement {
   const { open, id, ariaLabelledBy, ariaLabel, inert = false } = props;
   const { className, cardClassName, initialFocusRef, returnFocusRef } = props;
-  const { restoreFocusOnClose = false, onCancel, children } = props;
+  const { restoreFocusOnClose = false, onCancel, statusAnnouncement } = props;
+  const { children } = props;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelHandledRef = useRef(false);
   const latestRef = useLatestDialogProps({
@@ -468,6 +485,9 @@ export function SketchDialog(props: SketchDialogProps): ReactElement {
       inert={inert}
     >
       <div className={buildCardClassName(cardClassName)}>{children}</div>
+      {statusAnnouncement !== undefined && (
+        <DialogStatusRegion message={open ? statusAnnouncement : ''} />
+      )}
     </dialog>
   );
 }

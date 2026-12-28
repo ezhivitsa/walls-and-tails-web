@@ -51,3 +51,61 @@ export const APP_ONE_MOVE_FROM_CAPTURE: GameState = {
   target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
   activeWalls: [],
 };
+
+/** Valid PLAYING run where moving LEFT from `(2, 0)` wraps to `(2, 5)`. */
+export const APP_ONE_MOVE_FROM_WRAP: GameState = {
+  status: GameStatus.PLAYING,
+  score: 2,
+  round: 3,
+  startSteps: 3,
+  steps: [{ cell: { row: 2, col: 0 }, number: 3 }],
+  target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+  activeWalls: [],
+};
+
+/** Valid PLAYING run where moving RIGHT from head `0` triggers 0-step reset. */
+export const APP_ONE_MOVE_FROM_ZERO_RESET: GameState = {
+  status: GameStatus.PLAYING,
+  score: 3,
+  round: 4,
+  startSteps: 3,
+  steps: [
+    { cell: { row: 3, col: 2 }, number: 3 },
+    { cell: { row: 2, col: 2 }, number: 2 },
+    { cell: { row: 2, col: 1 }, number: 1 },
+    { cell: { row: 3, col: 1 }, number: 0 },
+  ],
+  target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
+  activeWalls: [],
+};
+
+/** Valid PLAYING run where moving RIGHT captures `ADD_TAIL_REMOVE_TWO_WALL`. */
+export const APP_ONE_MOVE_FROM_REMOVE_TWO_WALLS: GameState = {
+  status: GameStatus.PLAYING,
+  score: 7,
+  round: 8,
+  startSteps: 3,
+  steps: [
+    { cell: { row: 2, col: 1 }, number: 3 },
+    { cell: { row: 2, col: 2 }, number: 2 },
+  ],
+  target: {
+    cell: { row: 2, col: 3 },
+    type: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+  },
+  activeWalls: [
+    { row: 0, col: 1, side: WallSide.TOP },
+    { row: 4, col: 4, side: WallSide.RIGHT },
+  ],
+};
+
+/** Valid PLAYING run where moving RIGHT bumps a locked target at head `3`. */
+export const APP_ONE_MOVE_FROM_LOCKED_TARGET: GameState = {
+  status: GameStatus.PLAYING,
+  score: 1,
+  round: 2,
+  startSteps: 3,
+  steps: [{ cell: { row: 2, col: 2 }, number: 3 }],
+  target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
+  activeWalls: [],
+};

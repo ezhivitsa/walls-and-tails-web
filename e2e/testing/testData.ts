@@ -67,3 +67,77 @@ export const E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] =
     score: 9999 - index,
     endedAt: `2026-12-${String(20 - index).padStart(2, '0')}T09:15:00.000Z`,
   }));
+
+/**
+ * Valid PLAYING state where `ArrowLeft` wraps `(1, 0) -> (1, 5)` (head `1`)
+ * and a second `ArrowLeft` captures `ADD_WALL` at `(1, 4)` (`score: 5 -> 6`).
+ */
+export const E2E_WRAP_AND_CAPTURE_STATE: GameState = {
+  status: GameStatus.PLAYING,
+  score: 5,
+  round: 6,
+  startSteps: 3,
+  steps: [
+    { cell: { row: 2, col: 0 }, number: 3 },
+    { cell: { row: 1, col: 0 }, number: 2 },
+  ],
+  target: { cell: { row: 1, col: 4 }, type: TargetType.ADD_WALL },
+  activeWalls: [
+    { row: 3, col: 3, side: WallSide.TOP },
+    { row: 4, col: 2, side: WallSide.RIGHT },
+  ],
+};
+
+/**
+ * Valid PLAYING state where `ArrowRight` captures `ADD_TAIL_REMOVE_TWO_WALL`
+ * at `(2, 3)`, erasing two active walls (`score: 8 -> 9`).
+ */
+export const E2E_REMOVE_WALLS_CAPTURE_STATE: GameState = {
+  status: GameStatus.PLAYING,
+  score: 8,
+  round: 9,
+  startSteps: 3,
+  steps: [
+    { cell: { row: 2, col: 1 }, number: 3 },
+    { cell: { row: 2, col: 2 }, number: 2 },
+  ],
+  target: {
+    cell: { row: 2, col: 3 },
+    type: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+  },
+  activeWalls: [
+    { row: 0, col: 1, side: WallSide.TOP },
+    { row: 1, col: 2, side: WallSide.TOP },
+    { row: 4, col: 4, side: WallSide.RIGHT },
+  ],
+};
+
+/**
+ * Deterministic starting state for 3 rapid consecutive swipes (`LEFT`, `LEFT`,
+ * `DOWN`) with zero walls and a distant target so every move is pure motion.
+ */
+export const E2E_RAPID_SWIPE_START_STATE: GameState = {
+  status: GameStatus.PLAYING,
+  score: 5,
+  round: 6,
+  startSteps: 3,
+  steps: [{ cell: { row: 1, col: 0 }, number: 3 }],
+  target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+  activeWalls: [],
+};
+
+/** Exact resting state expected after `LEFT -> LEFT -> DOWN` from `E2E_RAPID_SWIPE_START_STATE`. */
+export const E2E_RAPID_SWIPE_EXPECTED_STATE: GameState = {
+  status: GameStatus.PLAYING,
+  score: 5,
+  round: 6,
+  startSteps: 3,
+  steps: [
+    { cell: { row: 1, col: 0 }, number: 3 },
+    { cell: { row: 1, col: 5 }, number: 2 },
+    { cell: { row: 1, col: 4 }, number: 1 },
+    { cell: { row: 2, col: 4 }, number: 0 },
+  ],
+  target: { cell: { row: 4, col: 4 }, type: TargetType.ADD_WALL },
+  activeWalls: [],
+};

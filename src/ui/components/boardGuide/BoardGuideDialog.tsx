@@ -12,7 +12,12 @@ import {
   BOARD_GUIDE_HEADING_ID,
 } from 'src/domIds';
 import { useUiCallbacks } from 'src/ui/context';
-import { selectBusy, selectHintContext, selectHintVisible } from 'src/ui/state';
+import {
+  selectBoardGuideSoundAnnouncement,
+  selectBusy,
+  selectHintContext,
+  selectHintVisible,
+} from 'src/ui/state';
 import {
   type ActiveTargetHint,
   type BoardHintViewModel,
@@ -217,6 +222,7 @@ export function BoardGuideDialog({
   const visible = useSelector(selectHintVisible);
   const context = useSelector(selectHintContext);
   const busy = useSelector(selectBusy);
+  const soundAnnouncement = useSelector(selectBoardGuideSoundAnnouncement);
   const { onCloseHint } = useUiCallbacks();
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -236,6 +242,7 @@ export function BoardGuideDialog({
       returnFocusRef={returnFocusRef}
       restoreFocusOnClose
       onCancel={onCloseHint}
+      statusAnnouncement={soundAnnouncement}
     >
       <BoardGuideHeader />
       {viewModel !== null && <BoardGuideBody viewModel={viewModel} />}

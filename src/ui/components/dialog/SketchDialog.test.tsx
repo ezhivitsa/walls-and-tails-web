@@ -1028,4 +1028,49 @@ describe('SketchDialog', () => {
 
     expect(focusSpy).not.toHaveBeenCalled();
   });
+
+  it('omits status region when statusAnnouncement is undefined and clears text while closed', () => {
+    const primaryRef = createRef<HTMLButtonElement>();
+    const secondaryRef = createRef<HTMLButtonElement>();
+    const { container, rerender } = render(
+      renderTwoButtonDialog({
+        open: true,
+        primaryRef,
+        secondaryRef,
+      }),
+    );
+
+    const dialog = getDialog(container);
+    expect(dialog.querySelector('[role="status"]')).toBeNull();
+
+    rerender(
+      <SketchDialog
+        open={false}
+        ariaLabel="Status dialog"
+        statusAnnouncement="Sound effects off"
+      >
+        <button ref={primaryRef} type="button">
+          Close
+        </button>
+      </SketchDialog>,
+    );
+    const closedStatus = dialog.querySelector('[role="status"]');
+    expect(closedStatus).not.toBeNull();
+    expect(closedStatus?.textContent).toBe('');
+
+    rerender(
+      <SketchDialog
+        open
+        ariaLabel="Status dialog"
+        statusAnnouncement="Sound effects off"
+      >
+        <button ref={primaryRef} type="button">
+          Close
+        </button>
+      </SketchDialog>,
+    );
+    expect(dialog.querySelector('[role="status"]')?.textContent).toBe(
+      'Sound effects off',
+    );
+  });
 });

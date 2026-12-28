@@ -16,6 +16,7 @@ import { useUiCallbacks } from 'src/ui/context';
 import {
   selectBusy,
   selectGameOverScore,
+  selectGameOverSoundAnnouncement,
   selectGameOverVisible,
 } from 'src/ui/state';
 
@@ -72,6 +73,7 @@ export function GameOverDialog() {
   const visible = useSelector(selectGameOverVisible);
   const finalScore = useSelector(selectGameOverScore);
   const busy = useSelector(selectBusy);
+  const soundAnnouncement = useSelector(selectGameOverSoundAnnouncement);
   const { onBackToMenu } = useUiCallbacks();
   const tryAgainRef = useRef<HTMLButtonElement>(null);
 
@@ -84,6 +86,7 @@ export function GameOverDialog() {
       cardClassName={styles['game-over__card']}
       initialFocusRef={tryAgainRef}
       onCancel={onBackToMenu}
+      statusAnnouncement={soundAnnouncement}
     >
       <h2 id={GAME_OVER_HEADING_ID} className={styles['game-over__title']}>
         Game over

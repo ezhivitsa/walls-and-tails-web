@@ -218,4 +218,26 @@ describe('BoardGuideDialog', () => {
     expect(dialog.open).toBe(false);
     expect(document.activeElement).toBe(triggerRef.current);
   });
+
+  it('announces sound toggles inside the open dialog status region only while open', () => {
+    const { dialog, ui } = renderOpenedGuide(UI_HINT_CONTEXT_CAPTURE);
+    const status = dialog.querySelector('[role="status"]');
+    expect(status?.getAttribute('aria-live')).toBe('polite');
+    expect(status?.textContent).toBe('');
+
+    act(() => {
+      ui.setSoundEnabled(false);
+    });
+    expect(status?.textContent).toBe('Sound effects off');
+
+    act(() => {
+      ui.setSoundEnabled(true);
+    });
+    expect(status?.textContent).toBe('Sound effects on');
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(status?.textContent).toBe('');
+  });
 });
