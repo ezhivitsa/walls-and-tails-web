@@ -44,6 +44,7 @@ import {
   MoveOutcomeStatus,
   MoveTransitionKind,
   type RoundTiming,
+  type ScoreBreakdown,
   type StepMoveOutcome,
   type TailStep,
   type Target,
