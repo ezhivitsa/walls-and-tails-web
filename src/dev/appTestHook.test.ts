@@ -25,7 +25,7 @@ const SAMPLE_STATE: GameState = {
   score: 5,
   captures: 5,
   captureStreak: 0,
-  bestStreak: 0,
+  bestStreak: 1,
   round: 6,
   startSteps: 3,
   steps: [{ cell: { row: 1, col: 1 }, number: 3 }],
@@ -43,7 +43,7 @@ const TRAPPED_PLAYING_STATE: GameState = {
   score: 6,
   captures: 6,
   captureStreak: 0,
-  bestStreak: 0,
+  bestStreak: 1,
   round: 7,
   startSteps: 4,
   steps: [

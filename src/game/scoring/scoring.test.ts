@@ -209,6 +209,40 @@ describe('affine step-scaled par duration and time bonus boundaries', () => {
       }),
     ).toThrow(RangeError);
   });
+
+  it('saturates computeParDurationMs at MAX_SAFE_INTEGER on extreme startSteps', () => {
+    const maxExactTouchSteps = 15_011_998_757_897;
+    const maxExactDesktopSteps = 20_015_998_343_864;
+
+    expect(computeParDurationMs(maxExactTouchSteps, TimingProfile.TOUCH)).toBe(
+      9_007_199_254_740_400,
+    );
+    expect(
+      computeParDurationMs(maxExactTouchSteps + 1, TimingProfile.TOUCH),
+    ).toBe(Number.MAX_SAFE_INTEGER);
+    expect(
+      computeParDurationMs(maxExactDesktopSteps, TimingProfile.DESKTOP),
+    ).toBe(9_007_199_254_740_600);
+    expect(
+      computeParDurationMs(maxExactDesktopSteps + 1, TimingProfile.DESKTOP),
+    ).toBe(Number.MAX_SAFE_INTEGER);
+
+    for (const [startSteps, profile] of [
+      [100_000_000_000_003, TimingProfile.DESKTOP],
+      [1e14, TimingProfile.TOUCH],
+      [Number.MAX_SAFE_INTEGER, TimingProfile.TOUCH],
+    ] as const) {
+      const parMs = computeParDurationMs(startSteps, profile);
+      expect(parMs).toBe(Number.MAX_SAFE_INTEGER);
+      expect(Number.isSafeInteger(parMs)).toBe(true);
+      expect(computeTimeBonus(startSteps, { elapsedMs: parMs, profile })).toBe(
+        TIME_BONUS_POINTS,
+      );
+      expect(
+        computeTimeBonus(startSteps, { elapsedMs: parMs + 1, profile }),
+      ).toBe(0);
+    }
+  });
 });
 
 describe('computeCaptureScore and survival-dominance bounds', () => {

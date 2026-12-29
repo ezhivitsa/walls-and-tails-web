@@ -11,7 +11,7 @@ export const E2E_MIDGAME_STATE: GameState = {
   score: 7,
   captures: 7,
   captureStreak: 0,
-  bestStreak: 0,
+  bestStreak: 1,
   round: 9,
   startSteps: 4,
   steps: [
@@ -42,7 +42,7 @@ export const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {
   score: 12,
   captures: 12,
   captureStreak: 0,
-  bestStreak: 0,
+  bestStreak: 1,
   round: 14,
   startSteps: 4,
   steps: [
@@ -83,7 +83,7 @@ export const E2E_WRAP_AND_CAPTURE_STATE: GameState = {
   score: 5,
   captures: 5,
   captureStreak: 0,
-  bestStreak: 0,
+  bestStreak: 1,
   round: 6,
   startSteps: 3,
   steps: [
@@ -106,7 +106,7 @@ export const E2E_REMOVE_WALLS_CAPTURE_STATE: GameState = {
   score: 8,
   captures: 8,
   captureStreak: 0,
-  bestStreak: 0,
+  bestStreak: 1,
   round: 9,
   startSteps: 3,
   steps: [
@@ -133,7 +133,7 @@ export const E2E_RAPID_SWIPE_START_STATE: GameState = {
   score: 5,
   captures: 5,
   captureStreak: 0,
-  bestStreak: 0,
+  bestStreak: 1,
   round: 6,
   startSteps: 3,
   steps: [{ cell: { row: 1, col: 0 }, number: 3 }],
@@ -147,7 +147,7 @@ export const E2E_RAPID_SWIPE_EXPECTED_STATE: GameState = {
   score: 5,
   captures: 5,
   captureStreak: 0,
-  bestStreak: 0,
+  bestStreak: 1,
   round: 6,
   startSteps: 3,
   steps: [

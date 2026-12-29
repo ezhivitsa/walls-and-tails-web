@@ -139,7 +139,10 @@ export interface GameState {
   readonly captures: number;
   /** Consecutive targets captured without a `0`-step reset (`>= 0`). */
   readonly captureStreak: number;
-  /** Highest `captureStreak` achieved during the current run (`>= captureStreak`). */
+  /**
+   * Highest `captureStreak` achieved during the current run (`>= captureStreak`,
+   * and `>= 1` whenever `captures > 0`).
+   */
   readonly bestStreak: number;
   /** 1-based round counter incremented on target capture or 0-step reset. */
   readonly round: number;

@@ -111,6 +111,18 @@ describe('target effects and startSteps floor clamping', () => {
     expect(() =>
       getNextStartSteps(/* currentStartSteps= */ 0, TargetType.ADD_WALL),
     ).toThrow(RangeError);
+    expect(
+      getNextStartSteps(Number.MAX_SAFE_INTEGER, TargetType.ADD_WALL),
+    ).toBe(Number.MAX_SAFE_INTEGER);
+    expect(() =>
+      getNextStartSteps(Number.MAX_SAFE_INTEGER + 1, TargetType.ADD_WALL),
+    ).toThrow(RangeError);
+    expect(() =>
+      getNextStartSteps(
+        Number.MAX_SAFE_INTEGER,
+        TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+      ),
+    ).toThrow(RangeError);
   });
 
   it('floors reductions at MIN_START_STEPS (3) and keeps legacy < 3', () => {
@@ -155,6 +167,13 @@ describe('target effects and startSteps floor clamping', () => {
     expect(() => callWith(Number.NEGATIVE_INFINITY)).toThrow(RangeError);
     expect(() => callWith(/* startSteps= */ 0)).toThrow(RangeError);
     expect(() => callWith(/* startSteps= */ -1)).toThrow(RangeError);
+    expect(() => callWith(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
+    expect(() =>
+      applyTargetEffect(
+        { walls: [], startSteps: Number.MAX_SAFE_INTEGER },
+        TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+      ),
+    ).toThrow(RangeError);
     expect(randomSpy).not.toHaveBeenCalled();
   });
 

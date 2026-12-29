@@ -71,6 +71,8 @@ export function computeStreakBonus(nextStreak: number): number {
 /**
  * Computes the affine step-scaled round par duration in milliseconds:
  * `T_base + startSteps * T_step`, granting touch swipes extra actuation time.
+ * Saturates at `Number.MAX_SAFE_INTEGER` so extreme synthetic `startSteps`
+ * always yield an exact safe integer.
  */
 export function computeParDurationMs(
   startSteps: number,
@@ -79,9 +81,15 @@ export function computeParDurationMs(
   assertMinInteger(startSteps, MIN_PAR_START_STEPS, 'startSteps');
   switch (profile) {
     case TimingProfile.DESKTOP:
-      return DESKTOP_PAR_BASE_MS + startSteps * DESKTOP_PAR_STEP_MS;
+      return Math.min(
+        Number.MAX_SAFE_INTEGER,
+        DESKTOP_PAR_BASE_MS + startSteps * DESKTOP_PAR_STEP_MS,
+      );
     case TimingProfile.TOUCH:
-      return TOUCH_PAR_BASE_MS + startSteps * TOUCH_PAR_STEP_MS;
+      return Math.min(
+        Number.MAX_SAFE_INTEGER,
+        TOUCH_PAR_BASE_MS + startSteps * TOUCH_PAR_STEP_MS,
+      );
     default: {
       const unexpected: never = profile;
       throw new RangeError(`Unexpected timing profile: ${String(unexpected)}`);

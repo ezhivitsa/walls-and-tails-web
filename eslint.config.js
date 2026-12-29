@@ -69,6 +69,11 @@ const GAME_PURE_GLOBALS = [
   'setInterval',
   'requestAnimationFrame',
   'globalThis',
+  'self',
+  'clearTimeout',
+  'clearInterval',
+  'cancelAnimationFrame',
+  'queueMicrotask',
 ];
 
 const NODE_FILES = [

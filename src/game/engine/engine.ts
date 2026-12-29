@@ -168,24 +168,19 @@ interface NextRoundCounters {
   readonly startSteps: number;
 }
 
-interface NextRoundStateInput extends NextRoundCounters {
+interface NextRoundStateInput<
+  TTarget extends Target | null = Target | null,
+> extends NextRoundCounters {
   readonly headCell: CellCoord;
   readonly activeWalls: readonly WallEdge[];
-  readonly nextTarget: Target | null;
+  readonly nextTarget: TTarget;
 }
 
-interface MoveGeometry {
+interface MoveContext {
   readonly fromCell: CellCoord;
   readonly direction: Direction;
   readonly wrapped: boolean;
   readonly roundTiming?: RoundTiming;
-}
-
-interface CaptureStateBuildInput<TTarget extends Target | null> {
-  readonly nextCell: CellCoord;
-  readonly nextWalls: readonly WallEdge[];
-  readonly nextTarget: TTarget;
-  readonly breakdown: ScoreBreakdown;
 }
 
 interface TargetCaptureResolution {
@@ -241,9 +236,14 @@ function assertMinCounter(value: number, min: number, name: string): void {
   }
 }
 
-/** Validates capture and streak cross-field bounds (`0 <= streak <= best <= captures`). */
-function assertValidCaptureCounters(state: GameState): void {
-  const { captures, captureStreak, bestStreak } = state;
+/**
+ * Validates capture and streak cross-field bounds (`0 <= streak <= best <= captures`,
+ * with `best >= 1` whenever `captures > 0`).
+ */
+function assertValidCaptureCounters(
+  counters: Pick<GameState, 'captures' | 'captureStreak' | 'bestStreak'>,
+): void {
+  const { captures, captureStreak, bestStreak } = counters;
   assertMinCounter(captures, INITIAL_CAPTURES, 'captures');
   assertMinCounter(captureStreak, INITIAL_STREAK, 'captureStreak');
   assertMinCounter(bestStreak, INITIAL_STREAK, 'bestStreak');
@@ -252,9 +252,10 @@ function assertValidCaptureCounters(state: GameState): void {
       `Expected captureStreak <= captures (${captures}), got ${captureStreak}`,
     );
   }
-  if (bestStreak < captureStreak || bestStreak > captures) {
+  const minBestStreak = captures > 0 ? Math.max(1, captureStreak) : 0;
+  if (bestStreak < minBestStreak || bestStreak > captures) {
     throw new RangeError(
-      `Expected bestStreak in ${captureStreak}..${captures}, got ${bestStreak}`,
+      `Expected bestStreak in ${minBestStreak}..${captures}, got ${bestStreak}`,
     );
   }
 }
@@ -387,22 +388,55 @@ function normalizeNextTarget(nextTarget: Target, headCell: CellCoord): Target {
   return { cell, type: nextTarget.type };
 }
 
-/** Validates derived post-transition counters stay within safe integer bounds. */
+/** Validates derived post-transition counters stay within safe integer and streak bounds. */
 function assertSafeNextRoundCounters(input: NextRoundCounters): void {
   assertMinCounter(input.score, INITIAL_SCORE, 'score');
-  assertMinCounter(input.captures, INITIAL_CAPTURES, 'captures');
-  assertMinCounter(input.captureStreak, INITIAL_STREAK, 'captureStreak');
-  assertMinCounter(input.bestStreak, INITIAL_STREAK, 'bestStreak');
+  assertValidCaptureCounters(input);
   assertMinCounter(input.round, INITIAL_ROUND, 'round');
   assertMinCounter(input.startSteps, MIN_VALID_START_STEPS, 'startSteps');
+}
+
+/** Computes and range-validates post-reset counters before RNG or state build. */
+function buildValidatedResetCounters(state: GameState): NextRoundCounters {
+  const counters: NextRoundCounters = {
+    score: state.score,
+    captures: state.captures,
+    captureStreak: INITIAL_STREAK,
+    bestStreak: state.bestStreak,
+    round: state.round + 1,
+    startSteps: getResetStartSteps(state.startSteps),
+  };
+  assertSafeNextRoundCounters(counters);
+  return counters;
+}
+
+/** Computes and range-validates post-capture counters before RNG or state build. */
+function buildValidatedCaptureCounters(
+  state: GameState,
+  breakdown: ScoreBreakdown,
+): NextRoundCounters {
+  const counters: NextRoundCounters = {
+    score: state.score + breakdown.total,
+    captures: state.captures + 1,
+    captureStreak: breakdown.nextStreak,
+    bestStreak: Math.max(state.bestStreak, breakdown.nextStreak),
+    round: state.round + 1,
+    startSteps: getNextStartSteps(state.startSteps, state.target.type),
+  };
+  assertSafeNextRoundCounters(counters);
+  return counters;
 }
 
 /**
  * Builds a fresh-round board snapshot and derives `GAME_OVER` across all four
  * walls (plus locked target when `nextTarget` is non-null).
  */
+function buildNextRoundState(input: NextRoundStateInput<Target>): GameState;
 function buildNextRoundState(
-  input: NextRoundStateInput,
+  input: NextRoundStateInput<Target | null>,
+): ResolvedBoardState<Target | null>;
+function buildNextRoundState(
+  input: NextRoundStateInput<Target | null>,
 ): ResolvedBoardState<Target | null> {
   assertSafeNextRoundCounters(input);
   const nextTarget =
@@ -469,13 +503,9 @@ export function applyZeroResetOutcome(
     );
   }
   const nextCell = assertLegalStepCell(state, head, resetMove.nextCell);
+  const counters = buildValidatedResetCounters(state);
   return buildNextRoundState({
-    score: state.score,
-    captures: state.captures,
-    captureStreak: INITIAL_STREAK,
-    bestStreak: state.bestStreak,
-    round: state.round + 1,
-    startSteps: getResetStartSteps(state.startSteps),
+    ...counters,
     headCell: nextCell,
     activeWalls: state.activeWalls,
     nextTarget,
@@ -512,36 +542,6 @@ function assertValidCaptureMove(
   return nextCell;
 }
 
-/** Builds the post-capture board state from one precomputed `ScoreBreakdown`. */
-function buildCaptureState(
-  state: GameState,
-  input: CaptureStateBuildInput<Target>,
-): GameState;
-function buildCaptureState(
-  state: GameState,
-  input: CaptureStateBuildInput<null>,
-): ResolvedBoardState<null>;
-function buildCaptureState(
-  state: GameState,
-  input: CaptureStateBuildInput<Target | null>,
-): ResolvedBoardState<Target | null>;
-function buildCaptureState(
-  state: GameState,
-  input: CaptureStateBuildInput<Target | null>,
-): ResolvedBoardState<Target | null> {
-  return buildNextRoundState({
-    score: state.score + input.breakdown.total,
-    captures: state.captures + 1,
-    captureStreak: input.breakdown.nextStreak,
-    bestStreak: Math.max(state.bestStreak, input.breakdown.nextStreak),
-    round: state.round + 1,
-    startSteps: getNextStartSteps(state.startSteps, state.target.type),
-    headCell: input.nextCell,
-    activeWalls: input.nextWalls,
-    nextTarget: input.nextTarget,
-  });
-}
-
 /**
  * Builds the deterministic post-capture board state after stepping onto the
  * active target, updating `score`, `captures`, `captureStreak`, `bestStreak`,
@@ -576,11 +576,12 @@ export function applyCaptureOutcome(
     startSteps: state.startSteps,
     roundTiming: outcome.roundTiming,
   });
-  return buildCaptureState(state, {
-    nextCell,
-    nextWalls: outcome.nextWalls,
+  const counters = buildValidatedCaptureCounters(state, breakdown);
+  return buildNextRoundState({
+    ...counters,
+    headCell: nextCell,
+    activeWalls: outcome.nextWalls,
     nextTarget: outcome.nextTarget,
-    breakdown,
   });
 }
 
@@ -661,59 +662,48 @@ function buildMoveBlocker(
 function buildBlockedMoveOutcome(
   state: GameState,
   reason: MoveBlockReason,
-  geometry: MoveGeometry,
+  context: MoveContext,
 ): BlockedMoveOutcome {
   return {
     status: MoveOutcomeStatus.BLOCKED,
     nextState: state,
-    fromCell: geometry.fromCell,
-    direction: geometry.direction,
-    wrapped: geometry.wrapped,
-    blocker: buildMoveBlocker(geometry.fromCell, geometry.direction, reason),
+    fromCell: context.fromCell,
+    direction: context.direction,
+    wrapped: context.wrapped,
+    blocker: buildMoveBlocker(context.fromCell, context.direction, reason),
   };
-}
-
-/** Validates post-reset counters stay safe integers before RNG runs. */
-function assertSafeResetCounters(
-  state: GameState,
-  nextStartSteps: number,
-): void {
-  assertSafeNextRoundCounters({
-    score: state.score,
-    captures: state.captures,
-    captureStreak: INITIAL_STREAK,
-    bestStreak: state.bestStreak,
-    round: state.round + 1,
-    startSteps: nextStartSteps,
-  });
 }
 
 /** Executes an atomic 0-step reset transition and returns its `MoveOutcome`. */
 function resolveZeroStepReset(
   state: GameState,
   resetMove: ZeroResetMove,
-  geometry: MoveGeometry,
+  context: MoveContext,
 ): ZeroStepResetMoveOutcome {
-  const nextStartSteps = getResetStartSteps(state.startSteps);
-  assertSafeResetCounters(state, nextStartSteps);
+  const counters = buildValidatedResetCounters(state);
   const wallSummary = getWallSpawnSummary(state.activeWalls);
   // Validate all cleared trail cells before spawnTarget() calls Math.random().
   const clearedTail = normalizeClearedTail(state.steps);
   const nextTarget = spawnTarget({
     headCell: resetMove.nextCell,
     activeWallCount: wallSummary.activeWallCount,
-    startSteps: nextStartSteps,
+    startSteps: counters.startSteps,
     canAddWall: wallSummary.canAddWall,
   });
-  const nextState = applyZeroResetOutcome(state, resetMove, nextTarget);
+  const nextState = buildNextRoundState({
+    ...counters,
+    headCell: resetMove.nextCell,
+    activeWalls: state.activeWalls,
+    nextTarget,
+  });
   return {
     status: MoveOutcomeStatus.MOVED,
     kind: MoveTransitionKind.ZERO_STEP_RESET,
     nextState,
-    fromCell: geometry.fromCell,
+    fromCell: context.fromCell,
     toCell: resetMove.nextCell,
-    direction: geometry.direction,
-    wrapped: geometry.wrapped,
+    direction: context.direction,
+    wrapped: context.wrapped,
     capturedTarget: null,
     spawnedTarget: nextState.target,
     addedWalls: [],
@@ -753,50 +743,35 @@ function computeTargetCapture(
   return { effect, nextTarget };
 }
 
-/** Validates post-capture counters stay safe integers before RNG runs. */
-function assertSafeCaptureCounters(
-  state: GameState,
-  breakdown: ScoreBreakdown,
-): void {
-  assertSafeNextRoundCounters({
-    score: state.score + breakdown.total,
-    captures: state.captures + 1,
-    captureStreak: breakdown.nextStreak,
-    bestStreak: Math.max(state.bestStreak, breakdown.nextStreak),
-    round: state.round + 1,
-    startSteps: getNextStartSteps(state.startSteps, state.target.type),
-  });
-}
-
 /** Executes an atomic target capture and returns its rich `MoveOutcome`. */
 function resolveTargetCapture(
   state: GameState,
   captureMove: CaptureMove,
-  geometry: MoveGeometry,
+  context: MoveContext,
 ): CaptureMoveOutcome {
   const nextCell = assertValidCaptureMove(state, captureMove);
   // Compute scoreBreakdown and validate post-capture bounds before RNG runs.
   const scoreBreakdown = computeCaptureScore({
     currentStreak: state.captureStreak,
     startSteps: state.startSteps,
-    roundTiming: geometry.roundTiming,
+    roundTiming: context.roundTiming,
   });
-  assertSafeCaptureCounters(state, scoreBreakdown);
+  const counters = buildValidatedCaptureCounters(state, scoreBreakdown);
   const { effect, nextTarget } = computeTargetCapture(state, nextCell);
-  const nextState = buildCaptureState(state, {
-    nextCell,
-    nextWalls: effect.walls,
+  const nextState = buildNextRoundState({
+    ...counters,
+    headCell: nextCell,
+    activeWalls: effect.walls,
     nextTarget,
-    breakdown: scoreBreakdown,
   });
   return {
     status: MoveOutcomeStatus.MOVED,
     kind: MoveTransitionKind.CAPTURE,
     nextState,
-    fromCell: geometry.fromCell,
+    fromCell: context.fromCell,
     toCell: nextCell,
-    direction: geometry.direction,
-    wrapped: geometry.wrapped,
+    direction: context.direction,
+    wrapped: context.wrapped,
     capturedTarget: {
       cell: normalizeCoord(state.target.cell),
       type: state.target.type,
@@ -814,17 +789,17 @@ function resolveTargetCapture(
 function resolveNormalStep(
   state: GameState,
   normalStep: NormalStepMove,
-  geometry: MoveGeometry,
+  context: MoveContext,
 ): StepMoveOutcome {
   const nextState = applyNormalStep(state, normalStep);
   return {
     status: MoveOutcomeStatus.MOVED,
     kind: MoveTransitionKind.STEP,
     nextState,
-    fromCell: geometry.fromCell,
+    fromCell: context.fromCell,
     toCell: normalStep.nextCell,
-    direction: geometry.direction,
-    wrapped: geometry.wrapped,
+    direction: context.direction,
+    wrapped: context.wrapped,
     capturedTarget: null,
     spawnedTarget: null,
     addedWalls: [],
@@ -936,7 +911,7 @@ export function resolveMove(
   }
   const fromCell = normalizeCoord(head.cell);
   const wrapped = isWrapWall(wallForStep(fromCell, direction));
-  const geometry: MoveGeometry = {
+  const context: MoveContext = {
     fromCell,
     direction,
     wrapped,
@@ -945,13 +920,13 @@ export function resolveMove(
   const classified = classifyMove(state, direction);
   switch (classified.kind) {
     case MoveKind.BLOCKED:
-      return buildBlockedMoveOutcome(state, classified.reason, geometry);
+      return buildBlockedMoveOutcome(state, classified.reason, context);
     case MoveKind.ZERO_RESET:
-      return resolveZeroStepReset(state, classified, geometry);
+      return resolveZeroStepReset(state, classified, context);
     case MoveKind.CAPTURE:
-      return resolveTargetCapture(state, classified, geometry);
+      return resolveTargetCapture(state, classified, context);
     case MoveKind.NORMAL_STEP:
-      return resolveNormalStep(state, classified, geometry);
+      return resolveNormalStep(state, classified, context);
     default: {
       const unexpected: never = classified;
       throw new RangeError(`Unexpected move kind: ${String(unexpected)}`);

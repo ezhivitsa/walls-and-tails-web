@@ -136,11 +136,11 @@ function assertValidWallCount(activeWallCount: number): void {
   }
 }
 
-/** Validates that startSteps is an integer >= MIN_VALID_START_STEPS (1). */
+/** Validates that startSteps is a safe integer >= MIN_VALID_START_STEPS (1). */
 function assertValidStartSteps(startSteps: number): void {
-  if (!Number.isInteger(startSteps) || startSteps < MIN_VALID_START_STEPS) {
+  if (!Number.isSafeInteger(startSteps) || startSteps < MIN_VALID_START_STEPS) {
     throw new RangeError(
-      `Expected integer startSteps >= ${MIN_VALID_START_STEPS}, got ${startSteps}`,
+      `Expected safe integer startSteps >= ${MIN_VALID_START_STEPS}, got ${startSteps}`,
     );
   }
 }
@@ -161,7 +161,9 @@ function applyStartStepsDelta(
 ): number {
   assertValidStartSteps(currentStartSteps);
   if (startStepsDelta >= 0) {
-    return currentStartSteps + startStepsDelta;
+    const nextStartSteps = currentStartSteps + startStepsDelta;
+    assertValidStartSteps(nextStartSteps);
+    return nextStartSteps;
   }
   if (currentStartSteps <= MIN_START_STEPS) {
     return currentStartSteps;

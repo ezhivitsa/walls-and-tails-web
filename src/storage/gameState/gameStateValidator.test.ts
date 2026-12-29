@@ -135,54 +135,25 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
       validateGameStateRecord({ ...valid, bestStreak: unsafe }),
     ).toBeNull();
     expect(validateGameStateRecord({ ...valid, bestStreak: null })).toBeNull();
-    expect(
-      validateGameStateRecord({
-        ...valid,
-        captures: 5,
-        captureStreak: undefined,
-        bestStreak: undefined,
-      }),
-    ).toBeNull();
-    expect(
-      validateGameStateRecord({
-        ...valid,
-        captures: 5,
-        captureStreak: undefined,
-        bestStreak: 2,
-      }),
-    ).toBeNull();
-    expect(
-      validateGameStateRecord({
-        ...valid,
-        captures: 5,
-        captureStreak: 1,
-        bestStreak: undefined,
-      }),
-    ).toBeNull();
-    expect(
-      validateGameStateRecord({
-        ...valid,
-        captures: 2,
-        captureStreak: 3,
-        bestStreak: 3,
-      }),
-    ).toBeNull();
-    expect(
-      validateGameStateRecord({
-        ...valid,
-        captures: 4,
-        captureStreak: 3,
-        bestStreak: 2,
-      }),
-    ).toBeNull();
-    expect(
-      validateGameStateRecord({
-        ...valid,
-        captures: 2,
-        captureStreak: 1,
-        bestStreak: 3,
-      }),
-    ).toBeNull();
+  });
+
+  it('rejects partial capture-counter omission and out-of-range streak bounds', () => {
+    const valid = toGameStateRecord(VALID_MIDGAME_STATE);
+    const invalidCounterOverrides: readonly Record<string, unknown>[] = [
+      { captures: 5, captureStreak: undefined, bestStreak: undefined },
+      { captures: 5, captureStreak: undefined, bestStreak: 2 },
+      { captures: 5, captureStreak: 1, bestStreak: undefined },
+      { captures: undefined, captureStreak: 0, bestStreak: 0 },
+      { captures: undefined, captureStreak: undefined, bestStreak: 1 },
+      { captures: undefined, captureStreak: 1, bestStreak: 2 },
+      { captures: 2, captureStreak: 3, bestStreak: 3 },
+      { captures: 4, captureStreak: 3, bestStreak: 2 },
+      { captures: 2, captureStreak: 1, bestStreak: 3 },
+      { captures: 1, captureStreak: 0, bestStreak: 0 },
+    ];
+    for (const overrides of invalidCounterOverrides) {
+      expect(validateGameStateRecord({ ...valid, ...overrides })).toBeNull();
+    }
   });
 
   it('rejects out-of-bounds or non-integer cell coordinates', () => {
@@ -363,6 +334,14 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
         ...VALID_MIDGAME_STATE,
         captureStreak: undefined,
       } as never),
+    ).toThrow(RangeError);
+    expect(() =>
+      toGameStateRecord({
+        ...VALID_MIDGAME_STATE,
+        captures: 1,
+        captureStreak: 0,
+        bestStreak: 0,
+      }),
     ).toThrow(RangeError);
   });
 

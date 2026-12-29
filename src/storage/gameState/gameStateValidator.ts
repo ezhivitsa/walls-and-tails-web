@@ -210,7 +210,7 @@ interface ParsedCaptureCounters {
   readonly bestStreak: number;
 }
 
-/** Reports whether capture and streak counters satisfy `0 <= streak <= best <= captures`. */
+/** Reports whether capture and streak counters satisfy `0 <= streak <= best <= captures` with `best >= 1` when `captures > 0`. */
 function hasValidStreakBounds(
   captures: number,
   captureStreak: number,
@@ -219,7 +219,8 @@ function hasValidStreakBounds(
   return (
     captureStreak <= captures &&
     bestStreak >= captureStreak &&
-    bestStreak <= captures
+    bestStreak <= captures &&
+    (captures === 0 || bestStreak >= 1)
   );
 }
 
@@ -333,6 +334,10 @@ function validateGameStateRunInternal(
  * Validates an untrusted persisted record into a clean playable `SavedGameRun`
  * (`{ state, runId }`), verifying torus wall-graph integrity and deriving
  * status via `isGameOver()`. Returns `null` on corruption or `GAME_OVER`.
+ *
+ * Unlike `toGameStateRecord()`, legacy pre-#51 v1 records omitting all three
+ * of `captures`, `captureStreak`, and `bestStreak` default those fields to `0`;
+ * partial omission returns `null`.
  */
 export function validateGameStateRun(raw: unknown): SavedGameRun | null {
   return validateGameStateRunInternal(raw, /* allowLegacyOmission= */ true);
