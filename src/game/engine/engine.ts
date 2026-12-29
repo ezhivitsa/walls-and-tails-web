@@ -260,12 +260,12 @@ function assertValidCaptureCounters(
   }
 }
 
-/** Validates structural integer invariants for score, streaks, round, and startSteps. */
-function assertValidRoundCounters(state: GameState): void {
-  assertMinCounter(state.score, INITIAL_SCORE, 'score');
-  assertValidCaptureCounters(state);
-  assertMinCounter(state.round, INITIAL_ROUND, 'round');
-  assertMinCounter(state.startSteps, MIN_VALID_START_STEPS, 'startSteps');
+/** Validates structural integer and streak invariants for score, streaks, round, and startSteps. */
+function assertValidRoundCounters(counters: NextRoundCounters): void {
+  assertMinCounter(counters.score, INITIAL_SCORE, 'score');
+  assertValidCaptureCounters(counters);
+  assertMinCounter(counters.round, INITIAL_ROUND, 'round');
+  assertMinCounter(counters.startSteps, MIN_VALID_START_STEPS, 'startSteps');
 }
 
 /** Returns the rule blocking a move from `head` in `direction`, or `null`. */
@@ -388,14 +388,6 @@ function normalizeNextTarget(nextTarget: Target, headCell: CellCoord): Target {
   return { cell, type: nextTarget.type };
 }
 
-/** Validates derived post-transition counters stay within safe integer and streak bounds. */
-function assertSafeNextRoundCounters(input: NextRoundCounters): void {
-  assertMinCounter(input.score, INITIAL_SCORE, 'score');
-  assertValidCaptureCounters(input);
-  assertMinCounter(input.round, INITIAL_ROUND, 'round');
-  assertMinCounter(input.startSteps, MIN_VALID_START_STEPS, 'startSteps');
-}
-
 /** Computes and range-validates post-reset counters before RNG or state build. */
 function buildValidatedResetCounters(state: GameState): NextRoundCounters {
   const counters: NextRoundCounters = {
@@ -406,7 +398,7 @@ function buildValidatedResetCounters(state: GameState): NextRoundCounters {
     round: state.round + 1,
     startSteps: getResetStartSteps(state.startSteps),
   };
-  assertSafeNextRoundCounters(counters);
+  assertValidRoundCounters(counters);
   return counters;
 }
 
@@ -423,7 +415,7 @@ function buildValidatedCaptureCounters(
     round: state.round + 1,
     startSteps: getNextStartSteps(state.startSteps, state.target.type),
   };
-  assertSafeNextRoundCounters(counters);
+  assertValidRoundCounters(counters);
   return counters;
 }
 
@@ -438,7 +430,7 @@ function buildNextRoundState(
 function buildNextRoundState(
   input: NextRoundStateInput<Target | null>,
 ): ResolvedBoardState<Target | null> {
-  assertSafeNextRoundCounters(input);
+  assertValidRoundCounters(input);
   const nextTarget =
     input.nextTarget === null
       ? null
