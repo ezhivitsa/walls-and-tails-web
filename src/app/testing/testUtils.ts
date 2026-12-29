@@ -4,7 +4,7 @@
  */
 import type { SoundEvent, SoundPlayer, SoundPreferenceStore } from 'src/audio';
 import type { Direction, MoveOutcome } from 'src/game';
-import type { InputController } from 'src/input';
+import { type InputController, MoveInputSource } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
 import type { CommandType, GameStorage, QueryType } from 'src/storage';
 import {
@@ -77,7 +77,7 @@ export interface MockInputHarness {
   readonly isEscapeEnabled: () => boolean;
   readonly getResetCount: () => number;
   readonly isAttached: () => boolean;
-  triggerMove(direction: Direction): void;
+  triggerMove(direction: Direction, source?: MoveInputSource): void;
   triggerEscape(): void;
   triggerToggleSound(): void;
 }
@@ -300,9 +300,9 @@ export function createMockInput(
     isEscapeEnabled: callbacks.isEscapeEnabled,
     getResetCount: () => resetCount,
     isAttached: () => attached,
-    triggerMove: (direction) => {
+    triggerMove: (direction, source = MoveInputSource.KEYBOARD_OR_MOUSE) => {
       if (attached && callbacks.isMoveEnabled()) {
-        callbacks.onMove(direction);
+        callbacks.onMove(direction, source);
       }
     },
     triggerEscape: () => {

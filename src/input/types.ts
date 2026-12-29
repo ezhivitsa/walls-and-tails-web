@@ -8,6 +8,19 @@
  */
 import type { Direction } from '../game';
 
+/**
+ * Physical input modality that produced a directional move.
+ *
+ * `'touch'` and `'pen'` pointers map to `TOUCH`; keyboard moves, `'mouse'`
+ * drags, and absent or unknown `pointerType` values map to `KEYBOARD_OR_MOUSE`.
+ */
+export enum MoveInputSource {
+  /** Direct-contact pointer swipes (`'touch'` and `'pen'` `pointerType`). */
+  TOUCH = 'touch',
+  /** Keyboard input, `'mouse'` drags, and omitted or unknown `pointerType` values. */
+  KEYBOARD_OR_MOUSE = 'keyboard_or_mouse',
+}
+
 /** DOM event names registered by the unified input controller. */
 export enum InputEventType {
   POINTER_DOWN = 'pointerdown',
@@ -46,6 +59,7 @@ export interface PointerEventLike {
   readonly clientY: number;
   readonly button?: number;
   readonly isPrimary?: boolean;
+  readonly pointerType?: string;
 }
 
 /** Minimal KeyboardEvent surface consumed by the keyboard mapper. */
@@ -119,8 +133,8 @@ export interface InputControllerOptions {
   readonly isMoveEnabled: () => boolean;
   /** Reports whether pressing Escape should be intercepted and dispatched. */
   readonly isEscapeEnabled: () => boolean;
-  /** Called with a cardinal Direction on valid moves while move is enabled. */
-  readonly onMove: (direction: Direction) => void;
+  /** Called with a cardinal Direction and physical input source on valid moves while move is enabled. */
+  readonly onMove: (direction: Direction, source: MoveInputSource) => void;
   /** Called when Escape is pressed while `isEscapeEnabled()` returns true. */
   readonly onEscape: () => void;
   /**
