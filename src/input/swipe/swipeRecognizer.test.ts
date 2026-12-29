@@ -659,7 +659,7 @@ describe('SwipeGestureTracker', () => {
     });
   });
 
-  it('preserves primary mouse modality when a secondary touch contact arrives', () => {
+  it('preserves primary mouse modality across secondary and competing touch contacts', () => {
     const tracker = new SwipeGestureTracker();
 
     expect(
@@ -681,6 +681,18 @@ describe('SwipeGestureTracker', () => {
           clientX: 100,
           clientY: 300,
           isPrimary: false,
+          pointerType: 'touch',
+        }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(false);
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({
+          pointerId: 12,
+          clientX: 120,
+          clientY: 320,
+          isPrimary: true,
           pointerType: 'touch',
         }),
         TEST_VIEWPORT_HEIGHT,

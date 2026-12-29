@@ -607,7 +607,7 @@ describe('createInputController', () => {
     ]);
   });
 
-  it('keeps mouse modality when a secondary touch contact or edge-guarded touch start occurs', () => {
+  it('keeps mouse modality across competing touch contacts and edge-guarded touch starts', () => {
     const harness = createInputTestHarness();
 
     // Ignored touch start inside the top OS edge band does not leak modality.
@@ -637,6 +637,16 @@ describe('createInputController', () => {
         clientX: 120,
         clientY: 300,
         isPrimary: false,
+        pointerType: 'touch',
+      }),
+    );
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({
+        pointerId: 4,
+        clientX: 140,
+        clientY: 320,
+        isPrimary: true,
         pointerType: 'touch',
       }),
     );
