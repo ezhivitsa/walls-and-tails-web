@@ -17,6 +17,7 @@ import { assertNonNegativeSafeScore } from '../guards';
 import type { LeaderboardEntry } from '../types';
 import {
   insertLeaderboardScore,
+  type LeaderboardRecord,
   toLeaderboardRecords,
   validateLeaderboardRecords,
 } from './leaderboardRules';
@@ -71,19 +72,31 @@ export class DatabaseLeaderboardRepository implements LeaderboardRepository {
     return validateLeaderboardRecords(rawRows);
   }
 
+  /** Writes validated Top-10 records into `leaderboard` inside a transaction. */
+  private async writeRecordsInTransaction(
+    tx: DatabaseTransaction,
+    records: readonly LeaderboardRecord[],
+  ): Promise<void> {
+    const store = tx.store(ObjectStoreName.LEADERBOARD);
+    // Clear and re-insert <= 10 rows in rank order inside one transaction so
+    // corrupt rows are healed and stored row order matches stable rank order.
+    await store.clear();
+    for (const record of records) {
+      await store.add({
+        score: record.score,
+        endedAt: record.endedAt,
+        scoreVersion: record.scoreVersion,
+      });
+    }
+  }
+
   /** Replaces leaderboard rows inside an existing write transaction. */
   async replaceAllInTransaction(
     tx: DatabaseTransaction,
     entries: readonly LeaderboardEntry[],
   ): Promise<void> {
     const sanitized = toLeaderboardRecords(entries);
-    const store = tx.store(ObjectStoreName.LEADERBOARD);
-    // Clear and re-insert <= 10 rows in rank order inside one transaction so
-    // corrupt rows are healed and stored row order matches stable rank order.
-    await store.clear();
-    for (const entry of sanitized) {
-      await store.add({ score: entry.score, endedAt: entry.endedAt });
-    }
+    await this.writeRecordsInTransaction(tx, sanitized);
   }
 
   /** Submits a score inside an existing write transaction (skips score 0). */
@@ -125,7 +138,7 @@ export class DatabaseLeaderboardRepository implements LeaderboardRepository {
         stores: [ObjectStoreName.LEADERBOARD],
         mode: DbTransactionMode.READ_WRITE,
       },
-      (tx) => this.replaceAllInTransaction(tx, sanitized),
+      (tx) => this.writeRecordsInTransaction(tx, sanitized),
     );
   }
 

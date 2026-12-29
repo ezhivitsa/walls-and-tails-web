@@ -9,9 +9,10 @@
  * without bumping schema v1, erasing untouched legacy records, or resurrecting
  * deleted keys.
  */
-import { isRecord, isSafeIntegerAtLeast } from '../guards';
+import { isRecord, isSafeIntegerAtLeast, scaleLegacyV1Score } from '../guards';
 import {
   type DatabaseSnapshot,
+  LEADERBOARD_SCORE_VERSION,
   type ManagedDatabase,
   ObjectStoreName,
   SYNC_META_RECORD_KEY,
@@ -422,14 +423,31 @@ function serializeRawRowKey(
   }
 }
 
+/** Resolves a row's comparable v2-scale score for deduplication, or `null`. */
+function normalizedLeaderboardRowScore(
+  row: Readonly<Record<string, unknown>>,
+): number | null {
+  const { score, scoreVersion } = row;
+  if (!isSafeIntegerAtLeast(score, /* min= */ 1)) {
+    return null;
+  }
+  if (scoreVersion === LEADERBOARD_SCORE_VERSION) {
+    return score;
+  }
+  if (scoreVersion === undefined) {
+    return scaleLegacyV1Score(score);
+  }
+  return null;
+}
+
 /** Builds a deduplication signature for a candidate leaderboard row. */
 function leaderboardRowKey(row: unknown): string | null {
   if (!isRecord(row)) {
     return null;
   }
-  const { score, endedAt } = row;
-  if (typeof score === 'number' && typeof endedAt === 'string') {
-    return `entry:${score}:${endedAt}`;
+  const normalizedScore = normalizedLeaderboardRowScore(row);
+  if (normalizedScore !== null && typeof row.endedAt === 'string') {
+    return `entry:${normalizedScore}:${row.endedAt}`;
   }
   return serializeRawRowKey(row);
 }

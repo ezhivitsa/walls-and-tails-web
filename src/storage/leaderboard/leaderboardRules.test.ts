@@ -5,12 +5,18 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
+  MAX_SAFE_LEGACY_V1_SCORE,
   NON_RECORD_VALUES,
+  OVERFLOW_LEGACY_V1_SCORE,
   SAMPLE_LEADERBOARD_ENTRIES,
   SAMPLE_TIMESTAMPS,
 } from '../testing/testData';
 import { isoUtcAtMinute } from '../testing/testUtils';
-import { type LeaderboardEntry, MAX_LEADERBOARD_ENTRIES } from '../types';
+import {
+  LEADERBOARD_SCORE_VERSION,
+  type LeaderboardEntry,
+  MAX_LEADERBOARD_ENTRIES,
+} from '../types';
 import {
   insertLeaderboardScore,
   toLeaderboardRecords,
@@ -124,11 +130,12 @@ const MALFORMED_LEADERBOARD_ROWS: readonly {
 ];
 
 describe('validateLeaderboardRecords and toLeaderboardRecords', () => {
-  it('sorts unsorted valid rows descending, strips id, and caps at 10', () => {
+  it('sorts unsorted v2 rows descending, strips id and scoreVersion, and caps at 10', () => {
     const rawRows = Array.from({ length: 12 }, (_, index) => ({
       id: index + 1,
       score: index + 1,
       endedAt: isoUtcAtMinute(index),
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
       extra: 'ignored',
     }));
 
@@ -138,19 +145,109 @@ describe('validateLeaderboardRecords and toLeaderboardRecords', () => {
       score: 12,
       endedAt: isoUtcAtMinute(/* minuteOffset= */ 11),
     });
+    expect('scoreVersion' in validated[0]!).toBe(false);
     expect(validated[9]).toEqual({
       score: 3,
       endedAt: isoUtcAtMinute(/* minuteOffset= */ 2),
     });
   });
 
+  it('projects untagged legacy v1 rows by x10 idempotently and merges with v2 rows', () => {
+    const legacyRow = {
+      id: 1,
+      score: 42,
+      endedAt: SAMPLE_TIMESTAMPS[0]!,
+    };
+    const v2Higher = {
+      id: 2,
+      score: 500,
+      endedAt: SAMPLE_TIMESTAMPS[1]!,
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    };
+    const v2Lower = {
+      id: 3,
+      score: 350,
+      endedAt: SAMPLE_TIMESTAMPS[2]!,
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    };
+
+    const firstRead = validateLeaderboardRecords([
+      v2Lower,
+      legacyRow,
+      v2Higher,
+    ]);
+    const secondRead = validateLeaderboardRecords([
+      v2Lower,
+      legacyRow,
+      v2Higher,
+    ]);
+    const expected: readonly LeaderboardEntry[] = [
+      { score: 500, endedAt: SAMPLE_TIMESTAMPS[1]! },
+      { score: 420, endedAt: SAMPLE_TIMESTAMPS[0]! },
+      { score: 350, endedAt: SAMPLE_TIMESTAMPS[2]! },
+    ];
+    expect(firstRead).toEqual(expected);
+    expect(secondRead).toEqual(expected);
+
+    // Re-serializing via toLeaderboardRecords stamps scoreVersion: 2 so later reads never re-scale.
+    const records = toLeaderboardRecords(firstRead);
+    expect(records).toEqual(
+      expected.map((entry) => ({
+        ...entry,
+        scoreVersion: LEADERBOARD_SCORE_VERSION,
+      })),
+    );
+    expect(validateLeaderboardRecords(records)).toEqual(expected);
+  });
+
+  it('handles legacy v1 overflow and rejects unsupported scoreVersion tags', () => {
+    const maxSafeLegacy = {
+      score: MAX_SAFE_LEGACY_V1_SCORE,
+      endedAt: SAMPLE_TIMESTAMPS[0]!,
+    };
+    const overflowLegacy = {
+      score: OVERFLOW_LEGACY_V1_SCORE,
+      endedAt: SAMPLE_TIMESTAMPS[1]!,
+    };
+    const maxSafeV2 = {
+      score: Number.MAX_SAFE_INTEGER,
+      endedAt: SAMPLE_TIMESTAMPS[2]!,
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    };
+    const badVersionRows = [1, 3, 0, null, '2', true].map((scoreVersion) => ({
+      score: 100,
+      endedAt: SAMPLE_TIMESTAMPS[3]!,
+      scoreVersion,
+    }));
+
+    expect(
+      validateLeaderboardRecords([
+        maxSafeLegacy,
+        overflowLegacy,
+        maxSafeV2,
+        ...badVersionRows,
+      ]),
+    ).toEqual([
+      { score: Number.MAX_SAFE_INTEGER, endedAt: SAMPLE_TIMESTAMPS[2]! },
+      { score: 9_007_199_254_740_990, endedAt: SAMPLE_TIMESTAMPS[0]! },
+    ]);
+  });
+
   for (const { label, row } of MALFORMED_LEADERBOARD_ROWS) {
     it(`skips malformed row (${label}) while preserving valid entries`, () => {
-      const validRow = { score: 10, endedAt: SAMPLE_TIMESTAMPS[0]! };
-      const secondValid = { score: 25, endedAt: SAMPLE_TIMESTAMPS[1]! };
+      const validRow = {
+        score: 10,
+        endedAt: SAMPLE_TIMESTAMPS[0]!,
+        scoreVersion: LEADERBOARD_SCORE_VERSION,
+      };
+      const secondValid = {
+        score: 25,
+        endedAt: SAMPLE_TIMESTAMPS[1]!,
+        scoreVersion: LEADERBOARD_SCORE_VERSION,
+      };
       expect(validateLeaderboardRecords([validRow, row, secondValid])).toEqual([
-        secondValid,
-        validRow,
+        { score: 25, endedAt: SAMPLE_TIMESTAMPS[1]! },
+        { score: 10, endedAt: SAMPLE_TIMESTAMPS[0]! },
       ]);
     });
   }

@@ -10,8 +10,13 @@ import {
   isRecord,
   isSafeIntegerAtLeast,
   normalizeZero,
+  scaleLegacyV1Score,
 } from './guards';
-import { NON_RECORD_VALUES } from './testing/testData';
+import {
+  MAX_SAFE_LEGACY_V1_SCORE,
+  NON_RECORD_VALUES,
+  OVERFLOW_LEGACY_V1_SCORE,
+} from './testing/testData';
 
 describe('isRecord', () => {
   it('accepts plain objects', () => {
@@ -60,6 +65,31 @@ describe('normalizeZero', () => {
     expect(normalizeZero(7)).toBe(7);
     expect(normalizeZero(-7)).toBe(-7);
   });
+});
+
+describe('scaleLegacyV1Score', () => {
+  it('scales valid non-negative v1 scores by 10 and normalizes -0', () => {
+    expect(Object.is(scaleLegacyV1Score(/* v1Score= */ -0), 0)).toBe(true);
+    expect(scaleLegacyV1Score(/* v1Score= */ 0)).toBe(0);
+    expect(scaleLegacyV1Score(/* v1Score= */ 1)).toBe(10);
+    expect(scaleLegacyV1Score(/* v1Score= */ 7)).toBe(70);
+    expect(scaleLegacyV1Score(MAX_SAFE_LEGACY_V1_SCORE)).toBe(
+      9_007_199_254_740_990,
+    );
+  });
+
+  for (const invalid of [
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    OVERFLOW_LEGACY_V1_SCORE,
+    Number.MAX_SAFE_INTEGER,
+  ]) {
+    it(`returns null for invalid or overflowing v1 score ${invalid}`, () => {
+      expect(scaleLegacyV1Score(invalid)).toBeNull();
+    });
+  }
 });
 
 describe('assertNonNegativeSafeScore', () => {

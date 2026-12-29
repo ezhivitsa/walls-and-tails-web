@@ -15,7 +15,7 @@ import {
   createDatabaseCases,
   isoUtcAtMinute,
 } from '../testing/testUtils';
-import { MAX_LEADERBOARD_ENTRIES } from '../types';
+import { LEADERBOARD_SCORE_VERSION, MAX_LEADERBOARD_ENTRIES } from '../types';
 import { createLeaderboardRepository } from './leaderboardRepository';
 
 const clock = createClockPinner();
@@ -81,7 +81,11 @@ for (const { label, createDb } of createDatabaseCases()) {
           },
           async (tx) => {
             const store = tx.store(ObjectStoreName.LEADERBOARD);
-            await store.add({ score: 10, endedAt: SAMPLE_TIMESTAMPS[0]! });
+            await store.add({
+              score: 10,
+              endedAt: SAMPLE_TIMESTAMPS[0]!,
+              scoreVersion: LEADERBOARD_SCORE_VERSION,
+            });
             await store.add({ score: 0, endedAt: 'corrupt' });
           },
         );
@@ -98,15 +102,68 @@ for (const { label, createDb } of createDatabaseCases()) {
           { score: 10, endedAt: SAMPLE_TIMESTAMPS[0]! },
         ]);
 
-        // Verify corrupt row was purged when recordScore rewrote the store.
-        const rawRows = await db.transaction(
+        // Verify corrupt row was purged and all rows carry scoreVersion: 2.
+        const rawRows = (await db.transaction(
           {
             stores: [ObjectStoreName.LEADERBOARD],
             mode: DbTransactionMode.READ_ONLY,
           },
           (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
-        );
+        )) as readonly Record<string, unknown>[];
         expect(rawRows).toHaveLength(2);
+        for (const row of rawRows) {
+          expect(row.scoreVersion).toBe(LEADERBOARD_SCORE_VERSION);
+        }
+      } finally {
+        db.close();
+      }
+    });
+
+    it('projects legacy untagged rows x10 idempotently and rewrites scoreVersion: 2 on recordScore', async () => {
+      const db = createDb();
+      try {
+        await db.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_WRITE,
+          },
+          async (tx) => {
+            const store = tx.store(ObjectStoreName.LEADERBOARD);
+            await store.add({ score: 42, endedAt: SAMPLE_TIMESTAMPS[0]! });
+            await store.add({ score: 15, endedAt: SAMPLE_TIMESTAMPS[1]! });
+          },
+        );
+
+        const repo = createLeaderboardRepository(db);
+        const expectedLegacy = [
+          { score: 420, endedAt: SAMPLE_TIMESTAMPS[0]! },
+          { score: 150, endedAt: SAMPLE_TIMESTAMPS[1]! },
+        ];
+        // Repeated read-only queries never double-scale 42 -> 420 -> 4200.
+        expect(await repo.findTop()).toEqual(expectedLegacy);
+        expect(await repo.findTop()).toEqual(expectedLegacy);
+
+        clock.pin(SAMPLE_TIMESTAMPS[2]!);
+        await repo.recordScore(/* score= */ 260);
+        const expectedMerged = [
+          { score: 420, endedAt: SAMPLE_TIMESTAMPS[0]! },
+          { score: 260, endedAt: SAMPLE_TIMESTAMPS[2]! },
+          { score: 150, endedAt: SAMPLE_TIMESTAMPS[1]! },
+        ];
+        expect(await repo.findTop()).toEqual(expectedMerged);
+        expect(await repo.findTop()).toEqual(expectedMerged);
+
+        const rawRows = (await db.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+        )) as readonly Record<string, unknown>[];
+        expect(rawRows.map((row) => row.score)).toEqual([420, 260, 150]);
+        for (const row of rawRows) {
+          expect(row.scoreVersion).toBe(LEADERBOARD_SCORE_VERSION);
+        }
       } finally {
         db.close();
       }

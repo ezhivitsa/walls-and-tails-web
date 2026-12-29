@@ -9,6 +9,7 @@ export {
 } from './leaderboardRepository';
 export {
   insertLeaderboardScore,
+  type LeaderboardRecord,
   toLeaderboardRecords,
   validateLeaderboardRecords,
 } from './leaderboardRules';

@@ -22,6 +22,7 @@ import {
 import {
   type DatabaseSnapshot,
   GameStateRecordKey,
+  LEADERBOARD_SCORE_VERSION,
   ObjectStoreName,
   SYNC_META_RECORD_KEY,
 } from './types';
@@ -309,6 +310,85 @@ describe('syncMeta helpers', () => {
     );
     expect(cleared.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([]);
     expect(cleared.revisions.leaderboard).toBe(1);
+  });
+
+  it('deduplicates legacy v1 rows against already-migrated v2 rows on merge', () => {
+    const idb = new MemoryDatabase();
+    const local = new MemoryDatabase();
+    const migratedRow = {
+      score: 70,
+      endedAt: '2026-01-01T00:00:00.000Z',
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    };
+    const duplicateLegacyRow = {
+      score: 7,
+      endedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const distinctLegacyRow = {
+      score: 25,
+      endedAt: '2026-01-02T00:00:00.000Z',
+    };
+
+    // Matching legacy v1 (7) and migrated v2 (70) deduplicate without bump.
+    const deduped = reconcileTierSnapshots(
+      [
+        {
+          tier: idb,
+          isDurable: true,
+          clean: makeSnapshot({}, [migratedRow]),
+          revisions: {
+            gameStateClearRev: 0,
+            gameStateKeys: {},
+            leaderboard: 1,
+          },
+        },
+        {
+          tier: local,
+          isDurable: true,
+          clean: makeSnapshot({}, [duplicateLegacyRow]),
+          revisions: emptySyncRevisions(),
+        },
+      ],
+      { unpersisted: EMPTY_UNPERSISTED, hasUnreadableDurable: false },
+    );
+    expect(deduped.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([
+      migratedRow,
+    ]);
+    expect(deduped.revisions.leaderboard).toBe(1);
+
+    // Distinct v2 score (7) is NOT falsely conflated with legacy v1 score (7 -> 70).
+    const v2SmallScore = {
+      score: 7,
+      endedAt: '2026-01-01T00:00:00.000Z',
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    };
+    const mergedDistinct = reconcileTierSnapshots(
+      [
+        {
+          tier: idb,
+          isDurable: true,
+          clean: makeSnapshot({}, [v2SmallScore]),
+          revisions: {
+            gameStateClearRev: 0,
+            gameStateKeys: {},
+            leaderboard: 1,
+          },
+        },
+        {
+          tier: local,
+          isDurable: true,
+          clean: makeSnapshot({}, [duplicateLegacyRow, distinctLegacyRow]),
+          revisions: emptySyncRevisions(),
+        },
+      ],
+      { unpersisted: EMPTY_UNPERSISTED, hasUnreadableDurable: false },
+    );
+    expect(mergedDistinct.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([
+      v2SmallScore,
+      duplicateLegacyRow,
+      distinctLegacyRow,
+    ]);
+    expect(mergedDistinct.revisions.leaderboard).toBe(2);
   });
 
   it('keeps memory eligible when a durable tier is unreadable or partition is unpersisted', () => {
