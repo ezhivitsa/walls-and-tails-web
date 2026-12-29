@@ -11,6 +11,7 @@ import {
   type InputStageTarget,
   type InputWindowTarget,
   type KeyboardEventLike,
+  MoveInputSource,
   type PointerEventLike,
   type SwipeConfig,
 } from '../types';
@@ -185,7 +186,10 @@ export interface MockKeyboardEvent extends KeyboardEventLike {
   readonly defaultPrevented: boolean;
 }
 
-/** Builds a synthetic PointerEventLike with primary-touch defaults. */
+/**
+ * Builds a synthetic PointerEventLike with primary-pointer defaults
+ * (`pointerType` omitted unless specified).
+ */
 export function createPointerEvent(
   overrides: Partial<PointerEventLike> = {},
 ): PointerEventLike {
@@ -230,12 +234,19 @@ export function createElementTarget(
   return Object.assign(new EventTarget(), { tagName, isContentEditable });
 }
 
+/** Captured direction and physical input modality emitted by `onMove`. */
+export interface RecordedMove {
+  readonly direction: Direction;
+  readonly source: MoveInputSource;
+}
+
 /** Harness bundling a controller, fake DOM targets, capability gates, and logs. */
 export interface InputTestHarness {
   readonly stage: FakeStageTarget;
   readonly windowTarget: FakeWindowTarget;
   readonly controller: InputController;
   readonly moves: Direction[];
+  readonly moveEvents: RecordedMove[];
   getEscapeCount(): number;
   getToggleSoundCount(): number;
   setMoveEnabled(enabled: boolean): void;
@@ -272,16 +283,19 @@ function createHarnessDispatchers(
 /** Creates mutable capability gates and callback recorders for the harness. */
 function createHarnessState(options: InputHarnessOptions) {
   const moves: Direction[] = [];
+  const moveEvents: RecordedMove[] = [];
   let escapeCount = 0;
   let toggleSoundCount = 0;
   let moveEnabled = options.initialMoveEnabled ?? true;
   let escapeEnabled = options.initialEscapeEnabled ?? true;
   return {
     moves,
+    moveEvents,
     isMoveEnabled: () => moveEnabled,
     isEscapeEnabled: () => escapeEnabled,
-    onMove: (direction: Direction) => {
+    onMove: (direction: Direction, source: MoveInputSource) => {
       moves.push(direction);
+      moveEvents.push({ direction, source });
     },
     onEscape: () => {
       escapeCount += 1;
@@ -329,6 +343,7 @@ export function createInputTestHarness(
     windowTarget,
     controller,
     moves: state.moves,
+    moveEvents: state.moveEvents,
     getEscapeCount: state.getEscapeCount,
     getToggleSoundCount: state.getToggleSoundCount,
     setMoveEnabled: state.setMoveEnabled,

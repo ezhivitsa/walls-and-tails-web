@@ -9,7 +9,12 @@
  */
 import { Direction } from 'src/game';
 
-import type { PointerEventLike, PointerPoint, SwipeConfig } from '../types';
+import {
+  MoveInputSource,
+  type PointerEventLike,
+  type PointerPoint,
+  type SwipeConfig,
+} from '../types';
 
 /** Default swipe thresholds in CSS pixels across mobile and desktop screens. */
 export const DEFAULT_SWIPE_CONFIG: SwipeConfig = {
@@ -18,10 +23,30 @@ export const DEFAULT_SWIPE_CONFIG: SwipeConfig = {
 };
 
 const PRIMARY_POINTER_BUTTON = 0;
+const TOUCH_POINTER_TYPE = 'touch';
+const PEN_POINTER_TYPE = 'pen';
+
+/** Completed swipe gesture direction and physical input modality. */
+export interface SwipeResult {
+  readonly direction: Direction;
+  readonly source: MoveInputSource;
+}
 
 interface ActiveSwipe {
   readonly pointerId: number;
   readonly start: PointerPoint;
+  readonly source: MoveInputSource;
+}
+
+/**
+ * Classifies a W3C `PointerEvent.pointerType` into `MoveInputSource`:
+ * `'touch'` and `'pen'` map to `TOUCH`; `'mouse'`, absent, or unknown values
+ * default conservatively to `KEYBOARD_OR_MOUSE`.
+ */
+export function classifyPointerSource(pointerType?: string): MoveInputSource {
+  return pointerType === TOUCH_POINTER_TYPE || pointerType === PEN_POINTER_TYPE
+    ? MoveInputSource.TOUCH
+    : MoveInputSource.KEYBOARD_OR_MOUSE;
 }
 
 /** Returns value if it is a finite non-negative px count, else fallback. */
@@ -173,15 +198,17 @@ export class SwipeGestureTracker {
     this.activeSwipe = {
       pointerId: event.pointerId,
       start: { x: event.clientX, y: event.clientY },
+      source: classifyPointerSource(event.pointerType),
     };
     return true;
   }
 
   /**
    * Completes the tracked swipe when event.pointerId matches and returns the
-   * classified Direction, or null if ignored, below deadzone, or diagonal.
+   * classified direction and `pointerdown`-recorded input source, or null if
+   * ignored, below deadzone, or diagonal.
    */
-  handlePointerUp(event: PointerEventLike): Direction | null {
+  handlePointerUp(event: PointerEventLike): SwipeResult | null {
     if (
       this.activeSwipe === null ||
       this.activeSwipe.pointerId !== event.pointerId
@@ -189,13 +216,14 @@ export class SwipeGestureTracker {
       return null;
     }
 
-    const { start } = this.activeSwipe;
+    const { start, source } = this.activeSwipe;
     this.activeSwipe = null;
-    return classifySwipe(
+    const direction = classifySwipe(
       start,
       { x: event.clientX, y: event.clientY },
       this.config.deadzonePx,
     );
+    return direction === null ? null : { direction, source };
   }
 
   /** Clears the active swipe when the tracked pointerId is cancelled. */

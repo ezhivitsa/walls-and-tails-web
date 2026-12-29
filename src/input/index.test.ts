@@ -6,26 +6,29 @@ import {
   DEFAULT_SWIPE_CONFIG,
   type InputStageTarget,
   type InputWindowTarget,
+  MoveInputSource,
 } from './index';
 import {
   createKeyboardEvent,
   createPointerEvent,
   FakeStageTarget,
   FakeWindowTarget,
+  type RecordedMove,
 } from './testing/testUtils';
-import { InputEventType } from './types';
+import { InputEventType, type PointerEventLike } from './types';
 
 type AssertAssignable<Target, Source extends Target> = readonly [
   Target,
   Source,
 ];
 
-// Compile-time verification that real DOM HTMLElement and Window satisfy our
-// narrow typed target interfaces under strict TypeScript checking.
+// Compile-time verification that real DOM HTMLElement, Window, and PointerEvent
+// satisfy our narrow typed target contracts under strict TypeScript checking.
 const DOM_TARGET_COMPATIBILITY:
   | readonly [
       AssertAssignable<InputStageTarget, HTMLElement>,
       AssertAssignable<InputWindowTarget, Window>,
+      AssertAssignable<PointerEventLike, PointerEvent>,
     ]
   | null = null;
 
@@ -74,7 +77,7 @@ describe('src/input public facade', () => {
     const fakeWindow = new FakeWindowTarget();
     installFakeGlobalWindow(fakeWindow);
     const stage = new FakeStageTarget();
-    const moves: Direction[] = [];
+    const moves: RecordedMove[] = [];
     let escapePresses = 0;
     let toggleSoundPresses = 0;
 
@@ -82,8 +85,8 @@ describe('src/input public facade', () => {
       stage,
       isMoveEnabled: () => true,
       isEscapeEnabled: () => true,
-      onMove: (direction) => {
-        moves.push(direction);
+      onMove: (direction, source) => {
+        moves.push({ direction, source });
       },
       onEscape: () => {
         escapePresses += 1;
@@ -103,11 +106,21 @@ describe('src/input public facade', () => {
     );
     stage.dispatch(
       InputEventType.POINTER_DOWN,
-      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+      createPointerEvent({
+        pointerId: 1,
+        clientX: 200,
+        clientY: 400,
+        pointerType: 'touch',
+      }),
     );
     fakeWindow.dispatch(
       InputEventType.POINTER_UP,
-      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 320 }),
+      createPointerEvent({
+        pointerId: 1,
+        clientX: 200,
+        clientY: 320,
+        pointerType: 'touch',
+      }),
     );
     fakeWindow.dispatch(
       InputEventType.KEY_DOWN,
@@ -118,12 +131,41 @@ describe('src/input public facade', () => {
       createKeyboardEvent({ code: 'KeyM' }),
     );
 
-    expect(moves).toEqual([Direction.RIGHT, Direction.UP]);
+    expect(moves).toEqual([
+      { direction: Direction.RIGHT, source: MoveInputSource.KEYBOARD_OR_MOUSE },
+      { direction: Direction.UP, source: MoveInputSource.TOUCH },
+    ]);
     expect(escapePresses).toBe(1);
     expect(toggleSoundPresses).toBe(1);
 
     controller.detach();
     expect(stage.listenerCount()).toBe(0);
     expect(fakeWindow.listenerCount()).toBe(0);
+  });
+
+  it('remains compatible with 1-argument onMove callbacks', () => {
+    const fakeWindow = new FakeWindowTarget();
+    const stage = new FakeStageTarget();
+    const directions: Direction[] = [];
+
+    const controller = createInputController({
+      stage,
+      windowTarget: fakeWindow,
+      isMoveEnabled: () => true,
+      isEscapeEnabled: () => false,
+      onMove: (direction) => {
+        directions.push(direction);
+      },
+      onEscape: () => {},
+      onToggleSound: () => {},
+    });
+
+    controller.attach();
+    fakeWindow.dispatch(
+      InputEventType.KEY_DOWN,
+      createKeyboardEvent({ code: 'ArrowLeft' }),
+    );
+    expect(directions).toEqual([Direction.LEFT]);
+    controller.detach();
   });
 });

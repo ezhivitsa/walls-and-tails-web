@@ -18,6 +18,7 @@ import {
   InputEventType,
   type InputWindowTarget,
   type KeyboardEventLike,
+  MoveInputSource,
   type PointerEventLike,
 } from './types';
 
@@ -125,12 +126,12 @@ class DomInputController implements InputController {
   /** Finalizes the tracked swipe and emits a move if movement is enabled. */
   private readonly onPointerUp = (event: PointerEventLike): void => {
     // Always complete/clear the tracked pointer even if movement was disabled
-    // mid-gesture so no stale pointerId remains locked.
-    const direction = this.swipeTracker.handlePointerUp(event);
-    if (!direction || !this.options.isMoveEnabled()) {
+    // mid-gesture so no stale pointerId or pointerType remains locked.
+    const swipe = this.swipeTracker.handlePointerUp(event);
+    if (!swipe || !this.options.isMoveEnabled()) {
       return;
     }
-    this.options.onMove(direction);
+    this.options.onMove(swipe.direction, swipe.source);
   };
 
   /** Resets tracked gesture state if the OS or browser cancels the pointer. */
@@ -167,7 +168,10 @@ class DomInputController implements InputController {
   private dispatchKeyboardAction(action: KeyboardAction): void {
     switch (action.type) {
       case KeyboardActionType.MOVE:
-        this.options.onMove(action.direction);
+        this.options.onMove(
+          action.direction,
+          MoveInputSource.KEYBOARD_OR_MOUSE,
+        );
         return;
       case KeyboardActionType.ESCAPE:
         // Discard any in-flight swipe before invoking the Escape handler so

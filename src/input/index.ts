@@ -12,5 +12,6 @@ export {
   type InputControllerOptions,
   type InputStageTarget,
   type InputWindowTarget,
+  MoveInputSource,
   type SwipeConfig,
 } from './types';
