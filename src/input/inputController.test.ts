@@ -602,7 +602,10 @@ describe('createInputController', () => {
       );
 
       expect(harness.moveEvents).toEqual([
-        { direction: Direction.LEFT, source: MoveInputSource.KEYBOARD_OR_MOUSE },
+        {
+          direction: Direction.LEFT,
+          source: MoveInputSource.KEYBOARD_OR_MOUSE,
+        },
       ]);
     });
   }
