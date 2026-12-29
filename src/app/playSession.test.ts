@@ -6,6 +6,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { type SoundEvent, SoundEventType } from '../audio';
 import {
+  CAPTURE_SCORE_DELTA,
   Direction,
   type GameState,
   GameStatus,
@@ -383,8 +384,8 @@ describe('PlaySessionController', () => {
     const saved = await harness.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
-    expect(harness.session.getActiveState()?.score).toBe(5);
-    expect(harness.hudScores).toEqual([4, 5]);
+    expect(harness.session.getActiveState()?.score).toBe(14);
+    expect(harness.hudScores).toEqual([4, 14]);
     expect(harness.getResetInputCount()).toBe(1);
     expect(harness.board.renders).toHaveLength(1);
     expect(harness.board.animatedOutcomes).toHaveLength(1);
@@ -398,9 +399,67 @@ describe('PlaySessionController', () => {
         removedWallCount: 0,
       },
     ]);
-    expect(saved?.state.score).toBe(5);
+    expect(saved?.state.score).toBe(14);
+    expect(saved?.state.captures).toBe(5);
+    expect(saved?.state.captureStreak).toBe(1);
+    expect(saved?.state.bestStreak).toBe(1);
     expect(saved?.runId).not.toBe('run-capture-0');
     expect(harness.errors).toEqual([]);
+  });
+
+  it('persists streak-bonus capture counters and clears captureStreak on 0-step reset', async () => {
+    const captureHarness = createPlaySessionHarness();
+    await captureHarness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: {
+        ...APP_ONE_MOVE_FROM_CAPTURE,
+        score: 21,
+        captures: 2,
+        captureStreak: 2,
+        bestStreak: 2,
+      },
+      runId: 'run-streak-0',
+    });
+    await captureHarness.session.continueSavedRun();
+
+    captureHarness.session.handleMove(Direction.RIGHT);
+    await captureHarness.session.drainPendingWrites();
+
+    const afterCapture = await captureHarness.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    // Streak 2 -> 3 awards +10 base + 2 streak bonus = +12 (21 -> 33).
+    expect(afterCapture?.state.score).toBe(33);
+    expect(afterCapture?.state.captures).toBe(3);
+    expect(afterCapture?.state.captureStreak).toBe(3);
+    expect(afterCapture?.state.bestStreak).toBe(3);
+    expect(captureHarness.errors).toEqual([]);
+
+    const resetHarness = createPlaySessionHarness();
+    await resetHarness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: {
+        ...APP_ONE_MOVE_FROM_ZERO_RESET,
+        score: 33,
+        captures: 3,
+        captureStreak: 3,
+        bestStreak: 3,
+      },
+      runId: 'run-reset-0',
+    });
+    await resetHarness.session.continueSavedRun();
+
+    resetHarness.session.handleMove(Direction.RIGHT);
+    await resetHarness.session.drainPendingWrites();
+
+    const afterReset = await resetHarness.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    expect(afterReset?.state.score).toBe(33);
+    expect(afterReset?.state.captures).toBe(3);
+    expect(afterReset?.state.captureStreak).toBe(0);
+    expect(afterReset?.state.bestStreak).toBe(3);
+    expect(resetHarness.errors).toEqual([]);
   });
 
   it('serializes consecutive SAVE_GAME_STATE writes FIFO with chained CAS tokens', async () => {
@@ -619,7 +678,7 @@ describe('PlaySessionController', () => {
     expect(harness.getRunConflicts()).toBe(0);
     expect(harness.errors).toEqual([]);
     expect(harness.session.getActiveState()?.score).toBe(
-      APP_ONE_MOVE_FROM_CAPTURE.score + 1,
+      APP_ONE_MOVE_FROM_CAPTURE.score + CAPTURE_SCORE_DELTA,
     );
   });
 

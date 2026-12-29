@@ -556,6 +556,9 @@ describe('createBoardCanvas', () => {
     const nextState: GameState = {
       status: GameStatus.PLAYING,
       score: 0,
+      captures: 0,
+      captureStreak: 0,
+      bestStreak: 0,
       round: 1,
       startSteps: 3,
       steps: [
@@ -589,6 +592,9 @@ describe('createBoardCanvas', () => {
       nextState: {
         status: GameStatus.PLAYING,
         score: 0,
+        captures: 0,
+        captureStreak: 0,
+        bestStreak: 0,
         round: 1,
         startSteps: 3,
         steps: [{ cell: { row: 2, col: 2 }, number: 2 }],

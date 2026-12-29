@@ -26,6 +26,7 @@ export {
   type NormalStepMove,
   type ResolvedBoardState,
   resolveMove,
+  type ResolveMoveOptions,
   StepPhase,
   type ZeroResetMove,
 } from './engine';

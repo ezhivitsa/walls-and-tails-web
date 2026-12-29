@@ -9,6 +9,9 @@ import type { LeaderboardEntry } from 'src/storage';
 export const E2E_MIDGAME_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 7,
+  captures: 7,
+  captureStreak: 0,
+  bestStreak: 1,
   round: 9,
   startSteps: 4,
   steps: [
@@ -37,6 +40,9 @@ export const E2E_MIDGAME_STATE: GameState = {
 export const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {
   status: GameStatus.PLAYING,
   score: 12,
+  captures: 12,
+  captureStreak: 0,
+  bestStreak: 1,
   round: 14,
   startSteps: 4,
   steps: [
@@ -70,11 +76,14 @@ export const E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] =
 
 /**
  * Valid PLAYING state where `ArrowLeft` wraps `(1, 0) -> (1, 5)` (head `1`)
- * and a second `ArrowLeft` captures `ADD_WALL` at `(1, 4)` (`score: 5 -> 6`).
+ * and a second `ArrowLeft` captures `ADD_WALL` at `(1, 4)` (`score: 5 -> 15`).
  */
 export const E2E_WRAP_AND_CAPTURE_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 5,
+  captures: 5,
+  captureStreak: 0,
+  bestStreak: 1,
   round: 6,
   startSteps: 3,
   steps: [
@@ -90,11 +99,14 @@ export const E2E_WRAP_AND_CAPTURE_STATE: GameState = {
 
 /**
  * Valid PLAYING state where `ArrowRight` captures `ADD_TAIL_REMOVE_TWO_WALL`
- * at `(2, 3)`, erasing two active walls (`score: 8 -> 9`).
+ * at `(2, 3)`, erasing two active walls (`score: 8 -> 18`).
  */
 export const E2E_REMOVE_WALLS_CAPTURE_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 8,
+  captures: 8,
+  captureStreak: 0,
+  bestStreak: 1,
   round: 9,
   startSteps: 3,
   steps: [
@@ -119,6 +131,9 @@ export const E2E_REMOVE_WALLS_CAPTURE_STATE: GameState = {
 export const E2E_RAPID_SWIPE_START_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 5,
+  captures: 5,
+  captureStreak: 0,
+  bestStreak: 1,
   round: 6,
   startSteps: 3,
   steps: [{ cell: { row: 1, col: 0 }, number: 3 }],
@@ -130,6 +145,9 @@ export const E2E_RAPID_SWIPE_START_STATE: GameState = {
 export const E2E_RAPID_SWIPE_EXPECTED_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 5,
+  captures: 5,
+  captureStreak: 0,
+  bestStreak: 1,
   round: 6,
   startSteps: 3,
   steps: [

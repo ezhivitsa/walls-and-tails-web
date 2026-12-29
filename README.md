@@ -13,9 +13,11 @@ and Redux Toolkit (for non-game UI screens).
   new head numbered `head.number - 1`; previous circles remain as blocking tail
   cells for the rest of the round.
 - **Target capture:** You can only step onto the green target when the active
-  head shows `1` or `2`. Capturing increments `score` and `round`, clears the
-  trail, applies the target's wall/`startSteps` mutation, and spawns a new target
-  on one of the 35 non-head cells.
+  head shows `1` or `2`. Capturing awards `+10` base points plus a consecutive
+  capture streak bonus (`+0` to `+3`, reset by `0`-step resets), increments
+  `captures` and `round`, clears the trail, applies the target's
+  wall/`startSteps` mutation, and spawns a new target on one of the 35 non-head
+  cells.
 - **0-step reset:** Moving from a `0` head is never blocked by your tail or the
   target (only by walls). It clears the trail, increments `round` and
   `startSteps` by `1` without scoring, and re-rolls the target.
@@ -80,6 +82,7 @@ visible from either side.
 | `src/game/grid/`                     | 6x6 torus coordinates, stepping, and Manhattan distance.                |
 | `src/game/walls/`                    | 72-edge wall graph, degree-2 & 30-wall caps, Tarjan 2VC, add/remove.    |
 | `src/game/targets/`                  | Target effects, `[2, 18, 24, 30]` curve, pressure valve, and spawning.  |
+| `src/game/scoring/`                  | Pure `+10` base, streak (`+0..+3`), and affine step-scaled par scoring. |
 | `src/game/engine/`                   | Pure move primitives, `canContinueSavedGame`, `resolveMove`, & `move`.  |
 | `src/tutorial/`                      | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
 | `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade, animations, & layout. |

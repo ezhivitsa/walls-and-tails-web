@@ -83,6 +83,9 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
   return {
     status: GameStatus.PLAYING,
     score: 0,
+    captures: 0,
+    captureStreak: 0,
+    bestStreak: 0,
     round: 1,
     startSteps: 3,
     steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
@@ -148,7 +151,10 @@ function makeCaptureOutcome(options: {
     status: MoveOutcomeStatus.MOVED,
     kind: MoveTransitionKind.CAPTURE,
     nextState: makeState({
-      score: 1,
+      score: 10,
+      captures: 1,
+      captureStreak: 1,
+      bestStreak: 1,
       round: 2,
       activeWalls: [...addedWalls],
       steps: [{ cell: capturedTarget.cell, number: 3 }],
@@ -166,6 +172,13 @@ function makeCaptureOutcome(options: {
     ],
     capturedTarget,
     spawnedTarget,
+    scoreBreakdown: {
+      total: 10,
+      base: 10,
+      streakBonus: 0,
+      timeBonus: 0,
+      nextStreak: 1,
+    },
     becameGameOver: false,
   };
 }
@@ -536,6 +549,7 @@ describe('BoardAnimationTimeline', () => {
       ],
       capturedTarget: null,
       spawnedTarget: sameTarget,
+      streakBroken: false,
       becameGameOver: false,
     };
 

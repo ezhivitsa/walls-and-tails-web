@@ -214,7 +214,7 @@ test('torus wrap-around glide and wall-adding capture animate mid-flight and set
   expect(midWrapPng).not.toBe(settledWrapPng);
   expect(settledWrapPng).toBe(await captureSyncedRestingBoard(page));
 
-  // Move 2: capture LEFT onto ADD_WALL target at (1, 4) (score 5 -> 6).
+  // Move 2: capture LEFT onto ADD_WALL target at (1, 4) (score 5 -> 15).
   await pauseClockNow(page);
   const existingWallKeys = new Set(
     E2E_WRAP_AND_CAPTURE_STATE.activeWalls.map(wallKey),
@@ -225,7 +225,7 @@ test('torus wrap-around glide and wall-adding capture animate mid-flight and set
   const preCapturePng = await readCanvasDataUrl(page);
   const preCandidateInks = await measureWallEdgesRedInk(page, candidateWalls);
   await page.keyboard.press(ARROW_LEFT_KEY);
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('6');
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('15');
   await page.clock.runFor(MID_FLIGHT_MS);
   const midCaptureHeadPng = await readCanvasDataUrl(page);
   await page.clock.runFor(MID_WALL_DRAW_STEP_MS);
@@ -298,7 +298,7 @@ test('two-wall removal capture fades out both removed walls and settles byte-for
   const preErasePng = await readCanvasDataUrl(page);
   const preWallInks = await measureWallEdgesRedInk(page, fixtureWalls);
   await page.keyboard.press(ARROW_RIGHT_KEY);
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('9');
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('18');
   await page.clock.runFor(MID_FLIGHT_MS);
   const midEraseEarlyPng = await readCanvasDataUrl(page);
   await page.clock.runFor(MID_WALL_ERASE_STEP_MS);

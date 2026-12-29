@@ -285,7 +285,7 @@ function projectCapturePhase(
   headNumber: number,
   hasTarget: boolean,
 ): StepPhaseHint {
-  const pointsLabel = `+${CAPTURE_SCORE_DELTA} ${pluralizePoints(CAPTURE_SCORE_DELTA)}`;
+  const pointsLabel = `+${CAPTURE_SCORE_DELTA} base ${pluralizePoints(CAPTURE_SCORE_DELTA)}`;
   if (!hasTarget) {
     const range = formatCapturableRange(MAX_SEIZABLE_STEP);
     return {

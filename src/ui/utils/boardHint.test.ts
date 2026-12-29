@@ -136,7 +136,7 @@ describe('projectBoardHint', () => {
       });
       expect(hint.stepPhase.kind).toBe(StepPhaseKind.CAPTURE);
       expect(hint.stepPhase.title).toBe(`${capturableHead} — Target open`);
-      expect(hint.stepPhase.description).toContain('+1 point');
+      expect(hint.stepPhase.description).toContain('+10 base points');
       expect(hint.stepPhase.description).toContain('clears your tail');
     });
   }
@@ -170,6 +170,7 @@ describe('projectBoardHint', () => {
     expect(hint.stepPhase.description).toContain(
       'When a green target is on the board',
     );
+    expect(hint.stepPhase.description).toContain('+10 base points');
     expect(hint.legend).toHaveLength(TARGET_TYPES.length);
   });
 

@@ -122,6 +122,9 @@ const BOARD_1_SPEC: TutorialBoardSpec = {
   initialBoard: {
     status: GameStatus.PLAYING,
     score: 0,
+    captures: 0,
+    captureStreak: 0,
+    bestStreak: 0,
     round: 1,
     startSteps: INITIAL_START_STEPS,
     steps: [{ cell: { row: 2, col: 5 }, number: INITIAL_START_STEPS }],
@@ -194,6 +197,9 @@ const BOARD_2_SPEC: TutorialBoardSpec = {
   initialBoard: {
     status: GameStatus.PLAYING,
     score: 0,
+    captures: 0,
+    captureStreak: 0,
+    bestStreak: 0,
     round: 1,
     startSteps: INITIAL_START_STEPS,
     steps: buildTrailSteps(MIRROR_TAIL_CELLS, INITIAL_START_STEPS),
@@ -250,6 +256,9 @@ const BOARD_3_SPEC: TutorialBoardSpec = {
   initialBoard: {
     status: GameStatus.PLAYING,
     score: 0,
+    captures: 0,
+    captureStreak: 0,
+    bestStreak: 0,
     round: 1,
     startSteps: BOARD_3_START_STEPS,
     steps: buildTrailSteps(MIRROR_TAIL_CELLS, BOARD_3_START_STEPS),

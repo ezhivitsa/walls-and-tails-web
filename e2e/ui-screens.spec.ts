@@ -393,7 +393,7 @@ async function verifyFirstRunTutorialStability(
   await page.keyboard.press(ARROW_DOWN_KEY);
   await expect(nextBtn).toBeEnabled();
   await expect(nextBtn).toBeFocused();
-  await expect(prompt).toContainText('+1 point');
+  await expect(prompt).toContainText('+10 points');
   await assertTutorialStable(page, baseline, `${prefix} B1 complete`);
   await page.keyboard.press(ARROW_DOWN_KEY);
   await expect(feedback).toContainText('This board is complete');
@@ -1859,7 +1859,7 @@ test('replays all 3 Tutorial boards from Main Menu How to Play without modifying
   await expect(nextBtn).toBeEnabled();
   await expect(nextBtn).toBeFocused();
   await expect(nextBtn).toHaveText('Next');
-  await expect(prompt).toContainText('+1 point');
+  await expect(prompt).toContainText('+10 points');
   await assertTutorialStable(page, tutorialBaseline, 'Board 1 complete');
   await expect(page).toHaveScreenshot('tutorial-board-1-complete.png', {
     maxDiffPixels: MAX_UI_DIFF_PIXELS,
