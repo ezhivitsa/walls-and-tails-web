@@ -68,7 +68,7 @@ describe('src/input public facade', () => {
     restoreGlobalWindow();
   });
 
-  it('keeps DOM HTMLElement and Window assignable to target contracts', () => {
+  it('keeps DOM HTMLElement, Window, and PointerEvent assignable to input contracts', () => {
     expect(DOM_TARGET_COMPATIBILITY).toBeNull();
     expect(DEFAULT_SWIPE_CONFIG.deadzonePx).toBeGreaterThan(0);
   });

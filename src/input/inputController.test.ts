@@ -11,8 +11,81 @@ import {
   createInputTestHarness,
   createKeyboardEvent,
   createPointerEvent,
+  type InputTestHarness,
 } from './testing/testUtils';
 import { InputEventType, MoveInputSource } from './types';
+
+interface StalePointerTypeResetCase {
+  readonly label: string;
+  readonly startType: 'touch' | 'pen';
+  readonly interrupt: (harness: InputTestHarness) => void;
+  readonly nextPointer: { readonly pointerType?: 'mouse' };
+}
+
+const STALE_POINTER_TYPE_RESET_CASES: readonly StalePointerTypeResetCase[] = [
+  {
+    label: 'pointercancel',
+    startType: 'touch',
+    interrupt: (harness) => {
+      harness.windowTarget.dispatch(
+        InputEventType.POINTER_CANCEL,
+        createPointerEvent({ pointerId: 1, pointerType: 'touch' }),
+      );
+    },
+    nextPointer: { pointerType: 'mouse' },
+  },
+  {
+    label: 'window blur',
+    startType: 'touch',
+    interrupt: (harness) => {
+      harness.windowTarget.dispatch(InputEventType.BLUR);
+    },
+    nextPointer: { pointerType: 'mouse' },
+  },
+  {
+    label: 'reset()',
+    startType: 'pen',
+    interrupt: (harness) => {
+      harness.controller.reset();
+    },
+    nextPointer: {},
+  },
+  {
+    label: 'Escape key',
+    startType: 'touch',
+    interrupt: (harness) => {
+      harness.pressKey(createKeyboardEvent({ code: 'Escape' }));
+    },
+    nextPointer: { pointerType: 'mouse' },
+  },
+  {
+    label: 'detach() and re-attach()',
+    startType: 'pen',
+    interrupt: (harness) => {
+      harness.controller.detach();
+      harness.controller.attach();
+    },
+    nextPointer: {},
+  },
+  {
+    label: 'mid-gesture move disable',
+    startType: 'touch',
+    interrupt: (harness) => {
+      harness.setMoveEnabled(false);
+      harness.windowTarget.dispatch(
+        InputEventType.POINTER_UP,
+        createPointerEvent({
+          pointerId: 1,
+          clientX: 300,
+          clientY: 400,
+          pointerType: 'touch',
+        }),
+      );
+      harness.setMoveEnabled(true);
+    },
+    nextPointer: { pointerType: 'mouse' },
+  },
+];
 
 describe('createInputController', () => {
   it('stays inactive before attach(), is idempotent, and cleans up', () => {
@@ -290,7 +363,7 @@ describe('createInputController', () => {
     expect(harness.getEscapeCount()).toBe(1);
   });
 
-  it('preserves an in-flight swipe when Escape is disabled', () => {
+  it('preserves an in-flight touch swipe and modality when Escape is disabled', () => {
     const harness = createInputTestHarness({
       initialMoveEnabled: true,
       initialEscapeEnabled: false,
@@ -298,18 +371,30 @@ describe('createInputController', () => {
 
     harness.stage.dispatch(
       InputEventType.POINTER_DOWN,
-      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+      createPointerEvent({
+        pointerId: 1,
+        clientX: 200,
+        clientY: 400,
+        pointerType: 'touch',
+      }),
     );
     const disabledEscape = createKeyboardEvent({ code: 'Escape' });
     harness.pressKey(disabledEscape);
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
-      createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
+      createPointerEvent({
+        pointerId: 1,
+        clientX: 320,
+        clientY: 400,
+        pointerType: 'touch',
+      }),
     );
 
     expect(disabledEscape.defaultPrevented).toBe(false);
     expect(harness.getEscapeCount()).toBe(0);
-    expect(harness.moves).toEqual([Direction.RIGHT]);
+    expect(harness.moveEvents).toEqual([
+      { direction: Direction.RIGHT, source: MoveInputSource.TOUCH },
+    ]);
   });
 
   for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT']) {
@@ -387,21 +472,33 @@ describe('createInputController', () => {
     expect(harness.getToggleSoundCount()).toBe(1);
   });
 
-  it('preserves an in-flight pointer swipe when KeyM toggles sound', () => {
+  it('preserves an in-flight touch swipe and modality when KeyM toggles sound', () => {
     const harness = createInputTestHarness();
 
     harness.stage.dispatch(
       InputEventType.POINTER_DOWN,
-      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+      createPointerEvent({
+        pointerId: 1,
+        clientX: 200,
+        clientY: 400,
+        pointerType: 'touch',
+      }),
     );
     harness.pressKey(createKeyboardEvent({ code: 'KeyM' }));
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
-      createPointerEvent({ pointerId: 1, clientX: 320, clientY: 400 }),
+      createPointerEvent({
+        pointerId: 1,
+        clientX: 320,
+        clientY: 400,
+        pointerType: 'touch',
+      }),
     );
 
     expect(harness.getToggleSoundCount()).toBe(1);
-    expect(harness.moves).toEqual([Direction.RIGHT]);
+    expect(harness.moveEvents).toEqual([
+      { direction: Direction.RIGHT, source: MoveInputSource.TOUCH },
+    ]);
   });
 
   for (const pointerType of ['touch', 'pen'] as const) {
@@ -459,7 +556,7 @@ describe('createInputController', () => {
     ]);
   });
 
-  it('keeps primary touch modality across non-primary secondary contacts', () => {
+  it('preserves primary touch modality across keyboard moves and competing pointer contacts', () => {
     const harness = createInputTestHarness();
 
     harness.stage.dispatch(
@@ -482,6 +579,17 @@ describe('createInputController', () => {
         pointerType: 'mouse',
       }),
     );
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({
+        pointerId: 3,
+        clientX: 140,
+        clientY: 320,
+        isPrimary: true,
+        pointerType: 'mouse',
+      }),
+    );
+    harness.pressKey(createKeyboardEvent({ code: 'ArrowUp' }));
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
       createPointerEvent({
@@ -494,79 +602,59 @@ describe('createInputController', () => {
     );
 
     expect(harness.moveEvents).toEqual([
+      { direction: Direction.UP, source: MoveInputSource.KEYBOARD_OR_MOUSE },
       { direction: Direction.RIGHT, source: MoveInputSource.TOUCH },
     ]);
   });
 
-  const STALE_POINTER_TYPE_RESET_CASES: readonly {
-    readonly label: string;
-    readonly startType: 'touch' | 'pen';
-    readonly interrupt: (
-      harness: ReturnType<typeof createInputTestHarness>,
-    ) => void;
-    readonly nextType?: 'mouse';
-  }[] = [
-    {
-      label: 'pointercancel',
-      startType: 'touch',
-      interrupt: (harness) => {
-        harness.windowTarget.dispatch(
-          InputEventType.POINTER_CANCEL,
-          createPointerEvent({ pointerId: 1, pointerType: 'touch' }),
-        );
-      },
-      nextType: 'mouse',
-    },
-    {
-      label: 'window blur',
-      startType: 'touch',
-      interrupt: (harness) => {
-        harness.windowTarget.dispatch(InputEventType.BLUR);
-      },
-      nextType: 'mouse',
-    },
-    {
-      label: 'reset()',
-      startType: 'pen',
-      interrupt: (harness) => {
-        harness.controller.reset();
-      },
-    },
-    {
-      label: 'Escape key',
-      startType: 'touch',
-      interrupt: (harness) => {
-        harness.pressKey(createKeyboardEvent({ code: 'Escape' }));
-      },
-      nextType: 'mouse',
-    },
-    {
-      label: 'detach() and re-attach()',
-      startType: 'pen',
-      interrupt: (harness) => {
-        harness.controller.detach();
-        harness.controller.attach();
-      },
-    },
-    {
-      label: 'mid-gesture move disable',
-      startType: 'touch',
-      interrupt: (harness) => {
-        harness.setMoveEnabled(false);
-        harness.windowTarget.dispatch(
-          InputEventType.POINTER_UP,
-          createPointerEvent({
-            pointerId: 1,
-            clientX: 300,
-            clientY: 400,
-            pointerType: 'touch',
-          }),
-        );
-        harness.setMoveEnabled(true);
-      },
-      nextType: 'mouse',
-    },
-  ];
+  it('keeps mouse modality when a secondary touch contact or edge-guarded touch start occurs', () => {
+    const harness = createInputTestHarness();
+
+    // Ignored touch start inside the top OS edge band does not leak modality.
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({
+        pointerId: 1,
+        clientX: 200,
+        clientY: 10,
+        pointerType: 'touch',
+      }),
+    );
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({
+        pointerId: 2,
+        clientX: 200,
+        clientY: 400,
+        isPrimary: true,
+        pointerType: 'mouse',
+      }),
+    );
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({
+        pointerId: 3,
+        clientX: 120,
+        clientY: 300,
+        isPrimary: false,
+        pointerType: 'touch',
+      }),
+    );
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({
+        pointerId: 2,
+        clientX: 100,
+        clientY: 400,
+        isPrimary: true,
+        pointerType: 'mouse',
+      }),
+    );
+
+    expect(harness.moveEvents).toEqual([
+      { direction: Direction.LEFT, source: MoveInputSource.KEYBOARD_OR_MOUSE },
+    ]);
+  });
 
   for (const resetCase of STALE_POINTER_TYPE_RESET_CASES) {
     it(`does not leak ${resetCase.startType} pointerType across ${resetCase.label}`, () => {
@@ -582,22 +670,25 @@ describe('createInputController', () => {
         }),
       );
       resetCase.interrupt(harness);
+      // Verify the interrupted gesture itself was cleared before reusing ID 1.
+      harness.windowTarget.dispatch(
+        InputEventType.POINTER_UP,
+        createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
+      );
+      expect(harness.moveEvents).toEqual([]);
+
       harness.swipe(
         createPointerEvent({
           pointerId: 1,
           clientX: 200,
           clientY: 400,
-          ...(resetCase.nextType !== undefined
-            ? { pointerType: resetCase.nextType }
-            : {}),
+          ...resetCase.nextPointer,
         }),
         createPointerEvent({
           pointerId: 1,
           clientX: 100,
           clientY: 400,
-          ...(resetCase.nextType !== undefined
-            ? { pointerType: resetCase.nextType }
-            : {}),
+          ...resetCase.nextPointer,
         }),
       );
 

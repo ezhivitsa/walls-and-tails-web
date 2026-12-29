@@ -15,7 +15,6 @@ import {
 import { createPointerEvent } from '../testing/testUtils';
 import { MoveInputSource } from '../types';
 import {
-  classifyPointerSource,
   classifySwipe,
   DEFAULT_SWIPE_CONFIG,
   isInEdgeGuardBand,
@@ -191,29 +190,6 @@ describe('isInEdgeGuardBand', () => {
         Number.POSITIVE_INFINITY,
       ),
     ).toBe(false);
-  });
-});
-
-describe('classifyPointerSource', () => {
-  it('maps touch and pen pointerType values to MoveInputSource.TOUCH', () => {
-    expect(classifyPointerSource('touch')).toBe(MoveInputSource.TOUCH);
-    expect(classifyPointerSource('pen')).toBe(MoveInputSource.TOUCH);
-  });
-
-  it('defaults mouse, omitted, empty, and unknown pointerType values to KEYBOARD_OR_MOUSE', () => {
-    expect(classifyPointerSource('mouse')).toBe(
-      MoveInputSource.KEYBOARD_OR_MOUSE,
-    );
-    expect(classifyPointerSource(undefined)).toBe(
-      MoveInputSource.KEYBOARD_OR_MOUSE,
-    );
-    expect(classifyPointerSource('')).toBe(MoveInputSource.KEYBOARD_OR_MOUSE);
-    expect(classifyPointerSource('TOUCH')).toBe(
-      MoveInputSource.KEYBOARD_OR_MOUSE,
-    );
-    expect(classifyPointerSource('eraser')).toBe(
-      MoveInputSource.KEYBOARD_OR_MOUSE,
-    );
   });
 });
 
@@ -589,6 +565,37 @@ describe('SwipeGestureTracker', () => {
     });
   });
 
+  for (const pointerType of ['', 'TOUCH', 'eraser'] as const) {
+    it(`falls back to MoveInputSource.KEYBOARD_OR_MOUSE for non-touch pointerType ${JSON.stringify(pointerType)}`, () => {
+      const tracker = new SwipeGestureTracker();
+
+      expect(
+        tracker.handlePointerDown(
+          createPointerEvent({
+            pointerId: 1,
+            clientX: 200,
+            clientY: 400,
+            pointerType,
+          }),
+          TEST_VIEWPORT_HEIGHT,
+        ),
+      ).toBe(true);
+      expect(
+        tracker.handlePointerUp(
+          createPointerEvent({
+            pointerId: 1,
+            clientX: 300,
+            clientY: 400,
+            pointerType: 'touch',
+          }),
+        ),
+      ).toEqual({
+        direction: Direction.RIGHT,
+        source: MoveInputSource.KEYBOARD_OR_MOUSE,
+      });
+    });
+  }
+
   it('preserves primary pointerType across multi-touch secondary and competing pointers', () => {
     const tracker = new SwipeGestureTracker();
 
@@ -652,6 +659,50 @@ describe('SwipeGestureTracker', () => {
     });
   });
 
+  it('preserves primary mouse modality when a secondary touch contact arrives', () => {
+    const tracker = new SwipeGestureTracker();
+
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({
+          pointerId: 10,
+          clientX: 200,
+          clientY: 400,
+          isPrimary: true,
+          pointerType: 'mouse',
+        }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({
+          pointerId: 11,
+          clientX: 100,
+          clientY: 300,
+          isPrimary: false,
+          pointerType: 'touch',
+        }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(false);
+
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({
+          pointerId: 10,
+          clientX: 300,
+          clientY: 400,
+          isPrimary: true,
+          pointerType: 'mouse',
+        }),
+      ),
+    ).toEqual({
+      direction: Direction.RIGHT,
+      source: MoveInputSource.KEYBOARD_OR_MOUSE,
+    });
+  });
+
   it('clears touch pointerType on pointercancel before a same-ID mouse swipe', () => {
     const tracker = new SwipeGestureTracker();
 
@@ -669,6 +720,11 @@ describe('SwipeGestureTracker', () => {
     tracker.handlePointerCancel(
       createPointerEvent({ pointerId: 1, pointerType: 'touch' }),
     );
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
+      ),
+    ).toBeNull();
     expect(
       tracker.handlePointerDown(
         createPointerEvent({
@@ -712,6 +768,11 @@ describe('SwipeGestureTracker', () => {
     ).toBe(true);
     tracker.reset();
     expect(
+      tracker.handlePointerUp(
+        createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
+      ),
+    ).toBeNull();
+    expect(
       tracker.handlePointerDown(
         createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
         TEST_VIEWPORT_HEIGHT,
@@ -750,6 +811,11 @@ describe('SwipeGestureTracker', () => {
           clientY: 400,
           pointerType: 'touch',
         }),
+      ),
+    ).toBeNull();
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
       ),
     ).toBeNull();
     expect(

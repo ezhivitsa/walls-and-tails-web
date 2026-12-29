@@ -43,7 +43,7 @@ interface ActiveSwipe {
  * `'touch'` and `'pen'` map to `TOUCH`; `'mouse'`, absent, or unknown values
  * default conservatively to `KEYBOARD_OR_MOUSE`.
  */
-export function classifyPointerSource(pointerType?: string): MoveInputSource {
+function classifyPointerSource(pointerType?: string): MoveInputSource {
   return pointerType === TOUCH_POINTER_TYPE || pointerType === PEN_POINTER_TYPE
     ? MoveInputSource.TOUCH
     : MoveInputSource.KEYBOARD_OR_MOUSE;
@@ -181,7 +181,7 @@ export class SwipeGestureTracker {
    * Begins tracking a primary pointer contact unless a different pointerId is
    * already active or the contact falls outside eligible bounds (e.g. OS
    * edge-guard band). A new press with the same pointerId discards the stale
-   * origin before validating eligibility.
+   * origin and input source before validating eligibility.
    */
   handlePointerDown(event: PointerEventLike, viewportHeight: number): boolean {
     if (this.activeSwipe?.pointerId === event.pointerId) {

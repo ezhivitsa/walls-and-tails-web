@@ -8,9 +8,16 @@
  */
 import type { Direction } from '../game';
 
-/** Physical input modality that produced a directional move. */
+/**
+ * Physical input modality that produced a directional move.
+ *
+ * `'touch'` and `'pen'` pointers map to `TOUCH`; keyboard moves, `'mouse'`
+ * drags, and absent or unknown `pointerType` values map to `KEYBOARD_OR_MOUSE`.
+ */
 export enum MoveInputSource {
+  /** Direct-contact pointer swipes (`'touch'` and `'pen'` `pointerType`). */
   TOUCH = 'touch',
+  /** Keyboard input, `'mouse'` drags, and omitted or unknown `pointerType` values. */
   KEYBOARD_OR_MOUSE = 'keyboard_or_mouse',
 }
 

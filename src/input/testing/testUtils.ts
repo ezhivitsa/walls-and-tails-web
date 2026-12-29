@@ -11,7 +11,7 @@ import {
   type InputStageTarget,
   type InputWindowTarget,
   type KeyboardEventLike,
-  MoveInputSource,
+  type MoveInputSource,
   type PointerEventLike,
   type SwipeConfig,
 } from '../types';
