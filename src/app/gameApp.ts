@@ -14,7 +14,7 @@ import {
   type SoundPreferenceStore,
 } from '../audio';
 import { canContinueSavedGame, type Direction, type GameState } from '../game';
-import type { InputController } from '../input';
+import type { InputController, MoveInputSource } from '../input';
 import type { BoardCanvas } from '../renderer';
 import {
   CommandType,
@@ -33,7 +33,7 @@ import {
   TutorialOrigin,
   TutorialSessionController,
 } from './tutorialController';
-import type { GameApp, GameAppOptions } from './types';
+import type { AppLifecycle, GameApp, GameAppOptions, GameClock } from './types';
 
 /** Per-base-screen input capabilities and session retention policy. */
 interface BaseScreenPolicy {
@@ -68,7 +68,9 @@ class WallsAndTailsApp implements GameApp {
   private readonly input: InputController;
   private readonly playSession: PlaySessionController;
   private readonly tutorial: TutorialSessionController;
+  private readonly lifecycle?: AppLifecycle;
   private readonly onError?: (error: unknown) => void;
+  private unsubscribeVisibilityHidden: (() => void) | null = null;
   private readonly openMainMenuAction = (): void => {
     void this.openMainMenu();
   };
@@ -89,6 +91,7 @@ class WallsAndTailsApp implements GameApp {
     this.storage = options.storage;
     this.soundPlayer = options.soundPlayer;
     this.soundPreference = options.soundPreference;
+    this.lifecycle = options.lifecycle;
     this.onError = options.onError;
     this.soundEnabled =
       options.initialSoundEnabled ?? this.soundPreference.isEnabled();
@@ -96,7 +99,7 @@ class WallsAndTailsApp implements GameApp {
       this.soundPlayer.setEnabled(this.soundEnabled);
     }
     this.ui = options.createUi(this.createUiCallbacks());
-    this.playSession = this.createPlaySession();
+    this.playSession = this.createPlaySession(options.clock);
     this.tutorial = this.createTutorialController();
     this.input = options.createInput({
       isMoveEnabled: () =>
@@ -105,8 +108,8 @@ class WallsAndTailsApp implements GameApp {
       isEscapeEnabled: () =>
         this.activeModal === null &&
         this.getBaseScreenPolicy(this.baseScreen).onEscape !== null,
-      onMove: (direction) => {
-        this.handleMove(direction);
+      onMove: (direction, source) => {
+        this.handleMove(direction, source);
       },
       onEscape: () => {
         if (this.activeModal === null) {
@@ -123,6 +126,15 @@ class WallsAndTailsApp implements GameApp {
       return;
     }
     this.input.attach();
+    if (
+      this.unsubscribeVisibilityHidden === null &&
+      this.lifecycle !== undefined
+    ) {
+      this.unsubscribeVisibilityHidden =
+        this.lifecycle.subscribeVisibilityHidden(() => {
+          this.handleVisibilityHidden();
+        });
+    }
     this.ui.menu.setCanContinue(false);
     this.setView(BaseScreen.MAIN_MENU);
     const pending = this.refreshInitialContinue();
@@ -158,6 +170,8 @@ class WallsAndTailsApp implements GameApp {
     }
     this.destroyed = true;
     this.conflictDuringTransition = false;
+    this.unsubscribeVisibilityHidden?.();
+    this.unsubscribeVisibilityHidden = null;
     this.playSession.destroy();
     this.tutorial.destroy();
     this.input.detach();
@@ -168,13 +182,14 @@ class WallsAndTailsApp implements GameApp {
   }
 
   /** Creates the live play session wired to router transitions and errors. */
-  private createPlaySession(): PlaySessionController {
+  private createPlaySession(clock?: GameClock): PlaySessionController {
     return new PlaySessionController({
       board: this.board,
       storage: this.storage,
       soundPlayer: this.soundPlayer,
       hud: this.ui.hud,
       gameOver: this.ui.gameOver,
+      clock,
       resetInput: () => {
         this.input.reset();
       },
@@ -276,7 +291,7 @@ class WallsAndTailsApp implements GameApp {
   }
 
   /** Routes directional moves to the active tutorial or gameplay session. */
-  private handleMove(direction: Direction): void {
+  private handleMove(direction: Direction, source: MoveInputSource): void {
     if (
       this.destroyed ||
       this.transitionPending ||
@@ -289,7 +304,15 @@ class WallsAndTailsApp implements GameApp {
       this.tutorial.handleMove(direction);
       return;
     }
-    this.playSession.handleMove(direction);
+    this.playSession.handleMove(direction, source);
+  }
+
+  /** Forfeits the active round's speed bonus when the browser tab hides. */
+  private handleVisibilityHidden(): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.playSession.forfeitRoundSpeedBonus();
   }
 
   /** Toggles sound optimistically, persists synchronously, & unlocks on ON. */
@@ -591,6 +614,7 @@ class WallsAndTailsApp implements GameApp {
     if (context === null) {
       return;
     }
+    this.playSession.forfeitRoundSpeedBonus();
     this.input.reset();
     this.ui.hint.setContext(context);
     this.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);

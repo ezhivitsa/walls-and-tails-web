@@ -15,12 +15,31 @@ export type AppInputCallbacks = Pick<
   'isMoveEnabled' | 'isEscapeEnabled' | 'onMove' | 'onEscape' | 'onToggleSound'
 >;
 
+/** Monotonic millisecond clock injected into `GameApp` for round par timing. */
+export interface GameClock {
+  /** Returns the current timestamp in milliseconds. */
+  readonly now: () => number;
+}
+
+/** Browser visibility lifecycle hooks injected into `GameApp`. */
+export interface AppLifecycle {
+  /**
+   * Subscribes to tab-hidden transitions (e.g. `visibilitychange` when
+   * `document.visibilityState === 'hidden'`), returning an unsubscribe handle.
+   */
+  readonly subscribeVisibilityHidden: (onHidden: () => void) => () => void;
+}
+
 /** Dependencies injected into `createGameApp`. */
 export interface GameAppOptions {
   readonly board: BoardCanvas;
   readonly storage: GameStorage;
   readonly soundPlayer: SoundPlayer;
   readonly soundPreference: SoundPreferenceStore;
+  /** Optional millisecond clock for ephemeral in-memory round par timing. */
+  readonly clock?: GameClock;
+  /** Optional visibility lifecycle adapter forfeiting speed bonus when hidden. */
+  readonly lifecycle?: AppLifecycle;
   /**
    * Optional initial sound-effects preference read once by bootstrap so UI,
    * `soundPlayer`, and `GameApp` stay aligned without a second storage read;

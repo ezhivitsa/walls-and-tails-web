@@ -8,7 +8,7 @@ import type { LeaderboardEntry } from 'src/storage';
 /** Representative midgame PLAYING state used for HUD and Reload E2E tests. */
 export const E2E_MIDGAME_STATE: GameState = {
   status: GameStatus.PLAYING,
-  score: 7,
+  score: 70,
   captures: 7,
   captureStreak: 0,
   bestStreak: 1,
@@ -35,14 +35,15 @@ export const E2E_MIDGAME_STATE: GameState = {
 
 /**
  * Valid PLAYING state one `ArrowRight` move away from trapping the head at
- * `(2, 2)` (score `12`) so E2E exercises the real `PLAYING -> GAME_OVER` edge.
+ * `(2, 2)` (score `120`, `12` targets, best streak `4`) so E2E exercises the
+ * real `PLAYING -> GAME_OVER` edge and run summary row.
  */
 export const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {
   status: GameStatus.PLAYING,
-  score: 12,
+  score: 120,
   captures: 12,
   captureStreak: 0,
-  bestStreak: 1,
+  bestStreak: 4,
   round: 14,
   startSteps: 4,
   steps: [
@@ -59,12 +60,34 @@ export const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {
   ],
 };
 
+/**
+ * Valid PLAYING state at head `0` with an active `×3` streak where pressing
+ * `ArrowRight` triggers a `0`-step reset and breaks `captureStreak` back to 0.
+ */
+export const E2E_ONE_MOVE_FROM_ZERO_RESET_STREAK: GameState = {
+  status: GameStatus.PLAYING,
+  score: 33,
+  captures: 3,
+  captureStreak: 3,
+  bestStreak: 3,
+  round: 4,
+  startSteps: 3,
+  steps: [
+    { cell: { row: 3, col: 2 }, number: 3 },
+    { cell: { row: 2, col: 2 }, number: 2 },
+    { cell: { row: 2, col: 1 }, number: 1 },
+    { cell: { row: 3, col: 1 }, number: 0 },
+  ],
+  target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
+  activeWalls: [],
+};
+
 /** Seeded descending leaderboard entries for visual and date-format checks. */
 export const E2E_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] = [
-  { score: 42, endedAt: '2026-12-20T09:15:00.000Z' },
-  { score: 27, endedAt: '2026-12-21T14:30:00.000Z' },
-  { score: 19, endedAt: '2026-12-22T18:45:00.000Z' },
-  { score: 11, endedAt: '2026-12-23T07:05:00.000Z' },
+  { score: 420, endedAt: '2026-12-20T09:15:00.000Z' },
+  { score: 270, endedAt: '2026-12-21T14:30:00.000Z' },
+  { score: 190, endedAt: '2026-12-22T18:45:00.000Z' },
+  { score: 110, endedAt: '2026-12-23T07:05:00.000Z' },
 ];
 
 /** Ten 4-digit leaderboard entries stressing narrow 2x5 landscape row width. */
@@ -76,11 +99,11 @@ export const E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] =
 
 /**
  * Valid PLAYING state where `ArrowLeft` wraps `(1, 0) -> (1, 5)` (head `1`)
- * and a second `ArrowLeft` captures `ADD_WALL` at `(1, 4)` (`score: 5 -> 15`).
+ * and a second `ArrowLeft` captures `ADD_WALL` at `(1, 4)` (`score: 50 -> 60`).
  */
 export const E2E_WRAP_AND_CAPTURE_STATE: GameState = {
   status: GameStatus.PLAYING,
-  score: 5,
+  score: 50,
   captures: 5,
   captureStreak: 0,
   bestStreak: 1,
@@ -99,11 +122,11 @@ export const E2E_WRAP_AND_CAPTURE_STATE: GameState = {
 
 /**
  * Valid PLAYING state where `ArrowRight` captures `ADD_TAIL_REMOVE_TWO_WALL`
- * at `(2, 3)`, erasing two active walls (`score: 8 -> 18`).
+ * at `(2, 3)`, erasing two active walls (`score: 80 -> 90`).
  */
 export const E2E_REMOVE_WALLS_CAPTURE_STATE: GameState = {
   status: GameStatus.PLAYING,
-  score: 8,
+  score: 80,
   captures: 8,
   captureStreak: 0,
   bestStreak: 1,
@@ -130,7 +153,7 @@ export const E2E_REMOVE_WALLS_CAPTURE_STATE: GameState = {
  */
 export const E2E_RAPID_SWIPE_START_STATE: GameState = {
   status: GameStatus.PLAYING,
-  score: 5,
+  score: 50,
   captures: 5,
   captureStreak: 0,
   bestStreak: 1,
@@ -144,7 +167,7 @@ export const E2E_RAPID_SWIPE_START_STATE: GameState = {
 /** Exact resting state expected after `LEFT -> LEFT -> DOWN` from `E2E_RAPID_SWIPE_START_STATE`. */
 export const E2E_RAPID_SWIPE_EXPECTED_STATE: GameState = {
   status: GameStatus.PLAYING,
-  score: 5,
+  score: 50,
   captures: 5,
   captureStreak: 0,
   bestStreak: 1,

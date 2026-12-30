@@ -8,7 +8,7 @@
  */
 import './styles/main.css';
 
-import { createGameApp } from './app';
+import { type AppLifecycle, createGameApp, type GameClock } from './app';
 import {
   bindSoundGestureUnlock,
   createBrowserSoundPlayer,
@@ -38,6 +38,37 @@ const TEST_HOOK_ENABLED = import.meta.env.VITE_ENABLE_TEST_HOOK === 'true';
 /** Logs unexpected startup or persistence failures without crashing. */
 function reportRuntimeError(error: unknown): void {
   console.error('Walls and Tails runtime error:', error);
+}
+
+/** Creates a monotonic browser millisecond clock for round par timing. */
+function createBrowserGameClock(): GameClock {
+  return {
+    now: () =>
+      typeof performance !== 'undefined' &&
+      typeof performance.now === 'function'
+        ? performance.now()
+        : Date.now(),
+  };
+}
+
+/** Creates a browser visibility lifecycle adapter firing on tab hide. */
+function createBrowserAppLifecycle(): AppLifecycle {
+  return {
+    subscribeVisibilityHidden: (onHidden) => {
+      const handleVisibilityChange = (): void => {
+        if (document.visibilityState === 'hidden') {
+          onHidden();
+        }
+      };
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      return () => {
+        document.removeEventListener(
+          'visibilitychange',
+          handleVisibilityChange,
+        );
+      };
+    },
+  };
 }
 
 /** Safely reads `navigator.serviceWorker`, returning `null` if blocked. */
@@ -112,6 +143,8 @@ function createAppWithStorage(runtime: ReturnType<typeof createAppRuntime>) {
       soundPlayer,
       soundPreference,
       initialSoundEnabled,
+      clock: createBrowserGameClock(),
+      lifecycle: createBrowserAppLifecycle(),
       createUi: (callbacks) => uiHost.bindCallbacks(callbacks),
       createInput: (callbacks) =>
         createInputController({

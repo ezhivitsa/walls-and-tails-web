@@ -12,15 +12,31 @@ and Redux Toolkit (for non-game UI screens).
   Round 1 is always directly capturable). Every move onto an open cell appends a
   new head numbered `head.number - 1`; previous circles remain as blocking tail
   cells for the rest of the round.
-- **Target capture:** You can only step onto the green target when the active
-  head shows `1` or `2`. Capturing awards `+10` base points plus a consecutive
-  capture streak bonus (`+0` to `+3`, reset by `0`-step resets), increments
-  `captures` and `round`, clears the trail, applies the target's
-  wall/`startSteps` mutation, and spawns a new target on one of the 35 non-head
-  cells.
+- **Target capture & scoring:** You can only step onto the green target when
+  the active head shows `1` or `2`. Capturing clears the trail, increments
+  `captures` and `round`, applies the target's wall/`startSteps` mutation,
+  spawns a new target on one of the 35 non-head cells, and awards up to `15`
+  points across three bounded layers:
+  - **Base capture:** `+10` points.
+  - **Capture streak (`captureStreak`):** Consecutive captures without a
+    `0`-step reset award `+0` (`×1`), `+1` (`×2`), `+2` (`×3`), or `+3`
+    (`×4+`), shown as a compact `×N` badge in the HUD starting at `×2`.
+  - **Hidden step-scaled time bonus:** Capturing within the round's hidden
+    affine par window (`1800 + 450 * startSteps` ms for keyboard/mouse;
+    `2200 + 600 * startSteps` ms for pure touch-swipe rounds, latching to
+    desktop par if any keyboard/mouse move occurs during that round) awards a
+    flat `+2` `Fast` bonus. Opening Main Menu, `?` Board Guide, hiding the tab,
+    or resuming via `Continue Game` forfeits only that single in-progress
+    round's time bonus without affecting `score`, `captures`, `captureStreak`,
+    or `bestStreak`.
+  - **Turn-driven feedback & summary:** Each capture briefly displays an
+    out-of-flow `ScoreNotice` breakdown pill (`+12 · Fast`, `+15 · ×4 · Fast`)
+    that clears deterministically on the next non-capture move or screen change;
+    `Game Over` summarizes `Final score`, `Targets`, and `Best streak`.
 - **0-step reset:** Moving from a `0` head is never blocked by your tail or the
-  target (only by walls). It clears the trail, increments `round` and
-  `startSteps` by `1` without scoring, and re-rolls the target.
+  target (only by walls). It clears the trail, resets `captureStreak` to `0`,
+  increments `round` and `startSteps` by `1` without scoring, and re-rolls the
+  target.
 - **Wall invariants & target economy:** Every cell touches at most 2 walls (so
   step `0` always has at least 2 open sides), new wall additions cap at 30
   unique active walls, and all 36 cells stay biconnected (2-vertex-connected) so
@@ -126,20 +142,21 @@ visible from either side.
 | `src/ui/components/boardGuide/`      | Contextual Board Guide modal `<dialog>` (`?`) and scoped CSS Module.    |
 | `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
 | `src/ui/components/dialog/`          | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
-| `src/ui/components/hud/`             | React Game HUD (`Score`, Sound, Guide `?`, Menu, Reload) + CSS Module.  |
+| `src/ui/components/hud/`             | React Game HUD (`Score`, `×N` streak, Sound, `?`, Menu, & Reload).      |
 | `src/ui/components/menu/`            | React Main Menu (game, `Leaderboard`, `How to Play`, & Sound buttons).  |
 | `src/ui/components/menuEmblem/`      | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
-| `src/ui/components/gameOver/`        | React modal `<dialog>` Game Over overlay and colocated CSS Module.      |
+| `src/ui/components/gameOver/`        | React modal `<dialog>` Game Over overlay (`Targets` & `Best streak`).   |
 | `src/ui/components/leaderboard/`     | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
+| `src/ui/components/scoreNotice/`     | Out-of-flow turn-driven capture breakdown pill & polite live region.    |
 | `src/ui/components/tutorial/`        | Slot-substituted `TutorialChrome` banner/sidebar and scoped CSS Module. |
 | `src/ui/components/shell/`           | Root `GameUiShell`, polite status region, & CSS Module around canvas.   |
 | `src/ui/components/soundIcon/`       | Hand-drawn `SoundIcon` geometry toggle (waves vs. muted slash).         |
 | `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
 | `src/ui/components/*Icon/`           | Folders for `BackArrowIcon`, `HintIcon`, `MenuIcon`, and `ReloadIcon`.  |
 | `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
-| `src/ui/utils/`                      | Pure UTC date, Top-10 leaderboard, and `BoardHintContext` projections.  |
-| `src/app/index.ts`                   | Public `createGameApp` screen/transition router and app types.          |
-| `src/app/playSession.ts`             | Live run controller fanning `resolveMove` to board, SFX, & CAS queue.   |
+| `src/ui/utils/`                      | Pure UTC date, leaderboard, score notice, & `BoardHintContext` helpers. |
+| `src/app/index.ts`                   | Public `createGameApp` router, `GameClock`, & `AppLifecycle` types.     |
+| `src/app/playSession.ts`             | Live run controller, ephemeral round par timer, HUD notices, & CAS.     |
 | `src/app/tutorialController.ts`      | Storage-blind 3-board tutorial controller & overlay projection.         |
 | `src/pwa/index.ts`                   | Public barrel for SW registration and `sw.js` source generation.        |
 | `src/pwa/registerServiceWorker.ts`   | Pure, DOM-free Service Worker registration helper (`updateViaCache`).   |

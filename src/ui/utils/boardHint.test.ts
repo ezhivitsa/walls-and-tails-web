@@ -138,10 +138,16 @@ describe('projectBoardHint', () => {
       expect(hint.stepPhase.title).toBe(`${capturableHead} — Target open`);
       expect(hint.stepPhase.description).toContain('+10 base points');
       expect(hint.stepPhase.description).toContain('clears your tail');
+      expect(hint.stepPhase.description).toContain('streak bonus');
+      expect(hint.stepPhase.description).toContain('speed bonus');
+      const sentenceCount = hint.stepPhase.description
+        .split('.')
+        .filter((part) => part.trim().length > 0).length;
+      expect(sentenceCount).toBeLessThanOrEqual(3);
     });
   }
 
-  it('explains any unblocked reset move with +1 start and 0 points at head 0', () => {
+  it('explains any unblocked reset move with +1 start, 0 points, and streak reset at head 0', () => {
     const hint = projectBoardHint({
       ...BASE_CONTEXT,
       headNumber: 0,
@@ -155,6 +161,7 @@ describe('projectBoardHint', () => {
     expect(hint.stepPhase.description).toContain('rises to 5');
     expect(hint.stepPhase.description).toContain('longer tail');
     expect(hint.stepPhase.description).toContain('0 points');
+    expect(hint.stepPhase.description).toContain('resets your streak');
     expect(hint.stepPhase.description).toContain('red walls still block');
   });
 
@@ -171,6 +178,8 @@ describe('projectBoardHint', () => {
       'When a green target is on the board',
     );
     expect(hint.stepPhase.description).toContain('+10 base points');
+    expect(hint.stepPhase.description).toContain('streak bonus');
+    expect(hint.stepPhase.description).toContain('speed bonus');
     expect(hint.legend).toHaveLength(TARGET_TYPES.length);
   });
 

@@ -19,7 +19,24 @@ import {
   type TutorialViewState,
 } from 'src/ui';
 
-import type { AppInputCallbacks } from '../types';
+import type { AppInputCallbacks, AppLifecycle, GameClock } from '../types';
+
+/** Controllable fake millisecond clock for deterministic round-timing tests. */
+export interface FakeClockHarness {
+  readonly clock: GameClock;
+  now(): number;
+  advance(deltaMs: number): void;
+  setNow(nextMs: number): void;
+}
+
+/** Controllable fake visibility lifecycle tracking subscriptions & cleanup. */
+export interface FakeLifecycleHarness {
+  readonly lifecycle: AppLifecycle;
+  triggerHidden(): void;
+  getListenerCount(): number;
+  getSubscribeCount(): number;
+  getUnsubscribeCount(): number;
+}
 
 /** Captured state of the mock GameUi and trigger helpers for tests. */
 export interface MockUiHarness {
@@ -408,6 +425,55 @@ export function createSpyStorage(storage: GameStorage): {
       },
       close: () => storage.close(),
     },
+  };
+}
+
+/** Creates a deterministic controllable clock starting at `initialMs`. */
+export function createFakeClock(initialMs = 0): FakeClockHarness {
+  let currentMs = initialMs;
+  return {
+    clock: {
+      now: () => currentMs,
+    },
+    now: () => currentMs,
+    advance: (deltaMs) => {
+      currentMs += deltaMs;
+    },
+    setNow: (nextMs) => {
+      currentMs = nextMs;
+    },
+  };
+}
+
+/** Creates a fake visibility lifecycle tracking listener attach and detach. */
+export function createFakeLifecycle(): FakeLifecycleHarness {
+  const listeners = new Set<() => void>();
+  let subscribeCount = 0;
+  let unsubscribeCount = 0;
+  return {
+    lifecycle: {
+      subscribeVisibilityHidden: (onHidden) => {
+        subscribeCount += 1;
+        listeners.add(onHidden);
+        let active = true;
+        return () => {
+          if (!active) {
+            return;
+          }
+          active = false;
+          unsubscribeCount += 1;
+          listeners.delete(onHidden);
+        };
+      },
+    },
+    triggerHidden: () => {
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+    getListenerCount: () => listeners.size,
+    getSubscribeCount: () => subscribeCount,
+    getUnsubscribeCount: () => unsubscribeCount,
   };
 }
 

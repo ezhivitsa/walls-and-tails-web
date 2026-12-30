@@ -18,7 +18,10 @@ import {
   MoveOutcomeStatus,
   MoveTransitionKind,
   resolveMove,
+  type RoundTiming,
+  TimingProfile,
 } from '../game';
+import { MoveInputSource } from '../input';
 import type { BoardCanvas, BoardRenderState } from '../renderer';
 import {
   CommandType,
@@ -27,6 +30,14 @@ import {
   RunConflictError,
 } from '../storage';
 import type { BoardHintContext, GameHudView, GameOverOverlayView } from '../ui';
+import type { GameClock } from './types';
+
+const DEFAULT_GAME_CLOCK: GameClock = {
+  now: () =>
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now(),
+};
 
 let fallbackRunCounter = 0;
 
@@ -89,6 +100,8 @@ export interface PlaySessionOptions {
   readonly soundPlayer: SoundPlayer;
   readonly hud: GameHudView;
   readonly gameOver: GameOverOverlayView;
+  /** Optional monotonic millisecond clock for ephemeral round par timing. */
+  readonly clock?: GameClock;
   /** Resets in-flight swipe gestures before presenting play or Game Over. */
   readonly resetInput: () => void;
   /** Called when a fresh or resumed run enters active play. */
@@ -115,6 +128,7 @@ export class PlaySessionController {
   private readonly soundPlayer: SoundPlayer;
   private readonly hud: GameHudView;
   private readonly gameOver: GameOverOverlayView;
+  private readonly clock: GameClock;
   private readonly resetInput: () => void;
   private readonly onEnterPlaying: () => void;
   private readonly onEnterGameOver: () => void;
@@ -122,6 +136,9 @@ export class PlaySessionController {
   private readonly onError?: (error: unknown) => void;
   private activeState: GameState | null = null;
   private activeRunId: string | null = null;
+  private roundStartMs: number | null = null;
+  private roundSpeedEligible = false;
+  private roundTimingProfile: TimingProfile = TimingProfile.TOUCH;
   private persistChain: Promise<void> = Promise.resolve();
   private destroyed = false;
 
@@ -132,6 +149,7 @@ export class PlaySessionController {
     this.soundPlayer = options.soundPlayer;
     this.hud = options.hud;
     this.gameOver = options.gameOver;
+    this.clock = options.clock ?? DEFAULT_GAME_CLOCK;
     this.resetInput = options.resetInput;
     this.onEnterPlaying = options.onEnterPlaying;
     this.onEnterGameOver = options.onEnterGameOver;
@@ -170,6 +188,17 @@ export class PlaySessionController {
   clear(): void {
     this.activeState = null;
     this.activeRunId = null;
+    this.resetRoundTiming();
+  }
+
+  /**
+   * Forfeits the current round's speed bonus strictly in memory with zero
+   * storage writes while preserving `score`, `captures`, `captureStreak`, and
+   * `bestStreak`.
+   */
+  forfeitRoundSpeedBonus(): void {
+    this.roundStartMs = null;
+    this.roundSpeedEligible = false;
   }
 
   /** Resolves once all previously queued move persistence writes finish. */
@@ -225,7 +254,7 @@ export class PlaySessionController {
       requireEmptyActiveSlot: options.requireEmptyActiveSlot,
     });
     if (!this.destroyed) {
-      this.presentPlayingState(nextState, runId);
+      this.presentPlayingState(nextState, runId, /* speedEligible= */ true);
     }
   }
 
@@ -250,29 +279,109 @@ export class PlaySessionController {
     ) {
       return false;
     }
-    this.presentPlayingState(savedRun.state, savedRun.runId);
+    this.presentPlayingState(
+      savedRun.state,
+      savedRun.runId,
+      /* speedEligible= */ false,
+    );
     return true;
   }
 
   /** Resolves one directional move synchronously, fanning out visuals & SFX. */
-  handleMove(direction: Direction): void {
+  handleMove(
+    direction: Direction,
+    source: MoveInputSource = MoveInputSource.KEYBOARD_OR_MOUSE,
+  ): void {
     if (this.destroyed || this.activeState === null) {
       return;
     }
-    const outcome = resolveMove(this.activeState, direction);
+    const nextProfile = this.resolveNextTimingProfile(source);
+    const roundTiming = this.buildRoundTiming(nextProfile);
+    const outcome = resolveMove(this.activeState, direction, { roundTiming });
     if (outcome.status === MoveOutcomeStatus.IGNORED) {
       return;
     }
     if (outcome.status === MoveOutcomeStatus.BLOCKED) {
       this.board.animateMove(outcome);
+      this.roundTimingProfile = nextProfile;
       this.soundPlayer.play({ type: SoundEventType.BLOCKED });
       return;
     }
-    this.commitMovedOutcome(outcome);
+    this.commitMovedOutcome(outcome, nextProfile);
+  }
+
+  /** Starts a fresh speed-eligible round anchored at `clock.now()` in TOUCH. */
+  private startEligibleRound(): void {
+    const now = this.clock.now();
+    this.roundTimingProfile = TimingProfile.TOUCH;
+    if (Number.isFinite(now)) {
+      this.roundStartMs = now;
+      this.roundSpeedEligible = true;
+    } else {
+      this.roundStartMs = null;
+      this.roundSpeedEligible = false;
+    }
+  }
+
+  /** Clears ephemeral round timing state back to idle defaults. */
+  private resetRoundTiming(): void {
+    this.roundStartMs = null;
+    this.roundSpeedEligible = false;
+    this.roundTimingProfile = TimingProfile.TOUCH;
+  }
+
+  /** Latches the round timing profile conservatively to DESKTOP on key input. */
+  private resolveNextTimingProfile(source: MoveInputSource): TimingProfile {
+    return source === MoveInputSource.KEYBOARD_OR_MOUSE
+      ? TimingProfile.DESKTOP
+      : this.roundTimingProfile;
+  }
+
+  /** Builds the `RoundTiming` payload forwarded into `resolveMove()`. */
+  private buildRoundTiming(profile: TimingProfile): RoundTiming {
+    if (!this.roundSpeedEligible || this.roundStartMs === null) {
+      return { elapsedMs: null, profile };
+    }
+    const rawElapsed = this.clock.now() - this.roundStartMs;
+    const elapsedMs = Number.isFinite(rawElapsed)
+      ? Math.max(0, rawElapsed)
+      : null;
+    return { elapsedMs, profile };
+  }
+
+  /** Updates round timer and HUD score/streak/notice after a non-lethal move. */
+  private applyPostMoveTimingAndHud(
+    outcome: MovedMoveOutcome,
+    nextProfile: TimingProfile,
+  ): void {
+    this.hud.setScore(outcome.nextState.score);
+    this.hud.setStreak(outcome.nextState.captureStreak);
+    if (outcome.kind === MoveTransitionKind.CAPTURE) {
+      const { total, base, streakBonus, timeBonus, nextStreak } =
+        outcome.scoreBreakdown;
+      this.startEligibleRound();
+      this.hud.setCaptureNotice({
+        total,
+        base,
+        streakBonus,
+        timeBonus,
+        streak: nextStreak,
+      });
+      return;
+    }
+    if (outcome.kind === MoveTransitionKind.ZERO_STEP_RESET) {
+      this.startEligibleRound();
+    } else {
+      this.roundTimingProfile = nextProfile;
+    }
+    this.hud.clearCaptureNotice();
   }
 
   /** Commits an accepted move, animates the board, persists CAS, & plays SFX. */
-  private commitMovedOutcome(outcome: MovedMoveOutcome): void {
+  private commitMovedOutcome(
+    outcome: MovedMoveOutcome,
+    nextProfile: TimingProfile,
+  ): void {
     const expectedRunId = this.activeRunId;
     if (outcome.becameGameOver) {
       this.presentGameOver(outcome);
@@ -293,7 +402,7 @@ export class PlaySessionController {
     this.board.animateMove(outcome);
     this.activeState = outcome.nextState;
     this.activeRunId = nextRunId;
-    this.hud.setScore(outcome.nextState.score);
+    this.applyPostMoveTimingAndHud(outcome, nextProfile);
     this.enqueuePersist(() =>
       this.storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -306,12 +415,23 @@ export class PlaySessionController {
   }
 
   /** Updates active state/runId, resets input, transitions screen, renders. */
-  private presentPlayingState(state: GameState, runId: string | null): void {
+  private presentPlayingState(
+    state: GameState,
+    runId: string | null,
+    speedEligible: boolean,
+  ): void {
     this.activeState = state;
     this.activeRunId = runId;
+    if (speedEligible) {
+      this.startEligibleRound();
+    } else {
+      this.resetRoundTiming();
+    }
     this.resetInput();
     this.onEnterPlaying();
     this.hud.setScore(state.score);
+    this.hud.setStreak(state.captureStreak);
+    this.hud.clearCaptureNotice();
     this.board.render(toBoardRenderState(state));
   }
 
@@ -322,8 +442,15 @@ export class PlaySessionController {
     this.board.animateMove(outcome);
     this.activeState = nextState;
     this.activeRunId = null;
+    this.resetRoundTiming();
     this.hud.setScore(nextState.score);
+    this.hud.setStreak(nextState.captureStreak);
+    this.hud.clearCaptureNotice();
     this.gameOver.setFinalScore(nextState.score);
+    this.gameOver.setStats({
+      captures: nextState.captures,
+      bestStreak: nextState.bestStreak,
+    });
     this.onEnterGameOver();
   }
 
