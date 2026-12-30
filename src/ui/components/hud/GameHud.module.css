@@ -265,8 +265,10 @@
     height: 1.5rem;
   }
 
-  /* Compact vertical spacing so short landscape screens fit enlarged text. */
-  @container (height < 20rem) {
+  /* Compact vertical spacing so short landscape screens fit enlarged text
+   * while preserving the 21rem outer-height cutoff (17.8rem + 3.2rem padding).
+   */
+  @container (height < 17.8rem) {
     .hud__readout {
       gap: 0.15rem;
     }
