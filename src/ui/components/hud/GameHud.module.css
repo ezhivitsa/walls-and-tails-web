@@ -38,6 +38,7 @@
 }
 
 .hud__score-label {
+  flex-shrink: 0;
   max-width: 100%;
   overflow: hidden;
   color: var(--color-ui-ink-deep);
@@ -75,9 +76,15 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   line-height: 1;
-  text-overflow: ellipsis;
   white-space: nowrap;
   user-select: none;
+}
+
+.hud__streak-text {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud__streak--hidden {

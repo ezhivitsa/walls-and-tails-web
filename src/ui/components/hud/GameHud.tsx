@@ -154,7 +154,7 @@ function HudReadout() {
         aria-hidden={!streakVisible || undefined}
         aria-label={streakVisible ? `${streak} target streak` : undefined}
       >
-        {streakLabel}
+        <span className={styles['hud__streak-text']}>{streakLabel}</span>
       </span>
     </div>
   );

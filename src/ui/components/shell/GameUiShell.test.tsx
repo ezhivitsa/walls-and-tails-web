@@ -198,7 +198,7 @@ describe('GameUiShell', () => {
     expect(hud.hidden).toBe(true);
     expect(tutorialChrome.hidden).toBe(false);
     expect(tutorialChrome.nextElementSibling).toBe(
-      stageRef.current?.parentElement,
+      stageRef.current?.parentElement ?? null,
     );
     expect(stageRef.current?.inert).toBe(false);
     expect(gameOverDialog.open).toBe(false);
