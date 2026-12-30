@@ -27,6 +27,24 @@ function currentIsoUtcTimestamp(): string {
   return new Date(Date.now()).toISOString();
 }
 
+/** Writes validated Top-10 records into `leaderboard` inside a transaction. */
+async function writeRecordsInTransaction(
+  tx: DatabaseTransaction,
+  records: readonly LeaderboardRecord[],
+): Promise<void> {
+  const store = tx.store(ObjectStoreName.LEADERBOARD);
+  // Clear and re-insert <= 10 rows in rank order inside one transaction so
+  // corrupt rows are healed and stored row order matches stable rank order.
+  await store.clear();
+  for (const record of records) {
+    await store.add({
+      score: record.score,
+      endedAt: record.endedAt,
+      scoreVersion: record.scoreVersion,
+    });
+  }
+}
+
 /** Repository contract for managing the local Top-10 leaderboard aggregate. */
 export interface LeaderboardRepository {
   /** Loads up to 10 validated leaderboard entries sorted descending. */
@@ -72,31 +90,13 @@ export class DatabaseLeaderboardRepository implements LeaderboardRepository {
     return validateLeaderboardRecords(rawRows);
   }
 
-  /** Writes validated Top-10 records into `leaderboard` inside a transaction. */
-  private async writeRecordsInTransaction(
-    tx: DatabaseTransaction,
-    records: readonly LeaderboardRecord[],
-  ): Promise<void> {
-    const store = tx.store(ObjectStoreName.LEADERBOARD);
-    // Clear and re-insert <= 10 rows in rank order inside one transaction so
-    // corrupt rows are healed and stored row order matches stable rank order.
-    await store.clear();
-    for (const record of records) {
-      await store.add({
-        score: record.score,
-        endedAt: record.endedAt,
-        scoreVersion: record.scoreVersion,
-      });
-    }
-  }
-
   /** Replaces leaderboard rows inside an existing write transaction. */
   async replaceAllInTransaction(
     tx: DatabaseTransaction,
     entries: readonly LeaderboardEntry[],
   ): Promise<void> {
     const sanitized = toLeaderboardRecords(entries);
-    await this.writeRecordsInTransaction(tx, sanitized);
+    await writeRecordsInTransaction(tx, sanitized);
   }
 
   /** Submits a score inside an existing write transaction (skips score 0). */
@@ -138,7 +138,7 @@ export class DatabaseLeaderboardRepository implements LeaderboardRepository {
         stores: [ObjectStoreName.LEADERBOARD],
         mode: DbTransactionMode.READ_WRITE,
       },
-      (tx) => this.writeRecordsInTransaction(tx, sanitized),
+      (tx) => writeRecordsInTransaction(tx, sanitized),
     );
   }
 

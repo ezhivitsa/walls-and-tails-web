@@ -13,7 +13,7 @@ import {
   isIsoUtcTimestamp,
   isRecord,
   isSafeIntegerAtLeast,
-  scaleLegacyV1Score,
+  resolveVersionedLeaderboardScore,
 } from '../guards';
 import {
   LEADERBOARD_SCORE_VERSION,
@@ -47,21 +47,14 @@ function parseDomainLeaderboardEntry(value: unknown): LeaderboardEntry | null {
  * `scoreVersion: 2` rows unchanged and rejecting any other `scoreVersion`.
  */
 function parseStoredLeaderboardRecord(value: unknown): LeaderboardEntry | null {
-  const entry = parseDomainLeaderboardEntry(value);
-  if (!entry || !isRecord(value)) {
+  if (!isRecord(value) || !isIsoUtcTimestamp(value.endedAt)) {
     return null;
   }
-  const { scoreVersion } = value;
-  if (scoreVersion === LEADERBOARD_SCORE_VERSION) {
-    return entry;
-  }
-  if (scoreVersion !== undefined) {
-    return null;
-  }
-  const scaledScore = scaleLegacyV1Score(entry.score);
-  return scaledScore === null
-    ? null
-    : { score: scaledScore, endedAt: entry.endedAt };
+  const score = resolveVersionedLeaderboardScore(
+    value,
+    LEADERBOARD_SCORE_VERSION,
+  );
+  return score === null ? null : { score, endedAt: value.endedAt };
 }
 
 /** Returns a new list stably sorted by score descending and capped at 10. */

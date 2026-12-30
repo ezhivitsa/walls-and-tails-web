@@ -10,7 +10,7 @@ const ISO_UTC_TIMESTAMP_PATTERN =
 const ISO_DATE_SECOND_PREFIX_LENGTH = 19;
 
 /** Score scale multiplier mapping legacy v1 (+1/capture) scores to v2 (+10). */
-export const LEGACY_V1_SCORE_MULTIPLIER = 10;
+const LEGACY_V1_SCORE_MULTIPLIER = 10;
 
 /** Checks whether value is a non-null, non-array plain object. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -43,6 +43,29 @@ export function scaleLegacyV1Score(v1Score: number): number | null {
   }
   const scaled = v1Score * LEGACY_V1_SCORE_MULTIPLIER;
   return Number.isSafeInteger(scaled) ? normalizeZero(scaled) : null;
+}
+
+/**
+ * Resolves a persisted leaderboard row's v2-scale score (`>= 1` safe integer):
+ * returns `score` unchanged when `scoreVersion === currentVersion`, scales
+ * untagged legacy v1 rows (`scoreVersion === undefined`) by `×10`, and returns
+ * `null` for invalid scores, overflows, or unsupported `scoreVersion` tags.
+ */
+export function resolveVersionedLeaderboardScore(
+  row: Readonly<Record<string, unknown>>,
+  currentVersion: number,
+): number | null {
+  const { score, scoreVersion } = row;
+  if (!isSafeIntegerAtLeast(score, /* min= */ 1)) {
+    return null;
+  }
+  if (scoreVersion === currentVersion) {
+    return score;
+  }
+  if (scoreVersion === undefined) {
+    return scaleLegacyV1Score(score);
+  }
+  return null;
 }
 
 /** Throws RangeError unless score is a non-negative safe integer. */

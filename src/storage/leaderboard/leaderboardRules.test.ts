@@ -200,6 +200,52 @@ describe('validateLeaderboardRecords and toLeaderboardRecords', () => {
     expect(validateLeaderboardRecords(records)).toEqual(expected);
   });
 
+  it('scales legacy rows before Top-10 capping and strips spoofed write metadata', () => {
+    const taggedRows = Array.from({ length: 10 }, (_, index) => ({
+      score: 101 + index,
+      endedAt: isoUtcAtMinute(index),
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    }));
+    const legacyTieTop = {
+      score: 11,
+      endedAt: isoUtcAtMinute(/* minuteOffset= */ 20),
+    };
+
+    const capped = validateLeaderboardRecords([...taggedRows, legacyTieTop]);
+    expect(capped).toHaveLength(MAX_LEADERBOARD_ENTRIES);
+    expect(capped[0]).toEqual({
+      score: 110,
+      endedAt: isoUtcAtMinute(/* minuteOffset= */ 9),
+    });
+    expect(capped[1]).toEqual({
+      score: 110,
+      endedAt: isoUtcAtMinute(/* minuteOffset= */ 20),
+    });
+    expect(capped[9]).toEqual({
+      score: 102,
+      endedAt: isoUtcAtMinute(/* minuteOffset= */ 1),
+    });
+
+    const spoofedInput = [
+      {
+        id: 99,
+        score: 42,
+        endedAt: SAMPLE_TIMESTAMPS[0]!,
+        scoreVersion: 1,
+        extra: 'drop',
+      },
+    ];
+    expect(
+      toLeaderboardRecords(spoofedInput as unknown as LeaderboardEntry[]),
+    ).toEqual([
+      {
+        score: 42,
+        endedAt: SAMPLE_TIMESTAMPS[0]!,
+        scoreVersion: LEADERBOARD_SCORE_VERSION,
+      },
+    ]);
+  });
+
   it('handles legacy v1 overflow and rejects unsupported scoreVersion tags', () => {
     const maxSafeLegacy = {
       score: MAX_SAFE_LEGACY_V1_SCORE,

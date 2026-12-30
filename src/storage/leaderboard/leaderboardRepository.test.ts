@@ -110,10 +110,10 @@ for (const { label, createDb } of createDatabaseCases()) {
           },
           (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
         )) as readonly Record<string, unknown>[];
-        expect(rawRows).toHaveLength(2);
-        for (const row of rawRows) {
-          expect(row.scoreVersion).toBe(LEADERBOARD_SCORE_VERSION);
-        }
+        expect(rawRows.map((row) => row.scoreVersion)).toEqual([
+          LEADERBOARD_SCORE_VERSION,
+          LEADERBOARD_SCORE_VERSION,
+        ]);
       } finally {
         db.close();
       }
@@ -160,10 +160,106 @@ for (const { label, createDb } of createDatabaseCases()) {
           },
           (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
         )) as readonly Record<string, unknown>[];
-        expect(rawRows.map((row) => row.score)).toEqual([420, 260, 150]);
-        for (const row of rawRows) {
-          expect(row.scoreVersion).toBe(LEADERBOARD_SCORE_VERSION);
-        }
+        expect(
+          rawRows.map(({ score, scoreVersion }) => ({ score, scoreVersion })),
+        ).toEqual([
+          { score: 420, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 260, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 150, scoreVersion: LEADERBOARD_SCORE_VERSION },
+        ]);
+      } finally {
+        db.close();
+      }
+    });
+
+    it('compares recordScore against x10 legacy Top-10 cutoff without rewriting non-qualifying rows', async () => {
+      const db = createDb();
+      try {
+        await db.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_WRITE,
+          },
+          async (tx) => {
+            const store = tx.store(ObjectStoreName.LEADERBOARD);
+            for (let idx = 0; idx < MAX_LEADERBOARD_ENTRIES; idx += 1) {
+              await store.add({
+                score: 10 + idx,
+                endedAt: isoUtcAtMinute(idx),
+              });
+            }
+          },
+        );
+
+        const repo = createLeaderboardRepository(db);
+        clock.pin(isoUtcAtMinute(/* minuteOffset= */ 20));
+        await repo.recordScore(/* score= */ 0);
+        await repo.recordScore(/* score= */ 99);
+        await repo.recordScore(/* score= */ 100);
+
+        // Non-qualifying writes must leave raw legacy rows untagged and unscaled.
+        const rawUnchanged = (await db.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+        )) as readonly Record<string, unknown>[];
+        expect(
+          rawUnchanged.map(({ score, scoreVersion }) => ({
+            score,
+            scoreVersion,
+          })),
+        ).toEqual(
+          Array.from({ length: MAX_LEADERBOARD_ENTRIES }, (_, idx) => ({
+            score: 10 + idx,
+            scoreVersion: undefined,
+          })),
+        );
+
+        // Qualifying 101 beats projected 100 cutoff and rewrites all rows at scoreVersion: 2.
+        clock.pin(isoUtcAtMinute(/* minuteOffset= */ 21));
+        await repo.recordScore(/* score= */ 101);
+        const rawRewritten = (await db.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+        )) as readonly Record<string, unknown>[];
+        expect(
+          rawRewritten.map(({ score, scoreVersion }) => ({
+            score,
+            scoreVersion,
+          })),
+        ).toEqual([
+          { score: 190, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 180, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 170, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 160, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 150, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 140, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 130, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 120, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 110, scoreVersion: LEADERBOARD_SCORE_VERSION },
+          { score: 101, scoreVersion: LEADERBOARD_SCORE_VERSION },
+        ]);
+
+        // replaceAll stamps scoreVersion: 2 without scaling caller-supplied domain scores.
+        await repo.replaceAll([{ score: 42, endedAt: SAMPLE_TIMESTAMPS[0]! }]);
+        const rawReplaced = (await db.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+        )) as readonly Record<string, unknown>[];
+        expect(
+          rawReplaced.map(({ score, scoreVersion }) => ({
+            score,
+            scoreVersion,
+          })),
+        ).toEqual([{ score: 42, scoreVersion: LEADERBOARD_SCORE_VERSION }]);
       } finally {
         db.close();
       }

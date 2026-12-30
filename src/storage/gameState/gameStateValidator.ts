@@ -288,16 +288,26 @@ function parseV2Counters(raw: Record<string, unknown>): ParsedCounters | null {
   return hasValidV2Counters(parsed) ? parsed : null;
 }
 
+/** Reports whether any v2 capture/streak field is defined on `raw`. */
+function hasAnyCaptureCounterField(raw: Record<string, unknown>): boolean {
+  return (
+    raw.captures !== undefined ||
+    raw.captureStreak !== undefined ||
+    raw.bestStreak !== undefined
+  );
+}
+
 /**
- * Validates a legacy v1 payload and projects it into v2 (`+10`) counters
- * (`score: v1.score * 10`, `captures: v1.score`, `captureStreak: 0`,
- * `bestStreak: v1.score > 0 ? 1 : 0`).
+ * Validates a legacy v1 payload (strict pre-#51 shape without capture/streak
+ * fields) and projects it into v2 (`+10`) counters (`score: v1.score * 10`,
+ * `captures: v1.score`, `captureStreak: 0`, `bestStreak: v1.score > 0 ? 1 : 0`).
  */
 function parseLegacyV1Counters(
   raw: Record<string, unknown>,
 ): ParsedCounters | null {
   const { score, round, startSteps } = raw;
   if (
+    hasAnyCaptureCounterField(raw) ||
     !isSafeIntegerAtLeast(score, /* min= */ 0) ||
     !isSafeIntegerAtLeast(round, /* min= */ 1) ||
     !isSafeIntegerAtLeast(startSteps, /* min= */ 1)
@@ -319,15 +329,14 @@ function parseLegacyV1Counters(
   };
 }
 
-/** Dispatches counter parsing by record schema version (v2 strict, or v1 read-upgrade). */
+/** Dispatches counter parsing by schema version (v2 strict, v1 read-upgrade). */
 function parseCountersForVersion(
   raw: Record<string, unknown>,
-  allowLegacyV1: boolean,
 ): ParsedCounters | null {
   if (raw.version === GAME_STATE_RECORD_VERSION) {
     return parseV2Counters(raw);
   }
-  if (allowLegacyV1 && raw.version === LEGACY_GAME_STATE_RECORD_VERSION) {
+  if (raw.version === LEGACY_GAME_STATE_RECORD_VERSION) {
     return parseLegacyV1Counters(raw);
   }
   return null;
@@ -341,16 +350,21 @@ function parseRunId(value: unknown): string | null | false {
   return typeof value === 'string' && value.length > 0 ? value : false;
 }
 
-/** Validates an untrusted record with configurable legacy v1 read-upgrade. */
-function validateGameStateRunInternal(
-  raw: unknown,
-  allowLegacyV1: boolean,
-): SavedGameRun | null {
+/**
+ * Validates an untrusted persisted record into a clean playable `SavedGameRun`
+ * (`{ state, runId }`), verifying torus wall-graph integrity and deriving
+ * status via `isGameOver()`. Returns `null` on corruption or `GAME_OVER`.
+ *
+ * Accepts strict schema v2 records and transparently upgrades legacy v1
+ * records on read (`score * 10`, `captures: v1.score`, `captureStreak: 0`,
+ * `bestStreak: v1.score > 0 ? 1 : 0`).
+ */
+export function validateGameStateRun(raw: unknown): SavedGameRun | null {
   if (!isRecord(raw)) {
     return null;
   }
   const runId = parseRunId(raw.runId);
-  const counters = parseCountersForVersion(raw, allowLegacyV1);
+  const counters = parseCountersForVersion(raw);
   if (runId === false || !counters) {
     return null;
   }
@@ -380,19 +394,6 @@ function validateGameStateRunInternal(
     activeWalls,
   };
   return isGameOver(state) ? null : { state, runId };
-}
-
-/**
- * Validates an untrusted persisted record into a clean playable `SavedGameRun`
- * (`{ state, runId }`), verifying torus wall-graph integrity and deriving
- * status via `isGameOver()`. Returns `null` on corruption or `GAME_OVER`.
- *
- * Accepts strict schema v2 records and transparently upgrades legacy v1
- * records on read (`score * 10`, `captures: v1.score`, `captureStreak: 0`,
- * `bestStreak: v1.score > 0 ? 1 : 0`).
- */
-export function validateGameStateRun(raw: unknown): SavedGameRun | null {
-  return validateGameStateRunInternal(raw, /* allowLegacyV1= */ true);
 }
 
 /**
@@ -442,10 +443,7 @@ export function toGameStateRecord(
     throw new RangeError('runId must be a non-empty string when provided');
   }
   const validated =
-    validateGameStateRunInternal(
-      buildCandidateRecord(rawState),
-      /* allowLegacyV1= */ false,
-    )?.state ?? null;
+    validateGameStateRun(buildCandidateRecord(rawState))?.state ?? null;
   if (validated === null) {
     throw new RangeError('Cannot persist invalid or terminal GameState');
   }

@@ -163,6 +163,35 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     ).toBeNull();
   });
 
+  const counterBearingV1Cases: readonly {
+    readonly label: string;
+    readonly overrides: Readonly<Record<string, unknown>>;
+  }[] = [
+    {
+      label: 'complete interim branch counters',
+      overrides: {
+        score: 10,
+        round: 12,
+        captures: 1,
+        captureStreak: 1,
+        bestStreak: 1,
+      },
+    },
+    { label: 'only captures defined', overrides: { captures: 7 } },
+    { label: 'only captureStreak defined', overrides: { captureStreak: 0 } },
+    { label: 'only bestStreak defined', overrides: { bestStreak: 1 } },
+    { label: 'malformed captures string', overrides: { captures: 'bad' } },
+    { label: 'null captureStreak', overrides: { captureStreak: null } },
+  ];
+
+  for (const { label, overrides } of counterBearingV1Cases) {
+    it(`rejects legacy v1 record with ${label}`, () => {
+      expect(
+        validateGameStateRecord({ ...LEGACY_V1_MIDGAME_RECORD, ...overrides }),
+      ).toBeNull();
+    });
+  }
+
   it('rejects non-record primitives, arrays, and null/undefined', () => {
     for (const raw of NON_RECORD_VALUES) {
       expect(validateGameStateRecord(raw)).toBeNull();
@@ -212,30 +241,102 @@ describe('toGameStateRecord and validateGameStateRecord', () => {
     expect(validateGameStateRecord({ ...valid, bestStreak: null })).toBeNull();
   });
 
-  it('rejects counter omissions and cross-field invariant violations on v2', () => {
-    const valid = toGameStateRecord(VALID_MIDGAME_STATE);
-    const invalidCounterOverrides: readonly Record<string, unknown>[] = [
-      { captures: undefined, captureStreak: undefined, bestStreak: undefined },
-      { captures: 5, captureStreak: undefined, bestStreak: undefined },
-      { captures: 5, captureStreak: undefined, bestStreak: 2 },
-      { captures: 5, captureStreak: 1, bestStreak: undefined },
-      { captures: undefined, captureStreak: 0, bestStreak: 0 },
-      { captures: undefined, captureStreak: undefined, bestStreak: 1 },
-      { captures: undefined, captureStreak: 1, bestStreak: 2 },
-      { captures: 2, captureStreak: 3, bestStreak: 3 },
-      { captures: 4, captureStreak: 3, bestStreak: 2 },
-      { captures: 2, captureStreak: 1, bestStreak: 3 },
-      { captures: 1, captureStreak: 0, bestStreak: 0 },
-      { captures: valid.round, captureStreak: 1, bestStreak: 2 },
-      { captures: valid.round + 1, captureStreak: 1, bestStreak: 2 },
-      { score: 0, captures: 1, captureStreak: 0, bestStreak: 1 },
-      { score: 0, captures: 1, captureStreak: 1, bestStreak: 1 },
-      { score: 10, captures: 0, captureStreak: 0, bestStreak: 0 },
-    ];
-    for (const overrides of invalidCounterOverrides) {
+  const invalidV2CounterCases: readonly {
+    readonly label: string;
+    readonly overrides: Readonly<Record<string, unknown>>;
+  }[] = [
+    {
+      label: 'all three counters omitted',
+      overrides: {
+        captures: undefined,
+        captureStreak: undefined,
+        bestStreak: undefined,
+      },
+    },
+    {
+      label: 'captureStreak and bestStreak omitted',
+      overrides: {
+        captures: 5,
+        captureStreak: undefined,
+        bestStreak: undefined,
+      },
+    },
+    {
+      label: 'captureStreak omitted',
+      overrides: { captures: 5, captureStreak: undefined, bestStreak: 2 },
+    },
+    {
+      label: 'bestStreak omitted',
+      overrides: { captures: 5, captureStreak: 1, bestStreak: undefined },
+    },
+    {
+      label: 'captures omitted with zero streaks',
+      overrides: { captures: undefined, captureStreak: 0, bestStreak: 0 },
+    },
+    {
+      label: 'captures and captureStreak omitted',
+      overrides: {
+        captures: undefined,
+        captureStreak: undefined,
+        bestStreak: 1,
+      },
+    },
+    {
+      label: 'captures omitted with non-zero streaks',
+      overrides: { captures: undefined, captureStreak: 1, bestStreak: 2 },
+    },
+    {
+      label: 'captureStreak exceeding captures',
+      overrides: { captures: 2, captureStreak: 3, bestStreak: 3 },
+    },
+    {
+      label: 'bestStreak below captureStreak',
+      overrides: { captures: 4, captureStreak: 3, bestStreak: 2 },
+    },
+    {
+      label: 'bestStreak exceeding captures',
+      overrides: { captures: 2, captureStreak: 1, bestStreak: 3 },
+    },
+    {
+      label: 'bestStreak 0 with positive captures',
+      overrides: { captures: 1, captureStreak: 0, bestStreak: 0 },
+    },
+    {
+      label: 'captures equal to round',
+      overrides: {
+        captures: VALID_MIDGAME_STATE.round,
+        captureStreak: 1,
+        bestStreak: 2,
+      },
+    },
+    {
+      label: 'captures greater than round',
+      overrides: {
+        captures: VALID_MIDGAME_STATE.round + 1,
+        captureStreak: 1,
+        bestStreak: 2,
+      },
+    },
+    {
+      label: 'zero score with positive captures',
+      overrides: { score: 0, captures: 1, captureStreak: 0, bestStreak: 1 },
+    },
+    {
+      label: 'zero score with positive streak',
+      overrides: { score: 0, captures: 1, captureStreak: 1, bestStreak: 1 },
+    },
+    {
+      label: 'positive score with zero captures',
+      overrides: { score: 10, captures: 0, captureStreak: 0, bestStreak: 0 },
+    },
+  ];
+
+  for (const { label, overrides } of invalidV2CounterCases) {
+    it(`rejects v2 record with ${label}`, () => {
+      const valid = toGameStateRecord(VALID_MIDGAME_STATE);
       expect(validateGameStateRecord({ ...valid, ...overrides })).toBeNull();
-    }
-  });
+    });
+  }
 
   it('rejects out-of-bounds or non-integer cell coordinates', () => {
     const valid = toGameStateRecord(VALID_ZERO_SCORE_STATE);
