@@ -121,20 +121,20 @@ export const UI_CAPTURE_NOTICE_FAST: CaptureNoticeInput = {
   streak: 1,
 };
 
-/** Capture notice fixture with base points plus streak bonus (`+14 · ×3`). */
+/** Capture notice fixture with base points plus streak bonus (`+12 · ×3`). */
 export const UI_CAPTURE_NOTICE_STREAK: CaptureNoticeInput = {
-  total: 14,
+  total: 12,
   base: 10,
-  streakBonus: 4,
+  streakBonus: 2,
   timeBonus: 0,
   streak: 3,
 };
 
-/** Capture notice fixture with streak and fast bonuses (`+16 · ×4 · Fast`). */
+/** Capture notice fixture with streak and fast bonuses (`+15 · ×4 · Fast`). */
 export const UI_CAPTURE_NOTICE_STREAK_FAST: CaptureNoticeInput = {
-  total: 16,
+  total: 15,
   base: 10,
-  streakBonus: 6,
+  streakBonus: 3,
   timeBonus: 2,
   streak: 4,
 };

@@ -150,6 +150,7 @@ function HudReadout() {
       <span
         id={HUD_STREAK_ELEMENT_ID}
         className={streakClass}
+        role={streakVisible ? 'img' : undefined}
         aria-hidden={!streakVisible || undefined}
         aria-label={streakVisible ? `${streak} target streak` : undefined}
       >

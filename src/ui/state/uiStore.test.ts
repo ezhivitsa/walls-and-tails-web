@@ -613,7 +613,7 @@ describe('Redux Toolkit UI store', () => {
     expect(Object.keys(stored[0] ?? {})).toEqual(['score', 'endedAt']);
   });
 
-  it('tracks hudStreak, monotonic captureNotice set/clear, view-leave clearing, and gameOverStats', () => {
+  it('initializes scoring defaults and never derives captureNotice from hudScore', () => {
     const store = createGameUiStore();
     const ui = createGameUiAdapter(store);
 
@@ -625,20 +625,29 @@ describe('Redux Toolkit UI store', () => {
       bestStreak: 0,
     });
 
-    // Updating hudScore never derives a capture notice.
     ui.setView(BaseScreen.PLAYING);
     ui.hud.setScore(10);
     expect(selectCaptureNotice(store.getState())).toBeNull();
     expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+  });
 
-    // Setting hudStreak updates cleanly and preserves ref on no-op writes.
+  it('updates hudStreak and preserves state reference on no-op writes', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
     ui.hud.setStreak(3);
     const streakState = selectUiState(store.getState());
     expect(selectHudStreak(store.getState())).toBe(3);
+
     ui.hud.setStreak(3);
     expect(selectUiState(store.getState())).toBe(streakState);
+  });
 
-    // Setting captureNotice stamps monotonic tokens and whitelists fields.
+  it('stamps monotonic captureNotice tokens, whitelists fields, and clears cleanly', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+    ui.setView(BaseScreen.PLAYING);
+
     const extraNotice = { ...UI_CAPTURE_NOTICE_BASE, ignored: 'extra' };
     ui.hud.setCaptureNotice(extraNotice);
     const firstNotice = selectCaptureNotice(store.getState());
@@ -659,22 +668,27 @@ describe('Redux Toolkit UI store', () => {
       ...UI_CAPTURE_NOTICE_FAST,
     });
 
-    // Clearing captureNotice deterministically resets to null; repeat is no-op.
     ui.hud.clearCaptureNotice();
     const clearedState = selectUiState(store.getState());
     expect(selectCaptureNotice(store.getState())).toBeNull();
     expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+
     ui.hud.clearCaptureNotice();
     expect(selectUiState(store.getState())).toBe(clearedState);
 
-    // Subsequent set continues monotonic token numbering.
     ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
     expect(selectCaptureNotice(store.getState())).toEqual({
       token: 3,
       ...UI_CAPTURE_NOTICE_STREAK_FAST,
     });
+  });
 
-    // Opening any modal or leaving PLAYING clears captureNotice automatically.
+  it('clears captureNotice on every setView transition including PLAYING reload', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
+    ui.setView(BaseScreen.PLAYING);
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
     ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
     expect(selectCaptureNotice(store.getState())).toBeNull();
     expect(selectScoreNoticeVisible(store.getState())).toBe(false);
@@ -686,20 +700,30 @@ describe('Redux Toolkit UI store', () => {
 
     ui.setView(BaseScreen.PLAYING);
     ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
     ui.setView(BaseScreen.MAIN_MENU);
     expect(selectCaptureNotice(store.getState())).toBeNull();
 
-    // Setting a notice while outside PLAYING stays hidden until PLAYING.
+    // Notices set off-screen stay hidden and clear upon entering PLAYING.
     ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_FAST);
     expect(selectScoreNoticeVisible(store.getState())).toBe(false);
     ui.setView(BaseScreen.PLAYING);
-    expect(selectScoreNoticeVisible(store.getState())).toBe(true);
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+    expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+  });
 
-    // GameOverStats clones input and preserves state reference on no-op writes.
+  it('clones gameOverStats and preserves state reference on no-op writes', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
     ui.gameOver.setStats(UI_GAME_OVER_STATS);
     const statsState = selectUiState(store.getState());
     expect(selectGameOverStats(store.getState())).toEqual(UI_GAME_OVER_STATS);
     expect(selectGameOverStats(store.getState())).not.toBe(UI_GAME_OVER_STATS);
+
     ui.gameOver.setStats({ ...UI_GAME_OVER_STATS });
     expect(selectUiState(store.getState())).toBe(statsState);
   });

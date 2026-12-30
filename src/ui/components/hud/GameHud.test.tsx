@@ -118,8 +118,10 @@ describe('GameHud', () => {
     expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
       true,
     );
+    expect(streakEl.getAttribute('role')).toBeNull();
     expect(streakEl.getAttribute('aria-hidden')).toBe('true');
     expect(streakEl.getAttribute('aria-label')).toBeNull();
+    expect(screen.queryByRole('img', { name: /target streak/i })).toBeNull();
 
     act(() => {
       ui.hud.setStreak(1);
@@ -129,6 +131,7 @@ describe('GameHud', () => {
     expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
       true,
     );
+    expect(streakEl.getAttribute('role')).toBeNull();
     expect(streakEl.getAttribute('aria-hidden')).toBe('true');
 
     act(() => {
@@ -139,14 +142,16 @@ describe('GameHud', () => {
     expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
       false,
     );
+    expect(streakEl.getAttribute('role')).toBe('img');
     expect(streakEl.getAttribute('aria-hidden')).toBeNull();
     expect(streakEl.getAttribute('aria-label')).toBe('2 target streak');
+    expect(screen.getByRole('img', { name: '2 target streak' })).toBe(streakEl);
 
     act(() => {
       ui.hud.setStreak(5);
     });
     expect(streakEl.textContent).toBe('×5');
-    expect(streakEl.getAttribute('aria-label')).toBe('5 target streak');
+    expect(screen.getByRole('img', { name: '5 target streak' })).toBe(streakEl);
 
     act(() => {
       ui.hud.setStreak(0);
@@ -156,8 +161,10 @@ describe('GameHud', () => {
     expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
       true,
     );
+    expect(streakEl.getAttribute('role')).toBeNull();
     expect(streakEl.getAttribute('aria-hidden')).toBe('true');
     expect(streakEl.getAttribute('aria-label')).toBeNull();
+    expect(screen.queryByRole('img', { name: /target streak/i })).toBeNull();
   });
 
   it('renders Sound, Board Guide, Menu, divider, and Restart in touch-safe order and invokes callbacks', () => {

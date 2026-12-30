@@ -61,7 +61,7 @@ describe('mountReactGameUi and GameUiShell', () => {
 
       act(() => {
         ui.setView(BaseScreen.PLAYING);
-        ui.hud.setScore(14);
+        ui.hud.setScore(33);
         ui.hud.setStreak(3);
         ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK);
       });
@@ -70,13 +70,13 @@ describe('mountReactGameUi and GameUiShell', () => {
       expect(root.className.length).toBeGreaterThan(0);
       expect(
         getRequiredElement(mountNode, HUD_SCORE_ELEMENT_ID).textContent,
-      ).toBe('14');
+      ).toBe('33');
       expect(
         getRequiredElement(mountNode, HUD_STREAK_ELEMENT_ID).textContent,
       ).toBe('×3');
       expect(
         getRequiredElement(mountNode, SCORE_NOTICE_ELEMENT_ID).textContent,
-      ).toBe('+14 · ×3');
+      ).toBe('+12 · ×3');
       expect(mountNode.querySelector('canvas')).toBe(initialCanvas);
     } finally {
       act(() => {

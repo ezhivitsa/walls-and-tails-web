@@ -199,29 +199,39 @@ function createInitialMockUiState(
   };
 }
 
+/** Builds mock HUD view wired to `state`, mirroring Redux projection rules. */
+function createMockHudView(state: MockUiHarness['state']): GameUi['hud'] {
+  return {
+    setScore: (score) => {
+      state.hudScore = score;
+    },
+    setStreak: (streak) => {
+      state.hudStreak = streak;
+    },
+    setCaptureNotice: (notice) => {
+      const { total, base, streakBonus, timeBonus, streak } = notice;
+      state.captureNoticeToken += 1;
+      state.captureNotice = {
+        token: state.captureNoticeToken,
+        total,
+        base,
+        streakBonus,
+        timeBonus,
+        streak,
+      };
+    },
+    clearCaptureNotice: () => {
+      state.captureNotice = null;
+    },
+  };
+}
+
 /** Builds mock HUD and Main Menu views wired to `state`. */
 function createMockPrimaryViews(
   state: MockUiHarness['state'],
 ): Pick<GameUi, 'hud' | 'menu'> {
   return {
-    hud: {
-      setScore: (score) => {
-        state.hudScore = score;
-      },
-      setStreak: (streak) => {
-        state.hudStreak = streak;
-      },
-      setCaptureNotice: (notice) => {
-        state.captureNoticeToken += 1;
-        state.captureNotice = {
-          token: state.captureNoticeToken,
-          ...notice,
-        };
-      },
-      clearCaptureNotice: () => {
-        state.captureNotice = null;
-      },
-    },
+    hud: createMockHudView(state),
     menu: {
       setCanContinue: (canContinue) => {
         state.canContinue = canContinue;
@@ -270,7 +280,14 @@ function createMockOutcomeViews(
         state.gameOverScore = score;
       },
       setStats: (stats) => {
-        state.gameOverStats = { ...stats };
+        const { captures, bestStreak } = stats;
+        if (
+          state.gameOverStats.captures === captures &&
+          state.gameOverStats.bestStreak === bestStreak
+        ) {
+          return;
+        }
+        state.gameOverStats = { captures, bestStreak };
       },
     },
     leaderboard: {
@@ -306,9 +323,7 @@ export function createMockUi(
       if (baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
       }
-      if (baseScreen !== BaseScreen.PLAYING || activeModal !== null) {
-        state.captureNotice = null;
-      }
+      state.captureNotice = null;
     },
     setBusy: (busy) => {
       state.busy = busy;

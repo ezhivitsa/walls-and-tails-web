@@ -6,8 +6,8 @@
 
 .score-notice {
   position: absolute;
-  inset-inline: var(--safe-x);
-  top: calc(var(--safe-y) + 4.45rem);
+  inset-inline: 0;
+  top: 0.45rem;
   z-index: var(--z-stage-overlay);
   display: flex;
   justify-content: center;
@@ -23,7 +23,7 @@
   max-width: 100%;
   padding: 0.22rem 0.75rem;
   border: 1.5px solid var(--color-target-ink);
-  border-radius: 999px;
+  border-radius: 1rem;
   background-color: var(--color-paper-card);
   color: var(--color-ink-strong);
   font-size: 0.86rem;
@@ -31,7 +31,8 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   line-height: 1.25;
-  white-space: nowrap;
+  text-align: center;
+  overflow-wrap: anywhere;
   box-shadow: var(--sketch-shadow);
   user-select: none;
 }
@@ -50,17 +51,9 @@
   border: 0;
 }
 
-@media (width <= 375px) {
-  .score-notice {
-    top: calc(var(--safe-y) + 4.1rem);
-  }
-}
-
 @media (orientation: landscape) and (height <= 500px) {
   .score-notice {
-    inset-inline: calc(var(--safe-x) + 8.75rem) var(--safe-x);
-    top: calc(var(--safe-y) + 0.65rem);
+    top: 0.65rem;
     justify-content: flex-end;
-    padding-inline: 0.75rem;
   }
 }

@@ -72,12 +72,7 @@ const uiSlice = createSlice({
       if (action.payload.baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
       }
-      if (
-        action.payload.baseScreen !== BaseScreen.PLAYING ||
-        action.payload.activeModal !== null
-      ) {
-        state.captureNotice = null;
-      }
+      state.captureNotice = null;
       if (resolveOpenModal(state) !== prevOpenModal) {
         state.soundAnnouncement = '';
         state.soundAnnouncementModal = null;

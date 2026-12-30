@@ -16,13 +16,19 @@
   background: radial-gradient(circle, transparent 35%, var(--color-edge));
 }
 
-.game__stage {
+.game__stage-slot {
+  position: relative;
   flex: 1;
 
   /* Allow the flex item to shrink below canvas height in landscape mode. */
   min-height: 0;
   min-width: 0;
   width: 100%;
+}
+
+.game__stage {
+  width: 100%;
+  height: 100%;
   touch-action: none;
   user-select: none;
 }
@@ -56,7 +62,7 @@
     align-items: stretch;
   }
 
-  .game--playing .game__stage {
+  .game--playing .game__stage-slot {
     height: 100%;
   }
 }

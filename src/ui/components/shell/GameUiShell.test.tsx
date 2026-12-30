@@ -62,7 +62,7 @@ describe('GameUiShell', () => {
 
     act(() => {
       ui.setView(BaseScreen.PLAYING);
-      ui.hud.setScore(14);
+      ui.hud.setScore(48);
       ui.hud.setStreak(4);
       ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
     });
@@ -76,15 +76,15 @@ describe('GameUiShell', () => {
     expect(hud.inert).toBe(false);
     expect(
       getRequiredElement(container, HUD_SCORE_ELEMENT_ID).textContent,
-    ).toBe('14');
+    ).toBe('48');
     expect(
       getRequiredElement(container, HUD_STREAK_ELEMENT_ID).textContent,
     ).toBe('×4');
     expect(stageRef.current?.nextElementSibling).toBe(scoreNotice);
     expect(scoreNotice.hidden).toBe(false);
-    expect(scoreNotice.textContent).toBe('+16 · ×4 · Fast');
+    expect(scoreNotice.textContent).toBe('+15 · ×4 · Fast');
     expect(scoreNoticeStatus.textContent).toBe(
-      '+16 points, streak 4, fast bonus',
+      'Plus 15 points, streak 4, fast bonus',
     );
     expect(canvasRef.current).toBe(initialCanvas);
 
@@ -197,7 +197,9 @@ describe('GameUiShell', () => {
     expect(root.classList.contains(styles['game--playing'])).toBe(true);
     expect(hud.hidden).toBe(true);
     expect(tutorialChrome.hidden).toBe(false);
-    expect(tutorialChrome.nextElementSibling).toBe(stageRef.current);
+    expect(tutorialChrome.nextElementSibling).toBe(
+      stageRef.current?.parentElement,
+    );
     expect(stageRef.current?.inert).toBe(false);
     expect(gameOverDialog.open).toBe(false);
 

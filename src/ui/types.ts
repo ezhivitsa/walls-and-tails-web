@@ -164,7 +164,7 @@ export interface GameUi {
   /**
    * Sets `baseScreen` and `activeModal` atomically. Omitting `activeModal`
    * closes any open modal (`null`), leaving `BOARD_GUIDE` or `TUTORIAL` clears
-   * `hintContext` or `tutorialState`, and leaving unmodalized `PLAYING` clears
+   * `hintContext` or `tutorialState`, and every transition clears
    * `captureNotice`.
    */
   setView(baseScreen: BaseScreen, activeModal?: ActiveModal | null): void;
