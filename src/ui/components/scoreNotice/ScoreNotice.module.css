@@ -53,7 +53,18 @@
 
 @media (orientation: landscape) and (height <= 500px) {
   .score-notice {
-    top: 0.65rem;
-    justify-content: flex-end;
+    top: auto;
+    bottom: calc(var(--safe-y) + 0.35rem);
+    left: var(--safe-x);
+    right: auto;
+    width: var(--hud-landscape-width);
+    justify-content: center;
+    padding-inline: 0.35rem;
+  }
+
+  .score-notice__pill {
+    padding: 0.16rem 0.45rem;
+    font-size: 0.74rem;
+    line-height: 1.2;
   }
 }

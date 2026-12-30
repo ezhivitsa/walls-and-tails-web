@@ -294,17 +294,18 @@ function projectCapturePhase(
       title: `${headNumber} — Capture range`,
       description:
         `When a green target is on the board, stepping onto it at ${range} ` +
-        `captures it for ${pointsLabel} plus streak and speed bonuses. ` +
-        'Capturing clears your tail for the next round; walls and tail block.',
+        `scores ${pointsLabel} plus any streak bonus (opening this guide ` +
+        "skips this round's speed bonus). Capturing clears your tail; walls " +
+        'and tail block.',
     };
   }
   return {
     kind: StepPhaseKind.CAPTURE,
     title: `${headNumber} — Target open`,
     description:
-      `Step onto the green target for ${pointsLabel} plus streak and speed ` +
-      'bonuses. Capturing clears your tail for the next round; walls and ' +
-      'tail block.',
+      `Step onto the green target for ${pointsLabel} plus any streak bonus ` +
+      "(opening this guide skips this round's speed bonus). Capturing clears " +
+      'your tail; walls and tail block.',
   };
 }
 

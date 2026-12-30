@@ -54,6 +54,7 @@ function createBrowserGameClock(): GameClock {
 /** Creates a browser visibility lifecycle adapter firing on tab hide. */
 function createBrowserAppLifecycle(): AppLifecycle {
   return {
+    isHidden: () => document.visibilityState === 'hidden',
     subscribeVisibilityHidden: (onHidden) => {
       const handleVisibilityChange = (): void => {
         if (document.visibilityState === 'hidden') {

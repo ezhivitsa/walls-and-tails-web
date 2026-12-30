@@ -48,6 +48,7 @@ import {
   TUTORIAL_SKIP_BUTTON_ID,
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
+import { calculateViewportLayout } from 'src/renderer';
 import type { LeaderboardEntry } from 'src/storage';
 import {
   DATE_PLACEHOLDER,
@@ -67,8 +68,11 @@ import {
   attachAppErrorCollector,
   dispatchAppTestEvent,
   openSeededPlayState,
+  pauseClockNow,
   readCanvasDataUrl,
+  SwipePointerType,
   swipeStage,
+  swipeStageWithPointerType,
   waitForAnimationFrame,
   waitForCanvasStageMatch,
 } from './testing/testUtils';
@@ -96,9 +100,24 @@ const MIN_FOCUS_RING_CLEARANCE_PX = 5;
 const SOUND_WAVES_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.WAVES}"]`;
 const SOUND_SLASH_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.SLASH}"]`;
 const INITIAL_SCORING_CLOCK_ISO = '2026-12-30T12:00:00.000Z';
-const CLOCK_PAUSE_AHEAD_MS = 10_000;
 const FAST_CAPTURE_ELAPSED_MS = 500;
+const NOTICE_SETTLE_MS = 50;
+const TOUCH_ONLY_PAR_ELAPSED_MS = 3250;
 const SLOW_CAPTURE_ELAPSED_MS = 4000;
+const FOUR_DIGIT_STREAK_HUD_STATE = {
+  ...E2E_MIDGAME_STATE,
+  score: 9999,
+  captures: 900,
+  captureStreak: 4,
+  bestStreak: 4,
+  round: 10000,
+} as const;
+const COMPACT_LANDSCAPE_NOTICE_CASES = [
+  { width: 640, height: 360, rootFontPx: 32 },
+  { width: 640, height: 360, rootFontPx: 24 },
+  { width: 812, height: 375, rootFontPx: 32 },
+  { width: 812, height: 375, rootFontPx: 16 },
+] as const;
 const NARROW_HUD_VIEWPORTS = [
   { width: 320, height: 568 },
   { width: 360, height: 740 },
@@ -601,10 +620,34 @@ async function readHudMetrics(page: Page): Promise<HudStableMetrics> {
   };
 }
 
-/** Freezes Playwright's installed virtual clock safely ahead of now. */
-async function pauseClockNow(page: Page): Promise<void> {
-  const nowMs = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(nowMs + CLOCK_PAUSE_AHEAD_MS);
+/** Asserts that two bounding boxes do not overlap in 2D page space. */
+function assertBoxesDisjoint(a: BoxRect, b: BoxRect, label: string): void {
+  const separated =
+    a.x + a.width <= b.x + 1 ||
+    b.x + b.width <= a.x + 1 ||
+    a.y + a.height <= b.y + 1 ||
+    b.y + b.height <= a.y + 1;
+  expect(separated, label).toBe(true);
+}
+
+/** Asserts `#hud-streak` and its inner text span render `'×4'` without clipping. */
+async function assertHudStreakUnclipped(page: Page): Promise<void> {
+  const hudStreak = page.locator(`#${HUD_STREAK_ELEMENT_ID}`);
+  await expect(hudStreak).toHaveText('×4');
+  await expect(hudStreak).not.toHaveAttribute('aria-hidden', 'true');
+  const outerOverflow = await readElementOverflow(page, HUD_STREAK_ELEMENT_ID);
+  expect(outerOverflow.scrollWidth).toBeLessThanOrEqual(
+    outerOverflow.clientWidth,
+  );
+  const textOverflow = await page
+    .locator(`#${HUD_STREAK_ELEMENT_ID} > span`)
+    .evaluate((el: HTMLElement) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+  expect(textOverflow.scrollWidth).toBeLessThanOrEqual(
+    textOverflow.clientWidth,
+  );
 }
 
 /** Verifies Game HUD and stage stay steady and unclipped at score 9999 + ×4. */
@@ -612,16 +655,9 @@ async function verifyFourDigitHudStability(page: Page): Promise<void> {
   await openSeededPlayState(page, E2E_MIDGAME_STATE);
   const hudBaseline = await readHudMetrics(page);
 
-  await openSeededPlayState(page, {
-    ...E2E_MIDGAME_STATE,
-    score: 9999,
-    captures: 900,
-    captureStreak: 4,
-    bestStreak: 4,
-    round: 10000,
-  });
+  await openSeededPlayState(page, FOUR_DIGIT_STREAK_HUD_STATE);
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('9999');
-  await expect(page.locator(`#${HUD_STREAK_ELEMENT_ID}`)).toHaveText('×4');
+  await assertHudStreakUnclipped(page);
   expect(await readHudMetrics(page)).toEqual(hudBaseline);
 
   const hudOverflow = await readElementOverflow(page, HUD_ELEMENT_ID);
@@ -632,10 +668,6 @@ async function verifyFourDigitHudStability(page: Page): Promise<void> {
   const scoreOverflow = await readElementOverflow(page, HUD_SCORE_ELEMENT_ID);
   expect(scoreOverflow.scrollWidth).toBeLessThanOrEqual(
     scoreOverflow.clientWidth,
-  );
-  const streakOverflow = await readElementOverflow(page, HUD_STREAK_ELEMENT_ID);
-  expect(streakOverflow.scrollWidth).toBeLessThanOrEqual(
-    streakOverflow.clientWidth,
   );
 }
 
@@ -921,7 +953,7 @@ test('transitions PLAYING to modal Game Over via move without board jump', async
 
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${GAME_OVER_SCORE_ELEMENT_ID}`)).toHaveText(
-    '120',
+    '138',
   );
   await expect(page.locator(`#${GAME_OVER_TARGETS_ELEMENT_ID}`)).toHaveText(
     '12',
@@ -2219,17 +2251,13 @@ test('keeps narrow portrait Game HUD steady and unclipped at 4-digit scores', as
   }
 });
 
-test('keeps all four HUD controls and 4-digit score inside viewport under enlarged root text sizes', async ({
+test('keeps all four HUD controls, 4-digit score, and ×4 streak inside viewport under enlarged root text sizes', async ({
   page,
 }) => {
   for (const { width, height, rootFontPx } of SCALED_HUD_CASES) {
     await page.setViewportSize({ width, height });
     await page.goto(APP_URL);
-    await openSeededPlayState(page, {
-      ...E2E_MIDGAME_STATE,
-      score: 9999,
-      round: 10000,
-    });
+    await openSeededPlayState(page, FOUR_DIGIT_STREAK_HUD_STATE);
     await page.evaluate((fontPx: number) => {
       document.documentElement.style.fontSize = `${fontPx}px`;
     }, rootFontPx);
@@ -2255,10 +2283,11 @@ test('keeps all four HUD controls and 4-digit score inside viewport under enlarg
     expect(scoreOverflow.scrollWidth).toBeLessThanOrEqual(
       scoreOverflow.clientWidth,
     );
+    await assertHudStreakUnclipped(page);
   }
 });
 
-test('awards fast par bonus, builds ×2/×3/×4 streak with zero CLS, clears turn-driven ScoreNotice, and forfeits speed bonus on Menu/Continue', async ({
+test('awards fast par bonus, builds ×2/×3/×4/×5 streak with zero CLS, clears turn-driven ScoreNotice, and forfeits speed bonus on Menu/Continue and Board Guide', async ({
   page,
 }) => {
   const appErrors = attachAppErrorCollector(page);
@@ -2312,9 +2341,14 @@ test('awards fast par bonus, builds ×2/×3/×4 streak with zero CLS, clears tur
   );
   expect(await readHudMetrics(page)).toEqual(baseline);
 
-  // Round 3: slow capture past desktop par drops Fast bonus while building ×3
-  // (+10 + 2 streak + 0 time = +12, total 37).
+  // Round 3: ScoreNotice survives idle time and a blocked move (RIGHT is
+  // blocked by wall RIGHT@(0,0)) before clearing on the first accepted step;
+  // slow capture past desktop par drops Fast while building ×3 (total 37).
   await page.clock.runFor(SLOW_CAPTURE_ELAPSED_MS);
+  await expect(scoreNotice).toBeVisible();
+  await expect(scoreNotice).toHaveText('+13 · ×2 · Fast');
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(scoreNotice).toBeVisible();
   await page.keyboard.press(ARROW_DOWN_KEY);
   await expect(scoreNotice).toBeHidden();
   await page.keyboard.press(ARROW_RIGHT_KEY);
@@ -2327,19 +2361,20 @@ test('awards fast par bonus, builds ×2/×3/×4 streak with zero CLS, clears tur
   expect(await readHudMetrics(page)).toEqual(baseline);
 
   // Round 4: Menu -> Continue Game clears notice, preserves ×3 streak, and
-  // forfeits Round 4's speed bonus (+10 + 3 streak + 0 time = +13, total 50).
+  // forfeits Round 4's speed bonus even when captured in 500ms (within par).
   await page.clock.resume();
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   await expect(scoreNotice).toBeHidden();
 
+  // Freeze virtual clock BEFORE clicking Continue so elapsed time starts at 0.
+  await pauseClockNow(page);
   await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
-  await waitForCanvasStageMatch(page);
+  await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
   await expect(hudStreak).toHaveText('×3');
   await expect(scoreNotice).toBeHidden();
 
-  await pauseClockNow(page);
   await page.keyboard.press(ARROW_DOWN_KEY);
   await page.keyboard.press(ARROW_LEFT_KEY);
   await page.keyboard.press(ARROW_UP_KEY);
@@ -2350,8 +2385,8 @@ test('awards fast par bonus, builds ×2/×3/×4 streak with zero CLS, clears tur
   await expect(scoreNoticeStatus).toHaveText('Plus 13 points, streak 4');
   expect(await readHudMetrics(page)).toEqual(baseline);
 
-  // Opening & closing Board Guide clears notice while preserving ×4 streak.
-  await page.clock.resume();
+  // Round 5: opening & closing Board Guide clears notice, preserves ×4 streak,
+  // and forfeits Round 5's speed bonus even when captured in 500ms (within par).
   await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
   await expect(page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`)).toBeVisible();
   await expect(scoreNotice).toBeHidden();
@@ -2359,7 +2394,189 @@ test('awards fast par bonus, builds ×2/×3/×4 streak with zero CLS, clears tur
   await expect(page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`)).toBeHidden();
   await expect(hudStreak).toHaveText('×4');
   await expect(scoreNotice).toBeHidden();
+
+  await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.keyboard.press(ARROW_UP_KEY);
+  await expect(hudScore).toHaveText('63');
+  await expect(hudStreak).toHaveText('×5');
+  await expect(scoreNotice).toBeVisible();
+  await expect(scoreNotice).toHaveText('+13 · ×5');
+  await expect(scoreNoticeStatus).toHaveText('Plus 13 points, streak 5');
   expect(await readHudMetrics(page)).toEqual(baseline);
+  expect(appErrors).toEqual([]);
+});
+
+test('distinguishes touch par from desktop par through real browser pointer and keyboard input', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+  });
+  await page.clock.install({ time: new Date(INITIAL_SCORING_CLOCK_ISO) });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+
+  const hudScore = page.locator(`#${HUD_SCORE_ELEMENT_ID}`);
+  const scoreNotice = page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`);
+
+  // Pure touch capture at 3250ms (> 3150ms desktop par, <= 4000ms touch par)
+  // earns the +2 Fast bonus.
+  await pauseClockNow(page);
+  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+  await expect(hudScore).toHaveText('0');
+  await page.clock.runFor(TOUCH_ONLY_PAR_ELAPSED_MS);
+  await swipeStageWithPointerType(page, {
+    dx: STAGE_SWIPE_DISTANCE_PX,
+    dy: 0,
+    pointerType: SwipePointerType.TOUCH,
+  });
+  await swipeStageWithPointerType(page, {
+    dx: STAGE_SWIPE_DISTANCE_PX,
+    dy: 0,
+    pointerType: SwipePointerType.TOUCH,
+  });
+  await expect(hudScore).toHaveText('12');
+  await expect(scoreNotice).toHaveText('+12 · Fast');
+
+  // Hybrid input (keyboard first step, touch capture) at 3250ms latches
+  // desktop par and awards +10 base only.
+  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+  await expect(hudScore).toHaveText('0');
+  await page.clock.runFor(TOUCH_ONLY_PAR_ELAPSED_MS);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await swipeStageWithPointerType(page, {
+    dx: STAGE_SWIPE_DISTANCE_PX,
+    dy: 0,
+    pointerType: SwipePointerType.TOUCH,
+  });
+  await expect(hudScore).toHaveText('10');
+  await expect(scoreNotice).toHaveText('+10');
+  expect(appErrors).toEqual([]);
+});
+
+test('forfeits only the active round speed bonus when browser visibilitychange reports hidden', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+  });
+  await page.clock.install({ time: new Date(INITIAL_SCORING_CLOCK_ISO) });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+
+  const hudScore = page.locator(`#${HUD_SCORE_ELEMENT_ID}`);
+  const scoreNotice = page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`);
+
+  await pauseClockNow(page);
+  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+  await expect(hudScore).toHaveText('0');
+
+  // Exercise real createBrowserAppLifecycle() via document visibilitychange.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Reflect.deleteProperty(document, 'visibilityState');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  // Round 1 fast capture (500ms <= par) earns +10 base only (no Fast bonus).
+  await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(hudScore).toHaveText('10');
+  await expect(scoreNotice).toHaveText('+10');
+
+  // Round 2 starts visible and earns +2 Fast bonus (+10 + 1 streak + 2 fast).
+  await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(hudScore).toHaveText('23');
+  await expect(scoreNotice).toHaveText('+13 · ×2 · Fast');
+  expect(appErrors).toEqual([]);
+});
+
+test('keeps compact-landscape ScoreNotice pill inside viewport and clear of board cells and HUD controls', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+  });
+  await page.clock.install({ time: new Date(INITIAL_SCORING_CLOCK_ISO) });
+
+  for (const { width, height, rootFontPx } of COMPACT_LANDSCAPE_NOTICE_CASES) {
+    await page.clock.resume();
+    await page.setViewportSize({ width, height });
+    await page.goto(APP_URL);
+    await openSeededPlayState(page, E2E_MIDGAME_STATE);
+    await page.evaluate((fontPx: number) => {
+      document.documentElement.style.fontSize = `${fontPx}px`;
+    }, rootFontPx);
+    await waitForAnimationFrame(page);
+
+    // Trigger the longest capture notice pill ("+15 · ×4 · Fast").
+    await pauseClockNow(page);
+    await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+    await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
+    await page.keyboard.press(ARROW_RIGHT_KEY);
+    await page.keyboard.press(ARROW_RIGHT_KEY);
+    await page.keyboard.press(ARROW_LEFT_KEY);
+    await page.keyboard.press(ARROW_LEFT_KEY);
+    await page.keyboard.press(ARROW_DOWN_KEY);
+    await page.keyboard.press(ARROW_RIGHT_KEY);
+    await page.keyboard.press(ARROW_UP_KEY);
+    await page.keyboard.press(ARROW_DOWN_KEY);
+    await page.keyboard.press(ARROW_LEFT_KEY);
+    await page.keyboard.press(ARROW_UP_KEY);
+    await page.clock.runFor(NOTICE_SETTLE_MS);
+
+    const scoreNotice = page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`);
+    await expect(scoreNotice).toBeVisible();
+    await expect(scoreNotice).toHaveText('+15 · ×4 · Fast');
+
+    const pillBox = requireValue(
+      await page.locator(`#${SCORE_NOTICE_ELEMENT_ID} > span`).boundingBox(),
+      `${width}x${height}@${rootFontPx}px ScoreNotice pill box`,
+    );
+    const label = `${width}x${height}@${rootFontPx}px`;
+    expect(pillBox.x, `${label} pill left`).toBeGreaterThanOrEqual(0);
+    expect(pillBox.y, `${label} pill top`).toBeGreaterThanOrEqual(0);
+    expect(
+      pillBox.x + pillBox.width,
+      `${label} pill right`,
+    ).toBeLessThanOrEqual(width + 1);
+    expect(
+      pillBox.y + pillBox.height,
+      `${label} pill bottom`,
+    ).toBeLessThanOrEqual(height + 1);
+
+    const canvasBox = await readElementBox(page, GAME_CANVAS_ELEMENT_ID);
+    const layout = calculateViewportLayout(canvasBox.width, canvasBox.height);
+    const fieldBox: BoxRect = {
+      x: canvasBox.x + layout.fieldX,
+      y: canvasBox.y + layout.fieldY,
+      width: layout.fieldSize,
+      height: layout.fieldSize,
+    };
+    assertBoxesDisjoint(pillBox, fieldBox, `${label} pill avoids board cells`);
+
+    const { soundBox, hintBox, menuBox, reloadBox } = await readHudBoxes(page);
+    const scoreBox = await readElementBox(page, HUD_SCORE_ELEMENT_ID);
+    const streakBox = await readElementBox(page, HUD_STREAK_ELEMENT_ID);
+    assertBoxesDisjoint(pillBox, soundBox, `${label} pill avoids Sound`);
+    assertBoxesDisjoint(pillBox, hintBox, `${label} pill avoids Board Guide`);
+    assertBoxesDisjoint(pillBox, menuBox, `${label} pill avoids Main Menu`);
+    assertBoxesDisjoint(pillBox, reloadBox, `${label} pill avoids Restart`);
+    assertBoxesDisjoint(pillBox, scoreBox, `${label} pill avoids Score`);
+    assertBoxesDisjoint(pillBox, streakBox, `${label} pill avoids Streak`);
+  }
   expect(appErrors).toEqual([]);
 });
 

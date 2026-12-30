@@ -201,11 +201,13 @@
     container-type: size;
     flex-direction: column;
     justify-content: center;
-    gap: 0.85rem;
+    gap: clamp(0.35rem, 3dvh, 0.85rem);
     flex-shrink: 0;
-    width: 8.75rem;
+    width: var(--hud-landscape-width);
     height: 100%;
-    padding: 0.5rem 0.75rem;
+
+    /* Reserve bottom sidebar clearance for ScoreNotice so it stays off board. */
+    padding: 0.35rem 0.75rem 2.85rem;
     border-bottom: none;
     border-right: 1.5px solid var(--color-rule);
   }

@@ -68,7 +68,7 @@ class WallsAndTailsApp implements GameApp {
   private readonly input: InputController;
   private readonly playSession: PlaySessionController;
   private readonly tutorial: TutorialSessionController;
-  private readonly lifecycle?: AppLifecycle;
+  private readonly lifecycle: AppLifecycle;
   private readonly onError?: (error: unknown) => void;
   private unsubscribeVisibilityHidden: (() => void) | null = null;
   private readonly openMainMenuAction = (): void => {
@@ -126,10 +126,7 @@ class WallsAndTailsApp implements GameApp {
       return;
     }
     this.input.attach();
-    if (
-      this.unsubscribeVisibilityHidden === null &&
-      this.lifecycle !== undefined
-    ) {
+    if (this.unsubscribeVisibilityHidden === null) {
       this.unsubscribeVisibilityHidden =
         this.lifecycle.subscribeVisibilityHidden(() => {
           this.handleVisibilityHidden();
@@ -182,7 +179,7 @@ class WallsAndTailsApp implements GameApp {
   }
 
   /** Creates the live play session wired to router transitions and errors. */
-  private createPlaySession(clock?: GameClock): PlaySessionController {
+  private createPlaySession(clock: GameClock): PlaySessionController {
     return new PlaySessionController({
       board: this.board,
       storage: this.storage,
@@ -190,6 +187,7 @@ class WallsAndTailsApp implements GameApp {
       hud: this.ui.hud,
       gameOver: this.ui.gameOver,
       clock,
+      isHidden: () => this.lifecycle.isHidden(),
       resetInput: () => {
         this.input.reset();
       },
@@ -360,6 +358,19 @@ class WallsAndTailsApp implements GameApp {
     }
   }
 
+  /** Returns true when transitioning from unobstructed play into a modal. */
+  private isOpeningPlayModal(
+    nextBase: BaseScreen,
+    nextModal: ActiveModal | null,
+  ): boolean {
+    return (
+      this.baseScreen === BaseScreen.PLAYING &&
+      this.activeModal === null &&
+      nextBase === BaseScreen.PLAYING &&
+      nextModal !== null
+    );
+  }
+
   /**
    * Switches active `BaseScreen` and optional `ActiveModal`, clears inactive
    * sessions, and updates UI atomically.
@@ -375,6 +386,8 @@ class WallsAndTailsApp implements GameApp {
     const policy = this.getBaseScreenPolicy(baseScreen);
     if (policy.clearPlaySession) {
       this.playSession.clear();
+    } else if (this.isOpeningPlayModal(baseScreen, activeModal)) {
+      this.playSession.forfeitRoundSpeedBonus();
     }
     if (policy.clearTutorialSession) {
       this.tutorial.clear();
@@ -614,7 +627,6 @@ class WallsAndTailsApp implements GameApp {
     if (context === null) {
       return;
     }
-    this.playSession.forfeitRoundSpeedBonus();
     this.input.reset();
     this.ui.hint.setContext(context);
     this.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);

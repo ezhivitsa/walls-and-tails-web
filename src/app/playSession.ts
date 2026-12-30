@@ -32,13 +32,6 @@ import {
 import type { BoardHintContext, GameHudView, GameOverOverlayView } from '../ui';
 import type { GameClock } from './types';
 
-const DEFAULT_GAME_CLOCK: GameClock = {
-  now: () =>
-    typeof performance !== 'undefined' && typeof performance.now === 'function'
-      ? performance.now()
-      : Date.now(),
-};
-
 let fallbackRunCounter = 0;
 
 /** Generates a unique per-write CAS token to guard against tab conflicts. */
@@ -100,8 +93,10 @@ export interface PlaySessionOptions {
   readonly soundPlayer: SoundPlayer;
   readonly hud: GameHudView;
   readonly gameOver: GameOverOverlayView;
-  /** Optional monotonic millisecond clock for ephemeral round par timing. */
-  readonly clock?: GameClock;
+  /** Monotonic millisecond clock for ephemeral round par timing. */
+  readonly clock: GameClock;
+  /** Returns `true` when the page is hidden so new rounds start ineligible. */
+  readonly isHidden: () => boolean;
   /** Resets in-flight swipe gestures before presenting play or Game Over. */
   readonly resetInput: () => void;
   /** Called when a fresh or resumed run enters active play. */
@@ -129,6 +124,7 @@ export class PlaySessionController {
   private readonly hud: GameHudView;
   private readonly gameOver: GameOverOverlayView;
   private readonly clock: GameClock;
+  private readonly isHidden: () => boolean;
   private readonly resetInput: () => void;
   private readonly onEnterPlaying: () => void;
   private readonly onEnterGameOver: () => void;
@@ -136,8 +132,8 @@ export class PlaySessionController {
   private readonly onError?: (error: unknown) => void;
   private activeState: GameState | null = null;
   private activeRunId: string | null = null;
+  /** Round start timestamp in ms, or `null` when speed bonus is ineligible. */
   private roundStartMs: number | null = null;
-  private roundSpeedEligible = false;
   private roundTimingProfile: TimingProfile = TimingProfile.TOUCH;
   private persistChain: Promise<void> = Promise.resolve();
   private destroyed = false;
@@ -149,7 +145,8 @@ export class PlaySessionController {
     this.soundPlayer = options.soundPlayer;
     this.hud = options.hud;
     this.gameOver = options.gameOver;
-    this.clock = options.clock ?? DEFAULT_GAME_CLOCK;
+    this.clock = options.clock;
+    this.isHidden = options.isHidden;
     this.resetInput = options.resetInput;
     this.onEnterPlaying = options.onEnterPlaying;
     this.onEnterGameOver = options.onEnterGameOver;
@@ -198,7 +195,6 @@ export class PlaySessionController {
    */
   forfeitRoundSpeedBonus(): void {
     this.roundStartMs = null;
-    this.roundSpeedEligible = false;
   }
 
   /** Resolves once all previously queued move persistence writes finish. */
@@ -314,19 +310,12 @@ export class PlaySessionController {
   private startEligibleRound(): void {
     const now = this.clock.now();
     this.roundTimingProfile = TimingProfile.TOUCH;
-    if (Number.isFinite(now)) {
-      this.roundStartMs = now;
-      this.roundSpeedEligible = true;
-    } else {
-      this.roundStartMs = null;
-      this.roundSpeedEligible = false;
-    }
+    this.roundStartMs = !this.isHidden() && Number.isFinite(now) ? now : null;
   }
 
   /** Clears ephemeral round timing state back to idle defaults. */
   private resetRoundTiming(): void {
     this.roundStartMs = null;
-    this.roundSpeedEligible = false;
     this.roundTimingProfile = TimingProfile.TOUCH;
   }
 
@@ -348,13 +337,12 @@ export class PlaySessionController {
 
   /** Builds the `RoundTiming` payload forwarded into `resolveMove()`. */
   private buildRoundTiming(profile: TimingProfile): RoundTiming {
-    if (!this.roundSpeedEligible || this.roundStartMs === null) {
+    if (this.roundStartMs === null) {
       return { elapsedMs: null, profile };
     }
     const rawElapsed = this.clock.now() - this.roundStartMs;
-    const elapsedMs = Number.isFinite(rawElapsed)
-      ? Math.max(0, rawElapsed)
-      : null;
+    const elapsedMs =
+      Number.isFinite(rawElapsed) && rawElapsed >= 0 ? rawElapsed : null;
     return { elapsedMs, profile };
   }
 

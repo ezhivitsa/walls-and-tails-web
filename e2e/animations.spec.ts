@@ -52,6 +52,7 @@ import {
   dispatchAppTestEvent,
   measureWallEdgesRedInk,
   openSeededPlayState,
+  pauseClockNow,
   readCanvasDataUrl,
   swipeStage,
   waitForCanvasStageMatch,
@@ -64,7 +65,6 @@ const ARROW_UP_KEY = 'ArrowUp';
 const KEY_M = 'KeyM';
 const STAGE_SWIPE_DISTANCE_PX = 80;
 const INITIAL_CLOCK_ISO = '2026-12-27T12:00:00.000Z';
-const CLOCK_PAUSE_AHEAD_MS = 10_000;
 const MID_FLIGHT_MS = 50;
 const MID_WALL_DRAW_STEP_MS = 40;
 const MID_WALL_ERASE_STEP_MS = 35;
@@ -90,12 +90,6 @@ test.use({ reducedMotion: 'no-preference' });
 /** Window shape storing `#menu-sound` `aria-pressed` history in E2E. */
 declare interface SoundFlashWindow {
   __soundPressedHistory?: string[];
-}
-
-/** Freezes Playwright's installed virtual clock safely ahead of now. */
-async function pauseClockNow(page: Page): Promise<void> {
-  const nowMs = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(nowMs + CLOCK_PAUSE_AHEAD_MS);
 }
 
 /**
@@ -384,7 +378,7 @@ test('lethal ArrowRight opens Game Over immediately while final step settles beh
   // Modal opens immediately at t=0ms with zero pending-timer race.
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${GAME_OVER_SCORE_ELEMENT_ID}`)).toHaveText(
-    '120',
+    '138',
   );
 
   await page.clock.runFor(MID_FLIGHT_MS);

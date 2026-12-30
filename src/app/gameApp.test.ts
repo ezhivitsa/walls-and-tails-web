@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { type SoundEvent, SoundEventType } from '../audio';
 import {
-  BASE_CAPTURE_SCORE,
   computeParDurationMs,
   Direction,
   type GameState,
@@ -14,7 +13,6 @@ import {
   MoveOutcomeStatus,
   MoveTransitionKind,
   TargetType,
-  TIME_BONUS_POINTS,
   TimingProfile,
 } from '../game';
 import { MoveInputSource } from '../input';
@@ -145,8 +143,8 @@ function mountTestAppWithOptions(
     storage,
     soundPlayer: sound.player,
     soundPreference: soundPreference.store,
-    clock: options.clock,
-    lifecycle: options.lifecycle,
+    clock: options.clock ?? createFakeClock().clock,
+    lifecycle: options.lifecycle ?? createFakeLifecycle().lifecycle,
     onError: options.onError,
     createUi: (callbacks) => {
       uiHarness = createMockUi(callbacks, initialSound);
@@ -270,7 +268,7 @@ describe('createGameApp', () => {
       APP_ONE_MOVE_FROM_GAME_OVER,
       'run-reload',
     );
-    expect(getUi().state.hudScore).toBe(60);
+    expect(getUi().state.hudScore).toBe(66);
 
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
@@ -283,7 +281,7 @@ describe('createGameApp', () => {
     expect(getUi().state.captureNotice).toBeNull();
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 60, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
     app.destroy();
   });
 
@@ -311,7 +309,7 @@ describe('createGameApp', () => {
     expect(app.getActiveState()?.score).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 60, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
     expect(
       await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
     ).toBe(true);
@@ -366,7 +364,7 @@ describe('createGameApp', () => {
     expect(getInput().isEscapeEnabled()).toBe(false);
     expect(getUi().state.baseScreen).toBe(BaseScreen.PLAYING);
     expect(getUi().state.activeModal).toBe(ActiveModal.GAME_OVER);
-    expect(getUi().state.gameOverScore).toBe(60);
+    expect(getUi().state.gameOverScore).toBe(66);
     expect(getUi().state.gameOverStats).toEqual({
       captures: 6,
       bestStreak: 3,
@@ -382,9 +380,9 @@ describe('createGameApp', () => {
     ).toBe(false);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 60, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
 
-    // Try Again starts a new run without double-logging score 60.
+    // Try Again starts a new run without double-logging score 66.
     getUi().callbacks.onTryAgain();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
@@ -430,7 +428,7 @@ describe('createGameApp', () => {
     expect(getUi().state.menuFocusCount).toBe(1);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 60, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
     app.destroy();
   });
 
@@ -447,7 +445,7 @@ describe('createGameApp', () => {
     const tabB = mountTestApp(sharedDb);
     await tabB.app.init();
 
-    // Tab B starts a new game: archives run-shared-1 (score 60) & saves run 2.
+    // Tab B starts a new game: archives run-shared-1 (score 66) & saves run 2.
     tabB.getUi().callbacks.onNewGame();
     await flushAsyncWork();
     const tabBState = tabB.app.getActiveState();
@@ -462,7 +460,7 @@ describe('createGameApp', () => {
     ).toEqual(tabBState);
     expect(
       await tabB.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 60, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
     expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabA.app.getActiveModal()).toBeNull();
     expect(tabA.getUi().state.canContinue).toBe(true);
@@ -1579,6 +1577,8 @@ describe('createGameApp', () => {
       storage,
       soundPlayer: sound.player,
       soundPreference,
+      clock: createFakeClock().clock,
+      lifecycle: createFakeLifecycle().lifecycle,
       initialSoundEnabled: false,
       createUi: (callbacks) => {
         uiHarness = createMockUi(callbacks, /* initialSoundEnabled= */ false);
@@ -1618,7 +1618,7 @@ describe('createGameApp', () => {
     getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
     await flushAsyncWork();
 
-    expect(getUi().state.hudScore).toBe(BASE_CAPTURE_SCORE + TIME_BONUS_POINTS);
+    expect(getUi().state.hudScore).toBe(12);
     expect(getUi().state.hudStreak).toBe(1);
     expect(getUi().state.captureNotice).toEqual({
       token: 1,
@@ -1917,6 +1917,11 @@ describe('createGameApp', () => {
     expect(fakeLifecycle.getSubscribeCount()).toBe(1);
     expect(fakeLifecycle.getListenerCount()).toBe(1);
 
+    // Repeating init() on a live app must not register a duplicate listener.
+    await app.init();
+    expect(fakeLifecycle.getSubscribeCount()).toBe(1);
+    expect(fakeLifecycle.getListenerCount()).toBe(1);
+
     app.destroy();
     expect(fakeLifecycle.getListenerCount()).toBe(0);
     expect(fakeLifecycle.getUnsubscribeCount()).toBe(1);
@@ -1935,5 +1940,115 @@ describe('createGameApp', () => {
     uninit.app.destroy();
     expect(uninitLifecycle.getSubscribeCount()).toBe(0);
     expect(uninitLifecycle.getUnsubscribeCount()).toBe(0);
+  });
+
+  it('forfeits Round 1 when the tab stays hidden across async START_NEW_RUN but stays eligible if visible again before resolve', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+
+    // Case 1: tab hides while START_NEW_RUN is pending and stays hidden at resolve.
+    const dbHidden = new MemoryDatabase();
+    const baseHiddenStorage = createGameStorage({ database: dbHidden });
+    await baseHiddenStorage.commandBus.dispatch({
+      type: CommandType.DISMISS_TUTORIAL,
+    });
+    let releaseStartHidden: (() => void) | null = null;
+    const gatedHiddenStorage: GameStorage = {
+      queryBus: baseHiddenStorage.queryBus,
+      commandBus: {
+        dispatch: async (command) => {
+          if (command.type === CommandType.START_NEW_RUN) {
+            await new Promise<void>((resolve) => {
+              releaseStartHidden = resolve;
+            });
+          }
+          await baseHiddenStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => baseHiddenStorage.close(),
+    };
+    const hiddenClock = createFakeClock(/* initialMs= */ 500);
+    const hiddenLifecycle = createFakeLifecycle();
+    const hiddenApp = mountTestAppWithOptions(dbHidden, {
+      storageOverride: gatedHiddenStorage,
+      clock: hiddenClock.clock,
+      lifecycle: hiddenLifecycle.lifecycle,
+    });
+    await hiddenApp.app.init();
+
+    hiddenApp.getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    hiddenLifecycle.setHidden(true);
+    releaseStartHidden?.();
+    await flushAsyncWork();
+    hiddenLifecycle.setHidden(false);
+
+    // Round 1 resolves at 0ms elapsed with +0 timeBonus because tab was hidden.
+    hiddenApp.getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    hiddenApp.getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(hiddenApp.getUi().state.captureNotice).toMatchObject({
+      total: 10,
+      timeBonus: 0,
+      streak: 1,
+    });
+
+    // Round 2 starts while visible and earns +2 Fast bonus.
+    hiddenApp.getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    hiddenApp.getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(hiddenApp.getUi().state.captureNotice).toMatchObject({
+      total: 13,
+      streakBonus: 1,
+      timeBonus: 2,
+      streak: 2,
+    });
+    hiddenApp.app.destroy();
+
+    // Case 2: tab hides and returns before START_NEW_RUN resolves -> eligible.
+    const dbVisible = new MemoryDatabase();
+    const baseVisibleStorage = createGameStorage({ database: dbVisible });
+    await baseVisibleStorage.commandBus.dispatch({
+      type: CommandType.DISMISS_TUTORIAL,
+    });
+    let releaseStartVisible: (() => void) | null = null;
+    const gatedVisibleStorage: GameStorage = {
+      queryBus: baseVisibleStorage.queryBus,
+      commandBus: {
+        dispatch: async (command) => {
+          if (command.type === CommandType.START_NEW_RUN) {
+            await new Promise<void>((resolve) => {
+              releaseStartVisible = resolve;
+            });
+          }
+          await baseVisibleStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => baseVisibleStorage.close(),
+    };
+    const visibleClock = createFakeClock(/* initialMs= */ 500);
+    const visibleLifecycle = createFakeLifecycle();
+    const visibleApp = mountTestAppWithOptions(dbVisible, {
+      storageOverride: gatedVisibleStorage,
+      clock: visibleClock.clock,
+      lifecycle: visibleLifecycle.lifecycle,
+    });
+    await visibleApp.app.init();
+
+    visibleApp.getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    visibleLifecycle.setHidden(true);
+    visibleLifecycle.setHidden(false);
+    releaseStartVisible?.();
+    await flushAsyncWork();
+
+    visibleApp.getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    visibleApp.getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(visibleApp.getUi().state.captureNotice).toMatchObject({
+      total: 12,
+      timeBonus: 2,
+      streak: 1,
+    });
+    visibleApp.app.destroy();
   });
 });

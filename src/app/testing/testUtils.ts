@@ -24,7 +24,6 @@ import type { AppInputCallbacks, AppLifecycle, GameClock } from '../types';
 /** Controllable fake millisecond clock for deterministic round-timing tests. */
 export interface FakeClockHarness {
   readonly clock: GameClock;
-  now(): number;
   advance(deltaMs: number): void;
   setNow(nextMs: number): void;
 }
@@ -32,6 +31,7 @@ export interface FakeClockHarness {
 /** Controllable fake visibility lifecycle tracking subscriptions & cleanup. */
 export interface FakeLifecycleHarness {
   readonly lifecycle: AppLifecycle;
+  setHidden(hidden: boolean): void;
   triggerHidden(): void;
   getListenerCount(): number;
   getSubscribeCount(): number;
@@ -435,7 +435,6 @@ export function createFakeClock(initialMs = 0): FakeClockHarness {
     clock: {
       now: () => currentMs,
     },
-    now: () => currentMs,
     advance: (deltaMs) => {
       currentMs += deltaMs;
     },
@@ -448,10 +447,17 @@ export function createFakeClock(initialMs = 0): FakeClockHarness {
 /** Creates a fake visibility lifecycle tracking listener attach and detach. */
 export function createFakeLifecycle(): FakeLifecycleHarness {
   const listeners = new Set<() => void>();
+  let hidden = false;
   let subscribeCount = 0;
   let unsubscribeCount = 0;
+  const notifyListeners = (): void => {
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
   return {
     lifecycle: {
+      isHidden: () => hidden,
       subscribeVisibilityHidden: (onHidden) => {
         subscribeCount += 1;
         listeners.add(onHidden);
@@ -466,9 +472,20 @@ export function createFakeLifecycle(): FakeLifecycleHarness {
         };
       },
     },
+    setHidden: (nextHidden) => {
+      const becameHidden = !hidden && nextHidden;
+      hidden = nextHidden;
+      if (becameHidden) {
+        notifyListeners();
+      }
+    },
     triggerHidden: () => {
-      for (const listener of [...listeners]) {
-        listener();
+      const previousHidden = hidden;
+      hidden = true;
+      try {
+        notifyListeners();
+      } finally {
+        hidden = previousHidden;
       }
     },
     getListenerCount: () => listeners.size,

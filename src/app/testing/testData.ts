@@ -22,15 +22,17 @@ export const APP_ZERO_SCORE_STATE: GameState = {
 
 /**
  * Valid PLAYING run where moving RIGHT into `(2, 2)` leaves the head at `1`
- * surrounded on all 4 sides -> immediate `GAME_OVER` with score 60.
+ * surrounded on all 4 sides -> immediate `GAME_OVER` with reachable v2 score
+ * `66` (two 3-capture streaks of `10 + 11 + 12` separated by two `0`-step
+ * resets across 8 completed rounds).
  */
 export const APP_ONE_MOVE_FROM_GAME_OVER: GameState = {
   status: GameStatus.PLAYING,
-  score: 60,
+  score: 66,
   captures: 6,
   captureStreak: 0,
   bestStreak: 3,
-  round: 7,
+  round: 9,
   startSteps: 4,
   steps: [
     { cell: { row: 3, col: 2 }, number: 4 },

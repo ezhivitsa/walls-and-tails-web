@@ -35,16 +35,18 @@ export const E2E_MIDGAME_STATE: GameState = {
 
 /**
  * Valid PLAYING state one `ArrowRight` move away from trapping the head at
- * `(2, 2)` (score `120`, `12` targets, best streak `4`) so E2E exercises the
- * real `PLAYING -> GAME_OVER` edge and run summary row.
+ * `(2, 2)` with reachable v2 counters (score `138`, `12` targets, best streak
+ * `4`: three 4-capture streaks of `46` separated by three `0`-step resets
+ * across 15 completed rounds) so E2E exercises the real `PLAYING -> GAME_OVER`
+ * edge and run summary row.
  */
 export const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {
   status: GameStatus.PLAYING,
-  score: 120,
+  score: 138,
   captures: 12,
   captureStreak: 0,
   bestStreak: 4,
-  round: 14,
+  round: 16,
   startSteps: 4,
   steps: [
     { cell: { row: 3, col: 2 }, number: 4 },

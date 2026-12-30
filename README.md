@@ -12,27 +12,28 @@ and Redux Toolkit (for non-game UI screens).
   Round 1 is always directly capturable). Every move onto an open cell appends a
   new head numbered `head.number - 1`; previous circles remain as blocking tail
   cells for the rest of the round.
-- **Target capture & scoring:** You can only step onto the green target when
-  the active head shows `1` or `2`. Capturing clears the trail, increments
-  `captures` and `round`, applies the target's wall/`startSteps` mutation,
-  spawns a new target on one of the 35 non-head cells, and awards up to `15`
-  points across three bounded layers:
+- **Target capture & scoring:** You can capture the green target only when the
+  active head shows `1` or `2` (a `0` head can still step through it to reset
+  without capturing). Capturing clears the trail, increments `captures` and
+  `round`, applies the target's wall/`startSteps` mutation, spawns a new target
+  on one of the 35 non-head cells, and awards up to `15` points from a `+10`
+  base plus two bounded bonus layers:
   - **Base capture:** `+10` points.
   - **Capture streak (`captureStreak`):** Consecutive captures without a
     `0`-step reset award `+0` (`×1`), `+1` (`×2`), `+2` (`×3`), or `+3`
     (`×4+`), shown as a compact `×N` badge in the HUD starting at `×2`.
   - **Hidden step-scaled time bonus:** Capturing within the round's hidden
-    affine par window (`1800 + 450 * startSteps` ms for keyboard/mouse;
-    `2200 + 600 * startSteps` ms for pure touch-swipe rounds, latching to
-    desktop par if any keyboard/mouse move occurs during that round) awards a
-    flat `+2` `Fast` bonus. Opening Main Menu, `?` Board Guide, hiding the tab,
-    or resuming via `Continue Game` forfeits only that single in-progress
-    round's time bonus without affecting `score`, `captures`, `captureStreak`,
-    or `bestStreak`.
-  - **Turn-driven feedback & summary:** Each capture briefly displays an
-    out-of-flow `ScoreNotice` breakdown pill (`+12 · Fast`, `+15 · ×4 · Fast`)
-    that clears deterministically on the next non-capture move or screen change;
-    `Game Over` summarizes `Final score`, `Targets`, and `Best streak`.
+    affine par window (`1800 + 450 * startSteps` ms for desktop/keyboard, mouse
+    drags, or unknown/omitted pointer types; `2200 + 600 * startSteps` ms for
+    pure touch or pen swipe rounds, latching to desktop par if any
+    non-touch/pen move occurs during that round) awards a flat `+2` `Fast`
+    bonus. Opening Main Menu, `?` Board Guide, hiding the tab, or resuming via
+    `Continue Game` forfeits only that single in-progress round's time bonus
+    without affecting `score`, `captures`, `captureStreak`, or `bestStreak`.
+- **Turn-driven feedback & summary:** Each capture displays an out-of-flow
+  `ScoreNotice` breakdown pill (`+12 · Fast`, `+15 · ×4 · Fast`) that stays
+  visible until the next non-capture move or screen/modal change; `Game Over`
+  summarizes `Final score`, `Targets`, and `Best streak`.
 - **0-step reset:** Moving from a `0` head is never blocked by your tail or the
   target (only by walls). It clears the trail, resets `captureStreak` to `0`,
   increments `round` and `startSteps` by `1` without scoring, and re-rolls the

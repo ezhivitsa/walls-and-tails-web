@@ -36,6 +36,7 @@ import {
 const GAME_CANVAS_SELECTOR = `#${GAME_CANVAS_ELEMENT_ID}`;
 const CANVAS_PNG_MIME_TYPE = 'image/png';
 const APP_RUNTIME_ERROR_PREFIX = 'Walls and Tails runtime error:';
+const CLOCK_PAUSE_AHEAD_MS = 10_000;
 const WALL_RED_EXCESS_THRESHOLD = 24;
 const WALL_BAND_HALF_RATIO = 0.14;
 const WALL_BAND_INSET_RATIO = 0.1;
@@ -237,6 +238,17 @@ export async function openSeededPlayState(
   await waitForCanvasStageMatch(page);
 }
 
+/**
+ * Freezes Playwright's installed virtual clock 10 seconds ahead of current
+ * virtual time so in-flight animations settle before timing begins. Because
+ * this jumps virtual time forward by `10_000 ms`, call it before starting a
+ * timed round rather than mid-round.
+ */
+export async function pauseClockNow(page: Page): Promise<void> {
+  const nowMs = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(nowMs + CLOCK_PAUSE_AHEAD_MS);
+}
+
 /** Dispatches a real pointer drag starting at `#stage` center. */
 export async function swipeStage(
   page: Page,
@@ -253,6 +265,84 @@ export async function swipeStage(
   await page.mouse.down();
   await page.mouse.move(startX + dx, startY + dy, { steps: 5 });
   await page.mouse.up();
+}
+
+/** W3C `PointerEvent.pointerType` values used in Playwright swipe helpers. */
+export enum SwipePointerType {
+  TOUCH = 'touch',
+  PEN = 'pen',
+  MOUSE = 'mouse',
+}
+
+/** Options controlling `swipeStageWithPointerType()`. */
+export interface PointerSwipeOptions {
+  readonly dx: number;
+  readonly dy: number;
+  readonly pointerType: SwipePointerType;
+  readonly pointerId?: number;
+}
+
+interface BrowserPointerSwipeParams {
+  readonly stageId: string;
+  readonly x0: number;
+  readonly y0: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly pointerType: SwipePointerType;
+  readonly pointerId: number;
+}
+
+/** Browser-side dispatcher emitting primary pointerdown + pointerup swipes. */
+function dispatchBrowserPointerSwipe(params: BrowserPointerSwipeParams): void {
+  const stage = document.getElementById(params.stageId);
+  if (!stage) {
+    throw new Error(`Expected #${params.stageId} element.`);
+  }
+  const base = {
+    bubbles: true,
+    button: 0,
+    isPrimary: true,
+    pointerId: params.pointerId,
+    pointerType: params.pointerType,
+  };
+  stage.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      ...base,
+      clientX: params.x0,
+      clientY: params.y0,
+    }),
+  );
+  window.dispatchEvent(
+    new PointerEvent('pointerup', {
+      ...base,
+      clientX: params.x0 + params.dx,
+      clientY: params.y0 + params.dy,
+    }),
+  );
+}
+
+/**
+ * Dispatches a primary `PointerEvent` swipe (`pointerdown` on `#stage`,
+ * `pointerup` on `window`) with an explicit W3C `pointerType` so E2E exercises
+ * real browser modality routing.
+ */
+export async function swipeStageWithPointerType(
+  page: Page,
+  options: PointerSwipeOptions,
+): Promise<void> {
+  const stageBox = await page.locator(`#${STAGE_ELEMENT_ID}`).boundingBox();
+  if (!stageBox) {
+    throw new Error('Expected #stage to have a visible bounding box.');
+  }
+  await page.evaluate(dispatchBrowserPointerSwipe, {
+    stageId: STAGE_ELEMENT_ID,
+    x0: stageBox.x + stageBox.width / 2,
+    y0: stageBox.y + stageBox.height / 2,
+    dx: options.dx,
+    dy: options.dy,
+    pointerType: options.pointerType,
+    pointerId: options.pointerId ?? 1,
+  });
 }
 
 /** Computes the page-space clip rectangle for a single 6x6 board cell. */
