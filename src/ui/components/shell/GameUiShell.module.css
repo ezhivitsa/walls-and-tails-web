@@ -63,6 +63,8 @@
   }
 
   .game--playing .game__stage-slot {
+    /* Let ScoreNotice position against .game inside the reserved HUD sidebar. */
+    position: static;
     height: 100%;
   }
 }

@@ -2,20 +2,25 @@
  * Unit tests for the live gameplay session controller
  * (`src/app/playSession.ts`).
  */
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { type SoundEvent, SoundEventType } from '../audio';
 import {
+  BASE_CAPTURE_SCORE,
   CAPTURE_SCORE_DELTA,
+  computeParDurationMs,
   Direction,
   type GameState,
   GameStatus,
+  INITIAL_START_STEPS,
   MoveBlockReason,
   MoveOutcomeStatus,
   MoveTransitionKind,
   TargetType,
+  TimingProfile,
   WallSide,
 } from '../game';
+import { MoveInputSource } from '../input';
 import type { BoardCanvas } from '../renderer';
 import {
   CommandType,
@@ -40,11 +45,20 @@ import {
   APP_ZERO_SCORE_STATE,
 } from './testing/testData';
 import {
+  createFakeClock,
   createMockBoard,
   createMockSoundPlayer,
   createSpyStorage,
   flushAsyncWork,
 } from './testing/testUtils';
+import type { GameClock } from './types';
+
+let mathRandomSpy: ReturnType<typeof spyOn> | null = null;
+
+afterEach(() => {
+  mathRandomSpy?.mockRestore();
+  mathRandomSpy = null;
+});
 
 interface PlaySessionFanoutCase {
   readonly label: string;
@@ -144,6 +158,8 @@ function createDeferred<T = void>(): Deferred<T> {
 interface PlaySessionHarnessOptions {
   readonly storageOverride?: GameStorage;
   readonly boardOverride?: BoardCanvas;
+  readonly clock?: GameClock;
+  readonly isHidden?: () => boolean;
   readonly onRunConflict?: (session: PlaySessionController) => void;
 }
 
@@ -180,6 +196,8 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
     board,
     storage,
     soundPlayer: sound.player,
+    clock: options.clock ?? createFakeClock().clock,
+    isHidden: options.isHidden ?? (() => false),
     hud: {
       setScore: (score) => {
         hudScores.push(score);
@@ -289,6 +307,8 @@ describe('PlaySessionController', () => {
     expect(harness.getResetInputCount()).toBe(1);
     expect(harness.getPlayingTransitions()).toBe(1);
     expect(harness.hudScores).toEqual([0]);
+    expect(harness.hudStreaks).toEqual([0]);
+    expect(harness.captureNotices).toEqual([null]);
     expect(harness.board.renders).toHaveLength(1);
     expect(harness.board.animatedOutcomes).toHaveLength(0);
     expect(harness.sound.playedEvents).toEqual([]);
@@ -382,7 +402,9 @@ describe('PlaySessionController', () => {
     expect(harness.session.getActiveState()).toEqual(APP_ONE_MOVE_FROM_CAPTURE);
     expect(harness.getResetInputCount()).toBe(1);
     expect(harness.getPlayingTransitions()).toBe(1);
-    expect(harness.hudScores).toEqual([4]);
+    expect(harness.hudScores).toEqual([40]);
+    expect(harness.hudStreaks).toEqual([0]);
+    expect(harness.captureNotices).toEqual([null]);
     expect(harness.board.renders).toHaveLength(1);
     expect(harness.board.animatedOutcomes).toHaveLength(0);
     expect(harness.sound.playedEvents).toEqual([]);
@@ -403,8 +425,19 @@ describe('PlaySessionController', () => {
     const saved = await harness.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
-    expect(harness.session.getActiveState()?.score).toBe(14);
-    expect(harness.hudScores).toEqual([4, 14]);
+    expect(harness.session.getActiveState()?.score).toBe(50);
+    expect(harness.hudScores).toEqual([40, 50]);
+    expect(harness.hudStreaks).toEqual([0, 1]);
+    expect(harness.captureNotices).toEqual([
+      null,
+      {
+        total: BASE_CAPTURE_SCORE,
+        base: BASE_CAPTURE_SCORE,
+        streakBonus: 0,
+        timeBonus: 0,
+        streak: 1,
+      },
+    ]);
     expect(harness.getResetInputCount()).toBe(1);
     expect(harness.board.renders).toHaveLength(1);
     expect(harness.board.animatedOutcomes).toHaveLength(1);
@@ -418,7 +451,7 @@ describe('PlaySessionController', () => {
         removedWallCount: 0,
       },
     ]);
-    expect(saved?.state.score).toBe(14);
+    expect(saved?.state.score).toBe(50);
     expect(saved?.state.captures).toBe(5);
     expect(saved?.state.captureStreak).toBe(1);
     expect(saved?.state.bestStreak).toBe(1);
@@ -452,6 +485,17 @@ describe('PlaySessionController', () => {
     expect(afterCapture?.state.captures).toBe(3);
     expect(afterCapture?.state.captureStreak).toBe(3);
     expect(afterCapture?.state.bestStreak).toBe(3);
+    expect(captureHarness.hudStreaks).toEqual([2, 3]);
+    expect(captureHarness.captureNotices).toEqual([
+      null,
+      {
+        total: 12,
+        base: BASE_CAPTURE_SCORE,
+        streakBonus: 2,
+        timeBonus: 0,
+        streak: 3,
+      },
+    ]);
     expect(captureHarness.errors).toEqual([]);
 
     const resetHarness = createPlaySessionHarness();
@@ -478,6 +522,8 @@ describe('PlaySessionController', () => {
     expect(afterReset?.state.captures).toBe(3);
     expect(afterReset?.state.captureStreak).toBe(0);
     expect(afterReset?.state.bestStreak).toBe(3);
+    expect(resetHarness.hudStreaks).toEqual([3, 0]);
+    expect(resetHarness.captureNotices).toEqual([null, null]);
     expect(resetHarness.errors).toEqual([]);
   });
 
@@ -580,7 +626,8 @@ describe('PlaySessionController', () => {
 
     expect(harness.session.getActiveState()?.status).toBe(GameStatus.GAME_OVER);
     expect(harness.getGameOverTransitions()).toBe(1);
-    expect(harness.gameOverScores).toEqual([6]);
+    expect(harness.gameOverScores).toEqual([66]);
+    expect(harness.gameOverStats).toEqual([{ captures: 6, bestStreak: 3 }]);
     expect(harness.getResetInputCount()).toBe(2);
     expect(harness.board.renders).toHaveLength(rendersAfterResume);
     expect(harness.board.animatedOutcomes).toHaveLength(2);
@@ -599,7 +646,7 @@ describe('PlaySessionController', () => {
       type: QueryType.GET_LEADERBOARD,
     });
     expect(leaderboard).toHaveLength(1);
-    expect(leaderboard[0]?.score).toBe(6);
+    expect(leaderboard[0]?.score).toBe(66);
     expect(harness.errors).toEqual([]);
 
     // Moves after GAME_OVER resolve as IGNORED with zero animation/SFX/writes.
@@ -684,6 +731,8 @@ describe('PlaySessionController', () => {
     // State, HUD, SFX, and persisted runId remain at the pre-move state.
     expect(harness.session.getActiveState()).toEqual(APP_ONE_MOVE_FROM_CAPTURE);
     expect(harness.hudScores).toHaveLength(scoreBefore);
+    expect(harness.hudStreaks).toEqual([0]);
+    expect(harness.captureNotices).toEqual([null]);
     expect(harness.sound.playedEvents).toEqual([]);
     const savedAfterThrow = await harness.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
@@ -732,6 +781,7 @@ describe('PlaySessionController', () => {
     );
     expect(harness.hudScores).toHaveLength(hudCountBefore);
     expect(harness.gameOverScores).toEqual([]);
+    expect(harness.gameOverStats).toEqual([]);
     expect(harness.sound.playedEvents).toEqual([]);
     expect(order).toEqual(['render', 'animateMove']);
   });
@@ -1065,5 +1115,258 @@ describe('PlaySessionController', () => {
       activeWallCount: 1,
       hasWrapWalls: false,
     });
+  });
+
+  it('tracks round par timing with conservative keyboard latching, forfeit, and reset eligibility', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const fakeClock = createFakeClock(/* initialMs= */ 1000);
+    const harness = createPlaySessionHarness({ clock: fakeClock.clock });
+    const desktopPar = computeParDurationMs(
+      INITIAL_START_STEPS,
+      TimingProfile.DESKTOP,
+    );
+    const touchPar = computeParDurationMs(
+      INITIAL_START_STEPS,
+      TimingProfile.TOUCH,
+    );
+    const betweenPars = Math.floor((desktopPar + touchPar) / 2);
+
+    // Round 1 (head (0,0), target (0,2)): pure TOUCH within touch par
+    // (> desktopPar, <= touchPar) earns +2 Fast bonus.
+    await harness.session.startFreshRun();
+    fakeClock.advance(betweenPars);
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    await harness.session.drainPendingWrites();
+
+    expect(harness.session.getActiveState()?.score).toBe(12);
+    expect(harness.captureNotices[harness.captureNotices.length - 1]).toEqual({
+      total: 12,
+      base: 10,
+      streakBonus: 0,
+      timeBonus: 2,
+      streak: 1,
+    });
+
+    // Round 2 (head (0,2), target (0,0), wall TOP@(0,0)):
+    // One KEYBOARD_OR_MOUSE move latches DESKTOP par even if capture is touch.
+    fakeClock.advance(betweenPars);
+    harness.session.handleMove(
+      Direction.LEFT,
+      MoveInputSource.KEYBOARD_OR_MOUSE,
+    );
+    // Non-capture step clears captureNotice deterministically.
+    expect(
+      harness.captureNotices[harness.captureNotices.length - 1],
+    ).toBeNull();
+    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH);
+    await harness.session.drainPendingWrites();
+
+    expect(harness.session.getActiveState()?.score).toBe(23);
+    expect(harness.hudStreaks[harness.hudStreaks.length - 1]).toBe(2);
+    expect(harness.captureNotices[harness.captureNotices.length - 1]).toEqual({
+      total: 11,
+      base: 10,
+      streakBonus: 1,
+      timeBonus: 0,
+      streak: 2,
+    });
+
+    // Round 3 (head (0,0), target (0,1), walls TOP@(0,0) & RIGHT@(0,0)):
+    // A blocked keyboard move latches DESKTOP par before touch capture.
+    harness.session.handleMove(
+      Direction.RIGHT,
+      MoveInputSource.KEYBOARD_OR_MOUSE,
+    );
+    fakeClock.advance(betweenPars);
+    harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH);
+    await harness.session.drainPendingWrites();
+
+    expect(harness.captureNotices[harness.captureNotices.length - 1]).toEqual({
+      total: 12,
+      base: 10,
+      streakBonus: 2,
+      timeBonus: 0,
+      streak: 3,
+    });
+
+    // Round 4 (head (0,1), target (0,0)): forfeitRoundSpeedBonus drops only
+    // this round's time bonus even at 0ms elapsed while keeping streak 3 -> 4.
+    harness.session.forfeitRoundSpeedBonus();
+    harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH);
+    await harness.session.drainPendingWrites();
+
+    expect(harness.captureNotices[harness.captureNotices.length - 1]).toEqual({
+      total: 13,
+      base: 10,
+      streakBonus: 3,
+      timeBonus: 0,
+      streak: 4,
+    });
+  });
+
+  it('fails closed on backward or non-finite clock timestamps while keeping later rounds eligible', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+
+    // Clock steps backward before capture: fail closed (+10 base only), then
+    // arm Round 2 cleanly at the new timestamp (+10 + 1 streak + 2 fast = 23).
+    const backwardClock = createFakeClock(/* initialMs= */ 5000);
+    const backwardHarness = createPlaySessionHarness({
+      clock: backwardClock.clock,
+    });
+    await backwardHarness.session.startFreshRun();
+
+    backwardClock.setNow(1000);
+    backwardHarness.session.handleMove(Direction.RIGHT);
+    backwardHarness.session.handleMove(Direction.RIGHT);
+    await backwardHarness.session.drainPendingWrites();
+
+    expect(backwardHarness.session.getActiveState()?.score).toBe(10);
+    expect(
+      backwardHarness.captureNotices[backwardHarness.captureNotices.length - 1],
+    ).toMatchObject({ total: 10, timeBonus: 0, streak: 1 });
+
+    backwardClock.advance(500);
+    backwardHarness.session.handleMove(Direction.LEFT);
+    backwardHarness.session.handleMove(Direction.LEFT);
+    await backwardHarness.session.drainPendingWrites();
+
+    expect(backwardHarness.session.getActiveState()?.score).toBe(23);
+    expect(
+      backwardHarness.captureNotices[backwardHarness.captureNotices.length - 1],
+    ).toMatchObject({ total: 13, streakBonus: 1, timeBonus: 2, streak: 2 });
+
+    // Non-finite clock at round start disables speed bonus cleanly.
+    const nanStartClock = createFakeClock(/* initialMs= */ Number.NaN);
+    const nanStartHarness = createPlaySessionHarness({
+      clock: nanStartClock.clock,
+    });
+    await nanStartHarness.session.startFreshRun();
+
+    nanStartHarness.session.handleMove(Direction.RIGHT);
+    nanStartHarness.session.handleMove(Direction.RIGHT);
+    await nanStartHarness.session.drainPendingWrites();
+
+    expect(nanStartHarness.session.getActiveState()?.score).toBe(10);
+
+    // Finite start turning non-finite (NaN or +Infinity) at capture time fails
+    // closed inside buildRoundTiming() without throwing RangeError.
+    for (const badCaptureTimestamp of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const lateClock = createFakeClock(/* initialMs= */ 1000);
+      const lateHarness = createPlaySessionHarness({
+        clock: lateClock.clock,
+      });
+      await lateHarness.session.startFreshRun();
+
+      lateClock.setNow(badCaptureTimestamp);
+      lateHarness.session.handleMove(Direction.RIGHT);
+      lateHarness.session.handleMove(Direction.RIGHT);
+      await lateHarness.session.drainPendingWrites();
+
+      expect(lateHarness.session.getActiveState()?.score).toBe(10);
+    }
+  });
+
+  it('does not latch desktop par when a blocked keyboard animateMove throws', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const fakeClock = createFakeClock(/* initialMs= */ 1000);
+    const desktopPar = computeParDurationMs(
+      INITIAL_START_STEPS,
+      TimingProfile.DESKTOP,
+    );
+    const touchPar = computeParDurationMs(
+      INITIAL_START_STEPS,
+      TimingProfile.TOUCH,
+    );
+    const betweenPars = Math.floor((desktopPar + touchPar) / 2);
+
+    const mockBoard = createMockBoard();
+    let failNextBlocked = false;
+    const flakyBoard: BoardCanvas = {
+      render: (state) => {
+        mockBoard.board.render(state);
+      },
+      animateMove: (outcome) => {
+        if (failNextBlocked && outcome.status === MoveOutcomeStatus.BLOCKED) {
+          failNextBlocked = false;
+          throw new Error('blocked draw failed');
+        }
+        mockBoard.board.animateMove(outcome);
+      },
+      destroy: () => {
+        mockBoard.board.destroy();
+      },
+    };
+
+    const harness = createPlaySessionHarness({
+      boardOverride: flakyBoard,
+      clock: fakeClock.clock,
+    });
+    await harness.session.startFreshRun();
+
+    // Advance cleanly to Round 3 where RIGHT is blocked by wall RIGHT@(0,0).
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH);
+
+    failNextBlocked = true;
+    expect(() => {
+      harness.session.handleMove(
+        Direction.RIGHT,
+        MoveInputSource.KEYBOARD_OR_MOUSE,
+      );
+    }).toThrow('blocked draw failed');
+
+    // Touch capture between desktop and touch par must still earn +2 Fast.
+    fakeClock.advance(betweenPars);
+    harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH);
+    await harness.session.drainPendingWrites();
+
+    expect(
+      harness.captureNotices[harness.captureNotices.length - 1],
+    ).toMatchObject({
+      total: 14,
+      base: 10,
+      streakBonus: 2,
+      timeBonus: 2,
+      streak: 3,
+    });
+  });
+
+  it('starts rounds speed-ineligible while hidden and re-arms once visible again', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const fakeClock = createFakeClock(/* initialMs= */ 500);
+    let hidden = true;
+    const harness = createPlaySessionHarness({
+      clock: fakeClock.clock,
+      isHidden: () => hidden,
+    });
+
+    await harness.session.startFreshRun();
+    hidden = false;
+
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    await harness.session.drainPendingWrites();
+
+    expect(
+      harness.captureNotices[harness.captureNotices.length - 1],
+    ).toMatchObject({ total: 10, timeBonus: 0, streak: 1 });
+
+    // Round 2 started while visible and earns +2 Fast bonus at 0ms elapsed.
+    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH);
+    await harness.session.drainPendingWrites();
+
+    expect(
+      harness.captureNotices[harness.captureNotices.length - 1],
+    ).toMatchObject({ total: 13, streakBonus: 1, timeBonus: 2, streak: 2 });
   });
 });

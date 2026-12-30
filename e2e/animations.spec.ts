@@ -52,6 +52,7 @@ import {
   dispatchAppTestEvent,
   measureWallEdgesRedInk,
   openSeededPlayState,
+  pauseClockNow,
   readCanvasDataUrl,
   swipeStage,
   waitForCanvasStageMatch,
@@ -64,7 +65,6 @@ const ARROW_UP_KEY = 'ArrowUp';
 const KEY_M = 'KeyM';
 const STAGE_SWIPE_DISTANCE_PX = 80;
 const INITIAL_CLOCK_ISO = '2026-12-27T12:00:00.000Z';
-const CLOCK_PAUSE_AHEAD_MS = 10_000;
 const MID_FLIGHT_MS = 50;
 const MID_WALL_DRAW_STEP_MS = 40;
 const MID_WALL_ERASE_STEP_MS = 35;
@@ -90,12 +90,6 @@ test.use({ reducedMotion: 'no-preference' });
 /** Window shape storing `#menu-sound` `aria-pressed` history in E2E. */
 declare interface SoundFlashWindow {
   __soundPressedHistory?: string[];
-}
-
-/** Freezes Playwright's installed virtual clock safely ahead of now. */
-async function pauseClockNow(page: Page): Promise<void> {
-  const nowMs = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(nowMs + CLOCK_PAUSE_AHEAD_MS);
 }
 
 /**
@@ -214,7 +208,7 @@ test('torus wrap-around glide and wall-adding capture animate mid-flight and set
   expect(midWrapPng).not.toBe(settledWrapPng);
   expect(settledWrapPng).toBe(await captureSyncedRestingBoard(page));
 
-  // Move 2: capture LEFT onto ADD_WALL target at (1, 4) (score 5 -> 15).
+  // Move 2: capture LEFT onto ADD_WALL target at (1, 4) (score 50 -> 60).
   await pauseClockNow(page);
   const existingWallKeys = new Set(
     E2E_WRAP_AND_CAPTURE_STATE.activeWalls.map(wallKey),
@@ -225,7 +219,7 @@ test('torus wrap-around glide and wall-adding capture animate mid-flight and set
   const preCapturePng = await readCanvasDataUrl(page);
   const preCandidateInks = await measureWallEdgesRedInk(page, candidateWalls);
   await page.keyboard.press(ARROW_LEFT_KEY);
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('15');
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('60');
   await page.clock.runFor(MID_FLIGHT_MS);
   const midCaptureHeadPng = await readCanvasDataUrl(page);
   await page.clock.runFor(MID_WALL_DRAW_STEP_MS);
@@ -281,7 +275,7 @@ test('blocked move animates recoil/highlight mid-flight and returns byte-for-byt
 
   expect(midBlockedPng).not.toBe(preBlockedPng);
   expect(settledBlockedPng).toBe(preBlockedPng);
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('7');
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('70');
   expect(appErrors).toEqual([]);
 });
 
@@ -298,7 +292,7 @@ test('two-wall removal capture fades out both removed walls and settles byte-for
   const preErasePng = await readCanvasDataUrl(page);
   const preWallInks = await measureWallEdgesRedInk(page, fixtureWalls);
   await page.keyboard.press(ARROW_RIGHT_KEY);
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('18');
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('90');
   await page.clock.runFor(MID_FLIGHT_MS);
   const midEraseEarlyPng = await readCanvasDataUrl(page);
   await page.clock.runFor(MID_WALL_ERASE_STEP_MS);
@@ -383,7 +377,9 @@ test('lethal ArrowRight opens Game Over immediately while final step settles beh
 
   // Modal opens immediately at t=0ms with zero pending-timer race.
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
-  await expect(page.locator(`#${GAME_OVER_SCORE_ELEMENT_ID}`)).toHaveText('12');
+  await expect(page.locator(`#${GAME_OVER_SCORE_ELEMENT_ID}`)).toHaveText(
+    '138',
+  );
 
   await page.clock.runFor(MID_FLIGHT_MS);
   const midLethalPng = await readCanvasDataUrl(page);

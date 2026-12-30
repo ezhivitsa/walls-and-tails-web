@@ -22,15 +22,17 @@ export const APP_ZERO_SCORE_STATE: GameState = {
 
 /**
  * Valid PLAYING run where moving RIGHT into `(2, 2)` leaves the head at `1`
- * surrounded on all 4 sides -> immediate `GAME_OVER` with score 6.
+ * surrounded on all 4 sides -> immediate `GAME_OVER` with reachable v2 score
+ * `66` (two 3-capture streaks of `10 + 11 + 12` separated by two `0`-step
+ * resets across 8 completed rounds).
  */
 export const APP_ONE_MOVE_FROM_GAME_OVER: GameState = {
   status: GameStatus.PLAYING,
-  score: 6,
+  score: 66,
   captures: 6,
   captureStreak: 0,
-  bestStreak: 1,
-  round: 7,
+  bestStreak: 3,
+  round: 9,
   startSteps: 4,
   steps: [
     { cell: { row: 3, col: 2 }, number: 4 },
@@ -46,11 +48,11 @@ export const APP_ONE_MOVE_FROM_GAME_OVER: GameState = {
 
 /**
  * Valid PLAYING run where moving RIGHT into `(2, 3)` captures the target at
- * head `2`, advancing score from `4` to `14`.
+ * head `2`, advancing score from `40` to `50` without a speed bonus.
  */
 export const APP_ONE_MOVE_FROM_CAPTURE: GameState = {
   status: GameStatus.PLAYING,
-  score: 4,
+  score: 40,
   captures: 4,
   captureStreak: 0,
   bestStreak: 1,
@@ -64,7 +66,7 @@ export const APP_ONE_MOVE_FROM_CAPTURE: GameState = {
 /** Valid PLAYING run where moving LEFT from `(2, 0)` wraps to `(2, 5)`. */
 export const APP_ONE_MOVE_FROM_WRAP: GameState = {
   status: GameStatus.PLAYING,
-  score: 2,
+  score: 20,
   captures: 2,
   captureStreak: 0,
   bestStreak: 1,
@@ -78,7 +80,7 @@ export const APP_ONE_MOVE_FROM_WRAP: GameState = {
 /** Valid PLAYING run where moving RIGHT from head `0` triggers 0-step reset. */
 export const APP_ONE_MOVE_FROM_ZERO_RESET: GameState = {
   status: GameStatus.PLAYING,
-  score: 3,
+  score: 30,
   captures: 3,
   captureStreak: 0,
   bestStreak: 1,
@@ -97,7 +99,7 @@ export const APP_ONE_MOVE_FROM_ZERO_RESET: GameState = {
 /** Valid PLAYING run where moving RIGHT captures `ADD_TAIL_REMOVE_TWO_WALL`. */
 export const APP_ONE_MOVE_FROM_REMOVE_TWO_WALLS: GameState = {
   status: GameStatus.PLAYING,
-  score: 7,
+  score: 70,
   captures: 7,
   captureStreak: 0,
   bestStreak: 1,
@@ -120,7 +122,7 @@ export const APP_ONE_MOVE_FROM_REMOVE_TWO_WALLS: GameState = {
 /** Valid PLAYING run where moving RIGHT bumps a locked target at head `3`. */
 export const APP_ONE_MOVE_FROM_LOCKED_TARGET: GameState = {
   status: GameStatus.PLAYING,
-  score: 1,
+  score: 10,
   captures: 1,
   captureStreak: 0,
   bestStreak: 1,

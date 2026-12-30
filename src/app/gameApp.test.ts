@@ -6,12 +6,16 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { type SoundEvent, SoundEventType } from '../audio';
 import {
+  computeParDurationMs,
   Direction,
   type GameState,
+  INITIAL_START_STEPS,
   MoveOutcomeStatus,
   MoveTransitionKind,
   TargetType,
+  TimingProfile,
 } from '../game';
+import { MoveInputSource } from '../input';
 import {
   CommandType,
   createGameStateRepository,
@@ -27,10 +31,13 @@ import {
   APP_ONE_MOVE_FROM_CAPTURE,
   APP_ONE_MOVE_FROM_GAME_OVER,
   APP_ONE_MOVE_FROM_WRAP,
+  APP_ONE_MOVE_FROM_ZERO_RESET,
   APP_SAMPLE_TIMESTAMP,
   APP_ZERO_SCORE_STATE,
 } from './testing/testData';
 import {
+  createFakeClock,
+  createFakeLifecycle,
   createMockBoard,
   createMockInput,
   createMockSoundPlayer,
@@ -41,6 +48,7 @@ import {
   type MockInputHarness,
   type MockUiHarness,
 } from './testing/testUtils';
+import type { AppLifecycle, GameClock } from './types';
 
 interface AppMoveWiringCase {
   readonly label: string;
@@ -102,6 +110,8 @@ interface MountTestAppOptions {
   readonly onError?: (error: unknown) => void;
   readonly initialSoundEnabled?: boolean;
   readonly soundPlayerInitialEnabled?: boolean;
+  readonly clock?: GameClock;
+  readonly lifecycle?: AppLifecycle;
 }
 
 /** Mounts a GameApp on a shared Database with mock board/UI/input/audio. */
@@ -133,6 +143,8 @@ function mountTestAppWithOptions(
     storage,
     soundPlayer: sound.player,
     soundPreference: soundPreference.store,
+    clock: options.clock ?? createFakeClock().clock,
+    lifecycle: options.lifecycle ?? createFakeLifecycle().lifecycle,
     onError: options.onError,
     createUi: (callbacks) => {
       uiHarness = createMockUi(callbacks, initialSound);
@@ -256,7 +268,7 @@ describe('createGameApp', () => {
       APP_ONE_MOVE_FROM_GAME_OVER,
       'run-reload',
     );
-    expect(getUi().state.hudScore).toBe(6);
+    expect(getUi().state.hudScore).toBe(66);
 
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
@@ -265,9 +277,11 @@ describe('createGameApp', () => {
     expect(app.getActiveModal()).toBeNull();
     expect(app.getActiveState()?.score).toBe(0);
     expect(getUi().state.hudScore).toBe(0);
+    expect(getUi().state.hudStreak).toBe(0);
+    expect(getUi().state.captureNotice).toBeNull();
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
     app.destroy();
   });
 
@@ -295,7 +309,7 @@ describe('createGameApp', () => {
     expect(app.getActiveState()?.score).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
     expect(
       await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
     ).toBe(true);
@@ -318,7 +332,7 @@ describe('createGameApp', () => {
       'run-capture',
     );
 
-    // Move RIGHT captures target (score 4 -> 14), then Reload fires immediately.
+    // Move RIGHT captures target (score 40 -> 50), then Reload fires immediately.
     getInput().triggerMove(Direction.RIGHT);
     getUi().callbacks.onReloadGame();
     await flushAsyncWork();
@@ -327,7 +341,7 @@ describe('createGameApp', () => {
     expect(app.getActiveState()?.score).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 14, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 50, endedAt: APP_SAMPLE_TIMESTAMP }]);
     app.destroy();
   });
 
@@ -350,7 +364,11 @@ describe('createGameApp', () => {
     expect(getInput().isEscapeEnabled()).toBe(false);
     expect(getUi().state.baseScreen).toBe(BaseScreen.PLAYING);
     expect(getUi().state.activeModal).toBe(ActiveModal.GAME_OVER);
-    expect(getUi().state.gameOverScore).toBe(6);
+    expect(getUi().state.gameOverScore).toBe(66);
+    expect(getUi().state.gameOverStats).toEqual({
+      captures: 6,
+      bestStreak: 3,
+    });
     expect(board.renders).toHaveLength(rendersBeforeMove);
     expect(board.animatedOutcomes).toHaveLength(1);
     expect(sound.playedEvents).toEqual([
@@ -362,9 +380,9 @@ describe('createGameApp', () => {
     ).toBe(false);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
 
-    // Try Again starts a new run without double-logging score 6.
+    // Try Again starts a new run without double-logging score 66.
     getUi().callbacks.onTryAgain();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
@@ -410,7 +428,7 @@ describe('createGameApp', () => {
     expect(getUi().state.menuFocusCount).toBe(1);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
     app.destroy();
   });
 
@@ -427,7 +445,7 @@ describe('createGameApp', () => {
     const tabB = mountTestApp(sharedDb);
     await tabB.app.init();
 
-    // Tab B starts a new game: archives run-shared-1 (score 6) & saves run 2.
+    // Tab B starts a new game: archives run-shared-1 (score 66) & saves run 2.
     tabB.getUi().callbacks.onNewGame();
     await flushAsyncWork();
     const tabBState = tabB.app.getActiveState();
@@ -442,7 +460,7 @@ describe('createGameApp', () => {
     ).toEqual(tabBState);
     expect(
       await tabB.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
-    ).toEqual([{ score: 6, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
     expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabA.app.getActiveModal()).toBeNull();
     expect(tabA.getUi().state.canContinue).toBe(true);
@@ -463,7 +481,7 @@ describe('createGameApp', () => {
     tabA.getInput().triggerMove(Direction.RIGHT);
     await flushAsyncWork();
     const tabAState = tabA.app.getActiveState();
-    expect(tabAState?.score).toBe(14);
+    expect(tabAState?.score).toBe(50);
 
     tabB.getInput().triggerMove(Direction.LEFT);
     await flushAsyncWork();
@@ -525,7 +543,7 @@ describe('createGameApp', () => {
     const tabASavedRun = await tabA.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
-    expect(tabASavedRun?.state.score).toBe(14);
+    expect(tabASavedRun?.state.score).toBe(50);
 
     // Tab B queues a stale move and clicks Reload before the conflict settles.
     tabB.getInput().triggerMove(Direction.LEFT);
@@ -1559,6 +1577,8 @@ describe('createGameApp', () => {
       storage,
       soundPlayer: sound.player,
       soundPreference,
+      clock: createFakeClock().clock,
+      lifecycle: createFakeLifecycle().lifecycle,
       initialSoundEnabled: false,
       createUi: (callbacks) => {
         uiHarness = createMockUi(callbacks, /* initialSoundEnabled= */ false);
@@ -1572,5 +1592,452 @@ describe('createGameApp', () => {
     expect(sound.isEnabled()).toBe(false);
     expect((uiHarness as MockUiHarness | null)?.state.soundEnabled).toBe(false);
     app.destroy();
+  });
+
+  it('awards fast vs slow capture bonuses and publishes/clears turn-driven captureNotice', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const db = new MemoryDatabase();
+    const fakeClock = createFakeClock(/* initialMs= */ 500);
+    const { app, storage, getUi, getInput } = mountTestAppWithOptions(db, {
+      clock: fakeClock.clock,
+    });
+    await storage.commandBus.dispatch({ type: CommandType.DISMISS_TUTORIAL });
+    await app.init();
+
+    // New Game starts Round 1 at (0,0) with target (0,2), desktop par 3150ms.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    const desktopPar = computeParDurationMs(
+      INITIAL_START_STEPS,
+      TimingProfile.DESKTOP,
+    );
+
+    // Fast capture within desktop par -> +10 base + 2 fast = 12.
+    fakeClock.advance(desktopPar);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+
+    expect(getUi().state.hudScore).toBe(12);
+    expect(getUi().state.hudStreak).toBe(1);
+    expect(getUi().state.captureNotice).toEqual({
+      token: 1,
+      total: 12,
+      base: 10,
+      streakBonus: 0,
+      timeBonus: 2,
+      streak: 1,
+    });
+
+    // Next non-capture step clears captureNotice deterministically.
+    fakeClock.advance(desktopPar + 1);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    expect(getUi().state.captureNotice).toBeNull();
+
+    // Slow capture past desktop par -> +10 base + 1 streak + 0 time = 11.
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+
+    expect(getUi().state.hudScore).toBe(23);
+    expect(getUi().state.hudStreak).toBe(2);
+    expect(getUi().state.captureNotice).toEqual({
+      token: 2,
+      total: 11,
+      base: 10,
+      streakBonus: 1,
+      timeBonus: 0,
+      streak: 2,
+    });
+    app.destroy();
+  });
+
+  it('uses touch par for pure touch rounds and latches desktop par on any keyboard move', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const db = new MemoryDatabase();
+    const fakeClock = createFakeClock(/* initialMs= */ 100);
+    const { app, storage, getUi, getInput } = mountTestAppWithOptions(db, {
+      clock: fakeClock.clock,
+    });
+    await storage.commandBus.dispatch({ type: CommandType.DISMISS_TUTORIAL });
+    await app.init();
+
+    const desktopPar = computeParDurationMs(
+      INITIAL_START_STEPS,
+      TimingProfile.DESKTOP,
+    );
+    const touchPar = computeParDurationMs(
+      INITIAL_START_STEPS,
+      TimingProfile.TOUCH,
+    );
+    const touchOnlyWindow = desktopPar + 100;
+    expect(touchOnlyWindow).toBeLessThan(touchPar);
+
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+
+    // Round 1: pure touch swipe at desktopPar + 100 earns +2 Fast bonus.
+    fakeClock.advance(touchOnlyWindow);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 12,
+      timeBonus: 2,
+      streak: 1,
+    });
+
+    // Round 2: hybrid keyboard step then touch capture latches DESKTOP (+0).
+    fakeClock.advance(touchOnlyWindow);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 11,
+      streakBonus: 1,
+      timeBonus: 0,
+      streak: 2,
+    });
+
+    // Round 3 resets back to TOUCH profile: pure touch round earns +2 again.
+    fakeClock.advance(touchOnlyWindow);
+    getInput().triggerMove(Direction.DOWN, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 14,
+      streakBonus: 2,
+      timeBonus: 2,
+      streak: 3,
+    });
+    app.destroy();
+  });
+
+  it('forfeits only the in-progress round speed bonus on Board Guide, visibility hide, and Menu/Continue while preserving streak', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const db = new MemoryDatabase();
+    const realStorage = createGameStorage({ database: db });
+    const { storage: spyStorage, commands } = createSpyStorage(realStorage);
+    const fakeClock = createFakeClock(/* initialMs= */ 0);
+    const fakeLifecycle = createFakeLifecycle();
+    const { app, getUi, getInput } = mountTestAppWithOptions(db, {
+      storageOverride: spyStorage,
+      clock: fakeClock.clock,
+      lifecycle: fakeLifecycle.lifecycle,
+    });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.DISMISS_TUTORIAL,
+    });
+    await app.init();
+
+    // Round 1: open & close Board Guide -> forfeits Round 1 speed bonus with
+    // zero storage writes, preserving run state.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    commands.length = 0;
+
+    getUi().callbacks.onOpenHint();
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
+    expect(commands).toEqual([]);
+    getUi().callbacks.onCloseHint();
+    expect(app.getActiveModal()).toBeNull();
+
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 10,
+      streakBonus: 0,
+      timeBonus: 0,
+      streak: 1,
+    });
+
+    // Round 2: visibilitychange === 'hidden' forfeits Round 2 speed bonus with
+    // zero storage writes while preserving captureStreak (1 -> 2).
+    commands.length = 0;
+    fakeLifecycle.triggerHidden();
+    expect(commands).toEqual([]);
+
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(getUi().state.hudStreak).toBe(2);
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 11,
+      streakBonus: 1,
+      timeBonus: 0,
+      streak: 2,
+    });
+
+    // Round 3: open Main Menu -> Continue Game clears notice, restores streak
+    // badge (2), and forfeits Round 3 speed bonus while preserving streak 2->3.
+    getUi().callbacks.onOpenMenu();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(getUi().state.captureNotice).toBeNull();
+
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    expect(getUi().state.hudStreak).toBe(2);
+    expect(getUi().state.captureNotice).toBeNull();
+
+    getInput().triggerMove(Direction.DOWN, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(getUi().state.hudStreak).toBe(3);
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 12,
+      streakBonus: 2,
+      timeBonus: 0,
+      streak: 3,
+    });
+
+    // Round 4 starts fresh and speed-eligible again -> earns +2 Fast bonus!
+    getInput().triggerMove(Direction.DOWN, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(getUi().state.hudStreak).toBe(4);
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 15,
+      streakBonus: 3,
+      timeBonus: 2,
+      streak: 4,
+    });
+    app.destroy();
+  });
+
+  it('breaks captureStreak back to 0 on 0-step reset and starts a fresh speed-eligible round', async () => {
+    // Place the post-reset target at (3, 5) (index 22 of 35 non-head cells)
+    // so three RIGHT steps from (3, 2) capture it on head 2.
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(22.5 / 35);
+    const db = new MemoryDatabase();
+    const fakeClock = createFakeClock(/* initialMs= */ 200);
+    const seedStorage = createGameStorage({ database: db });
+    await seedStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: {
+        ...APP_ONE_MOVE_FROM_ZERO_RESET,
+        score: 33,
+        captures: 3,
+        captureStreak: 3,
+        bestStreak: 3,
+      },
+      runId: 'run-zero-reset-streak',
+    });
+    const { app, getUi, getInput } = mountTestAppWithOptions(db, {
+      clock: fakeClock.clock,
+    });
+    await app.init();
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    expect(getUi().state.hudStreak).toBe(3);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+
+    expect(app.getActiveState()?.captureStreak).toBe(0);
+    expect(app.getActiveState()?.bestStreak).toBe(3);
+    expect(getUi().state.hudStreak).toBe(0);
+    expect(getUi().state.captureNotice).toBeNull();
+
+    // Post-reset round starts speed-eligible: fast capture awards +10 + 2 fast.
+    fakeClock.advance(500);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+
+    expect(getUi().state.hudScore).toBe(45);
+    expect(getUi().state.hudStreak).toBe(1);
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 12,
+      base: 10,
+      streakBonus: 0,
+      timeBonus: 2,
+      streak: 1,
+    });
+    app.destroy();
+  });
+
+  it('keeps TUTORIAL isolated from round par timing and starts Round 1 fresh after tutorial', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const db = new MemoryDatabase();
+    const fakeClock = createFakeClock(/* initialMs= */ 100);
+    const fakeLifecycle = createFakeLifecycle();
+    const { app, getUi, getInput } = mountTestAppWithOptions(db, {
+      clock: fakeClock.clock,
+      lifecycle: fakeLifecycle.lifecycle,
+    });
+    await app.init();
+
+    // First-run New Game enters TUTORIAL; time spent and visibility hides
+    // inside tutorial never affect the upcoming live run.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+
+    fakeClock.advance(60_000);
+    fakeLifecycle.triggerHidden();
+    completeAllTutorialBoards(getInput(), getUi());
+    expect(getUi().state.hudStreak).toBe(0);
+    expect(getUi().state.captureNotice).toBeNull();
+
+    // Exiting tutorial starts Round 1 fresh at t = 60_100ms -> fast capture!
+    getUi().callbacks.onTutorialProceed();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+
+    fakeClock.advance(500);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+    expect(getUi().state.hudScore).toBe(12);
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 12,
+      timeBonus: 2,
+      streak: 1,
+    });
+    app.destroy();
+  });
+
+  it('attaches lifecycle visibility listener once on init and detaches cleanly on destroy', async () => {
+    const db = new MemoryDatabase();
+    const fakeLifecycle = createFakeLifecycle();
+    const { app } = mountTestAppWithOptions(db, {
+      lifecycle: fakeLifecycle.lifecycle,
+    });
+
+    // Not subscribed before init().
+    expect(fakeLifecycle.getSubscribeCount()).toBe(0);
+    expect(fakeLifecycle.getListenerCount()).toBe(0);
+
+    await app.init();
+    expect(fakeLifecycle.getSubscribeCount()).toBe(1);
+    expect(fakeLifecycle.getListenerCount()).toBe(1);
+
+    // Repeating init() on a live app must not register a duplicate listener.
+    await app.init();
+    expect(fakeLifecycle.getSubscribeCount()).toBe(1);
+    expect(fakeLifecycle.getListenerCount()).toBe(1);
+
+    app.destroy();
+    expect(fakeLifecycle.getListenerCount()).toBe(0);
+    expect(fakeLifecycle.getUnsubscribeCount()).toBe(1);
+
+    // Second destroy and init-after-destroy are safe no-ops.
+    app.destroy();
+    await app.init();
+    expect(fakeLifecycle.getSubscribeCount()).toBe(1);
+    expect(fakeLifecycle.getUnsubscribeCount()).toBe(1);
+
+    // Destroy before init never subscribes.
+    const uninitLifecycle = createFakeLifecycle();
+    const uninit = mountTestAppWithOptions(new MemoryDatabase(), {
+      lifecycle: uninitLifecycle.lifecycle,
+    });
+    uninit.app.destroy();
+    expect(uninitLifecycle.getSubscribeCount()).toBe(0);
+    expect(uninitLifecycle.getUnsubscribeCount()).toBe(0);
+  });
+
+  it('forfeits Round 1 when the tab stays hidden across async START_NEW_RUN but stays eligible if visible again before resolve', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+
+    const mountGatedStartApp = async () => {
+      const db = new MemoryDatabase();
+      const baseStorage = createGameStorage({ database: db });
+      await baseStorage.commandBus.dispatch({
+        type: CommandType.DISMISS_TUTORIAL,
+      });
+      let resolveStart!: () => void;
+      const startGate = new Promise<void>((resolve) => {
+        resolveStart = resolve;
+      });
+      const gatedStorage: GameStorage = {
+        queryBus: baseStorage.queryBus,
+        commandBus: {
+          dispatch: async (command) => {
+            if (command.type === CommandType.START_NEW_RUN) {
+              await startGate;
+            }
+            await baseStorage.commandBus.dispatch(command);
+          },
+        },
+        close: () => baseStorage.close(),
+      };
+      const fakeClock = createFakeClock(/* initialMs= */ 500);
+      const fakeLifecycle = createFakeLifecycle();
+      const mounted = mountTestAppWithOptions(db, {
+        storageOverride: gatedStorage,
+        clock: fakeClock.clock,
+        lifecycle: fakeLifecycle.lifecycle,
+      });
+      await mounted.app.init();
+      return { mounted, fakeLifecycle, releaseStart: resolveStart };
+    };
+
+    // Case 1: tab hides while START_NEW_RUN is pending and stays hidden at resolve.
+    const hiddenCase = await mountGatedStartApp();
+    hiddenCase.mounted.getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    hiddenCase.fakeLifecycle.setHidden(true);
+    hiddenCase.releaseStart();
+    await flushAsyncWork();
+    hiddenCase.fakeLifecycle.setHidden(false);
+
+    // Round 1 resolves at 0ms elapsed with +0 timeBonus because tab was hidden.
+    hiddenCase.mounted
+      .getInput()
+      .triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    hiddenCase.mounted
+      .getInput()
+      .triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(hiddenCase.mounted.getUi().state.captureNotice).toMatchObject({
+      total: 10,
+      timeBonus: 0,
+      streak: 1,
+    });
+
+    // Round 2 starts while visible and earns +2 Fast bonus.
+    hiddenCase.mounted
+      .getInput()
+      .triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    hiddenCase.mounted
+      .getInput()
+      .triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(hiddenCase.mounted.getUi().state.captureNotice).toMatchObject({
+      total: 13,
+      streakBonus: 1,
+      timeBonus: 2,
+      streak: 2,
+    });
+    hiddenCase.mounted.app.destroy();
+
+    // Case 2: tab hides and returns before START_NEW_RUN resolves -> eligible.
+    const visibleCase = await mountGatedStartApp();
+    visibleCase.mounted.getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    visibleCase.fakeLifecycle.setHidden(true);
+    visibleCase.fakeLifecycle.setHidden(false);
+    visibleCase.releaseStart();
+    await flushAsyncWork();
+
+    visibleCase.mounted
+      .getInput()
+      .triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    visibleCase.mounted
+      .getInput()
+      .triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    await flushAsyncWork();
+    expect(visibleCase.mounted.getUi().state.captureNotice).toMatchObject({
+      total: 12,
+      timeBonus: 2,
+      streak: 1,
+    });
+    visibleCase.mounted.app.destroy();
   });
 });

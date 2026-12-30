@@ -19,7 +19,24 @@ import {
   type TutorialViewState,
 } from 'src/ui';
 
-import type { AppInputCallbacks } from '../types';
+import type { AppInputCallbacks, AppLifecycle, GameClock } from '../types';
+
+/** Controllable fake millisecond clock for deterministic round-timing tests. */
+export interface FakeClockHarness {
+  readonly clock: GameClock;
+  advance(deltaMs: number): void;
+  setNow(nextMs: number): void;
+}
+
+/** Controllable fake visibility lifecycle tracking subscriptions & cleanup. */
+export interface FakeLifecycleHarness {
+  readonly lifecycle: AppLifecycle;
+  setHidden(hidden: boolean): void;
+  triggerHidden(): void;
+  getListenerCount(): number;
+  getSubscribeCount(): number;
+  getUnsubscribeCount(): number;
+}
 
 /** Captured state of the mock GameUi and trigger helpers for tests. */
 export interface MockUiHarness {
@@ -408,6 +425,85 @@ export function createSpyStorage(storage: GameStorage): {
       },
       close: () => storage.close(),
     },
+  };
+}
+
+/** Creates a deterministic controllable clock starting at `initialMs`. */
+export function createFakeClock(initialMs = 0): FakeClockHarness {
+  let currentMs = initialMs;
+  return {
+    clock: {
+      now: () => currentMs,
+    },
+    advance: (deltaMs) => {
+      currentMs += deltaMs;
+    },
+    setNow: (nextMs) => {
+      currentMs = nextMs;
+    },
+  };
+}
+
+/** Invokes a snapshot of currently registered visibility listeners. */
+function notifyVisibilityListeners(listeners: ReadonlySet<() => void>): void {
+  for (const listener of [...listeners]) {
+    listener();
+  }
+}
+
+/** Tracks lifecycle subscriptions and invokes `onUnsubscribe` once per handle. */
+function addVisibilityListener(
+  listeners: Set<() => void>,
+  onHidden: () => void,
+  onUnsubscribe: () => void,
+): () => void {
+  listeners.add(onHidden);
+  let active = true;
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    listeners.delete(onHidden);
+    onUnsubscribe();
+  };
+}
+
+/** Creates a fake visibility lifecycle tracking listener attach and detach. */
+export function createFakeLifecycle(): FakeLifecycleHarness {
+  const listeners = new Set<() => void>();
+  let hidden = false;
+  let subscribeCount = 0;
+  let unsubscribeCount = 0;
+  return {
+    lifecycle: {
+      isHidden: () => hidden,
+      subscribeVisibilityHidden: (onHidden) => {
+        subscribeCount += 1;
+        return addVisibilityListener(listeners, onHidden, () => {
+          unsubscribeCount += 1;
+        });
+      },
+    },
+    setHidden: (nextHidden) => {
+      const becameHidden = !hidden && nextHidden;
+      hidden = nextHidden;
+      if (becameHidden) {
+        notifyVisibilityListeners(listeners);
+      }
+    },
+    triggerHidden: () => {
+      const previousHidden = hidden;
+      hidden = true;
+      try {
+        notifyVisibilityListeners(listeners);
+      } finally {
+        hidden = previousHidden;
+      }
+    },
+    getListenerCount: () => listeners.size,
+    getSubscribeCount: () => subscribeCount,
+    getUnsubscribeCount: () => unsubscribeCount,
   };
 }
 
