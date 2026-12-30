@@ -1677,8 +1677,8 @@ describe('createGameApp', () => {
 
     // Round 1: pure touch swipe at desktopPar + 100 earns +2 Fast bonus.
     fakeClock.advance(touchOnlyWindow);
-    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH_SWIPE);
-    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH_SWIPE);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(getUi().state.captureNotice).toMatchObject({
       total: 12,
@@ -1689,7 +1689,7 @@ describe('createGameApp', () => {
     // Round 2: hybrid keyboard step then touch capture latches DESKTOP (+0).
     fakeClock.advance(touchOnlyWindow);
     getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
-    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH_SWIPE);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(getUi().state.captureNotice).toMatchObject({
       total: 11,
@@ -1700,9 +1700,9 @@ describe('createGameApp', () => {
 
     // Round 3 resets back to TOUCH profile: pure touch round earns +2 again.
     fakeClock.advance(touchOnlyWindow);
-    getInput().triggerMove(Direction.DOWN, MoveInputSource.TOUCH_SWIPE);
-    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH_SWIPE);
-    getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH_SWIPE);
+    getInput().triggerMove(Direction.DOWN, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(getUi().state.captureNotice).toMatchObject({
       total: 14,
@@ -1742,8 +1742,8 @@ describe('createGameApp', () => {
     getUi().callbacks.onCloseHint();
     expect(app.getActiveModal()).toBeNull();
 
-    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH_SWIPE);
-    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH_SWIPE);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(getUi().state.captureNotice).toMatchObject({
       total: 10,
@@ -1758,8 +1758,8 @@ describe('createGameApp', () => {
     fakeLifecycle.triggerHidden();
     expect(commands).toEqual([]);
 
-    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH_SWIPE);
-    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH_SWIPE);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(getUi().state.hudStreak).toBe(2);
     expect(getUi().state.captureNotice).toMatchObject({
@@ -1781,9 +1781,9 @@ describe('createGameApp', () => {
     expect(getUi().state.hudStreak).toBe(2);
     expect(getUi().state.captureNotice).toBeNull();
 
-    getInput().triggerMove(Direction.DOWN, MoveInputSource.TOUCH_SWIPE);
-    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH_SWIPE);
-    getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH_SWIPE);
+    getInput().triggerMove(Direction.DOWN, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(getUi().state.hudStreak).toBe(3);
     expect(getUi().state.captureNotice).toMatchObject({
@@ -1794,9 +1794,9 @@ describe('createGameApp', () => {
     });
 
     // Round 4 starts fresh and speed-eligible again -> earns +2 Fast bonus!
-    getInput().triggerMove(Direction.DOWN, MoveInputSource.TOUCH_SWIPE);
-    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH_SWIPE);
-    getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH_SWIPE);
+    getInput().triggerMove(Direction.DOWN, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(getUi().state.hudStreak).toBe(4);
     expect(getUi().state.captureNotice).toMatchObject({

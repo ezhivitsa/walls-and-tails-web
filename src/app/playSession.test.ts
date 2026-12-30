@@ -1134,8 +1134,8 @@ describe('PlaySessionController', () => {
     // (> desktopPar, <= touchPar) earns +2 Fast bonus.
     await harness.session.startFreshRun();
     fakeClock.advance(betweenPars);
-    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH_SWIPE);
-    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH_SWIPE);
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
     await harness.session.drainPendingWrites();
 
     expect(harness.session.getActiveState()?.score).toBe(
@@ -1160,7 +1160,7 @@ describe('PlaySessionController', () => {
     expect(
       harness.captureNotices[harness.captureNotices.length - 1],
     ).toBeNull();
-    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH_SWIPE);
+    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH);
     await harness.session.drainPendingWrites();
 
     expect(harness.session.getActiveState()?.score).toBe(12 + 10 + 1);
@@ -1180,9 +1180,9 @@ describe('PlaySessionController', () => {
       MoveInputSource.KEYBOARD_OR_MOUSE,
     );
     fakeClock.advance(betweenPars);
-    harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH_SWIPE);
-    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH_SWIPE);
-    harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH_SWIPE);
+    harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH);
     await harness.session.drainPendingWrites();
 
     expect(harness.captureNotices[harness.captureNotices.length - 1]).toEqual({
@@ -1196,9 +1196,9 @@ describe('PlaySessionController', () => {
     // Round 4 (head (0,1), target (0,0)): forfeitRoundSpeedBonus drops only
     // this round's time bonus even at 0ms elapsed while keeping streak 3 -> 4.
     harness.session.forfeitRoundSpeedBonus();
-    harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH_SWIPE);
-    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH_SWIPE);
-    harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH_SWIPE);
+    harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH);
+    harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH);
     await harness.session.drainPendingWrites();
 
     expect(harness.captureNotices[harness.captureNotices.length - 1]).toEqual({

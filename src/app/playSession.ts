@@ -332,9 +332,18 @@ export class PlaySessionController {
 
   /** Latches the round timing profile conservatively to DESKTOP on key input. */
   private resolveNextTimingProfile(source: MoveInputSource): TimingProfile {
-    return source === MoveInputSource.KEYBOARD_OR_MOUSE
-      ? TimingProfile.DESKTOP
-      : this.roundTimingProfile;
+    switch (source) {
+      case MoveInputSource.KEYBOARD_OR_MOUSE:
+        return TimingProfile.DESKTOP;
+      case MoveInputSource.TOUCH:
+        return this.roundTimingProfile;
+      default: {
+        const unexpected: never = source;
+        throw new RangeError(
+          `Unexpected move input source: ${String(unexpected)}`,
+        );
+      }
+    }
   }
 
   /** Builds the `RoundTiming` payload forwarded into `resolveMove()`. */
