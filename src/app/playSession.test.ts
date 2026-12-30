@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
 import { type SoundEvent, SoundEventType } from '../audio';
 import {
+  BASE_CAPTURE_SCORE,
   CAPTURE_SCORE_DELTA,
   computeParDurationMs,
   Direction,

@@ -1945,110 +1945,99 @@ describe('createGameApp', () => {
   it('forfeits Round 1 when the tab stays hidden across async START_NEW_RUN but stays eligible if visible again before resolve', async () => {
     mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
 
-    // Case 1: tab hides while START_NEW_RUN is pending and stays hidden at resolve.
-    const dbHidden = new MemoryDatabase();
-    const baseHiddenStorage = createGameStorage({ database: dbHidden });
-    await baseHiddenStorage.commandBus.dispatch({
-      type: CommandType.DISMISS_TUTORIAL,
-    });
-    let releaseStartHidden: (() => void) | null = null;
-    const gatedHiddenStorage: GameStorage = {
-      queryBus: baseHiddenStorage.queryBus,
-      commandBus: {
-        dispatch: async (command) => {
-          if (command.type === CommandType.START_NEW_RUN) {
-            await new Promise<void>((resolve) => {
-              releaseStartHidden = resolve;
-            });
-          }
-          await baseHiddenStorage.commandBus.dispatch(command);
+    const mountGatedStartApp = async () => {
+      const db = new MemoryDatabase();
+      const baseStorage = createGameStorage({ database: db });
+      await baseStorage.commandBus.dispatch({
+        type: CommandType.DISMISS_TUTORIAL,
+      });
+      let resolveStart!: () => void;
+      const startGate = new Promise<void>((resolve) => {
+        resolveStart = resolve;
+      });
+      const gatedStorage: GameStorage = {
+        queryBus: baseStorage.queryBus,
+        commandBus: {
+          dispatch: async (command) => {
+            if (command.type === CommandType.START_NEW_RUN) {
+              await startGate;
+            }
+            await baseStorage.commandBus.dispatch(command);
+          },
         },
-      },
-      close: () => baseHiddenStorage.close(),
+        close: () => baseStorage.close(),
+      };
+      const fakeClock = createFakeClock(/* initialMs= */ 500);
+      const fakeLifecycle = createFakeLifecycle();
+      const mounted = mountTestAppWithOptions(db, {
+        storageOverride: gatedStorage,
+        clock: fakeClock.clock,
+        lifecycle: fakeLifecycle.lifecycle,
+      });
+      await mounted.app.init();
+      return { mounted, fakeLifecycle, releaseStart: resolveStart };
     };
-    const hiddenClock = createFakeClock(/* initialMs= */ 500);
-    const hiddenLifecycle = createFakeLifecycle();
-    const hiddenApp = mountTestAppWithOptions(dbHidden, {
-      storageOverride: gatedHiddenStorage,
-      clock: hiddenClock.clock,
-      lifecycle: hiddenLifecycle.lifecycle,
-    });
-    await hiddenApp.app.init();
 
-    hiddenApp.getUi().callbacks.onNewGame();
+    // Case 1: tab hides while START_NEW_RUN is pending and stays hidden at resolve.
+    const hiddenCase = await mountGatedStartApp();
+    hiddenCase.mounted.getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    hiddenLifecycle.setHidden(true);
-    releaseStartHidden?.();
+    hiddenCase.fakeLifecycle.setHidden(true);
+    hiddenCase.releaseStart();
     await flushAsyncWork();
-    hiddenLifecycle.setHidden(false);
+    hiddenCase.fakeLifecycle.setHidden(false);
 
     // Round 1 resolves at 0ms elapsed with +0 timeBonus because tab was hidden.
-    hiddenApp.getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
-    hiddenApp.getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    hiddenCase.mounted
+      .getInput()
+      .triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    hiddenCase.mounted
+      .getInput()
+      .triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
     await flushAsyncWork();
-    expect(hiddenApp.getUi().state.captureNotice).toMatchObject({
+    expect(hiddenCase.mounted.getUi().state.captureNotice).toMatchObject({
       total: 10,
       timeBonus: 0,
       streak: 1,
     });
 
     // Round 2 starts while visible and earns +2 Fast bonus.
-    hiddenApp.getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
-    hiddenApp.getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    hiddenCase.mounted
+      .getInput()
+      .triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
+    hiddenCase.mounted
+      .getInput()
+      .triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
     await flushAsyncWork();
-    expect(hiddenApp.getUi().state.captureNotice).toMatchObject({
+    expect(hiddenCase.mounted.getUi().state.captureNotice).toMatchObject({
       total: 13,
       streakBonus: 1,
       timeBonus: 2,
       streak: 2,
     });
-    hiddenApp.app.destroy();
+    hiddenCase.mounted.app.destroy();
 
     // Case 2: tab hides and returns before START_NEW_RUN resolves -> eligible.
-    const dbVisible = new MemoryDatabase();
-    const baseVisibleStorage = createGameStorage({ database: dbVisible });
-    await baseVisibleStorage.commandBus.dispatch({
-      type: CommandType.DISMISS_TUTORIAL,
-    });
-    let releaseStartVisible: (() => void) | null = null;
-    const gatedVisibleStorage: GameStorage = {
-      queryBus: baseVisibleStorage.queryBus,
-      commandBus: {
-        dispatch: async (command) => {
-          if (command.type === CommandType.START_NEW_RUN) {
-            await new Promise<void>((resolve) => {
-              releaseStartVisible = resolve;
-            });
-          }
-          await baseVisibleStorage.commandBus.dispatch(command);
-        },
-      },
-      close: () => baseVisibleStorage.close(),
-    };
-    const visibleClock = createFakeClock(/* initialMs= */ 500);
-    const visibleLifecycle = createFakeLifecycle();
-    const visibleApp = mountTestAppWithOptions(dbVisible, {
-      storageOverride: gatedVisibleStorage,
-      clock: visibleClock.clock,
-      lifecycle: visibleLifecycle.lifecycle,
-    });
-    await visibleApp.app.init();
-
-    visibleApp.getUi().callbacks.onNewGame();
+    const visibleCase = await mountGatedStartApp();
+    visibleCase.mounted.getUi().callbacks.onNewGame();
     await flushAsyncWork();
-    visibleLifecycle.setHidden(true);
-    visibleLifecycle.setHidden(false);
-    releaseStartVisible?.();
+    visibleCase.fakeLifecycle.setHidden(true);
+    visibleCase.fakeLifecycle.setHidden(false);
+    visibleCase.releaseStart();
     await flushAsyncWork();
 
-    visibleApp.getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
-    visibleApp.getInput().triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    visibleCase.mounted
+      .getInput()
+      .triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
+    visibleCase.mounted
+      .getInput()
+      .triggerMove(Direction.RIGHT, MoveInputSource.TOUCH);
     await flushAsyncWork();
-    expect(visibleApp.getUi().state.captureNotice).toMatchObject({
+    expect(visibleCase.mounted.getUi().state.captureNotice).toMatchObject({
       total: 12,
       timeBonus: 2,
       streak: 1,
     });
-    visibleApp.app.destroy();
+    visibleCase.mounted.app.destroy();
   });
 });
