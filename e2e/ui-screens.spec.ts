@@ -2524,6 +2524,7 @@ test('keeps compact-landscape ScoreNotice pill inside viewport and clear of boar
     // Trigger the longest capture notice pill ("+15 · ×4 · Fast").
     await pauseClockNow(page);
     await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+    await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
     await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
     await page.keyboard.press(ARROW_RIGHT_KEY);
     await page.keyboard.press(ARROW_RIGHT_KEY);
