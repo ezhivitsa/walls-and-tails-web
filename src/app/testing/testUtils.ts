@@ -444,46 +444,59 @@ export function createFakeClock(initialMs = 0): FakeClockHarness {
   };
 }
 
+/** Invokes a snapshot of currently registered visibility listeners. */
+function notifyVisibilityListeners(listeners: ReadonlySet<() => void>): void {
+  for (const listener of [...listeners]) {
+    listener();
+  }
+}
+
+/** Tracks lifecycle subscriptions and invokes `onUnsubscribe` once per handle. */
+function addVisibilityListener(
+  listeners: Set<() => void>,
+  onHidden: () => void,
+  onUnsubscribe: () => void,
+): () => void {
+  listeners.add(onHidden);
+  let active = true;
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    listeners.delete(onHidden);
+    onUnsubscribe();
+  };
+}
+
 /** Creates a fake visibility lifecycle tracking listener attach and detach. */
 export function createFakeLifecycle(): FakeLifecycleHarness {
   const listeners = new Set<() => void>();
   let hidden = false;
   let subscribeCount = 0;
   let unsubscribeCount = 0;
-  const notifyListeners = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
-  };
   return {
     lifecycle: {
       isHidden: () => hidden,
       subscribeVisibilityHidden: (onHidden) => {
         subscribeCount += 1;
-        listeners.add(onHidden);
-        let active = true;
-        return () => {
-          if (!active) {
-            return;
-          }
-          active = false;
+        return addVisibilityListener(listeners, onHidden, () => {
           unsubscribeCount += 1;
-          listeners.delete(onHidden);
-        };
+        });
       },
     },
     setHidden: (nextHidden) => {
       const becameHidden = !hidden && nextHidden;
       hidden = nextHidden;
       if (becameHidden) {
-        notifyListeners();
+        notifyVisibilityListeners(listeners);
       }
     },
     triggerHidden: () => {
       const previousHidden = hidden;
       hidden = true;
       try {
-        notifyListeners();
+        notifyVisibilityListeners(listeners);
       } finally {
         hidden = previousHidden;
       }
