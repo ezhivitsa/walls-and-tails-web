@@ -33,6 +33,7 @@ export {
   DbTransactionMode,
   DEFAULT_STORAGE_DB_NAME,
   GameStateRecordKey,
+  LEADERBOARD_SCORE_VERSION,
   LeaderboardIndex,
   LOCAL_STORAGE_ENVELOPE_VERSION,
   LocalStorageKey,
@@ -49,8 +50,11 @@ export interface ReadOnlyDatabase {
   ): Promise<T>;
 }
 
+/** Legacy v1 record schema version supported by the active-run read-upgrader. */
+export const LEGACY_GAME_STATE_RECORD_VERSION = 1;
+
 /** Current record schema version stored inside active game state records. */
-export const GAME_STATE_RECORD_VERSION = 1;
+export const GAME_STATE_RECORD_VERSION = 2;
 
 /** Current record schema version stored inside tutorial dismissal records. */
 export const TUTORIAL_RECORD_VERSION = 1;

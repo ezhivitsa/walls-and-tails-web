@@ -10,7 +10,16 @@ import {
   WallSide,
 } from 'src/game';
 
-import type { LeaderboardEntry } from '../types';
+import {
+  type LeaderboardEntry,
+  LEGACY_GAME_STATE_RECORD_VERSION,
+} from '../types';
+
+/** Largest v1 score whose `score * 10` fits in `Number.MAX_SAFE_INTEGER`. */
+export const MAX_SAFE_LEGACY_V1_SCORE = 900_719_925_474_099;
+
+/** Smallest v1 score whose `score * 10` overflows `Number.MAX_SAFE_INTEGER`. */
+export const OVERFLOW_LEGACY_V1_SCORE = 900_719_925_474_100;
 
 /** Deterministic ISO-8601 UTC timestamps ordered chronologically. */
 export const SAMPLE_TIMESTAMPS: readonly string[] = [
@@ -134,6 +143,28 @@ export const NON_RECORD_VALUES: readonly unknown[] = [
   true,
   [],
 ];
+
+/** Legacy schema-v1 active run record (pre-#51, no capture/streak counters). */
+export const LEGACY_V1_MIDGAME_RECORD: Readonly<Record<string, unknown>> = {
+  version: LEGACY_GAME_STATE_RECORD_VERSION,
+  score: VALID_MIDGAME_STATE.score,
+  round: VALID_MIDGAME_STATE.round,
+  startSteps: VALID_MIDGAME_STATE.startSteps,
+  steps: VALID_MIDGAME_STATE.steps,
+  target: VALID_MIDGAME_STATE.target,
+  activeWalls: VALID_MIDGAME_STATE.activeWalls,
+};
+
+/** Legacy schema-v1 score-0 active run record (no capture/streak counters). */
+export const LEGACY_V1_ZERO_SCORE_RECORD: Readonly<Record<string, unknown>> = {
+  version: LEGACY_GAME_STATE_RECORD_VERSION,
+  score: VALID_ZERO_SCORE_STATE.score,
+  round: VALID_ZERO_SCORE_STATE.round,
+  startSteps: VALID_ZERO_SCORE_STATE.startSteps,
+  steps: VALID_ZERO_SCORE_STATE.steps,
+  target: VALID_ZERO_SCORE_STATE.target,
+  activeWalls: VALID_ZERO_SCORE_STATE.activeWalls,
+};
 
 /** Sample valid leaderboard entries with scores in descending order. */
 export const SAMPLE_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] = [

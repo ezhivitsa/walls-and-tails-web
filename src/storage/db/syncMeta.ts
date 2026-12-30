@@ -9,9 +9,14 @@
  * without bumping schema v1, erasing untouched legacy records, or resurrecting
  * deleted keys.
  */
-import { isRecord, isSafeIntegerAtLeast } from '../guards';
+import {
+  isRecord,
+  isSafeIntegerAtLeast,
+  resolveVersionedLeaderboardScore,
+} from '../guards';
 import {
   type DatabaseSnapshot,
+  LEADERBOARD_SCORE_VERSION,
   type ManagedDatabase,
   ObjectStoreName,
   SYNC_META_RECORD_KEY,
@@ -408,14 +413,22 @@ function selectWinningLeaderboard(
   throw new RangeError('Expected at least one eligible tier snapshot entry');
 }
 
+/** Returns a shallow copy of a record row without physical `id`, or `row`. */
+function stripRowId(row: unknown): unknown {
+  if (!isRecord(row) || !Object.hasOwn(row, 'id')) {
+    return row;
+  }
+  const copy: Record<string, unknown> = { ...row };
+  delete copy.id;
+  return copy;
+}
+
 /** Serializes an untrusted non-entry leaderboard row into a fallback key. */
 function serializeRawRowKey(
   row: Readonly<Record<string, unknown>>,
 ): string | null {
-  const copy: Record<string, unknown> = { ...row };
-  delete copy.id;
   try {
-    const serialized = JSON.stringify(copy);
+    const serialized = JSON.stringify(stripRowId(row));
     return serialized === undefined ? null : `raw:${serialized}`;
   } catch {
     return null;
@@ -427,9 +440,14 @@ function leaderboardRowKey(row: unknown): string | null {
   if (!isRecord(row)) {
     return null;
   }
-  const { score, endedAt } = row;
-  if (typeof score === 'number' && typeof endedAt === 'string') {
-    return `entry:${score}:${endedAt}`;
+  if (typeof row.score === 'number' && typeof row.endedAt === 'string') {
+    const normalizedScore = resolveVersionedLeaderboardScore(
+      row,
+      LEADERBOARD_SCORE_VERSION,
+    );
+    return normalizedScore === null
+      ? null
+      : `entry:${normalizedScore}:${row.endedAt}`;
   }
   return serializeRawRowKey(row);
 }
@@ -495,7 +513,7 @@ function mergeLegacyLeaderboardRows(
   }
   const bumpedRev = winner.trackedRev + 1;
   return {
-    rows: merged,
+    rows: merged.map(stripRowId),
     trackedRev: bumpedRev,
     effectiveRev: bumpedRev,
     isDurable: winner.isDurable,

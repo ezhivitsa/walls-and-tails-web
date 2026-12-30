@@ -3,10 +3,12 @@
  * (`src/storage/gameState/`).
  *
  * Validates records read from the database (without JSON string parsing),
- * enforcing schema version 1, safe integer counters, strict `[0..5]` board
- * coordinates, unique monotonic trails along open torus edges, non-overlapping
- * target placement, non-duplicate valid walls, and full 36-cell torus graph
- * integrity (`isValidWallGraph`), deriving `GameStatus` via `isGameOver()`.
+ * enforcing schema version 2 (with transparent read-upgrade from legacy v1
+ * `+1`-scaled saves to v2 `+10`-scaled runs), safe integer counters, cross-
+ * field capture/streak/round invariants, strict `[0..5]` board coordinates,
+ * unique monotonic trails along open torus edges, non-overlapping target
+ * placement, non-duplicate valid walls, and full 36-cell torus graph integrity
+ * (`isValidWallGraph`), deriving `GameStatus` via `isGameOver()`.
  */
 import {
   type CellCoord,
@@ -28,8 +30,16 @@ import {
   WallSide,
 } from 'src/game';
 
-import { isRecord, isSafeIntegerAtLeast, normalizeZero } from '../guards';
-import { GAME_STATE_RECORD_VERSION } from '../types';
+import {
+  isRecord,
+  isSafeIntegerAtLeast,
+  normalizeZero,
+  scaleLegacyV1Score,
+} from '../guards';
+import {
+  GAME_STATE_RECORD_VERSION,
+  LEGACY_GAME_STATE_RECORD_VERSION,
+} from '../types';
 
 /** Structured record persisted in the `game_state` database object store. */
 export interface GameStateRecord {
@@ -225,29 +235,28 @@ function hasValidStreakBounds(
 }
 
 /**
- * Parses `captures`, `captureStreak`, and `bestStreak` as an all-or-nothing
- * triple. Only when `allowLegacyOmission` is `true` and all three fields are
- * `undefined` does it default to `(0, 0, 0)` for legacy pre-#51 v1 reads.
+ * Reports whether v2 counters satisfy streak bounds (`0 <= streak <= best <=
+ * captures` with `best >= 1` when `captures > 0`), round progression
+ * (`captures < round`), and zero-score consistency (`score === 0` iff
+ * `captures === 0`, which also forces zero streaks).
  */
+function hasValidV2Counters(counters: ParsedCounters): boolean {
+  const { score, captures, captureStreak, bestStreak, round } = counters;
+  if (!hasValidStreakBounds(captures, captureStreak, bestStreak)) {
+    return false;
+  }
+  return captures < round && (score === 0) === (captures === 0);
+}
+
+/** Parses required v2 `captures`, `captureStreak`, and `bestStreak` counters. */
 function parseCaptureCounters(
   raw: Record<string, unknown>,
-  allowLegacyOmission: boolean,
 ): ParsedCaptureCounters | null {
   const { captures, captureStreak, bestStreak } = raw;
-  const allAbsent =
-    captures === undefined &&
-    captureStreak === undefined &&
-    bestStreak === undefined;
-  if (allAbsent) {
-    return allowLegacyOmission
-      ? { captures: 0, captureStreak: 0, bestStreak: 0 }
-      : null;
-  }
   if (
     !isSafeIntegerAtLeast(captures, /* min= */ 0) ||
     !isSafeIntegerAtLeast(captureStreak, /* min= */ 0) ||
-    !isSafeIntegerAtLeast(bestStreak, /* min= */ 0) ||
-    !hasValidStreakBounds(captures, captureStreak, bestStreak)
+    !isSafeIntegerAtLeast(bestStreak, /* min= */ 0)
   ) {
     return null;
   }
@@ -258,13 +267,10 @@ function parseCaptureCounters(
   };
 }
 
-/** Validates persisted score, capture/streak, round, and startSteps counters. */
-function parseCounters(
-  raw: Record<string, unknown>,
-  allowLegacyOmission: boolean,
-): ParsedCounters | null {
+/** Validates strict v2 counters and cross-field capture/streak/round bounds. */
+function parseV2Counters(raw: Record<string, unknown>): ParsedCounters | null {
   const { score, round, startSteps } = raw;
-  const captureCounters = parseCaptureCounters(raw, allowLegacyOmission);
+  const captureCounters = parseCaptureCounters(raw);
   if (
     !isSafeIntegerAtLeast(score, /* min= */ 0) ||
     !isSafeIntegerAtLeast(round, /* min= */ 1) ||
@@ -273,12 +279,67 @@ function parseCounters(
   ) {
     return null;
   }
-  return {
+  const parsed: ParsedCounters = {
     score: normalizeZero(score),
     ...captureCounters,
     round,
     startSteps,
   };
+  return hasValidV2Counters(parsed) ? parsed : null;
+}
+
+/** Reports whether any v2 capture/streak field is defined on `raw`. */
+function hasAnyCaptureCounterField(raw: Record<string, unknown>): boolean {
+  return (
+    raw.captures !== undefined ||
+    raw.captureStreak !== undefined ||
+    raw.bestStreak !== undefined
+  );
+}
+
+/**
+ * Validates a legacy v1 payload (strict pre-#51 shape without capture/streak
+ * fields) and projects it into v2 (`+10`) counters (`score: v1.score * 10`,
+ * `captures: v1.score`, `captureStreak: 0`, `bestStreak: v1.score > 0 ? 1 : 0`).
+ */
+function parseLegacyV1Counters(
+  raw: Record<string, unknown>,
+): ParsedCounters | null {
+  const { score, round, startSteps } = raw;
+  if (
+    hasAnyCaptureCounterField(raw) ||
+    !isSafeIntegerAtLeast(score, /* min= */ 0) ||
+    !isSafeIntegerAtLeast(round, /* min= */ 1) ||
+    !isSafeIntegerAtLeast(startSteps, /* min= */ 1)
+  ) {
+    return null;
+  }
+  const captures = normalizeZero(score);
+  const scaledScore = scaleLegacyV1Score(captures);
+  if (scaledScore === null || captures >= round) {
+    return null;
+  }
+  return {
+    score: scaledScore,
+    captures,
+    captureStreak: 0,
+    bestStreak: captures > 0 ? 1 : 0,
+    round,
+    startSteps,
+  };
+}
+
+/** Dispatches counter parsing by schema version (v2 strict, v1 read-upgrade). */
+function parseCountersForVersion(
+  raw: Record<string, unknown>,
+): ParsedCounters | null {
+  if (raw.version === GAME_STATE_RECORD_VERSION) {
+    return parseV2Counters(raw);
+  }
+  if (raw.version === LEGACY_GAME_STATE_RECORD_VERSION) {
+    return parseLegacyV1Counters(raw);
+  }
+  return null;
 }
 
 /** Parses an optional run token (`null` if absent, `false` if invalid). */
@@ -289,16 +350,21 @@ function parseRunId(value: unknown): string | null | false {
   return typeof value === 'string' && value.length > 0 ? value : false;
 }
 
-/** Validates an untrusted record with configurable legacy-counter omission. */
-function validateGameStateRunInternal(
-  raw: unknown,
-  allowLegacyOmission: boolean,
-): SavedGameRun | null {
-  if (!isRecord(raw) || raw.version !== GAME_STATE_RECORD_VERSION) {
+/**
+ * Validates an untrusted persisted record into a clean playable `SavedGameRun`
+ * (`{ state, runId }`), verifying torus wall-graph integrity and deriving
+ * status via `isGameOver()`. Returns `null` on corruption or `GAME_OVER`.
+ *
+ * Accepts strict schema v2 records and transparently upgrades legacy v1
+ * records on read (`score * 10`, `captures: v1.score`, `captureStreak: 0`,
+ * `bestStreak: v1.score > 0 ? 1 : 0`).
+ */
+export function validateGameStateRun(raw: unknown): SavedGameRun | null {
+  if (!isRecord(raw)) {
     return null;
   }
   const runId = parseRunId(raw.runId);
-  const counters = parseCounters(raw, allowLegacyOmission);
+  const counters = parseCountersForVersion(raw);
   if (runId === false || !counters) {
     return null;
   }
@@ -331,19 +397,6 @@ function validateGameStateRunInternal(
 }
 
 /**
- * Validates an untrusted persisted record into a clean playable `SavedGameRun`
- * (`{ state, runId }`), verifying torus wall-graph integrity and deriving
- * status via `isGameOver()`. Returns `null` on corruption or `GAME_OVER`.
- *
- * Unlike `toGameStateRecord()`, legacy pre-#51 v1 records omitting all three
- * of `captures`, `captureStreak`, and `bestStreak` default those fields to `0`;
- * partial omission returns `null`.
- */
-export function validateGameStateRun(raw: unknown): SavedGameRun | null {
-  return validateGameStateRunInternal(raw, /* allowLegacyOmission= */ true);
-}
-
-/**
  * Validates an untrusted persisted record into a clean playable `GameState`,
  * returning `null` on corruption, schema mismatch, invalid graph, or GAME_OVER.
  */
@@ -351,7 +404,7 @@ export function validateGameStateRecord(raw: unknown): GameState | null {
   return validateGameStateRun(raw)?.state ?? null;
 }
 
-/** Projects raw state fields into an unvalidated v1 persistence candidate. */
+/** Projects raw state fields into an unvalidated v2 persistence candidate. */
 function buildCandidateRecord(
   rawState: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -370,9 +423,10 @@ function buildCandidateRecord(
 }
 
 /**
- * Converts a valid PLAYING `GameState` into a clean structured `GameStateRecord`
- * ready for database storage. Throws `RangeError` if status is not PLAYING or
- * if any counter, coordinate, trail, target, wall-graph, or runId fails.
+ * Converts a valid PLAYING `GameState` into a clean structured v2
+ * `GameStateRecord` ready for database storage. Throws `RangeError` if status
+ * is not PLAYING or if any counter, coordinate, trail, target, wall-graph, or
+ * runId fails.
  */
 export function toGameStateRecord(
   state: GameState,
@@ -389,10 +443,7 @@ export function toGameStateRecord(
     throw new RangeError('runId must be a non-empty string when provided');
   }
   const validated =
-    validateGameStateRunInternal(
-      buildCandidateRecord(rawState),
-      /* allowLegacyOmission= */ false,
-    )?.state ?? null;
+    validateGameStateRun(buildCandidateRecord(rawState))?.state ?? null;
   if (validated === null) {
     throw new RangeError('Cannot persist invalid or terminal GameState');
   }
