@@ -17,6 +17,7 @@ export { MainMenu } from './menu';
 export { MenuEmblem } from './menuEmblem';
 export { MenuIcon } from './menuIcon';
 export { ReloadIcon } from './reloadIcon';
+export { ScoreNotice } from './scoreNotice';
 export { GameUiShell, type GameUiShellProps } from './shell';
 export {
   SOUND_GEOMETRY_ATTRIBUTE,

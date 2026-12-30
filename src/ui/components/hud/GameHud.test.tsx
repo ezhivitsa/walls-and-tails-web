@@ -13,7 +13,9 @@ import {
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
   HUD_SOUND_BUTTON_ID,
+  HUD_STREAK_ELEMENT_ID,
 } from 'src/domIds';
+import { UI_CAPTURE_NOTICE_STREAK_FAST } from 'src/ui/testing/testData';
 import {
   getRequiredElement,
   renderWithUiStore,
@@ -73,7 +75,7 @@ describe('GameHud', () => {
     expect(header.classList.contains(styles['hud--hidden'])).toBe(true);
   });
 
-  it('renders live score inside an atomic polite region', () => {
+  it('renders live score inside an atomic polite region including 4-digit scores without nesting transient cues', () => {
     const { container, ui } = renderWithUiStore(<GameHud />);
     act(() => {
       ui.setView(BaseScreen.PLAYING);
@@ -81,17 +83,81 @@ describe('GameHud', () => {
     });
 
     const scoreEl = getRequiredElement(container, HUD_SCORE_ELEMENT_ID);
+    const scoreRegion = scoreEl.parentElement;
     expect(scoreEl.previousElementSibling?.textContent).toBe('Score:');
     expect(scoreEl.textContent).toBe('4');
     expect(scoreEl.getAttribute('title')).toBe('4');
-    expect(scoreEl.parentElement?.getAttribute('aria-live')).toBe('polite');
-    expect(scoreEl.parentElement?.getAttribute('aria-atomic')).toBe('true');
+    expect(scoreRegion?.getAttribute('aria-live')).toBe('polite');
+    expect(scoreRegion?.getAttribute('aria-atomic')).toBe('true');
 
     act(() => {
-      ui.hud.setScore(19);
+      ui.hud.setScore(9999);
+      ui.hud.setStreak(4);
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
     });
-    expect(scoreEl.textContent).toBe('19');
-    expect(scoreEl.getAttribute('title')).toBe('19');
+    expect(scoreEl.textContent).toBe('9999');
+    expect(scoreEl.getAttribute('title')).toBe('9999');
+    // Keep .hud__score strictly to label + numeric value (no streak or notice).
+    expect(scoreRegion?.children.length).toBe(2);
+    expect(scoreRegion?.textContent).toBe('Score:9999');
+  });
+
+  it('toggles reserved streak badge visibility only for streaks >= 2 without unmounting its slot', () => {
+    const { container, ui } = renderWithUiStore(<GameHud />);
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+
+    const streakEl = getRequiredElement(container, HUD_STREAK_ELEMENT_ID);
+    const scoreRegion = getRequiredElement(
+      container,
+      HUD_SCORE_ELEMENT_ID,
+    ).parentElement;
+    expect(scoreRegion?.contains(streakEl)).toBe(false);
+    expect(streakEl.textContent).toBe('');
+    expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
+      true,
+    );
+    expect(streakEl.getAttribute('aria-hidden')).toBe('true');
+    expect(streakEl.getAttribute('aria-label')).toBeNull();
+
+    act(() => {
+      ui.hud.setStreak(1);
+    });
+    expect(getRequiredElement(container, HUD_STREAK_ELEMENT_ID)).toBe(streakEl);
+    expect(streakEl.textContent).toBe('');
+    expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
+      true,
+    );
+    expect(streakEl.getAttribute('aria-hidden')).toBe('true');
+
+    act(() => {
+      ui.hud.setStreak(2);
+    });
+    expect(getRequiredElement(container, HUD_STREAK_ELEMENT_ID)).toBe(streakEl);
+    expect(streakEl.textContent).toBe('×2');
+    expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
+      false,
+    );
+    expect(streakEl.getAttribute('aria-hidden')).toBeNull();
+    expect(streakEl.getAttribute('aria-label')).toBe('2 target streak');
+
+    act(() => {
+      ui.hud.setStreak(5);
+    });
+    expect(streakEl.textContent).toBe('×5');
+    expect(streakEl.getAttribute('aria-label')).toBe('5 target streak');
+
+    act(() => {
+      ui.hud.setStreak(0);
+    });
+    expect(getRequiredElement(container, HUD_STREAK_ELEMENT_ID)).toBe(streakEl);
+    expect(streakEl.textContent).toBe('');
+    expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
+      true,
+    );
+    expect(streakEl.getAttribute('aria-hidden')).toBe('true');
+    expect(streakEl.getAttribute('aria-label')).toBeNull();
   });
 
   it('renders Sound, Board Guide, Menu, divider, and Restart in touch-safe order and invokes callbacks', () => {

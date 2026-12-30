@@ -1,7 +1,7 @@
 /**
  * Root React UI shell rendering all non-game screens (`GameHud`,
- * `TutorialChrome`, `MainMenu`, `BoardGuideDialog`, `GameOverDialog`,
- * `LeaderboardScreen`) around the stable Canvas2D stage
+ * `TutorialChrome`, `ScoreNotice`, `MainMenu`, `BoardGuideDialog`,
+ * `GameOverDialog`, `LeaderboardScreen`) around the stable Canvas2D stage
  * (`src/ui/components/shell/`).
  */
 import { memo, type RefObject, useRef } from 'react';
@@ -25,6 +25,7 @@ import { GameOverDialog } from '../gameOver';
 import { GameHud } from '../hud';
 import { LeaderboardScreen } from '../leaderboard';
 import { MainMenu } from '../menu';
+import { ScoreNotice } from '../scoreNotice';
 import { TutorialChrome } from '../tutorial';
 import styles from './GameUiShell.module.css';
 
@@ -89,6 +90,7 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
         stageRef={stageRef}
         canvasRef={canvasRef}
       />
+      <ScoreNotice />
       <MainMenu />
       <BoardGuideDialog returnFocusRef={hintButtonRef} />
       <GameOverDialog />

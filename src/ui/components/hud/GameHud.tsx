@@ -13,15 +13,18 @@ import {
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
   HUD_SOUND_BUTTON_ID,
+  HUD_STREAK_ELEMENT_ID,
 } from 'src/domIds';
 import { useUiCallbacks } from 'src/ui/context';
 import {
   selectHudCovered,
   selectHudInert,
   selectHudScore,
+  selectHudStreak,
   selectHudVisible,
   selectSoundEnabled,
 } from 'src/ui/state';
+import { formatHudStreak } from 'src/ui/utils';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import { HintIcon } from '../hintIcon';
@@ -122,10 +125,43 @@ function HudActions({ hintButtonRef }: GameHudProps) {
   );
 }
 
+/** Renders the live atomic score region alongside its reserved streak badge. */
+function HudReadout() {
+  const score = useSelector(selectHudScore);
+  const streak = useSelector(selectHudStreak);
+  const streakLabel = formatHudStreak(streak);
+  const streakVisible = streakLabel.length > 0;
+  const streakClass = streakVisible
+    ? styles.hud__streak
+    : `${styles.hud__streak} ${styles['hud__streak--hidden']}`;
+
+  return (
+    <div className={styles.hud__readout}>
+      <div className={styles.hud__score} aria-live="polite" aria-atomic="true">
+        <span className={styles['hud__score-label']}>Score:</span>
+        <span
+          id={HUD_SCORE_ELEMENT_ID}
+          className={styles['hud__score-value']}
+          title={String(score)}
+        >
+          {score}
+        </span>
+      </div>
+      <span
+        id={HUD_STREAK_ELEMENT_ID}
+        className={streakClass}
+        aria-hidden={!streakVisible || undefined}
+        aria-label={streakVisible ? `${streak} target streak` : undefined}
+      >
+        {streakLabel}
+      </span>
+    </div>
+  );
+}
+
 /** Renders the live score readout and Sound, Guide, Menu, Restart buttons. */
 export function GameHud({ hintButtonRef }: GameHudProps = {}): ReactElement {
   const visible = useSelector(selectHudVisible);
-  const score = useSelector(selectHudScore);
   const inert = useSelector(selectHudInert);
   const covered = useSelector(selectHudCovered);
   const hudClass = visible
@@ -140,16 +176,7 @@ export function GameHud({ hintButtonRef }: GameHudProps = {}): ReactElement {
       inert={inert}
       aria-hidden={covered || undefined}
     >
-      <div className={styles.hud__score} aria-live="polite" aria-atomic="true">
-        <span className={styles['hud__score-label']}>Score:</span>
-        <span
-          id={HUD_SCORE_ELEMENT_ID}
-          className={styles['hud__score-value']}
-          title={String(score)}
-        >
-          {score}
-        </span>
-      </div>
+      <HudReadout />
       <HudActions hintButtonRef={hintButtonRef} />
     </header>
   );

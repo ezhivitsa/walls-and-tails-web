@@ -35,6 +35,7 @@ const UI_SCREEN_COMPONENTS = [
   'hud',
   'leaderboard',
   'menu',
+  'scoreNotice',
   'tutorial',
 ];
 

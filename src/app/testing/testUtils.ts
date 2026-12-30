@@ -11,6 +11,8 @@ import {
   ActiveModal,
   BaseScreen,
   type BoardHintContext,
+  type CaptureNotice,
+  type GameOverStats,
   type GameUi,
   type GameUiCallbacks,
   type LeaderboardEntryDto,
@@ -31,6 +33,9 @@ export interface MockUiHarness {
     soundEnabled: boolean;
     soundHistory: boolean[];
     hudScore: number;
+    hudStreak: number;
+    captureNotice: CaptureNotice | null;
+    captureNoticeToken: number;
     canContinue: boolean;
     menuFocusCount: number;
     hintContext: BoardHintContext | null;
@@ -39,6 +44,7 @@ export interface MockUiHarness {
     tutorialSetStateCount: number;
     tutorialFocusCount: number;
     gameOverScore: number;
+    gameOverStats: GameOverStats;
     leaderboardEntries: readonly LeaderboardEntryDto[];
     leaderboardFocusCount: number;
     destroyed: boolean;
@@ -175,6 +181,9 @@ function createInitialMockUiState(
     soundEnabled: initialSoundEnabled,
     soundHistory: [],
     hudScore: 0,
+    hudStreak: 0,
+    captureNotice: null,
+    captureNoticeToken: 0,
     canContinue: false,
     menuFocusCount: 0,
     hintContext: null,
@@ -183,6 +192,7 @@ function createInitialMockUiState(
     tutorialSetStateCount: 0,
     tutorialFocusCount: 0,
     gameOverScore: 0,
+    gameOverStats: { captures: 0, bestStreak: 0 },
     leaderboardEntries: [],
     leaderboardFocusCount: 0,
     destroyed: false,
@@ -197,6 +207,19 @@ function createMockPrimaryViews(
     hud: {
       setScore: (score) => {
         state.hudScore = score;
+      },
+      setStreak: (streak) => {
+        state.hudStreak = streak;
+      },
+      setCaptureNotice: (notice) => {
+        state.captureNoticeToken += 1;
+        state.captureNotice = {
+          token: state.captureNoticeToken,
+          ...notice,
+        };
+      },
+      clearCaptureNotice: () => {
+        state.captureNotice = null;
       },
     },
     menu: {
@@ -238,6 +261,9 @@ function createMockSecondaryViews(
       setFinalScore: (score) => {
         state.gameOverScore = score;
       },
+      setStats: (stats) => {
+        state.gameOverStats = { ...stats };
+      },
     },
     leaderboard: {
       setEntries: (entries) => {
@@ -270,6 +296,9 @@ export function createMockUi(
       }
       if (baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
+      }
+      if (baseScreen !== BaseScreen.PLAYING || activeModal !== null) {
+        state.captureNotice = null;
       }
     },
     setBusy: (busy) => {

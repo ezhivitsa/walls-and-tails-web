@@ -9,6 +9,8 @@ import {
   ActiveModal,
   BaseScreen,
   type BoardHintContext,
+  type CaptureNoticeInput,
+  type GameOverStats,
   type GameUiState,
   type LeaderboardEntryDto,
   type TutorialViewState,
@@ -31,12 +33,16 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   soundAnnouncementModal: null,
   pendingBusySoundAnnouncement: false,
   hudScore: 0,
+  hudStreak: 0,
+  captureNotice: null,
+  captureNoticeToken: 0,
   canContinue: false,
   menuFocusToken: 0,
   hintContext: null,
   tutorialState: null,
   tutorialFocusToken: 0,
   gameOverScore: 0,
+  gameOverStats: { captures: 0, bestStreak: 0 },
   leaderboardEntries: [],
   leaderboardFocusToken: 0,
 };
@@ -65,6 +71,12 @@ const uiSlice = createSlice({
       }
       if (action.payload.baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
+      }
+      if (
+        action.payload.baseScreen !== BaseScreen.PLAYING ||
+        action.payload.activeModal !== null
+      ) {
+        state.captureNotice = null;
       }
       if (resolveOpenModal(state) !== prevOpenModal) {
         state.soundAnnouncement = '';
@@ -102,6 +114,24 @@ const uiSlice = createSlice({
     setHudScore(state, action: PayloadAction<number>) {
       state.hudScore = action.payload;
     },
+    setHudStreak(state, action: PayloadAction<number>) {
+      state.hudStreak = action.payload;
+    },
+    setCaptureNotice(state, action: PayloadAction<CaptureNoticeInput>) {
+      const { total, base, streakBonus, timeBonus, streak } = action.payload;
+      state.captureNoticeToken += 1;
+      state.captureNotice = {
+        token: state.captureNoticeToken,
+        total,
+        base,
+        streakBonus,
+        timeBonus,
+        streak,
+      };
+    },
+    clearCaptureNotice(state) {
+      state.captureNotice = null;
+    },
     setCanContinue(state, action: PayloadAction<boolean>) {
       state.canContinue = action.payload;
     },
@@ -124,6 +154,16 @@ const uiSlice = createSlice({
     },
     setGameOverScore(state, action: PayloadAction<number>) {
       state.gameOverScore = action.payload;
+    },
+    setGameOverStats(state, action: PayloadAction<GameOverStats>) {
+      const { captures, bestStreak } = action.payload;
+      if (
+        state.gameOverStats.captures === captures &&
+        state.gameOverStats.bestStreak === bestStreak
+      ) {
+        return;
+      }
+      state.gameOverStats = { captures, bestStreak };
     },
     setLeaderboardEntries(
       state,

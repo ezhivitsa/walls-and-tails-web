@@ -5,6 +5,8 @@ import { TargetType } from 'src/game';
 
 import {
   type BoardHintContext,
+  type CaptureNoticeInput,
+  type GameOverStats,
   type LeaderboardEntryDto,
   TutorialFeedbackTone,
   type TutorialViewState,
@@ -99,4 +101,46 @@ export const UI_TUTORIAL_COMPLETE_STATE: TutorialViewState = {
   feedbackTone: null,
   canProceed: true,
   proceedLabel: 'Start Playing',
+};
+
+/** Capture notice fixture with base points only (`+10`). */
+export const UI_CAPTURE_NOTICE_BASE: CaptureNoticeInput = {
+  total: 10,
+  base: 10,
+  streakBonus: 0,
+  timeBonus: 0,
+  streak: 1,
+};
+
+/** Capture notice fixture with base points plus fast bonus (`+12 · Fast`). */
+export const UI_CAPTURE_NOTICE_FAST: CaptureNoticeInput = {
+  total: 12,
+  base: 10,
+  streakBonus: 0,
+  timeBonus: 2,
+  streak: 1,
+};
+
+/** Capture notice fixture with base points plus streak bonus (`+14 · ×3`). */
+export const UI_CAPTURE_NOTICE_STREAK: CaptureNoticeInput = {
+  total: 14,
+  base: 10,
+  streakBonus: 4,
+  timeBonus: 0,
+  streak: 3,
+};
+
+/** Capture notice fixture with streak and fast bonuses (`+16 · ×4 · Fast`). */
+export const UI_CAPTURE_NOTICE_STREAK_FAST: CaptureNoticeInput = {
+  total: 16,
+  base: 10,
+  streakBonus: 6,
+  timeBonus: 2,
+  streak: 4,
+};
+
+/** Game Over run summary counters fixture. */
+export const UI_GAME_OVER_STATS: GameOverStats = {
+  captures: 14,
+  bestStreak: 5,
 };

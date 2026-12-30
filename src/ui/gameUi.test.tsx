@@ -18,12 +18,14 @@ import {
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
   HUD_SOUND_BUTTON_ID,
+  HUD_STREAK_ELEMENT_ID,
   LEADERBOARD_BACK_BUTTON_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
   MENU_SOUND_BUTTON_ID,
+  SCORE_NOTICE_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
@@ -31,6 +33,7 @@ import {
 import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from './components';
 import { mountReactGameUi } from './gameUi';
 import {
+  UI_CAPTURE_NOTICE_STREAK,
   UI_TUTORIAL_AWAITING_STATE,
   UI_TUTORIAL_COMPLETE_STATE,
 } from './testing/testData';
@@ -59,6 +62,8 @@ describe('mountReactGameUi and GameUiShell', () => {
       act(() => {
         ui.setView(BaseScreen.PLAYING);
         ui.hud.setScore(14);
+        ui.hud.setStreak(3);
+        ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK);
       });
 
       const root = getRequiredElement(mountNode, GAME_ROOT_ELEMENT_ID);
@@ -66,6 +71,12 @@ describe('mountReactGameUi and GameUiShell', () => {
       expect(
         getRequiredElement(mountNode, HUD_SCORE_ELEMENT_ID).textContent,
       ).toBe('14');
+      expect(
+        getRequiredElement(mountNode, HUD_STREAK_ELEMENT_ID).textContent,
+      ).toBe('×3');
+      expect(
+        getRequiredElement(mountNode, SCORE_NOTICE_ELEMENT_ID).textContent,
+      ).toBe('+14 · ×3');
       expect(mountNode.querySelector('canvas')).toBe(initialCanvas);
     } finally {
       act(() => {

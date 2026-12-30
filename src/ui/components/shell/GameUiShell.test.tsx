@@ -14,11 +14,14 @@ import {
   HUD_ELEMENT_ID,
   HUD_HINT_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
+  HUD_STREAK_ELEMENT_ID,
   LEADERBOARD_BACK_BUTTON_ID,
   LEADERBOARD_ELEMENT_ID,
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
+  SCORE_NOTICE_ELEMENT_ID,
+  SCORE_NOTICE_STATUS_ELEMENT_ID,
   SOUND_STATUS_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
@@ -26,6 +29,7 @@ import {
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
 import {
+  UI_CAPTURE_NOTICE_STREAK_FAST,
   UI_HINT_CONTEXT_CAPTURE,
   UI_TUTORIAL_AWAITING_STATE,
   UI_TUTORIAL_COMPLETE_STATE,
@@ -59,13 +63,29 @@ describe('GameUiShell', () => {
     act(() => {
       ui.setView(BaseScreen.PLAYING);
       ui.hud.setScore(14);
+      ui.hud.setStreak(4);
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
     });
+    const scoreNotice = getRequiredElement(container, SCORE_NOTICE_ELEMENT_ID);
+    const scoreNoticeStatus = getRequiredElement(
+      container,
+      SCORE_NOTICE_STATUS_ELEMENT_ID,
+    );
     expect(root.classList.contains(styles['game--playing'])).toBe(true);
     expect(stageRef.current?.inert).toBe(false);
     expect(hud.inert).toBe(false);
     expect(
       getRequiredElement(container, HUD_SCORE_ELEMENT_ID).textContent,
     ).toBe('14');
+    expect(
+      getRequiredElement(container, HUD_STREAK_ELEMENT_ID).textContent,
+    ).toBe('×4');
+    expect(stageRef.current?.nextElementSibling).toBe(scoreNotice);
+    expect(scoreNotice.hidden).toBe(false);
+    expect(scoreNotice.textContent).toBe('+16 · ×4 · Fast');
+    expect(scoreNoticeStatus.textContent).toBe(
+      '+16 points, streak 4, fast bonus',
+    );
     expect(canvasRef.current).toBe(initialCanvas);
 
     act(() => {
