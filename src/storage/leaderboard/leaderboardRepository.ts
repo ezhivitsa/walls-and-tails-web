@@ -17,6 +17,7 @@ import { assertNonNegativeSafeScore } from '../guards';
 import type { LeaderboardEntry } from '../types';
 import {
   insertLeaderboardScore,
+  type LeaderboardRecord,
   toLeaderboardRecords,
   validateLeaderboardRecords,
 } from './leaderboardRules';
@@ -24,6 +25,24 @@ import {
 /** Formats the current wall-clock instant as an ISO-8601 UTC timestamp. */
 function currentIsoUtcTimestamp(): string {
   return new Date(Date.now()).toISOString();
+}
+
+/** Writes validated Top-10 records into `leaderboard` inside a transaction. */
+async function writeRecordsInTransaction(
+  tx: DatabaseTransaction,
+  records: readonly LeaderboardRecord[],
+): Promise<void> {
+  const store = tx.store(ObjectStoreName.LEADERBOARD);
+  // Clear and re-insert <= 10 rows in rank order inside one transaction so
+  // corrupt rows are healed and stored row order matches stable rank order.
+  await store.clear();
+  for (const record of records) {
+    await store.add({
+      score: record.score,
+      endedAt: record.endedAt,
+      scoreVersion: record.scoreVersion,
+    });
+  }
 }
 
 /** Repository contract for managing the local Top-10 leaderboard aggregate. */
@@ -77,13 +96,7 @@ export class DatabaseLeaderboardRepository implements LeaderboardRepository {
     entries: readonly LeaderboardEntry[],
   ): Promise<void> {
     const sanitized = toLeaderboardRecords(entries);
-    const store = tx.store(ObjectStoreName.LEADERBOARD);
-    // Clear and re-insert <= 10 rows in rank order inside one transaction so
-    // corrupt rows are healed and stored row order matches stable rank order.
-    await store.clear();
-    for (const entry of sanitized) {
-      await store.add({ score: entry.score, endedAt: entry.endedAt });
-    }
+    await writeRecordsInTransaction(tx, sanitized);
   }
 
   /** Submits a score inside an existing write transaction (skips score 0). */
@@ -125,7 +138,7 @@ export class DatabaseLeaderboardRepository implements LeaderboardRepository {
         stores: [ObjectStoreName.LEADERBOARD],
         mode: DbTransactionMode.READ_WRITE,
       },
-      (tx) => this.replaceAllInTransaction(tx, sanitized),
+      (tx) => writeRecordsInTransaction(tx, sanitized),
     );
   }
 

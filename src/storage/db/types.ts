@@ -16,13 +16,16 @@ export const STORAGE_DB_VERSION = 1;
 /** Schema version stored inside `localStorage` per-store envelopes. */
 export const LOCAL_STORAGE_ENVELOPE_VERSION = 1;
 
+/** Current record schema version stamped on persisted leaderboard rows. */
+export const LEADERBOARD_SCORE_VERSION = 2;
+
 /** Logical object stores exposed by every `Database` implementation. */
 export enum ObjectStoreName {
   GAME_STATE = 'game_state',
   LEADERBOARD = 'leaderboard',
 }
 
-/** Out-of-line keys identifying schema-v1 records inside `game_state`. */
+/** Out-of-line keys identifying records inside `game_state`. */
 export enum GameStateRecordKey {
   ACTIVE = 'active',
   TUTORIAL = 'tutorial',

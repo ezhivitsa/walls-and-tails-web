@@ -63,6 +63,15 @@ function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
       setScore: (score) => {
         dispatch(uiActions.setHudScore(score));
       },
+      setStreak: (streak) => {
+        dispatch(uiActions.setHudStreak(streak));
+      },
+      setCaptureNotice: (notice) => {
+        dispatch(uiActions.setCaptureNotice(notice));
+      },
+      clearCaptureNotice: () => {
+        dispatch(uiActions.clearCaptureNotice());
+      },
     },
     menu: {
       setCanContinue: (canContinue) => {
@@ -96,6 +105,9 @@ function createSecondaryControllers(
     gameOver: {
       setFinalScore: (score) => {
         dispatch(uiActions.setGameOverScore(score));
+      },
+      setStats: (stats) => {
+        dispatch(uiActions.setGameOverStats(stats));
       },
     },
     leaderboard: {

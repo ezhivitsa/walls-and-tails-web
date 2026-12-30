@@ -15,13 +15,18 @@ import {
 } from 'src/storage/gameState';
 import { createLeaderboardRepository } from 'src/storage/leaderboard';
 import {
+  LEGACY_V1_MIDGAME_RECORD,
   SAMPLE_TIMESTAMPS,
   VALID_GAME_OVER_STATE,
   VALID_MIDGAME_STATE,
   VALID_ZERO_SCORE_STATE,
 } from 'src/storage/testing/testData';
 import { createClockPinner } from 'src/storage/testing/testUtils';
-import { GameStateRecordKey } from 'src/storage/types';
+import {
+  GAME_STATE_RECORD_VERSION,
+  GameStateRecordKey,
+  LEADERBOARD_SCORE_VERSION,
+} from 'src/storage/types';
 
 import { CommandType } from '../types';
 import { StartNewRunHandler } from './startNewRunHandler';
@@ -190,5 +195,63 @@ describe('StartNewRunHandler', () => {
     });
     expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
     expect(await leaderboardRepo.findTop()).toEqual([]);
+  });
+
+  it('archives an unfinished legacy v1 active run at x10 and writes v2 records', async () => {
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
+    const db = new MemoryDatabase();
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(LEGACY_V1_MIDGAME_RECORD, GameStateRecordKey.ACTIVE);
+      },
+    );
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+
+    await handler.handle({
+      type: CommandType.START_NEW_RUN,
+      nextState: VALID_ZERO_SCORE_STATE,
+    });
+
+    expect(await gameStateRepo.findActive()).toEqual(VALID_ZERO_SCORE_STATE);
+    expect(await leaderboardRepo.findTop()).toEqual([
+      { score: 70, endedAt: SAMPLE_TIMESTAMPS[0]! },
+    ]);
+
+    const rawSaved = (await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+    )) as Record<string, unknown>;
+    expect(rawSaved.version).toBe(GAME_STATE_RECORD_VERSION);
+
+    const rawBoard = (await db.transaction(
+      {
+        stores: [ObjectStoreName.LEADERBOARD],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+    )) as readonly Record<string, unknown>[];
+    expect(rawBoard).toEqual([
+      {
+        score: 70,
+        endedAt: SAMPLE_TIMESTAMPS[0]!,
+        scoreVersion: LEADERBOARD_SCORE_VERSION,
+      },
+    ]);
   });
 });

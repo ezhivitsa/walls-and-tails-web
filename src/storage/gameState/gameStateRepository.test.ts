@@ -15,6 +15,8 @@ import {
 } from '../db';
 import {
   DISCONNECTED_BLOCK_WALLS,
+  LEGACY_V1_MIDGAME_RECORD,
+  LEGACY_V1_ZERO_SCORE_RECORD,
   VALID_GAME_OVER_STATE,
   VALID_MIDGAME_STATE,
   VALID_ZERO_SCORE_STATE,
@@ -24,7 +26,7 @@ import {
   createFaultyLocalStorage,
   createTestIndexedDb,
 } from '../testing/testUtils';
-import { GameStateRecordKey } from '../types';
+import { GAME_STATE_RECORD_VERSION, GameStateRecordKey } from '../types';
 import {
   createGameStateRepository,
   RunConflictError,
@@ -46,6 +48,19 @@ for (const { label, createDb } of createDatabaseCases()) {
         expect(first).toEqual(VALID_MIDGAME_STATE);
         expect(first).not.toBe(second);
 
+        const rawSaved = (await db.transaction(
+          {
+            stores: [ObjectStoreName.GAME_STATE],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) =>
+            tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+        )) as Record<string, unknown>;
+        expect(rawSaved.version).toBe(GAME_STATE_RECORD_VERSION);
+        expect(rawSaved.captures).toBe(VALID_MIDGAME_STATE.captures);
+        expect(rawSaved.captureStreak).toBe(VALID_MIDGAME_STATE.captureStreak);
+        expect(rawSaved.bestStreak).toBe(VALID_MIDGAME_STATE.bestStreak);
+
         await repo.save(VALID_ZERO_SCORE_STATE);
         expect(await repo.hasActive()).toBe(true);
         expect(await repo.findActive()).toEqual(VALID_ZERO_SCORE_STATE);
@@ -53,6 +68,73 @@ for (const { label, createDb } of createDatabaseCases()) {
         await repo.delete();
         expect(await repo.hasActive()).toBe(false);
         expect(await repo.findActive()).toBeNull();
+      } finally {
+        db.close();
+      }
+    });
+
+    it('upgrades seeded legacy v1 active runs on read and writes v2 on saveForRun', async () => {
+      const db = createDb();
+      try {
+        await db.transaction(
+          {
+            stores: [ObjectStoreName.GAME_STATE],
+            mode: DbTransactionMode.READ_WRITE,
+          },
+          async (tx) => {
+            await tx
+              .store(ObjectStoreName.GAME_STATE)
+              .put(LEGACY_V1_MIDGAME_RECORD, GameStateRecordKey.ACTIVE);
+          },
+        );
+        const repo = createGameStateRepository(db);
+        const expectedUpgraded = {
+          ...VALID_MIDGAME_STATE,
+          score: 70,
+          captures: 7,
+          captureStreak: 0,
+          bestStreak: 1,
+        };
+        expect(await repo.hasActive()).toBe(true);
+        expect(await repo.findActiveRun()).toEqual({
+          state: expectedUpgraded,
+          runId: null,
+        });
+        // Repeated reads stay idempotent (never double-scaling 7 -> 70 -> 700).
+        expect(await repo.findActive()).toEqual(expectedUpgraded);
+
+        await repo.saveForRun({
+          state: expectedUpgraded,
+          expectedRunId: null,
+          runId: 'upgraded-tok',
+        });
+        const rawAfterWrite = (await db.transaction(
+          {
+            stores: [ObjectStoreName.GAME_STATE],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) =>
+            tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+        )) as Record<string, unknown>;
+        expect(rawAfterWrite.version).toBe(GAME_STATE_RECORD_VERSION);
+        expect(rawAfterWrite.score).toBe(70);
+        expect(await repo.findActiveRun()).toEqual({
+          state: expectedUpgraded,
+          runId: 'upgraded-tok',
+        });
+
+        await db.transaction(
+          {
+            stores: [ObjectStoreName.GAME_STATE],
+            mode: DbTransactionMode.READ_WRITE,
+          },
+          async (tx) => {
+            await tx
+              .store(ObjectStoreName.GAME_STATE)
+              .put(LEGACY_V1_ZERO_SCORE_RECORD, GameStateRecordKey.ACTIVE);
+          },
+        );
+        expect(await repo.findActive()).toEqual(VALID_ZERO_SCORE_STATE);
       } finally {
         db.close();
       }

@@ -10,8 +10,15 @@ import {
   isRecord,
   isSafeIntegerAtLeast,
   normalizeZero,
+  resolveVersionedLeaderboardScore,
+  scaleLegacyV1Score,
 } from './guards';
-import { NON_RECORD_VALUES } from './testing/testData';
+import {
+  MAX_SAFE_LEGACY_V1_SCORE,
+  NON_RECORD_VALUES,
+  OVERFLOW_LEGACY_V1_SCORE,
+} from './testing/testData';
+import { LEADERBOARD_SCORE_VERSION } from './types';
 
 describe('isRecord', () => {
   it('accepts plain objects', () => {
@@ -60,6 +67,90 @@ describe('normalizeZero', () => {
     expect(normalizeZero(7)).toBe(7);
     expect(normalizeZero(-7)).toBe(-7);
   });
+});
+
+describe('scaleLegacyV1Score', () => {
+  it('scales valid non-negative v1 scores by 10 and normalizes -0', () => {
+    expect(Object.is(scaleLegacyV1Score(/* v1Score= */ -0), 0)).toBe(true);
+    expect(scaleLegacyV1Score(/* v1Score= */ 0)).toBe(0);
+    expect(scaleLegacyV1Score(/* v1Score= */ 1)).toBe(10);
+    expect(scaleLegacyV1Score(/* v1Score= */ 7)).toBe(70);
+    expect(scaleLegacyV1Score(MAX_SAFE_LEGACY_V1_SCORE)).toBe(
+      9_007_199_254_740_990,
+    );
+  });
+
+  for (const invalid of [
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    OVERFLOW_LEGACY_V1_SCORE,
+    Number.MAX_SAFE_INTEGER,
+  ]) {
+    it(`returns null for invalid or overflowing v1 score ${invalid}`, () => {
+      expect(scaleLegacyV1Score(invalid)).toBeNull();
+    });
+  }
+});
+
+describe('resolveVersionedLeaderboardScore', () => {
+  it('passes current-version rows unchanged and scales untagged v1 rows by 10', () => {
+    expect(
+      resolveVersionedLeaderboardScore(
+        { score: 70, scoreVersion: LEADERBOARD_SCORE_VERSION },
+        LEADERBOARD_SCORE_VERSION,
+      ),
+    ).toBe(70);
+    expect(
+      resolveVersionedLeaderboardScore(
+        {
+          score: Number.MAX_SAFE_INTEGER,
+          scoreVersion: LEADERBOARD_SCORE_VERSION,
+        },
+        LEADERBOARD_SCORE_VERSION,
+      ),
+    ).toBe(Number.MAX_SAFE_INTEGER);
+    expect(
+      resolveVersionedLeaderboardScore({ score: 7 }, LEADERBOARD_SCORE_VERSION),
+    ).toBe(70);
+    expect(
+      resolveVersionedLeaderboardScore(
+        { score: MAX_SAFE_LEGACY_V1_SCORE },
+        LEADERBOARD_SCORE_VERSION,
+      ),
+    ).toBe(9_007_199_254_740_990);
+  });
+
+  const invalidRows: readonly {
+    readonly label: string;
+    readonly row: Readonly<Record<string, unknown>>;
+  }[] = [
+    { label: 'zero score', row: { score: 0 } },
+    { label: 'negative zero score', row: { score: -0 } },
+    { label: 'negative score', row: { score: -5 } },
+    { label: 'fractional score', row: { score: 1.5 } },
+    { label: 'NaN score', row: { score: Number.NaN } },
+    { label: 'string score', row: { score: '10' } },
+    {
+      label: 'overflowing legacy v1 score',
+      row: { score: OVERFLOW_LEGACY_V1_SCORE },
+    },
+    { label: 'scoreVersion 1', row: { score: 10, scoreVersion: 1 } },
+    { label: 'scoreVersion 3', row: { score: 10, scoreVersion: 3 } },
+    { label: 'scoreVersion 0', row: { score: 10, scoreVersion: 0 } },
+    { label: 'scoreVersion null', row: { score: 10, scoreVersion: null } },
+    { label: 'scoreVersion string', row: { score: 10, scoreVersion: '2' } },
+    { label: 'scoreVersion boolean', row: { score: 10, scoreVersion: true } },
+  ];
+
+  for (const { label, row } of invalidRows) {
+    it(`returns null for ${label}`, () => {
+      expect(
+        resolveVersionedLeaderboardScore(row, LEADERBOARD_SCORE_VERSION),
+      ).toBeNull();
+    });
+  }
 });
 
 describe('assertNonNegativeSafeScore', () => {

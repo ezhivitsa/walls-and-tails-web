@@ -30,6 +30,33 @@ export interface LeaderboardEntryDto {
   readonly endedAt: string;
 }
 
+/** One-shot turn-driven score breakdown displayed after a target capture. */
+export interface CaptureNotice {
+  /** Monotonic token distinguishing consecutive captures in Redux state. */
+  readonly token: number;
+  /** Total points awarded on this capture (`base + streakBonus + timeBonus`). */
+  readonly total: number;
+  /** Base capture points awarded before streak and speed bonuses. */
+  readonly base: number;
+  /** Additional points earned from consecutive captures (`>= 0`). */
+  readonly streakBonus: number;
+  /** Additional points earned from a fast capture (`>= 0`). */
+  readonly timeBonus: number;
+  /** Resulting consecutive capture streak count (`>= 1`). */
+  readonly streak: number;
+}
+
+/** Capture notice payload accepted by `GameHudView.setCaptureNotice`. */
+export type CaptureNoticeInput = Omit<CaptureNotice, 'token'>;
+
+/** Compact end-of-run scoring counters displayed in `GameOverDialog`. */
+export interface GameOverStats {
+  /** Total targets captured during the completed run (`>= 0`). */
+  readonly captures: number;
+  /** Highest consecutive capture streak reached during the run (`>= 0`). */
+  readonly bestStreak: number;
+}
+
 /** Non-spatial snapshot of the current board state for contextual rule help. */
 export interface BoardHintContext {
   /** Number displayed inside the active head circle (`>= 0`). */
@@ -92,6 +119,9 @@ export interface GameUiCallbacks {
 /** Mounted Game HUD view controller. */
 export interface GameHudView {
   setScore(score: number): void;
+  setStreak(streak: number): void;
+  setCaptureNotice(notice: CaptureNoticeInput): void;
+  clearCaptureNotice(): void;
 }
 
 /** Mounted Main Menu view controller. */
@@ -114,6 +144,7 @@ export interface TutorialView {
 /** Mounted Game Over overlay view controller. */
 export interface GameOverOverlayView {
   setFinalScore(score: number): void;
+  setStats(stats: GameOverStats): void;
 }
 
 /** Mounted Top-10 Leaderboard view controller. */
@@ -132,8 +163,9 @@ export interface GameUi {
   readonly leaderboard: LeaderboardView;
   /**
    * Sets `baseScreen` and `activeModal` atomically. Omitting `activeModal`
-   * closes any open modal (`null`), and leaving `BOARD_GUIDE` or `TUTORIAL`
-   * clears `hintContext` or `tutorialState`.
+   * closes any open modal (`null`), leaving `BOARD_GUIDE` or `TUTORIAL` clears
+   * `hintContext` or `tutorialState`, and every transition clears
+   * `captureNotice`.
    */
   setView(baseScreen: BaseScreen, activeModal?: ActiveModal | null): void;
   setBusy(busy: boolean): void;
@@ -151,12 +183,16 @@ export interface GameUiState {
   readonly soundAnnouncementModal: ActiveModal | null;
   readonly pendingBusySoundAnnouncement: boolean;
   readonly hudScore: number;
+  readonly hudStreak: number;
+  readonly captureNotice: CaptureNotice | null;
+  readonly captureNoticeToken: number;
   readonly canContinue: boolean;
   readonly menuFocusToken: number;
   readonly hintContext: BoardHintContext | null;
   readonly tutorialState: TutorialViewState | null;
   readonly tutorialFocusToken: number;
   readonly gameOverScore: number;
+  readonly gameOverStats: GameOverStats;
   readonly leaderboardEntries: readonly LeaderboardEntryDto[];
   readonly leaderboardFocusToken: number;
 }

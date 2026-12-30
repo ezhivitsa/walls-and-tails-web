@@ -4,20 +4,39 @@
  */
 import type { SoundEvent, SoundPlayer, SoundPreferenceStore } from 'src/audio';
 import type { Direction, MoveOutcome } from 'src/game';
-import type { InputController } from 'src/input';
+import { type InputController, MoveInputSource } from 'src/input';
 import type { BoardCanvas, BoardRenderState } from 'src/renderer';
 import type { CommandType, GameStorage, QueryType } from 'src/storage';
 import {
   ActiveModal,
   BaseScreen,
   type BoardHintContext,
+  type CaptureNotice,
+  type GameOverStats,
   type GameUi,
   type GameUiCallbacks,
   type LeaderboardEntryDto,
   type TutorialViewState,
 } from 'src/ui';
 
-import type { AppInputCallbacks } from '../types';
+import type { AppInputCallbacks, AppLifecycle, GameClock } from '../types';
+
+/** Controllable fake millisecond clock for deterministic round-timing tests. */
+export interface FakeClockHarness {
+  readonly clock: GameClock;
+  advance(deltaMs: number): void;
+  setNow(nextMs: number): void;
+}
+
+/** Controllable fake visibility lifecycle tracking subscriptions & cleanup. */
+export interface FakeLifecycleHarness {
+  readonly lifecycle: AppLifecycle;
+  setHidden(hidden: boolean): void;
+  triggerHidden(): void;
+  getListenerCount(): number;
+  getSubscribeCount(): number;
+  getUnsubscribeCount(): number;
+}
 
 /** Captured state of the mock GameUi and trigger helpers for tests. */
 export interface MockUiHarness {
@@ -31,6 +50,9 @@ export interface MockUiHarness {
     soundEnabled: boolean;
     soundHistory: boolean[];
     hudScore: number;
+    hudStreak: number;
+    captureNotice: CaptureNotice | null;
+    captureNoticeToken: number;
     canContinue: boolean;
     menuFocusCount: number;
     hintContext: BoardHintContext | null;
@@ -39,6 +61,7 @@ export interface MockUiHarness {
     tutorialSetStateCount: number;
     tutorialFocusCount: number;
     gameOverScore: number;
+    gameOverStats: GameOverStats;
     leaderboardEntries: readonly LeaderboardEntryDto[];
     leaderboardFocusCount: number;
     destroyed: boolean;
@@ -77,7 +100,7 @@ export interface MockInputHarness {
   readonly isEscapeEnabled: () => boolean;
   readonly getResetCount: () => number;
   readonly isAttached: () => boolean;
-  triggerMove(direction: Direction): void;
+  triggerMove(direction: Direction, source?: MoveInputSource): void;
   triggerEscape(): void;
   triggerToggleSound(): void;
 }
@@ -175,6 +198,9 @@ function createInitialMockUiState(
     soundEnabled: initialSoundEnabled,
     soundHistory: [],
     hudScore: 0,
+    hudStreak: 0,
+    captureNotice: null,
+    captureNoticeToken: 0,
     canContinue: false,
     menuFocusCount: 0,
     hintContext: null,
@@ -183,9 +209,37 @@ function createInitialMockUiState(
     tutorialSetStateCount: 0,
     tutorialFocusCount: 0,
     gameOverScore: 0,
+    gameOverStats: { captures: 0, bestStreak: 0 },
     leaderboardEntries: [],
     leaderboardFocusCount: 0,
     destroyed: false,
+  };
+}
+
+/** Builds mock HUD view wired to `state`, mirroring Redux projection rules. */
+function createMockHudView(state: MockUiHarness['state']): GameUi['hud'] {
+  return {
+    setScore: (score) => {
+      state.hudScore = score;
+    },
+    setStreak: (streak) => {
+      state.hudStreak = streak;
+    },
+    setCaptureNotice: (notice) => {
+      const { total, base, streakBonus, timeBonus, streak } = notice;
+      state.captureNoticeToken += 1;
+      state.captureNotice = {
+        token: state.captureNoticeToken,
+        total,
+        base,
+        streakBonus,
+        timeBonus,
+        streak,
+      };
+    },
+    clearCaptureNotice: () => {
+      state.captureNotice = null;
+    },
   };
 }
 
@@ -194,11 +248,7 @@ function createMockPrimaryViews(
   state: MockUiHarness['state'],
 ): Pick<GameUi, 'hud' | 'menu'> {
   return {
-    hud: {
-      setScore: (score) => {
-        state.hudScore = score;
-      },
-    },
+    hud: createMockHudView(state),
     menu: {
       setCanContinue: (canContinue) => {
         state.canContinue = canContinue;
@@ -212,10 +262,10 @@ function createMockPrimaryViews(
   };
 }
 
-/** Builds mock Board Guide, Tutorial, Game Over, and Leaderboard views. */
-function createMockSecondaryViews(
+/** Builds mock Board Guide and Tutorial views wired to `state`. */
+function createMockGuideViews(
   state: MockUiHarness['state'],
-): Pick<GameUi, 'hint' | 'tutorial' | 'gameOver' | 'leaderboard'> {
+): Pick<GameUi, 'hint' | 'tutorial'> {
   return {
     hint: {
       setContext: (context) => {
@@ -234,9 +284,27 @@ function createMockSecondaryViews(
         }
       },
     },
+  };
+}
+
+/** Builds mock Game Over and Leaderboard views wired to `state`. */
+function createMockOutcomeViews(
+  state: MockUiHarness['state'],
+): Pick<GameUi, 'gameOver' | 'leaderboard'> {
+  return {
     gameOver: {
       setFinalScore: (score) => {
         state.gameOverScore = score;
+      },
+      setStats: (stats) => {
+        const { captures, bestStreak } = stats;
+        if (
+          state.gameOverStats.captures === captures &&
+          state.gameOverStats.bestStreak === bestStreak
+        ) {
+          return;
+        }
+        state.gameOverStats = { captures, bestStreak };
       },
     },
     leaderboard: {
@@ -260,7 +328,8 @@ export function createMockUi(
   const state = createInitialMockUiState(initialSoundEnabled);
   const ui: GameUi = {
     ...createMockPrimaryViews(state),
-    ...createMockSecondaryViews(state),
+    ...createMockGuideViews(state),
+    ...createMockOutcomeViews(state),
     setView: (baseScreen, activeModal = null) => {
       state.baseScreen = baseScreen;
       state.activeModal = activeModal;
@@ -271,6 +340,7 @@ export function createMockUi(
       if (baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
       }
+      state.captureNotice = null;
     },
     setBusy: (busy) => {
       state.busy = busy;
@@ -300,9 +370,9 @@ export function createMockInput(
     isEscapeEnabled: callbacks.isEscapeEnabled,
     getResetCount: () => resetCount,
     isAttached: () => attached,
-    triggerMove: (direction) => {
+    triggerMove: (direction, source = MoveInputSource.KEYBOARD_OR_MOUSE) => {
       if (attached && callbacks.isMoveEnabled()) {
-        callbacks.onMove(direction);
+        callbacks.onMove(direction, source);
       }
     },
     triggerEscape: () => {
@@ -355,6 +425,85 @@ export function createSpyStorage(storage: GameStorage): {
       },
       close: () => storage.close(),
     },
+  };
+}
+
+/** Creates a deterministic controllable clock starting at `initialMs`. */
+export function createFakeClock(initialMs = 0): FakeClockHarness {
+  let currentMs = initialMs;
+  return {
+    clock: {
+      now: () => currentMs,
+    },
+    advance: (deltaMs) => {
+      currentMs += deltaMs;
+    },
+    setNow: (nextMs) => {
+      currentMs = nextMs;
+    },
+  };
+}
+
+/** Invokes a snapshot of currently registered visibility listeners. */
+function notifyVisibilityListeners(listeners: ReadonlySet<() => void>): void {
+  for (const listener of [...listeners]) {
+    listener();
+  }
+}
+
+/** Tracks lifecycle subscriptions and invokes `onUnsubscribe` once per handle. */
+function addVisibilityListener(
+  listeners: Set<() => void>,
+  onHidden: () => void,
+  onUnsubscribe: () => void,
+): () => void {
+  listeners.add(onHidden);
+  let active = true;
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    listeners.delete(onHidden);
+    onUnsubscribe();
+  };
+}
+
+/** Creates a fake visibility lifecycle tracking listener attach and detach. */
+export function createFakeLifecycle(): FakeLifecycleHarness {
+  const listeners = new Set<() => void>();
+  let hidden = false;
+  let subscribeCount = 0;
+  let unsubscribeCount = 0;
+  return {
+    lifecycle: {
+      isHidden: () => hidden,
+      subscribeVisibilityHidden: (onHidden) => {
+        subscribeCount += 1;
+        return addVisibilityListener(listeners, onHidden, () => {
+          unsubscribeCount += 1;
+        });
+      },
+    },
+    setHidden: (nextHidden) => {
+      const becameHidden = !hidden && nextHidden;
+      hidden = nextHidden;
+      if (becameHidden) {
+        notifyVisibilityListeners(listeners);
+      }
+    },
+    triggerHidden: () => {
+      const previousHidden = hidden;
+      hidden = true;
+      try {
+        notifyVisibilityListeners(listeners);
+      } finally {
+        hidden = previousHidden;
+      }
+    },
+    getListenerCount: () => listeners.size,
+    getSubscribeCount: () => subscribeCount,
+    getUnsubscribeCount: () => unsubscribeCount,
   };
 }
 

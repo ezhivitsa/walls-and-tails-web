@@ -6,10 +6,13 @@ import { type RefObject, useRef } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
+  GAME_OVER_BEST_STREAK_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_OVER_HEADING_ID,
   GAME_OVER_MENU_BUTTON_ID,
   GAME_OVER_SCORE_ELEMENT_ID,
+  GAME_OVER_STATS_ELEMENT_ID,
+  GAME_OVER_TARGETS_ELEMENT_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
 } from 'src/domIds';
 import { useUiCallbacks } from 'src/ui/context';
@@ -17,8 +20,10 @@ import {
   selectBusy,
   selectGameOverScore,
   selectGameOverSoundAnnouncement,
+  selectGameOverStats,
   selectGameOverVisible,
 } from 'src/ui/state';
+import type { GameOverStats } from 'src/ui/types';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import { SketchDialog } from '../dialog';
@@ -68,10 +73,40 @@ function GameOverScore({ finalScore }: { readonly finalScore: number }) {
   );
 }
 
+/** Renders the compact inline targets and best-streak run summary row. */
+function GameOverStatsRow({ stats }: { readonly stats: GameOverStats }) {
+  return (
+    <p id={GAME_OVER_STATS_ELEMENT_ID} className={styles['game-over__stats']}>
+      <span className={styles['game-over__stat']}>
+        <span className={styles['game-over__stat-label']}>Targets:</span>{' '}
+        <span
+          id={GAME_OVER_TARGETS_ELEMENT_ID}
+          className={styles['game-over__stat-value']}
+        >
+          {stats.captures}
+        </span>
+      </span>
+      <span className={styles['game-over__stat-divider']} aria-hidden="true">
+        ·
+      </span>
+      <span className={styles['game-over__stat']}>
+        <span className={styles['game-over__stat-label']}>Best streak:</span>{' '}
+        <span
+          id={GAME_OVER_BEST_STREAK_ELEMENT_ID}
+          className={styles['game-over__stat-value']}
+        >
+          {stats.bestStreak}
+        </span>
+      </span>
+    </p>
+  );
+}
+
 /** Renders the translucent paper Game Over modal dialog and action buttons. */
 export function GameOverDialog() {
   const visible = useSelector(selectGameOverVisible);
   const finalScore = useSelector(selectGameOverScore);
+  const stats = useSelector(selectGameOverStats);
   const busy = useSelector(selectBusy);
   const soundAnnouncement = useSelector(selectGameOverSoundAnnouncement);
   const { onBackToMenu } = useUiCallbacks();
@@ -91,7 +126,10 @@ export function GameOverDialog() {
       <h2 id={GAME_OVER_HEADING_ID} className={styles['game-over__title']}>
         Game over
       </h2>
-      <GameOverScore finalScore={finalScore} />
+      <div className={styles['game-over__summary']}>
+        <GameOverScore finalScore={finalScore} />
+        <GameOverStatsRow stats={stats} />
+      </div>
       <GameOverActions tryAgainRef={tryAgainRef} />
     </SketchDialog>
   );

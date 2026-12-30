@@ -37,7 +37,11 @@
   /* Matches MAX_FIELD_SIZE_PX in src/renderer/viewport.ts. */
   --board-max-width: 600px;
 
+  /* Shared sidebar width for compact-landscape GameHud and ScoreNotice slot. */
+  --hud-landscape-width: 8.75rem;
+
   /* Stacking order for non-modal overlays; modal <dialog> uses top layer. */
+  --z-stage-overlay: 5;
   --z-menu: 10;
   --z-leaderboard: 15;
 

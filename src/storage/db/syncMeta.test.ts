@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { OVERFLOW_LEGACY_V1_SCORE } from '../testing/testData';
 import { MemoryDatabase } from './memory';
 import {
   attachSyncMetaToSnapshot,
@@ -22,6 +23,7 @@ import {
 import {
   type DatabaseSnapshot,
   GameStateRecordKey,
+  LEADERBOARD_SCORE_VERSION,
   ObjectStoreName,
   SYNC_META_RECORD_KEY,
 } from './types';
@@ -309,6 +311,187 @@ describe('syncMeta helpers', () => {
     );
     expect(cleared.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([]);
     expect(cleared.revisions.leaderboard).toBe(1);
+  });
+
+  it('deduplicates legacy v1 rows against already-migrated v2 rows on merge', () => {
+    const idb = new MemoryDatabase();
+    const local = new MemoryDatabase();
+    const migratedRow = {
+      score: 70,
+      endedAt: '2026-01-01T00:00:00.000Z',
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    };
+    const duplicateLegacyRow = {
+      score: 7,
+      endedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const distinctLegacyRow = {
+      score: 25,
+      endedAt: '2026-01-02T00:00:00.000Z',
+    };
+
+    // Matching legacy v1 (7) and migrated v2 (70) deduplicate without bump.
+    const deduped = reconcileTierSnapshots(
+      [
+        {
+          tier: idb,
+          isDurable: true,
+          clean: makeSnapshot({}, [migratedRow]),
+          revisions: {
+            gameStateClearRev: 0,
+            gameStateKeys: {},
+            leaderboard: 1,
+          },
+        },
+        {
+          tier: local,
+          isDurable: true,
+          clean: makeSnapshot({}, [duplicateLegacyRow]),
+          revisions: emptySyncRevisions(),
+        },
+      ],
+      { unpersisted: EMPTY_UNPERSISTED, hasUnreadableDurable: false },
+    );
+    expect(deduped.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([
+      migratedRow,
+    ]);
+    expect(deduped.revisions.leaderboard).toBe(1);
+
+    // Distinct v2 score (7) is NOT falsely conflated with legacy v1 score (7 -> 70).
+    const v2SmallScore = {
+      score: 7,
+      endedAt: '2026-01-01T00:00:00.000Z',
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    };
+    const mergedDistinct = reconcileTierSnapshots(
+      [
+        {
+          tier: idb,
+          isDurable: true,
+          clean: makeSnapshot({}, [v2SmallScore]),
+          revisions: {
+            gameStateClearRev: 0,
+            gameStateKeys: {},
+            leaderboard: 1,
+          },
+        },
+        {
+          tier: local,
+          isDurable: true,
+          clean: makeSnapshot({}, [duplicateLegacyRow, distinctLegacyRow]),
+          revisions: emptySyncRevisions(),
+        },
+      ],
+      { unpersisted: EMPTY_UNPERSISTED, hasUnreadableDurable: false },
+    );
+    expect(mergedDistinct.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([
+      v2SmallScore,
+      duplicateLegacyRow,
+      distinctLegacyRow,
+    ]);
+    expect(mergedDistinct.revisions.leaderboard).toBe(2);
+  });
+
+  it('skips rejected entry-shaped legacy rows without appending or bumping revision', () => {
+    const idb = new MemoryDatabase();
+    const local = new MemoryDatabase();
+    const validWinner = {
+      score: 70,
+      endedAt: '2026-01-01T00:00:00.000Z',
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    };
+    const rejectedRows: readonly Record<string, unknown>[] = [
+      { score: 70, endedAt: '2026-01-01T00:00:00.000Z', scoreVersion: 1 },
+      { score: 100, endedAt: '2026-01-02T00:00:00.000Z', scoreVersion: 3 },
+      { score: 100, endedAt: '2026-01-03T00:00:00.000Z', scoreVersion: null },
+      { score: 100, endedAt: '2026-01-04T00:00:00.000Z', scoreVersion: '2' },
+      {
+        score: OVERFLOW_LEGACY_V1_SCORE,
+        endedAt: '2026-01-05T00:00:00.000Z',
+      },
+      { score: 0, endedAt: '2026-01-06T00:00:00.000Z' },
+      { score: 1.5, endedAt: '2026-01-07T00:00:00.000Z' },
+      { score: Number.NaN, endedAt: '2026-01-08T00:00:00.000Z' },
+    ];
+
+    const reconciled = reconcileTierSnapshots(
+      [
+        {
+          tier: idb,
+          isDurable: true,
+          clean: makeSnapshot({}, [validWinner]),
+          revisions: {
+            gameStateClearRev: 0,
+            gameStateKeys: {},
+            leaderboard: 1,
+          },
+        },
+        {
+          tier: local,
+          isDurable: true,
+          clean: makeSnapshot({}, rejectedRows),
+          revisions: emptySyncRevisions(),
+        },
+      ],
+      { unpersisted: EMPTY_UNPERSISTED, hasUnreadableDurable: false },
+    );
+
+    expect(reconciled.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([
+      validWinner,
+    ]);
+    expect(reconciled.revisions.leaderboard).toBe(1);
+    expect(reconciled.staleDurableTiers).toEqual([local]);
+  });
+
+  it('strips physical id fields from all merged rows when appending legacy rows', () => {
+    const idb = new MemoryDatabase();
+    const local = new MemoryDatabase();
+    const winnerRow = {
+      id: 1,
+      score: 70,
+      endedAt: '2026-01-02T00:00:00.000Z',
+      scoreVersion: LEADERBOARD_SCORE_VERSION,
+    };
+    const legacyRow = {
+      id: 1,
+      score: 7,
+      endedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const merged = reconcileTierSnapshots(
+      [
+        {
+          tier: idb,
+          isDurable: true,
+          clean: makeSnapshot({}, [winnerRow]),
+          revisions: {
+            gameStateClearRev: 0,
+            gameStateKeys: {},
+            leaderboard: 1,
+          },
+        },
+        {
+          tier: local,
+          isDurable: true,
+          clean: makeSnapshot({}, [legacyRow]),
+          revisions: emptySyncRevisions(),
+        },
+      ],
+      { unpersisted: EMPTY_UNPERSISTED, hasUnreadableDurable: false },
+    );
+
+    expect(merged.clean[ObjectStoreName.LEADERBOARD].rows).toEqual([
+      {
+        score: 70,
+        endedAt: '2026-01-02T00:00:00.000Z',
+        scoreVersion: LEADERBOARD_SCORE_VERSION,
+      },
+      {
+        score: 7,
+        endedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+    expect(merged.revisions.leaderboard).toBe(2);
   });
 
   it('keeps memory eligible when a durable tier is unreadable or partition is unpersisted', () => {

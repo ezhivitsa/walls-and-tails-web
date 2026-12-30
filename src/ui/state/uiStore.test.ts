@@ -5,6 +5,10 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
+  UI_CAPTURE_NOTICE_BASE,
+  UI_CAPTURE_NOTICE_FAST,
+  UI_CAPTURE_NOTICE_STREAK_FAST,
+  UI_GAME_OVER_STATS,
   UI_HINT_CONTEXT_CAPTURE,
   UI_LEADERBOARD_ENTRIES,
   UI_TUTORIAL_AWAITING_STATE,
@@ -16,8 +20,10 @@ import {
   selectBoardGuideSoundAnnouncement,
   selectBusy,
   selectCanContinue,
+  selectCaptureNotice,
   selectGameOverScore,
   selectGameOverSoundAnnouncement,
+  selectGameOverStats,
   selectGameOverVisible,
   selectHasActiveModal,
   selectHintContext,
@@ -25,6 +31,7 @@ import {
   selectHudCovered,
   selectHudInert,
   selectHudScore,
+  selectHudStreak,
   selectHudVisible,
   selectLeaderboardCovered,
   selectLeaderboardEntries,
@@ -36,6 +43,7 @@ import {
   selectMenuInert,
   selectMenuVisible,
   selectPlayingLayout,
+  selectScoreNoticeVisible,
   selectShellSoundAnnouncement,
   selectSoundEnabled,
   selectStageCovered,
@@ -257,6 +265,9 @@ describe('Redux Toolkit UI store', () => {
 
     ui.setView(BaseScreen.MAIN_MENU);
     ui.hud.setScore(0);
+    ui.hud.setStreak(0);
+    ui.hud.clearCaptureNotice();
+    ui.gameOver.setStats({ captures: 0, bestStreak: 0 });
     expect(selectUiState(store.getState())).toBe(initial);
 
     ui.hud.setScore(12);
@@ -485,12 +496,18 @@ describe('Redux Toolkit UI store', () => {
     expect(() => selectHudVisible(store.getState())).toThrow(RangeError);
     expect(() => selectHudCovered(store.getState())).toThrow(RangeError);
     expect(() => selectHudInert(store.getState())).toThrow(RangeError);
+    expect(() => selectScoreNoticeVisible(store.getState())).toThrow(
+      RangeError,
+    );
 
     ui.setView(BaseScreen.PLAYING, 'unknown' as ActiveModal);
     expect(() => selectHasActiveModal(store.getState())).toThrow(RangeError);
     expect(() => selectStageCovered(store.getState())).toThrow(RangeError);
     expect(() => selectHudCovered(store.getState())).toThrow(RangeError);
     expect(() => selectHudInert(store.getState())).toThrow(RangeError);
+    expect(() => selectScoreNoticeVisible(store.getState())).toThrow(
+      RangeError,
+    );
 
     ui.setView(BaseScreen.MAIN_MENU, 'unknown' as ActiveModal);
     expect(() => selectMenuCovered(store.getState())).toThrow(RangeError);
@@ -594,5 +611,120 @@ describe('Redux Toolkit UI store', () => {
       { score: 99, endedAt: '2026-12-27T12:00:00.000Z' },
     ]);
     expect(Object.keys(stored[0] ?? {})).toEqual(['score', 'endedAt']);
+  });
+
+  it('initializes scoring defaults and never derives captureNotice from hudScore', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
+    expect(selectHudStreak(store.getState())).toBe(0);
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+    expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+    expect(selectGameOverStats(store.getState())).toEqual({
+      captures: 0,
+      bestStreak: 0,
+    });
+
+    ui.setView(BaseScreen.PLAYING);
+    ui.hud.setScore(10);
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+    expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+  });
+
+  it('updates hudStreak and preserves state reference on no-op writes', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
+    ui.hud.setStreak(3);
+    const streakState = selectUiState(store.getState());
+    expect(selectHudStreak(store.getState())).toBe(3);
+
+    ui.hud.setStreak(3);
+    expect(selectUiState(store.getState())).toBe(streakState);
+  });
+
+  it('stamps monotonic captureNotice tokens, whitelists fields, and clears cleanly', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+    ui.setView(BaseScreen.PLAYING);
+
+    const extraNotice = { ...UI_CAPTURE_NOTICE_BASE, ignored: 'extra' };
+    ui.hud.setCaptureNotice(extraNotice);
+    const firstNotice = selectCaptureNotice(store.getState());
+    expect(firstNotice).toEqual({ token: 1, ...UI_CAPTURE_NOTICE_BASE });
+    expect(Object.keys(firstNotice ?? {})).toEqual([
+      'token',
+      'total',
+      'base',
+      'streakBonus',
+      'timeBonus',
+      'streak',
+    ]);
+    expect(selectScoreNoticeVisible(store.getState())).toBe(true);
+
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_FAST);
+    expect(selectCaptureNotice(store.getState())).toEqual({
+      token: 2,
+      ...UI_CAPTURE_NOTICE_FAST,
+    });
+
+    ui.hud.clearCaptureNotice();
+    const clearedState = selectUiState(store.getState());
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+    expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+
+    ui.hud.clearCaptureNotice();
+    expect(selectUiState(store.getState())).toBe(clearedState);
+
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
+    expect(selectCaptureNotice(store.getState())).toEqual({
+      token: 3,
+      ...UI_CAPTURE_NOTICE_STREAK_FAST,
+    });
+  });
+
+  it('clears captureNotice on every setView transition including PLAYING reload', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
+    ui.setView(BaseScreen.PLAYING);
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+    expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+
+    ui.setView(BaseScreen.PLAYING);
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+
+    ui.setView(BaseScreen.PLAYING);
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    ui.setView(BaseScreen.MAIN_MENU);
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+
+    // Notices set off-screen stay hidden and clear upon entering PLAYING.
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_FAST);
+    expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectCaptureNotice(store.getState())).toBeNull();
+    expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+  });
+
+  it('clones gameOverStats and preserves state reference on no-op writes', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
+    ui.gameOver.setStats(UI_GAME_OVER_STATS);
+    const statsState = selectUiState(store.getState());
+    expect(selectGameOverStats(store.getState())).toEqual(UI_GAME_OVER_STATS);
+    expect(selectGameOverStats(store.getState())).not.toBe(UI_GAME_OVER_STATS);
+
+    ui.gameOver.setStats({ ...UI_GAME_OVER_STATS });
+    expect(selectUiState(store.getState())).toBe(statsState);
   });
 });

@@ -27,6 +27,7 @@ import { createLeaderboardRepository } from './leaderboard';
 import { QueryType } from './queries';
 import {
   DISCONNECTED_BLOCK_WALLS,
+  LEGACY_V1_MIDGAME_RECORD,
   SAMPLE_TIMESTAMPS,
   VALID_GAME_OVER_STATE,
   VALID_MIDGAME_STATE,
@@ -48,9 +49,16 @@ import {
   StorageFaultMode,
 } from './testing/testUtils';
 import {
+  DbTransactionMode,
+  GameStateRecordKey,
   type KeyValueStorage,
+  LEADERBOARD_SCORE_VERSION,
+  LEGACY_GAME_STATE_RECORD_VERSION,
+  LOCAL_STORAGE_ENVELOPE_VERSION,
   LocalStorageKey,
   MAX_LEADERBOARD_ENTRIES,
+  ObjectStoreName,
+  STORAGE_DB_VERSION,
 } from './types';
 
 const clock = createClockPinner();
@@ -1396,5 +1404,400 @@ describe('CQRS tutorial dismissal and returning-player bypass', () => {
       await reloaded.queryBus.execute({ type: QueryType.SHOULD_SHOW_TUTORIAL }),
     ).toBe(false);
     reloaded.close();
+  });
+});
+
+describe('CQRS v1 -> v2 score migration', () => {
+  it('keeps DB and localStorage envelope versions at 1', () => {
+    expect(STORAGE_DB_VERSION).toBe(1);
+    expect(LOCAL_STORAGE_ENVELOPE_VERSION).toBe(1);
+  });
+
+  for (const { label, createDb } of createDatabaseCases()) {
+    it(`round-trips v2 runs on ${label}`, async () => {
+      const storage = createGameStorage({ database: createDb() });
+      try {
+        await storage.commandBus.dispatch({
+          type: CommandType.SAVE_GAME_STATE,
+          state: VALID_MIDGAME_STATE,
+        });
+        const resumed = await storage.queryBus.execute({
+          type: QueryType.GET_SAVED_GAME,
+        });
+        expect(resumed).toEqual(VALID_MIDGAME_STATE);
+      } finally {
+        storage.close();
+      }
+    });
+  }
+
+  it('upgrades legacy v1 saves read-only, allows resuming moves, and archives them at x10', async () => {
+    const handle = createFaultyIndexedDb();
+    await seedRawGameStateRecord(handle.indexedDb, LEGACY_V1_MIDGAME_RECORD);
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
+
+    const storage = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage: null,
+    });
+    try {
+      const txBefore = handle.getWriteTransactionCount();
+      const resumed = await storage.queryBus.execute({
+        type: QueryType.GET_SAVED_GAME,
+      });
+      expect(handle.getWriteTransactionCount()).toBe(txBefore);
+      expect(resumed).toEqual({
+        ...VALID_MIDGAME_STATE,
+        score: 70,
+        captures: 7,
+        captureStreak: 0,
+        bestStreak: 1,
+      });
+
+      // Raw persisted record stays version 1 until a write command commits.
+      const directIdb = new IndexedDbDatabase({ indexedDb: handle.indexedDb });
+      try {
+        const rawActive = (await directIdb.transaction(
+          {
+            stores: [ObjectStoreName.GAME_STATE],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) =>
+            tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+        )) as Record<string, unknown>;
+        expect(rawActive.version).toBe(LEGACY_GAME_STATE_RECORD_VERSION);
+        expect(rawActive.score).toBe(VALID_MIDGAME_STATE.score);
+      } finally {
+        directIdb.close();
+      }
+
+      // Resuming a migrated v1 run executes engine moves without RangeError.
+      const stepped = move(resumed!, Direction.UP);
+      expect(stepped.score).toBe(70);
+      expect(stepped.captures).toBe(7);
+
+      await storage.commandBus.dispatch({
+        type: CommandType.START_NEW_RUN,
+        nextState: VALID_ZERO_SCORE_STATE,
+      });
+      expect(
+        await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+      ).toEqual([{ score: 70, endedAt: SAMPLE_TIMESTAMPS[0]! }]);
+    } finally {
+      storage.close();
+    }
+
+    // AbandonSavedGame also archives an unfinished v1 save at x10.
+    const abandonIdb = createTestIndexedDb();
+    await seedRawGameStateRecord(abandonIdb, LEGACY_V1_MIDGAME_RECORD);
+    clock.pin(SAMPLE_TIMESTAMPS[1]!);
+    const abandonStorage = createGameStorage({
+      indexedDb: abandonIdb,
+      localStorage: null,
+    });
+    try {
+      await abandonStorage.commandBus.dispatch({
+        type: CommandType.ABANDON_SAVED_GAME,
+      });
+      expect(
+        await abandonStorage.queryBus.execute({
+          type: QueryType.GET_LEADERBOARD,
+        }),
+      ).toEqual([{ score: 70, endedAt: SAMPLE_TIMESTAMPS[1]! }]);
+    } finally {
+      abandonStorage.close();
+    }
+  });
+
+  it('performs zero durable writes across synced legacy tiers on GET_SAVED_GAME and GET_LEADERBOARD', async () => {
+    const handle = createFaultyIndexedDb();
+    const localStorage = createTestLocalStorage();
+    const legacyBoard = [
+      { score: 42, endedAt: SAMPLE_TIMESTAMPS[0]! },
+      { score: 15, endedAt: SAMPLE_TIMESTAMPS[1]! },
+    ];
+    await seedRawGameStateRecord(handle.indexedDb, LEGACY_V1_MIDGAME_RECORD);
+    await seedRawLeaderboardRecords(handle.indexedDb, legacyBoard);
+    const directLocal = new LocalStorageDatabase(localStorage);
+    await directLocal.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE, ObjectStoreName.LEADERBOARD],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(LEGACY_V1_MIDGAME_RECORD, GameStateRecordKey.ACTIVE);
+        for (const row of legacyBoard) {
+          await tx.store(ObjectStoreName.LEADERBOARD).add(row);
+        }
+      },
+    );
+    directLocal.close();
+
+    const setSpy = spyOn(localStorage, 'setItem');
+    const removeSpy = spyOn(localStorage, 'removeItem');
+    const storage = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage,
+    });
+    try {
+      const txBefore = handle.getWriteTransactionCount();
+      expect(
+        (await storage.queryBus.execute({ type: QueryType.GET_SAVED_GAME }))
+          ?.score,
+      ).toBe(70);
+      expect(
+        await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+      ).toEqual([
+        { score: 420, endedAt: SAMPLE_TIMESTAMPS[0]! },
+        { score: 150, endedAt: SAMPLE_TIMESTAMPS[1]! },
+      ]);
+      expect(handle.getWriteTransactionCount()).toBe(txBefore);
+      expect(setSpy).not.toHaveBeenCalled();
+      expect(removeSpy).not.toHaveBeenCalled();
+    } finally {
+      setSpy.mockRestore();
+      removeSpy.mockRestore();
+      storage.close();
+    }
+  });
+
+  it('replicates raw untagged legacy rows on empty-secondary heal and stamps scoreVersion: 2 on write', async () => {
+    const handle = createFaultyIndexedDb();
+    const localStorage = createTestLocalStorage();
+    await seedRawLeaderboardRecords(handle.indexedDb, [
+      { score: 42, endedAt: SAMPLE_TIMESTAMPS[0]! },
+      { score: 15, endedAt: SAMPLE_TIMESTAMPS[1]! },
+    ]);
+    clock.pin(SAMPLE_TIMESTAMPS[2]!);
+
+    const storage = createGameStorage({
+      indexedDb: handle.indexedDb,
+      localStorage,
+    });
+    try {
+      const txBefore = handle.getWriteTransactionCount();
+      const firstRead = await storage.queryBus.execute({
+        type: QueryType.GET_LEADERBOARD,
+      });
+      const secondRead = await storage.queryBus.execute({
+        type: QueryType.GET_LEADERBOARD,
+      });
+      expect(handle.getWriteTransactionCount()).toBe(txBefore);
+      expect(firstRead).toEqual([
+        { score: 420, endedAt: SAMPLE_TIMESTAMPS[0]! },
+        { score: 150, endedAt: SAMPLE_TIMESTAMPS[1]! },
+      ]);
+      expect(secondRead).toEqual(firstRead);
+
+      // Empty localStorage received raw untagged rows without premature v2 scaling.
+      const directLocal = new LocalStorageDatabase(localStorage);
+      try {
+        const localRaw = (await directLocal.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+        )) as readonly Record<string, unknown>[];
+        expect(
+          localRaw.map(({ score, scoreVersion }) => ({ score, scoreVersion })),
+        ).toEqual([
+          { score: 42, scoreVersion: undefined },
+          { score: 15, scoreVersion: undefined },
+        ]);
+      } finally {
+        directLocal.close();
+      }
+
+      await storage.commandBus.dispatch({
+        type: CommandType.RECORD_SCORE,
+        score: 260,
+      });
+      const expected = [
+        { score: 420, endedAt: SAMPLE_TIMESTAMPS[0]! },
+        { score: 260, endedAt: SAMPLE_TIMESTAMPS[2]! },
+        { score: 150, endedAt: SAMPLE_TIMESTAMPS[1]! },
+      ];
+      expect(
+        await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+      ).toEqual(expected);
+
+      const replicas = await readReplicasIndependently(
+        handle.indexedDb,
+        localStorage,
+      );
+      expect(replicas.idbBoard).toEqual(expected);
+      expect(replicas.localBoard).toEqual(expected);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('deduplicates migrated v2 leaderboard rows against unmigrated legacy durable replicas', async () => {
+    const indexedDb = createTestIndexedDb();
+    const localStorage = createTestLocalStorage();
+
+    // Seed an unversioned legacy v1 row in localStorage only.
+    const directLocal = new LocalStorageDatabase(localStorage);
+    await directLocal.transaction(
+      {
+        stores: [ObjectStoreName.LEADERBOARD],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.LEADERBOARD)
+          .add({ score: 7, endedAt: SAMPLE_TIMESTAMPS[0]! }),
+    );
+    directLocal.close();
+
+    // IDB already ran a v2 write containing the migrated 70-point row.
+    const idbOnly = createGameStorage({ indexedDb, localStorage: null });
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
+    await idbOnly.commandBus.dispatch({
+      type: CommandType.RECORD_SCORE,
+      score: 70,
+    });
+    idbOnly.close();
+
+    // Reopening across both durable tiers must NOT duplicate 70 from legacy 7.
+    const both = createGameStorage({ indexedDb, localStorage });
+    try {
+      expect(
+        await both.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+      ).toEqual([{ score: 70, endedAt: SAMPLE_TIMESTAMPS[0]! }]);
+      const rawIdb = new IndexedDbDatabase({ indexedDb });
+      try {
+        const rows = (await rawIdb.transaction(
+          {
+            stores: [ObjectStoreName.LEADERBOARD],
+            mode: DbTransactionMode.READ_ONLY,
+          },
+          (tx) => tx.store(ObjectStoreName.LEADERBOARD).getAll(),
+        )) as readonly Record<string, unknown>[];
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.scoreVersion).toBe(LEADERBOARD_SCORE_VERSION);
+      } finally {
+        rawIdb.close();
+      }
+    } finally {
+      both.close();
+    }
+  });
+
+  it('keeps Top-10 tie order stable across consecutive reads after reverse-tier mixed merge', async () => {
+    const indexedDb = createTestIndexedDb();
+    const localStorage = createTestLocalStorage();
+
+    // Legacy IDB holds { id: 1, score: 7 } at rev 0 (projects to 70).
+    await seedRawLeaderboardRecords(indexedDb, [
+      { score: 7, endedAt: SAMPLE_TIMESTAMPS[0]! },
+    ]);
+
+    // While IDB is offline, localStorage accumulates 9 higher scores + tied 70 at T1.
+    const localOnly = createGameStorage({ indexedDb: null, localStorage });
+    for (let idx = 0; idx < MAX_LEADERBOARD_ENTRIES - 1; idx += 1) {
+      clock.pin(isoUtcAtMinute(idx + 1));
+      await localOnly.commandBus.dispatch({
+        type: CommandType.RECORD_SCORE,
+        score: 200 - idx * 10,
+      });
+    }
+    clock.pin(SAMPLE_TIMESTAMPS[1]!);
+    await localOnly.commandBus.dispatch({
+      type: CommandType.RECORD_SCORE,
+      score: 70,
+    });
+    localOnly.close();
+
+    // Reopening both merges IDB's legacy 7 after localStorage's winner; 10th place stays stable.
+    const both = createGameStorage({ indexedDb, localStorage });
+    try {
+      const firstRead = await both.queryBus.execute({
+        type: QueryType.GET_LEADERBOARD,
+      });
+      const secondRead = await both.queryBus.execute({
+        type: QueryType.GET_LEADERBOARD,
+      });
+      expect(firstRead).toHaveLength(MAX_LEADERBOARD_ENTRIES);
+      expect(firstRead[MAX_LEADERBOARD_ENTRIES - 1]).toEqual({
+        score: 70,
+        endedAt: SAMPLE_TIMESTAMPS[1]!,
+      });
+      expect(secondRead).toEqual(firstRead);
+
+      const replicas = await readReplicasIndependently(indexedDb, localStorage);
+      expect(replicas.idbBoard).toEqual(firstRead);
+      expect(replicas.localBoard).toEqual(firstRead);
+    } finally {
+      both.close();
+    }
+  });
+
+  it('merges distinct legacy and v2 rows carrying colliding id: 1 without ConstraintError', async () => {
+    const indexedDb = createTestIndexedDb();
+    const localStorage = createTestLocalStorage();
+
+    // Seed localStorage at rev 0 with a legacy row that retained IDB auto-increment id: 1.
+    const directLocal = new LocalStorageDatabase(localStorage);
+    await directLocal.transaction(
+      {
+        stores: [ObjectStoreName.LEADERBOARD],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.LEADERBOARD)
+          .add({ id: 1, score: 7, endedAt: SAMPLE_TIMESTAMPS[0]! }),
+    );
+    directLocal.close();
+
+    // Recreated IDB has a distinct v2 row at id: 1 (rev 1).
+    const idbOnly = createGameStorage({ indexedDb, localStorage: null });
+    clock.pin(SAMPLE_TIMESTAMPS[1]!);
+    await idbOnly.commandBus.dispatch({
+      type: CommandType.RECORD_SCORE,
+      score: 260,
+    });
+    idbOnly.close();
+
+    const both = createGameStorage({ indexedDb, localStorage });
+    try {
+      const expectedMerged = [
+        { score: 260, endedAt: SAMPLE_TIMESTAMPS[1]! },
+        { score: 70, endedAt: SAMPLE_TIMESTAMPS[0]! },
+      ];
+      expect(
+        await both.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+      ).toEqual(expectedMerged);
+
+      const replicasAfterMerge = await readReplicasIndependently(
+        indexedDb,
+        localStorage,
+      );
+      expect(replicasAfterMerge.idbBoard).toEqual(expectedMerged);
+      expect(replicasAfterMerge.localBoard).toEqual(expectedMerged);
+
+      clock.pin(SAMPLE_TIMESTAMPS[2]!);
+      await both.commandBus.dispatch({
+        type: CommandType.RECORD_SCORE,
+        score: 150,
+      });
+      const expectedAfterWrite = [
+        { score: 260, endedAt: SAMPLE_TIMESTAMPS[1]! },
+        { score: 150, endedAt: SAMPLE_TIMESTAMPS[2]! },
+        { score: 70, endedAt: SAMPLE_TIMESTAMPS[0]! },
+      ];
+      const replicasAfterWrite = await readReplicasIndependently(
+        indexedDb,
+        localStorage,
+      );
+      expect(replicasAfterWrite.idbBoard).toEqual(expectedAfterWrite);
+      expect(replicasAfterWrite.localBoard).toEqual(expectedAfterWrite);
+    } finally {
+      both.close();
+    }
   });
 });

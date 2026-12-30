@@ -27,6 +27,7 @@ export {
   DomExceptionName,
   GameStateRecordKey,
   type KeyValueStorage,
+  LEADERBOARD_SCORE_VERSION,
   LeaderboardIndex,
   LOCAL_STORAGE_ENVELOPE_VERSION,
   LocalStorageKey,

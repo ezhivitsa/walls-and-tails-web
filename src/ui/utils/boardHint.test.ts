@@ -85,6 +85,14 @@ const INVALID_CONTEXT_CASES: readonly {
   },
 ];
 
+/** Asserts a step-phase description stays within the 3-sentence budget. */
+function expectAtMostThreeSentences(description: string): void {
+  const sentenceCount = description
+    .split('.')
+    .filter((part) => part.trim().length > 0).length;
+  expect(sentenceCount).toBeLessThanOrEqual(3);
+}
+
 /** Joins all user-facing prose from a BoardHintViewModel for jargon audits. */
 function collectAllHintText(context: BoardHintContext): readonly string[] {
   const hint = projectBoardHint(context);
@@ -115,6 +123,7 @@ describe('projectBoardHint', () => {
     expect(hint.stepPhase.description).toContain(`${MAX_SEIZABLE_STEP} or 1`);
     expect(hint.stepPhase.description).toContain('red walls');
     expect(hint.stepPhase.description).toContain('tail');
+    expectAtMostThreeSentences(hint.stepPhase.description);
   });
 
   it('explains blocked target above the opening countdown threshold (head 4)', () => {
@@ -136,12 +145,17 @@ describe('projectBoardHint', () => {
       });
       expect(hint.stepPhase.kind).toBe(StepPhaseKind.CAPTURE);
       expect(hint.stepPhase.title).toBe(`${capturableHead} — Target open`);
-      expect(hint.stepPhase.description).toContain('+1 point');
+      expect(hint.stepPhase.description).toContain('+10 base points');
       expect(hint.stepPhase.description).toContain('clears your tail');
+      expect(hint.stepPhase.description).toContain('any streak bonus');
+      expect(hint.stepPhase.description).toContain(
+        "skips this round's speed bonus",
+      );
+      expectAtMostThreeSentences(hint.stepPhase.description);
     });
   }
 
-  it('explains any unblocked reset move with +1 start and 0 points at head 0', () => {
+  it('explains any unblocked reset move with +1 start, 0 points, and streak reset at head 0', () => {
     const hint = projectBoardHint({
       ...BASE_CONTEXT,
       headNumber: 0,
@@ -155,7 +169,9 @@ describe('projectBoardHint', () => {
     expect(hint.stepPhase.description).toContain('rises to 5');
     expect(hint.stepPhase.description).toContain('longer tail');
     expect(hint.stepPhase.description).toContain('0 points');
+    expect(hint.stepPhase.description).toContain('resets your streak');
     expect(hint.stepPhase.description).toContain('red walls still block');
+    expectAtMostThreeSentences(hint.stepPhase.description);
   });
 
   it('omits activeTarget and uses neutral capture copy when targetType is null at head 1', () => {
@@ -170,6 +186,12 @@ describe('projectBoardHint', () => {
     expect(hint.stepPhase.description).toContain(
       'When a green target is on the board',
     );
+    expect(hint.stepPhase.description).toContain('+10 base points');
+    expect(hint.stepPhase.description).toContain('any streak bonus');
+    expect(hint.stepPhase.description).toContain(
+      "skips this round's speed bonus",
+    );
+    expectAtMostThreeSentences(hint.stepPhase.description);
     expect(hint.legend).toHaveLength(TARGET_TYPES.length);
   });
 
@@ -183,6 +205,7 @@ describe('projectBoardHint', () => {
     expect(hint.stepPhase.kind).toBe(StepPhaseKind.RESET);
     expect(hint.stepPhase.description).toContain('Any unblocked move');
     expect(hint.stepPhase.description).not.toContain('the green target');
+    expectAtMostThreeSentences(hint.stepPhase.description);
   });
 
   it('uses generic countdown copy when targetType is null at head 3', () => {
@@ -194,6 +217,7 @@ describe('projectBoardHint', () => {
     expect(hint.activeTarget).toBeNull();
     expect(hint.stepPhase.kind).toBe(StepPhaseKind.COUNTDOWN);
     expect(hint.stepPhase.description).toContain('Green targets stay blocked');
+    expectAtMostThreeSentences(hint.stepPhase.description);
   });
 
   it('reports conditional +1 wall and unchanged start for ADD_WALL below cap', () => {

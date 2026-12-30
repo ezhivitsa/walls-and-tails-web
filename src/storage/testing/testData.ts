@@ -10,7 +10,16 @@ import {
   WallSide,
 } from 'src/game';
 
-import type { LeaderboardEntry } from '../types';
+import {
+  type LeaderboardEntry,
+  LEGACY_GAME_STATE_RECORD_VERSION,
+} from '../types';
+
+/** Largest v1 score whose `score * 10` fits in `Number.MAX_SAFE_INTEGER`. */
+export const MAX_SAFE_LEGACY_V1_SCORE = 900_719_925_474_099;
+
+/** Smallest v1 score whose `score * 10` overflows `Number.MAX_SAFE_INTEGER`. */
+export const OVERFLOW_LEGACY_V1_SCORE = 900_719_925_474_100;
 
 /** Deterministic ISO-8601 UTC timestamps ordered chronologically. */
 export const SAMPLE_TIMESTAMPS: readonly string[] = [
@@ -53,6 +62,9 @@ export const DEGREE_THREE_WALLS: readonly WallEdge[] = [
 export const VALID_MIDGAME_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 7,
+  captures: 7,
+  captureStreak: 2,
+  bestStreak: 4,
   round: 9,
   startSteps: 4,
   steps: [
@@ -68,6 +80,9 @@ export const VALID_MIDGAME_STATE: GameState = {
 export const VALID_ZERO_HEAD_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 3,
+  captures: 3,
+  captureStreak: 0,
+  bestStreak: 2,
   round: 5,
   startSteps: 3,
   steps: [
@@ -87,6 +102,9 @@ export const VALID_ZERO_HEAD_STATE: GameState = {
 export const VALID_ZERO_SCORE_STATE: GameState = {
   status: GameStatus.PLAYING,
   score: 0,
+  captures: 0,
+  captureStreak: 0,
+  bestStreak: 0,
   round: 1,
   startSteps: 2,
   steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
@@ -98,6 +116,9 @@ export const VALID_ZERO_SCORE_STATE: GameState = {
 export const VALID_GAME_OVER_STATE: GameState = {
   status: GameStatus.GAME_OVER,
   score: 12,
+  captures: 12,
+  captureStreak: 1,
+  bestStreak: 5,
   round: 14,
   startSteps: 4,
   steps: [
@@ -122,6 +143,28 @@ export const NON_RECORD_VALUES: readonly unknown[] = [
   true,
   [],
 ];
+
+/** Legacy schema-v1 active run record (pre-#51, no capture/streak counters). */
+export const LEGACY_V1_MIDGAME_RECORD: Readonly<Record<string, unknown>> = {
+  version: LEGACY_GAME_STATE_RECORD_VERSION,
+  score: VALID_MIDGAME_STATE.score,
+  round: VALID_MIDGAME_STATE.round,
+  startSteps: VALID_MIDGAME_STATE.startSteps,
+  steps: VALID_MIDGAME_STATE.steps,
+  target: VALID_MIDGAME_STATE.target,
+  activeWalls: VALID_MIDGAME_STATE.activeWalls,
+};
+
+/** Legacy schema-v1 score-0 active run record (no capture/streak counters). */
+export const LEGACY_V1_ZERO_SCORE_RECORD: Readonly<Record<string, unknown>> = {
+  version: LEGACY_GAME_STATE_RECORD_VERSION,
+  score: VALID_ZERO_SCORE_STATE.score,
+  round: VALID_ZERO_SCORE_STATE.round,
+  startSteps: VALID_ZERO_SCORE_STATE.startSteps,
+  steps: VALID_ZERO_SCORE_STATE.steps,
+  target: VALID_ZERO_SCORE_STATE.target,
+  activeWalls: VALID_ZERO_SCORE_STATE.activeWalls,
+};
 
 /** Sample valid leaderboard entries with scores in descending order. */
 export const SAMPLE_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] = [

@@ -276,7 +276,8 @@ function projectResetPhase(
     title: '0 — Reset move',
     description:
       `${lead} Your next starting number rises to ${nextStart} ` +
-      '(a longer tail) for 0 points; red walls still block.',
+      '(a longer tail) for 0 points and resets your streak; red walls still ' +
+      'block.',
   };
 }
 
@@ -285,7 +286,7 @@ function projectCapturePhase(
   headNumber: number,
   hasTarget: boolean,
 ): StepPhaseHint {
-  const pointsLabel = `+${CAPTURE_SCORE_DELTA} ${pluralizePoints(CAPTURE_SCORE_DELTA)}`;
+  const pointsLabel = `+${CAPTURE_SCORE_DELTA} base ${pluralizePoints(CAPTURE_SCORE_DELTA)}`;
   if (!hasTarget) {
     const range = formatCapturableRange(MAX_SEIZABLE_STEP);
     return {
@@ -293,17 +294,17 @@ function projectCapturePhase(
       title: `${headNumber} — Capture range`,
       description:
         `When a green target is on the board, stepping onto it at ${range} ` +
-        `captures it for ${pointsLabel}, clears your tail, and starts the ` +
-        'next round. Red walls and your own tail still block.',
+        `scores ${pointsLabel} plus any streak bonus (guide skips this ` +
+        "round's speed bonus). It clears your tail; walls and tail block.",
     };
   }
   return {
     kind: StepPhaseKind.CAPTURE,
     title: `${headNumber} — Target open`,
     description:
-      `Stepping onto the green target now captures it for ${pointsLabel}, ` +
-      'clears your tail, and starts the next round. Red walls and your own ' +
-      'tail still block.',
+      `Step onto the target for ${pointsLabel} plus any streak bonus (guide ` +
+      "skips this round's speed bonus). It clears your tail; walls and tail " +
+      'block.',
   };
 }
 

@@ -3,4 +3,10 @@
  * (`src/app/`).
  */
 export { createGameApp } from './gameApp';
-export type { AppInputCallbacks, GameApp, GameAppOptions } from './types';
+export type {
+  AppInputCallbacks,
+  AppLifecycle,
+  GameApp,
+  GameAppOptions,
+  GameClock,
+} from './types';

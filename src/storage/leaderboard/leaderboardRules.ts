@@ -3,20 +3,31 @@
  * (`src/storage/leaderboard/`).
  *
  * Enforces strictly positive safe-integer scores, calendar-valid ISO-8601 UTC
- * timestamps, stable descending sort preserving earlier entries ahead of newer
- * ties, and Top-10 capping (returning the original array reference when a score
- * is skipped or does not qualify).
+ * timestamps, idempotent v1 (`scoreVersion === undefined` -> `score * 10`) to
+ * v2 (`scoreVersion: 2`) record projection, stable descending sort preserving
+ * earlier entries ahead of newer ties, and Top-10 capping (returning the
+ * original array reference when a score is skipped or does not qualify).
  */
 import {
   assertNonNegativeSafeScore,
   isIsoUtcTimestamp,
   isRecord,
   isSafeIntegerAtLeast,
+  resolveVersionedLeaderboardScore,
 } from '../guards';
-import { type LeaderboardEntry, MAX_LEADERBOARD_ENTRIES } from '../types';
+import {
+  LEADERBOARD_SCORE_VERSION,
+  type LeaderboardEntry,
+  MAX_LEADERBOARD_ENTRIES,
+} from '../types';
 
-/** Validates a single untrusted record into a clean LeaderboardEntry. */
-function parseLeaderboardRecord(value: unknown): LeaderboardEntry | null {
+/** Structured record persisted in the `leaderboard` database object store. */
+export interface LeaderboardRecord extends LeaderboardEntry {
+  readonly scoreVersion: typeof LEADERBOARD_SCORE_VERSION;
+}
+
+/** Validates a caller-supplied domain entry (`{ score, endedAt }`). */
+function parseDomainLeaderboardEntry(value: unknown): LeaderboardEntry | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -28,6 +39,22 @@ function parseLeaderboardRecord(value: unknown): LeaderboardEntry | null {
     return null;
   }
   return { score, endedAt };
+}
+
+/**
+ * Validates one persisted leaderboard row, projecting untagged legacy v1 rows
+ * (`scoreVersion === undefined`) to `score * 10` on read while returning
+ * `scoreVersion: 2` rows unchanged and rejecting any other `scoreVersion`.
+ */
+function parseStoredLeaderboardRecord(value: unknown): LeaderboardEntry | null {
+  if (!isRecord(value) || !isIsoUtcTimestamp(value.endedAt)) {
+    return null;
+  }
+  const score = resolveVersionedLeaderboardScore(
+    value,
+    LEADERBOARD_SCORE_VERSION,
+  );
+  return score === null ? null : { score, endedAt: value.endedAt };
 }
 
 /** Returns a new list stably sorted by score descending and capped at 10. */
@@ -49,7 +76,7 @@ export function validateLeaderboardRecords(
 ): readonly LeaderboardEntry[] {
   const entries: LeaderboardEntry[] = [];
   for (const raw of records) {
-    const parsed = parseLeaderboardRecord(raw);
+    const parsed = parseStoredLeaderboardRecord(raw);
     if (!parsed) {
       continue;
     }
@@ -93,20 +120,27 @@ export function insertLeaderboardScore(
   return sortAndCapEntries([...normalized, { score, endedAt }]);
 }
 
-/** Validates and normalizes caller-supplied leaderboard entries before write. */
+/**
+ * Validates, sorts, and caps caller-supplied domain leaderboard entries,
+ * stamping `scoreVersion: 2` onto every record ready for database storage.
+ */
 export function toLeaderboardRecords(
   entries: readonly LeaderboardEntry[],
-): readonly LeaderboardEntry[] {
+): readonly LeaderboardRecord[] {
   if (!Array.isArray(entries)) {
     throw new RangeError('Expected an array of leaderboard entries');
   }
   const sanitized: LeaderboardEntry[] = [];
   for (const entry of entries) {
-    const parsed = parseLeaderboardRecord(entry);
+    const parsed = parseDomainLeaderboardEntry(entry);
     if (!parsed) {
       throw new RangeError('Cannot persist invalid leaderboard entry');
     }
     sanitized.push(parsed);
   }
-  return sortAndCapEntries(sanitized);
+  return sortAndCapEntries(sanitized).map((entry) => ({
+    score: entry.score,
+    endedAt: entry.endedAt,
+    scoreVersion: LEADERBOARD_SCORE_VERSION,
+  }));
 }
