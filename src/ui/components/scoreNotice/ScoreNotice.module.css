@@ -53,10 +53,7 @@
 
 @media (orientation: landscape) and (height <= 500px) {
   .score-notice {
-    top: auto;
-    bottom: calc(var(--safe-y) + 0.35rem);
-    left: var(--safe-x);
-    right: auto;
+    inset: auto auto calc(var(--safe-y) + 0.35rem) var(--safe-x);
     width: var(--hud-landscape-width);
     justify-content: center;
     padding-inline: 0.35rem;
