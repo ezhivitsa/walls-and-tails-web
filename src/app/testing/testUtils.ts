@@ -235,10 +235,10 @@ function createMockPrimaryViews(
   };
 }
 
-/** Builds mock Board Guide, Tutorial, Game Over, and Leaderboard views. */
-function createMockSecondaryViews(
+/** Builds mock Board Guide and Tutorial views wired to `state`. */
+function createMockGuideViews(
   state: MockUiHarness['state'],
-): Pick<GameUi, 'hint' | 'tutorial' | 'gameOver' | 'leaderboard'> {
+): Pick<GameUi, 'hint' | 'tutorial'> {
   return {
     hint: {
       setContext: (context) => {
@@ -257,6 +257,14 @@ function createMockSecondaryViews(
         }
       },
     },
+  };
+}
+
+/** Builds mock Game Over and Leaderboard views wired to `state`. */
+function createMockOutcomeViews(
+  state: MockUiHarness['state'],
+): Pick<GameUi, 'gameOver' | 'leaderboard'> {
+  return {
     gameOver: {
       setFinalScore: (score) => {
         state.gameOverScore = score;
@@ -286,7 +294,8 @@ export function createMockUi(
   const state = createInitialMockUiState(initialSoundEnabled);
   const ui: GameUi = {
     ...createMockPrimaryViews(state),
-    ...createMockSecondaryViews(state),
+    ...createMockGuideViews(state),
+    ...createMockOutcomeViews(state),
     setView: (baseScreen, activeModal = null) => {
       state.baseScreen = baseScreen;
       state.activeModal = activeModal;
