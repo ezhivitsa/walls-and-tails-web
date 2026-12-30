@@ -287,9 +287,6 @@ function projectCapturePhase(
   hasTarget: boolean,
 ): StepPhaseHint {
   const pointsLabel = `+${CAPTURE_SCORE_DELTA} base ${pluralizePoints(CAPTURE_SCORE_DELTA)}`;
-  const bonusSentence =
-    'Consecutive captures build a streak bonus, and quick captures earn a ' +
-    'speed bonus.';
   if (!hasTarget) {
     const range = formatCapturableRange(MAX_SEIZABLE_STEP);
     return {
@@ -297,17 +294,17 @@ function projectCapturePhase(
       title: `${headNumber} — Capture range`,
       description:
         `When a green target is on the board, stepping onto it at ${range} ` +
-        `captures it for ${pointsLabel}, clears your tail, and starts the ` +
-        `next round. ${bonusSentence} Red walls and your own tail still block.`,
+        `captures it for ${pointsLabel} plus streak and speed bonuses. ` +
+        'Capturing clears your tail for the next round; walls and tail block.',
     };
   }
   return {
     kind: StepPhaseKind.CAPTURE,
     title: `${headNumber} — Target open`,
     description:
-      `Stepping onto the green target now captures it for ${pointsLabel}, ` +
-      `clears your tail, and starts the next round. ${bonusSentence} Red ` +
-      'walls and your own tail still block.',
+      `Step onto the green target for ${pointsLabel} plus streak and speed ` +
+      'bonuses. Capturing clears your tail for the next round; walls and ' +
+      'tail block.',
   };
 }
 

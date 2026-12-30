@@ -138,8 +138,7 @@ describe('projectBoardHint', () => {
       expect(hint.stepPhase.title).toBe(`${capturableHead} — Target open`);
       expect(hint.stepPhase.description).toContain('+10 base points');
       expect(hint.stepPhase.description).toContain('clears your tail');
-      expect(hint.stepPhase.description).toContain('streak bonus');
-      expect(hint.stepPhase.description).toContain('speed bonus');
+      expect(hint.stepPhase.description).toContain('streak and speed bonuses');
       const sentenceCount = hint.stepPhase.description
         .split('.')
         .filter((part) => part.trim().length > 0).length;
@@ -178,8 +177,7 @@ describe('projectBoardHint', () => {
       'When a green target is on the board',
     );
     expect(hint.stepPhase.description).toContain('+10 base points');
-    expect(hint.stepPhase.description).toContain('streak bonus');
-    expect(hint.stepPhase.description).toContain('speed bonus');
+    expect(hint.stepPhase.description).toContain('streak and speed bonuses');
     expect(hint.legend).toHaveLength(TARGET_TYPES.length);
   });
 
