@@ -1130,7 +1130,7 @@ describe('PlaySessionController', () => {
     );
     const betweenPars = Math.floor((desktopPar + touchPar) / 2);
 
-    // Round 1 (head (0,0), target (0,2)): pure TOUCH_SWIPE within touch par
+    // Round 1 (head (0,0), target (0,2)): pure TOUCH within touch par
     // (> desktopPar, <= touchPar) earns +2 Fast bonus.
     await harness.session.startFreshRun();
     fakeClock.advance(betweenPars);
