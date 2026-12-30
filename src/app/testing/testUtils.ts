@@ -11,6 +11,8 @@ import {
   ActiveModal,
   BaseScreen,
   type BoardHintContext,
+  type CaptureNotice,
+  type GameOverStats,
   type GameUi,
   type GameUiCallbacks,
   type LeaderboardEntryDto,
@@ -31,6 +33,9 @@ export interface MockUiHarness {
     soundEnabled: boolean;
     soundHistory: boolean[];
     hudScore: number;
+    hudStreak: number;
+    captureNotice: CaptureNotice | null;
+    captureNoticeToken: number;
     canContinue: boolean;
     menuFocusCount: number;
     hintContext: BoardHintContext | null;
@@ -39,6 +44,7 @@ export interface MockUiHarness {
     tutorialSetStateCount: number;
     tutorialFocusCount: number;
     gameOverScore: number;
+    gameOverStats: GameOverStats;
     leaderboardEntries: readonly LeaderboardEntryDto[];
     leaderboardFocusCount: number;
     destroyed: boolean;
@@ -175,6 +181,9 @@ function createInitialMockUiState(
     soundEnabled: initialSoundEnabled,
     soundHistory: [],
     hudScore: 0,
+    hudStreak: 0,
+    captureNotice: null,
+    captureNoticeToken: 0,
     canContinue: false,
     menuFocusCount: 0,
     hintContext: null,
@@ -183,9 +192,37 @@ function createInitialMockUiState(
     tutorialSetStateCount: 0,
     tutorialFocusCount: 0,
     gameOverScore: 0,
+    gameOverStats: { captures: 0, bestStreak: 0 },
     leaderboardEntries: [],
     leaderboardFocusCount: 0,
     destroyed: false,
+  };
+}
+
+/** Builds mock HUD view wired to `state`, mirroring Redux projection rules. */
+function createMockHudView(state: MockUiHarness['state']): GameUi['hud'] {
+  return {
+    setScore: (score) => {
+      state.hudScore = score;
+    },
+    setStreak: (streak) => {
+      state.hudStreak = streak;
+    },
+    setCaptureNotice: (notice) => {
+      const { total, base, streakBonus, timeBonus, streak } = notice;
+      state.captureNoticeToken += 1;
+      state.captureNotice = {
+        token: state.captureNoticeToken,
+        total,
+        base,
+        streakBonus,
+        timeBonus,
+        streak,
+      };
+    },
+    clearCaptureNotice: () => {
+      state.captureNotice = null;
+    },
   };
 }
 
@@ -194,11 +231,7 @@ function createMockPrimaryViews(
   state: MockUiHarness['state'],
 ): Pick<GameUi, 'hud' | 'menu'> {
   return {
-    hud: {
-      setScore: (score) => {
-        state.hudScore = score;
-      },
-    },
+    hud: createMockHudView(state),
     menu: {
       setCanContinue: (canContinue) => {
         state.canContinue = canContinue;
@@ -212,10 +245,10 @@ function createMockPrimaryViews(
   };
 }
 
-/** Builds mock Board Guide, Tutorial, Game Over, and Leaderboard views. */
-function createMockSecondaryViews(
+/** Builds mock Board Guide and Tutorial views wired to `state`. */
+function createMockGuideViews(
   state: MockUiHarness['state'],
-): Pick<GameUi, 'hint' | 'tutorial' | 'gameOver' | 'leaderboard'> {
+): Pick<GameUi, 'hint' | 'tutorial'> {
   return {
     hint: {
       setContext: (context) => {
@@ -234,9 +267,27 @@ function createMockSecondaryViews(
         }
       },
     },
+  };
+}
+
+/** Builds mock Game Over and Leaderboard views wired to `state`. */
+function createMockOutcomeViews(
+  state: MockUiHarness['state'],
+): Pick<GameUi, 'gameOver' | 'leaderboard'> {
+  return {
     gameOver: {
       setFinalScore: (score) => {
         state.gameOverScore = score;
+      },
+      setStats: (stats) => {
+        const { captures, bestStreak } = stats;
+        if (
+          state.gameOverStats.captures === captures &&
+          state.gameOverStats.bestStreak === bestStreak
+        ) {
+          return;
+        }
+        state.gameOverStats = { captures, bestStreak };
       },
     },
     leaderboard: {
@@ -260,7 +311,8 @@ export function createMockUi(
   const state = createInitialMockUiState(initialSoundEnabled);
   const ui: GameUi = {
     ...createMockPrimaryViews(state),
-    ...createMockSecondaryViews(state),
+    ...createMockGuideViews(state),
+    ...createMockOutcomeViews(state),
     setView: (baseScreen, activeModal = null) => {
       state.baseScreen = baseScreen;
       state.activeModal = activeModal;
@@ -271,6 +323,7 @@ export function createMockUi(
       if (baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
       }
+      state.captureNotice = null;
     },
     setBusy: (busy) => {
       state.busy = busy;

@@ -20,3 +20,9 @@ export {
   projectLeaderboardRows,
   SCORE_PLACEHOLDER,
 } from './leaderboardProjection';
+export {
+  formatCaptureNoticeAnnouncement,
+  formatCaptureNoticeText,
+  formatHudStreak,
+  MIN_VISIBLE_STREAK,
+} from './scoreNotice';

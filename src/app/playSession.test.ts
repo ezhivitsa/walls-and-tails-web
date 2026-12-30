@@ -28,6 +28,7 @@ import {
   type SavedGameRun,
   type StorageQuery,
 } from '../storage';
+import type { CaptureNoticeInput, GameOverStats } from '../ui';
 import { PlaySessionController } from './playSession';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
@@ -164,7 +165,10 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
   const board = options.boardOverride ?? mockBoard.board;
   const sound = createMockSoundPlayer();
   const hudScores: number[] = [];
+  const hudStreaks: number[] = [];
+  const captureNotices: Array<CaptureNoticeInput | null> = [];
   const gameOverScores: number[] = [];
+  const gameOverStats: GameOverStats[] = [];
   const errors: unknown[] = [];
   const events: string[] = [];
   let resetInputCount = 0;
@@ -180,10 +184,22 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
       setScore: (score) => {
         hudScores.push(score);
       },
+      setStreak: (streak) => {
+        hudStreaks.push(streak);
+      },
+      setCaptureNotice: (notice) => {
+        captureNotices.push(notice);
+      },
+      clearCaptureNotice: () => {
+        captureNotices.push(null);
+      },
     },
     gameOver: {
       setFinalScore: (score) => {
         gameOverScores.push(score);
+      },
+      setStats: (stats) => {
+        gameOverStats.push(stats);
       },
     },
     resetInput: () => {
@@ -213,7 +229,10 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
     sound,
     session,
     hudScores,
+    hudStreaks,
+    captureNotices,
     gameOverScores,
+    gameOverStats,
     errors,
     events,
     getResetInputCount: () => resetInputCount,

@@ -38,6 +38,7 @@
   --board-max-width: 600px;
 
   /* Stacking order for non-modal overlays; modal <dialog> uses top layer. */
+  --z-stage-overlay: 5;
   --z-menu: 10;
   --z-leaderboard: 15;
 

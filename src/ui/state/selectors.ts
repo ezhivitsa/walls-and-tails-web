@@ -6,6 +6,8 @@ import {
   ActiveModal,
   BaseScreen,
   type BoardHintContext,
+  type CaptureNotice,
+  type GameOverStats,
   type GameUiState,
   type LeaderboardEntryDto,
   type TutorialViewState,
@@ -142,6 +144,25 @@ export function selectHudScore(state: UiRootState): number {
   return state.ui.hudScore;
 }
 
+/** Selects the current consecutive capture streak displayed in the Game HUD. */
+export function selectHudStreak(state: UiRootState): number {
+  return state.ui.hudStreak;
+}
+
+/** Selects the active turn-driven capture score notice, or `null` when absent. */
+export function selectCaptureNotice(state: UiRootState): CaptureNotice | null {
+  return state.ui.captureNotice;
+}
+
+/** Selects whether the out-of-flow Stage-Overlay `ScoreNotice` is visible. */
+export function selectScoreNoticeVisible(state: UiRootState): boolean {
+  return (
+    getBaseScreenLayout(state.ui.baseScreen).hudVisible &&
+    !hasValidActiveModal(state.ui.activeModal) &&
+    state.ui.captureNotice !== null
+  );
+}
+
 /** Selects whether the live Game HUD is covered by an active modal dialog. */
 export function selectHudCovered(state: UiRootState): boolean {
   return (
@@ -188,6 +209,11 @@ export function selectGameOverVisible(state: UiRootState): boolean {
 /** Selects the final score shown inside the Game Over dialog. */
 export function selectGameOverScore(state: UiRootState): number {
   return state.ui.gameOverScore;
+}
+
+/** Selects the end-of-run capture and streak summary shown in Game Over. */
+export function selectGameOverStats(state: UiRootState): GameOverStats {
+  return state.ui.gameOverStats;
 }
 
 /** Selects whether the Top-10 Leaderboard overlay is visible. */

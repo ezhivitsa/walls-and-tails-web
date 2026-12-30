@@ -6,11 +6,15 @@ import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { act, fireEvent } from '@testing-library/react';
 
 import {
+  GAME_OVER_BEST_STREAK_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_OVER_MENU_BUTTON_ID,
   GAME_OVER_SCORE_ELEMENT_ID,
+  GAME_OVER_STATS_ELEMENT_ID,
+  GAME_OVER_TARGETS_ELEMENT_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
 } from 'src/domIds';
+import { UI_GAME_OVER_STATS } from 'src/ui/testing/testData';
 import {
   getRequiredElement,
   renderWithUiStore,
@@ -197,5 +201,39 @@ describe('GameOverDialog', () => {
       ui.setSoundEnabled(false);
     });
     expect(status?.textContent).toBe('Sound effects off');
+  });
+
+  it('renders compact Targets and Best streak stats alongside Final score', () => {
+    const { container, ui } = renderWithUiStore(<GameOverDialog />);
+    act(() => {
+      ui.gameOver.setFinalScore(180);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    });
+
+    const statsRow = getRequiredElement(container, GAME_OVER_STATS_ELEMENT_ID);
+    const targetsEl = getRequiredElement(
+      container,
+      GAME_OVER_TARGETS_ELEMENT_ID,
+    );
+    const bestStreakEl = getRequiredElement(
+      container,
+      GAME_OVER_BEST_STREAK_ELEMENT_ID,
+    );
+
+    expect(
+      getRequiredElement(container, GAME_OVER_SCORE_ELEMENT_ID).textContent,
+    ).toBe('180');
+    expect(targetsEl.textContent).toBe('0');
+    expect(bestStreakEl.textContent).toBe('0');
+    expect(statsRow.textContent).toContain('Targets: 0');
+    expect(statsRow.textContent).toContain('Best streak: 0');
+
+    act(() => {
+      ui.gameOver.setStats(UI_GAME_OVER_STATS);
+    });
+    expect(targetsEl.textContent).toBe('14');
+    expect(bestStreakEl.textContent).toBe('5');
+    expect(statsRow.textContent).toContain('Targets: 14');
+    expect(statsRow.textContent).toContain('Best streak: 5');
   });
 });

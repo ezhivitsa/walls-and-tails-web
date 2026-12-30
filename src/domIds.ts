@@ -7,10 +7,14 @@ export const SOUND_STATUS_ELEMENT_ID = 'sound-status';
 
 export const HUD_ELEMENT_ID = 'game-hud';
 export const HUD_SCORE_ELEMENT_ID = 'hud-score';
+export const HUD_STREAK_ELEMENT_ID = 'hud-streak';
 export const HUD_SOUND_BUTTON_ID = 'hud-sound';
 export const HUD_HINT_BUTTON_ID = 'hud-hint';
 export const HUD_RELOAD_BUTTON_ID = 'hud-reload';
 export const HUD_MENU_BUTTON_ID = 'hud-menu';
+
+export const SCORE_NOTICE_ELEMENT_ID = 'score-notice';
+export const SCORE_NOTICE_STATUS_ELEMENT_ID = 'score-notice-status';
 
 export const BOARD_GUIDE_ELEMENT_ID = 'board-guide';
 export const BOARD_GUIDE_HEADING_ID = 'board-guide-heading';
@@ -35,6 +39,9 @@ export const TUTORIAL_SKIP_BUTTON_ID = 'tutorial-skip';
 export const GAME_OVER_ELEMENT_ID = 'game-over';
 export const GAME_OVER_HEADING_ID = 'game-over-heading';
 export const GAME_OVER_SCORE_ELEMENT_ID = 'game-over-score';
+export const GAME_OVER_STATS_ELEMENT_ID = 'game-over-stats';
+export const GAME_OVER_TARGETS_ELEMENT_ID = 'game-over-targets';
+export const GAME_OVER_BEST_STREAK_ELEMENT_ID = 'game-over-best-streak';
 export const GAME_OVER_TRY_AGAIN_BUTTON_ID = 'game-over-try-again';
 export const GAME_OVER_MENU_BUTTON_ID = 'game-over-menu';
 
