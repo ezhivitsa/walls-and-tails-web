@@ -2,7 +2,7 @@
  * Shared storage-blind mapping from pure `MoveOutcome` values to `SoundPlayer`
  * playback calls (`src/app/moveSound.ts`).
  *
- * Used by both `PlaySessionController` and `TutorialSessionController` so
+ * Used by both `createPlaySoundListener` and `TutorialSessionController` so
  * tutorial moves emit the exact same synthesized Web Audio cues as live play.
  */
 import { type SoundEvent, SoundEventType, type SoundPlayer } from '../audio';

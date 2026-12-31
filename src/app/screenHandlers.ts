@@ -1,0 +1,131 @@
+/**
+ * Typed per-`BaseScreen` scene handlers (`src/app/screenHandlers.ts`).
+ *
+ * Encapsulates screen-local input capabilities, move routing, `Escape`
+ * behavior, visibility handling, board settling, exit cleanup, and synchronous
+ * screen-scoped UI actions so `WallsAndTailsApp` stays a thin transition and
+ * modal coordinator without scattered `baseScreen === ...` checks.
+ */
+import type { Direction } from '../game';
+import type { MoveInputSource } from '../input';
+import { BaseScreen } from '../ui';
+import type { PlaySessionController } from './playSession';
+import type {
+  TutorialOrigin,
+  TutorialSessionController,
+} from './tutorialController';
+
+/** Narrow gameplay session surface controlled by the `PLAYING` scene. */
+export type PlayingSceneSession = Pick<
+  PlaySessionController,
+  'handleMove' | 'clear' | 'settleBoard' | 'forfeitRoundSpeedBonus'
+>;
+
+/** Narrow tutorial session surface controlled by the `TUTORIAL` scene. */
+export type TutorialSceneSession = Pick<
+  TutorialSessionController,
+  'handleMove' | 'clear' | 'settleBoard' | 'proceed' | 'getOrigin'
+>;
+
+/**
+ * Behavior contract implemented for each full-viewport `BaseScreen`.
+ *
+ * Caller preconditions by hook category:
+ * - Idle unobstructed actions (`onMove`, `onOpenHint`, `onTutorialProceed`,
+ *   `onTutorialSkip`): invoked via `runActiveScreenAction()` only when
+ *   `!destroyed && !transitionPending && activeModal === null`.
+ * - Unobstructed `Escape` (`onEscape`): invoked when `activeModal === null`
+ *   (the target transition itself guards `destroyed` and `transitionPending`).
+ * - View-transition hooks (`onExit`, `onOpenModal`): invoked synchronously
+ *   inside `setView()` before `baseScreen` / `activeModal` update.
+ * - Transition settle hook (`settleBoard`): invoked inside `runTransition()`
+ *   after startup and queued persistence writes settle, before exiting to menu.
+ * - Lifecycle hook (`onVisibilityHidden`): invoked whenever `!destroyed`.
+ */
+export interface ScreenHandler {
+  /** Routes an unobstructed directional move, or `undefined` when disabled. */
+  readonly onMove?: (direction: Direction, source: MoveInputSource) => void;
+  /** Handles unobstructed `Escape`, or `undefined` when disabled. */
+  readonly onEscape?: () => void;
+  /** Cleans up screen-owned session state when navigating to another screen. */
+  readonly onExit?: () => void;
+  /** Settles in-flight board animations inside `runTransition()` before menu. */
+  readonly settleBoard?: () => void;
+  /** Invoked by `setView()` when a modal opens over this unobstructed screen. */
+  readonly onOpenModal?: () => void;
+  /** Invoked whenever `!destroyed` and the browser tab becomes hidden. */
+  readonly onVisibilityHidden?: () => void;
+  /** Opens the contextual Board Guide when idle on Playing with no modal. */
+  readonly onOpenHint?: () => void;
+  /** Advances or completes the active tutorial board when idle on Tutorial. */
+  readonly onTutorialProceed?: () => void;
+  /** Skips the active tutorial when idle on Tutorial with no modal. */
+  readonly onTutorialSkip?: () => void;
+}
+
+/** Exhaustive lookup map pairing every `BaseScreen` with its `ScreenHandler`. */
+export type ScreenHandlerMap = Readonly<Record<BaseScreen, ScreenHandler>>;
+
+/** Dependencies injected by `WallsAndTailsApp` into per-screen handlers. */
+export interface ScreenHandlerDeps {
+  readonly playSession: PlayingSceneSession;
+  readonly tutorial: TutorialSceneSession;
+  readonly openMainMenu: () => void;
+  readonly openBoardGuide: () => void;
+  readonly skipTutorial: (origin: TutorialOrigin) => void;
+}
+
+/** Builds the exhaustive scene handler map for all `BaseScreen` modes. */
+export function createScreenHandlers(
+  deps: ScreenHandlerDeps,
+): ScreenHandlerMap {
+  const { playSession, tutorial, openMainMenu, openBoardGuide, skipTutorial } =
+    deps;
+
+  return {
+    [BaseScreen.MAIN_MENU]: {},
+    [BaseScreen.PLAYING]: {
+      onMove: (direction, source) => {
+        playSession.handleMove(direction, source);
+      },
+      onEscape: openMainMenu,
+      onExit: () => {
+        playSession.clear();
+      },
+      settleBoard: () => {
+        playSession.settleBoard();
+      },
+      onOpenModal: () => {
+        playSession.forfeitRoundSpeedBonus();
+      },
+      onVisibilityHidden: () => {
+        playSession.forfeitRoundSpeedBonus();
+      },
+      onOpenHint: openBoardGuide,
+    },
+    [BaseScreen.TUTORIAL]: {
+      onMove: (direction) => {
+        tutorial.handleMove(direction);
+      },
+      onEscape: openMainMenu,
+      onExit: () => {
+        tutorial.clear();
+      },
+      settleBoard: () => {
+        tutorial.settleBoard();
+      },
+      onTutorialProceed: () => {
+        tutorial.proceed();
+      },
+      onTutorialSkip: () => {
+        const origin = tutorial.getOrigin();
+        if (origin !== null) {
+          skipTutorial(origin);
+        }
+      },
+    },
+    [BaseScreen.LEADERBOARD]: {
+      onEscape: openMainMenu,
+    },
+  };
+}

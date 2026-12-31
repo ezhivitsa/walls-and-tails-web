@@ -1,0 +1,142 @@
+/**
+ * Unit tests for per-`BaseScreen` scene handlers (`src/app/screenHandlers.ts`).
+ */
+import { describe, expect, it, mock } from 'bun:test';
+
+import { Direction } from '../game';
+import { MoveInputSource } from '../input';
+import { BaseScreen } from '../ui';
+import {
+  createScreenHandlers,
+  type PlayingSceneSession,
+  type TutorialSceneSession,
+} from './screenHandlers';
+import { TutorialOrigin } from './tutorialController';
+
+/** Builds mock sessions and callbacks wired into `createScreenHandlers`. */
+function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
+  let activeOrigin = tutorialOrigin;
+  const playSession = {
+    handleMove: mock(() => {}),
+    clear: mock(() => {}),
+    settleBoard: mock(() => {}),
+    forfeitRoundSpeedBonus: mock(() => {}),
+  } satisfies PlayingSceneSession;
+  const tutorial = {
+    handleMove: mock(() => {}),
+    clear: mock(() => {}),
+    settleBoard: mock(() => {}),
+    proceed: mock(() => {}),
+    getOrigin: mock(() => activeOrigin),
+  } satisfies TutorialSceneSession;
+  const openMainMenu = mock(() => {});
+  const openBoardGuide = mock(() => {});
+  const skipTutorial = mock(() => {});
+
+  const screens = createScreenHandlers({
+    playSession,
+    tutorial,
+    openMainMenu,
+    openBoardGuide,
+    skipTutorial,
+  });
+
+  return {
+    screens,
+    playSession,
+    tutorial,
+    openMainMenu,
+    openBoardGuide,
+    skipTutorial,
+    setTutorialOrigin: (origin: TutorialOrigin | null) => {
+      activeOrigin = origin;
+    },
+  };
+}
+
+describe('createScreenHandlers', () => {
+  it('defines exhaustive handlers for every BaseScreen with exact capability presence', () => {
+    const { screens } = createHandlerHarness();
+
+    expect(screens).toEqual({
+      [BaseScreen.MAIN_MENU]: {},
+      [BaseScreen.PLAYING]: {
+        onMove: expect.any(Function),
+        onEscape: expect.any(Function),
+        onExit: expect.any(Function),
+        settleBoard: expect.any(Function),
+        onOpenModal: expect.any(Function),
+        onVisibilityHidden: expect.any(Function),
+        onOpenHint: expect.any(Function),
+      },
+      [BaseScreen.TUTORIAL]: {
+        onMove: expect.any(Function),
+        onEscape: expect.any(Function),
+        onExit: expect.any(Function),
+        settleBoard: expect.any(Function),
+        onTutorialProceed: expect.any(Function),
+        onTutorialSkip: expect.any(Function),
+      },
+      [BaseScreen.LEADERBOARD]: {
+        onEscape: expect.any(Function),
+      },
+    });
+  });
+
+  it('delegates PLAYING hooks to PlaySessionController and router actions', () => {
+    const harness = createHandlerHarness();
+    const playing = harness.screens[BaseScreen.PLAYING];
+
+    playing.onMove?.(Direction.LEFT, MoveInputSource.TOUCH);
+    playing.onEscape?.();
+    playing.onExit?.();
+    playing.settleBoard?.();
+    playing.onOpenModal?.();
+    playing.onVisibilityHidden?.();
+    playing.onOpenHint?.();
+
+    expect(harness.playSession.handleMove).toHaveBeenCalledWith(
+      Direction.LEFT,
+      MoveInputSource.TOUCH,
+    );
+    expect(harness.openMainMenu).toHaveBeenCalledTimes(1);
+    expect(harness.playSession.clear).toHaveBeenCalledTimes(1);
+    expect(harness.playSession.settleBoard).toHaveBeenCalledTimes(1);
+    expect(harness.playSession.forfeitRoundSpeedBonus).toHaveBeenCalledTimes(2);
+    expect(harness.openBoardGuide).toHaveBeenCalledTimes(1);
+  });
+
+  it('delegates TUTORIAL hooks and skips only when an active origin is present', () => {
+    const harness = createHandlerHarness(/* tutorialOrigin= */ null);
+    const tutorial = harness.screens[BaseScreen.TUTORIAL];
+
+    tutorial.onMove?.(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
+    tutorial.onEscape?.();
+    tutorial.onExit?.();
+    tutorial.settleBoard?.();
+    tutorial.onTutorialProceed?.();
+    tutorial.onTutorialSkip?.();
+
+    expect(harness.tutorial.handleMove).toHaveBeenCalledWith(Direction.UP);
+    expect(harness.openMainMenu).toHaveBeenCalledTimes(1);
+    expect(harness.tutorial.clear).toHaveBeenCalledTimes(1);
+    expect(harness.tutorial.settleBoard).toHaveBeenCalledTimes(1);
+    expect(harness.tutorial.proceed).toHaveBeenCalledTimes(1);
+    expect(harness.skipTutorial).not.toHaveBeenCalled();
+
+    harness.setTutorialOrigin(TutorialOrigin.MENU_REPLAY);
+    tutorial.onTutorialSkip?.();
+
+    expect(harness.skipTutorial).toHaveBeenCalledWith(
+      TutorialOrigin.MENU_REPLAY,
+    );
+  });
+
+  it('delegates LEADERBOARD Escape cleanly', () => {
+    const harness = createHandlerHarness();
+
+    harness.screens[BaseScreen.LEADERBOARD].onEscape?.();
+
+    expect(harness.openMainMenu).toHaveBeenCalledTimes(1);
+  });
+});

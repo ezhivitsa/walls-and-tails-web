@@ -55,7 +55,7 @@ export interface GameAppOptions {
    */
   readonly createUi: (callbacks: GameUiCallbacks) => GameUi;
   readonly createInput: (callbacks: AppInputCallbacks) => InputController;
-  /** Optional sink receiving unexpected storage/transition errors. */
+  /** Optional sink receiving unexpected storage, transition, & listener errors. */
   readonly onError?: (error: unknown) => void;
 }
 

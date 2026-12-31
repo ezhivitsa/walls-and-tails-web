@@ -156,8 +156,10 @@ visible from either side.
 | `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
 | `src/ui/utils/`                      | Pure UTC date, leaderboard, score notice, & `BoardHintContext` helpers. |
 | `src/app/index.ts`                   | Public `createGameApp` router, `GameClock`, & `AppLifecycle` types.     |
+| `src/app/screenHandlers.ts`          | Exhaustive per-`BaseScreen` scene handlers (capabilities, exit, moves). |
 | `src/app/moveSound.ts`               | Shared storage-blind mapping from `MoveOutcome` to `SoundPlayer` SFX.   |
-| `src/app/playSession.ts`             | Live run controller, ephemeral round par timer, HUD notices, & CAS.     |
+| `src/app/playSession.ts`             | Live run controller, round par timer, CAS writes, & lifecycle hooks.    |
+| `src/app/playSessionListeners.ts`    | Synchronous move-SFX and HUD score/notice listeners for play sessions.  |
 | `src/app/tutorialController.ts`      | Storage-blind 3-board tutorial controller, animations, SFX, & overlays. |
 | `src/pwa/index.ts`                   | Public barrel for SW registration and `sw.js` source generation.        |
 | `src/pwa/registerServiceWorker.ts`   | Pure, DOM-free Service Worker registration helper (`updateViaCache`).   |
