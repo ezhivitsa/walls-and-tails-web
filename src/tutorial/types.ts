@@ -99,7 +99,6 @@ export enum TutorialOffPathKey {
   WRAP_CROSS_EDGE = 'wrap_cross_edge',
   WRAP_CAPTURE = 'wrap_capture',
   RESET_ENTER_CORNER = 'reset_enter_corner',
-  RESET_EXIT_THROUGH_TAIL = 'reset_exit_through_tail',
   TRAP_ENTER_CORNER = 'trap_enter_corner',
 }
 
@@ -123,9 +122,7 @@ export type TutorialFeedback =
       readonly code: TutorialFeedbackCode.BLOCKED_BY_WALL;
       readonly headNumber: number;
     }
-  | {
-      readonly code: TutorialFeedbackCode.BLOCKED_BY_TAIL;
-    }
+  | { readonly code: TutorialFeedbackCode.BLOCKED_BY_TAIL }
   | {
       readonly code: TutorialFeedbackCode.OFF_PATH;
       readonly hintKey: TutorialOffPathKey;
@@ -133,8 +130,7 @@ export type TutorialFeedback =
   | {
       readonly code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE;
       readonly phase:
-        | TutorialPhase.BOARD_COMPLETE
-        | TutorialPhase.TUTORIAL_COMPLETE;
+        TutorialPhase.BOARD_COMPLETE | TutorialPhase.TUTORIAL_COMPLETE;
     };
 
 /** Renderer-agnostic static cue category for a tutorial board frame. */

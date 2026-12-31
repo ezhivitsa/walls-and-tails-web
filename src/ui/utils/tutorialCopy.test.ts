@@ -275,12 +275,6 @@ describe('tutorialCopy', () => {
     expect(
       formatTutorialFeedback({
         code: TutorialFeedbackCode.OFF_PATH,
-        hintKey: TutorialOffPathKey.RESET_EXIT_THROUGH_TAIL,
-      }),
-    ).toBe('Move right or down through your own tail to reset.');
-    expect(
-      formatTutorialFeedback({
-        code: TutorialFeedbackCode.OFF_PATH,
         hintKey: TutorialOffPathKey.TRAP_ENTER_CORNER,
       }),
     ).toBe(

@@ -280,8 +280,14 @@ function buildBlockedResult(
 /** Builds the off-path move result without mutating tutorial state. */
 function buildOffPathResult(
   session: ActiveTutorialSession,
-  hintKey: TutorialOffPathKey,
+  hintKey: TutorialOffPathKey | null,
 ): NonAnimatedTutorialMoveResult {
+  if (hintKey === null) {
+    throw new RangeError(
+      `Missing off-path hint key for ${session.boardId} ` +
+        `step ${session.stepIndex}`,
+    );
+  }
   return {
     session,
     outcome: TutorialMoveOutcome.OFF_PATH,

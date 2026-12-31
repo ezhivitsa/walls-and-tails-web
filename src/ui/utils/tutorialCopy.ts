@@ -165,8 +165,6 @@ function formatOffPathFeedback(hintKey: TutorialOffPathKey): string {
       return 'Move down onto the green target to capture it.';
     case TutorialOffPathKey.RESET_ENTER_CORNER:
       return 'Move left into the corner square to reach 0.';
-    case TutorialOffPathKey.RESET_EXIT_THROUGH_TAIL:
-      return 'Move right or down through your own tail to reset.';
     case TutorialOffPathKey.TRAP_ENTER_CORNER:
       return 'Move left into the corner square to compare 1 with the 0-step reset.';
     default: {

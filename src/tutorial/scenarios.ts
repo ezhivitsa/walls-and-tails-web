@@ -39,7 +39,8 @@ import {
 export interface TutorialStepSpec {
   readonly allowedDirections: readonly Direction[];
   readonly prompt: TutorialPrompt;
-  readonly offPathKey: TutorialOffPathKey;
+  /** Semantic off-path hint key, or `null` when every non-allowed move is wall/tail-blocked. */
+  readonly offPathKey: TutorialOffPathKey | null;
   readonly annotations: readonly BoardAnnotation[];
 }
 
@@ -197,7 +198,8 @@ const BOARD_2_SPEC: TutorialBoardSpec = {
     {
       allowedDirections: [Direction.RIGHT, Direction.DOWN],
       prompt: { key: TutorialPromptKey.RESET_EXIT_THROUGH_TAIL },
-      offPathKey: TutorialOffPathKey.RESET_EXIT_THROUGH_TAIL,
+      // UP and LEFT hit the corner walls; RIGHT and DOWN both advance.
+      offPathKey: null,
       annotations: [
         { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
         {
