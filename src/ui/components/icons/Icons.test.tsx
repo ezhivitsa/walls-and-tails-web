@@ -36,6 +36,7 @@ function expectChromeIcon(
     readonly viewBox: string;
   },
 ): SVGSVGElement {
+  expect(container.querySelectorAll('svg')).toHaveLength(1);
   const svg = container.querySelector('svg');
   if (!svg) {
     throw new Error('Expected rendered <svg> element.');
