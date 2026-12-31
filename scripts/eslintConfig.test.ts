@@ -826,6 +826,12 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
       'step-machine transition functions',
     );
+    await expectRuleError(
+      'src/ui/utils/tutorialCopy.ts',
+      "import { undoTutorialMove } from 'src/tutorial';\nexport const fn = undoTutorialMove;\n",
+      'no-restricted-imports',
+      'step-machine transition functions',
+    );
     await expectRuleClean(
       'src/ui/utils/tutorialCopy.test.ts',
       "import { applyTutorialMove } from 'src/tutorial';\nexport const fn = applyTutorialMove;\n",

@@ -558,15 +558,16 @@ const UI_FORBIDDEN_NESTED_TEST = denyTargets({
   prefix: 'src/',
   message: UI_FORBIDDEN_MSG,
 });
-const NO_TUTORIAL_TRANSITIONS = {
+const TUTORIAL_SEMANTIC_IMPORTS_ONLY = {
   regex: '^(?:\\.{1,2}/|src/)tutorial(?:/index)?(?:\\.[cm]?[jt]sx?)?$',
-  importNames: [
-    'advanceTutorialBoard',
-    'applyTutorialMove',
-    'canAdvanceTutorialBoard',
-    'createTutorialSession',
-    'resetTutorialBoard',
-    'resetTutorialSession',
+  allowImportNames: [
+    'TutorialBoardId',
+    'TutorialFeedback',
+    'TutorialFeedbackCode',
+    'TutorialOffPathKey',
+    'TutorialPhase',
+    'TutorialPrompt',
+    'TutorialPromptKey',
   ],
   message:
     'src/ui production code may only import semantic types and enums from ' +
@@ -585,7 +586,7 @@ const UI_TUTORIAL_META_PROD = [
   NO_TESTING,
   deepSlice('game'),
   deepSlice('tutorial'),
-  NO_TUTORIAL_TRANSITIONS,
+  TUTORIAL_SEMANTIC_IMPORTS_ONLY,
   UI_FORBIDDEN_ROOT_WITH_TUTORIAL,
 ];
 const UI_ROOT_TEST = [

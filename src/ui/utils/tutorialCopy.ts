@@ -68,7 +68,6 @@ function formatTutorialTitle(boardId: TutorialBoardId): string {
 
 /** Resolves a typed `TutorialPrompt` descriptor into plain-English copy. */
 function formatTutorialPrompt(prompt: TutorialPrompt): string {
-  const rawKey: string = prompt.key;
   switch (prompt.key) {
     case TutorialPromptKey.WRAP_COUNTDOWN:
       return (
@@ -99,7 +98,7 @@ function formatTutorialPrompt(prompt: TutorialPrompt): string {
       );
       assertMinInteger(
         prompt.toStartSteps,
-        MIN_VALID_START_STEPS,
+        prompt.fromStartSteps + 1,
         'toStartSteps',
       );
       return (
@@ -121,7 +120,7 @@ function formatTutorialPrompt(prompt: TutorialPrompt): string {
     default: {
       const unexpected: never = prompt;
       throw new RangeError(
-        `Unexpected tutorial prompt key: ${rawKey} (${String(unexpected)})`,
+        `Unexpected tutorial prompt: ${JSON.stringify(unexpected)}`,
       );
     }
   }
@@ -196,7 +195,7 @@ function formatTutorialFeedback(feedback: TutorialFeedback): string {
     default: {
       const unexpected: never = feedback;
       throw new RangeError(
-        `Unexpected tutorial feedback: ${String(unexpected)}`,
+        `Unexpected tutorial feedback: ${JSON.stringify(unexpected)}`,
       );
     }
   }

@@ -161,6 +161,40 @@ describe('tutorialCopy', () => {
     });
   }
 
+  it('rejects RESET_COMPLETE when toStartSteps does not exceed fromStartSteps', () => {
+    expect(() =>
+      formatTutorialPrompt({
+        key: TutorialPromptKey.RESET_COMPLETE,
+        fromStartSteps: 3,
+        toStartSteps: 3,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      formatTutorialPrompt({
+        key: TutorialPromptKey.RESET_COMPLETE,
+        fromStartSteps: 4,
+        toStartSteps: 2,
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it('enforces LOCKED_TARGET headNumber above custom maxSeizableStep', () => {
+    expect(() =>
+      formatTutorialFeedback({
+        code: TutorialFeedbackCode.LOCKED_TARGET,
+        headNumber: 4,
+        maxSeizableStep: 4,
+      }),
+    ).toThrow(RangeError);
+    expect(
+      formatTutorialFeedback({
+        code: TutorialFeedbackCode.LOCKED_TARGET,
+        headNumber: 2,
+        maxSeizableStep: 1,
+      }),
+    ).toBe('Blocked while your number is 2 — count down to 1 first.');
+  });
+
   it('formats all board titles and proceed CTA labels exhaustively', () => {
     expect(formatTutorialTitle(TutorialBoardId.WRAP_AND_CAPTURE)).toBe(
       'Wrap edges & capture',
@@ -252,7 +286,7 @@ describe('tutorialCopy', () => {
         },
         feedback: {
           code: TutorialFeedbackCode.LOCKED_TARGET,
-          headNumber: 3,
+          headNumber: 2,
           maxSeizableStep: 1,
         },
       }),
@@ -260,7 +294,7 @@ describe('tutorialCopy', () => {
       prompt:
         'Count down to 1 to 4 before capturing the green target. Move up first.',
       feedbackMessage:
-        'Blocked while your number is 3 — count down to 1 first.',
+        'Blocked while your number is 2 — count down to 1 first.',
       feedbackTone: TutorialFeedbackTone.BLOCKED,
     });
 

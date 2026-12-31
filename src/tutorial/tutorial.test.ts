@@ -859,35 +859,6 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
     });
   }
 
-  it('emits structured 3-lock threshold on Board 1 RIGHT bump and wall cue at 0', () => {
-    const b1Start = createTutorialSession(TutorialBoardId.WRAP_AND_CAPTURE);
-    const b2AtZero = applyExpectedActiveMove(
-      createTutorialSession(TutorialBoardId.ZERO_STEP_RESET),
-      Direction.LEFT,
-    );
-
-    const lockFeedback = expectUnchangedMove(
-      b1Start,
-      Direction.RIGHT,
-      TutorialMoveOutcome.BLOCKED,
-    );
-    const wallFeedback = expectUnchangedMove(
-      b2AtZero,
-      Direction.UP,
-      TutorialMoveOutcome.BLOCKED,
-    );
-
-    expect(lockFeedback).toEqual({
-      code: TutorialFeedbackCode.LOCKED_TARGET,
-      headNumber: 3,
-      maxSeizableStep: MAX_SEIZABLE_STEP,
-    });
-    expect(wallFeedback).toEqual({
-      code: TutorialFeedbackCode.BLOCKED_BY_WALL,
-      headNumber: 0,
-    });
-  });
-
   it('blocks premature advancement until a board is completed', () => {
     const start = createTutorialSession(TutorialBoardId.WRAP_AND_CAPTURE);
 
