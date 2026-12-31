@@ -213,6 +213,21 @@ function resolveTargetRevealProgress(
   return animation.targetSpawn.progress;
 }
 
+/** Resolves locked-target head numeral highlight when the head still stands on `headCell`. */
+function resolveHeadNumeralHighlight(
+  steps: readonly TailStep[],
+  blocker: BoardAnimationFrame['blockerHighlight'],
+): { readonly intensity: number; readonly reducedMotion: boolean } | undefined {
+  if (blocker?.kind !== BlockerHighlightKind.LOCKED_TARGET) {
+    return undefined;
+  }
+  const head = steps[steps.length - 1];
+  if (head === undefined || !cellsEqual(head.cell, blocker.headCell)) {
+    return undefined;
+  }
+  return { intensity: blocker.intensity, reducedMotion: blocker.reducedMotion };
+}
+
 /** Orchestrates z-ordered rendering of the 6x6 board onto a SketchPen. */
 export class BoardRenderer {
   private readonly pen: SketchPen;
@@ -357,6 +372,10 @@ export class BoardRenderer {
     steps: readonly TailStep[],
     animation: BoardAnimationFrame,
   ): void {
+    if (animation.headMotion === null && animation.blockerHighlight === null) {
+      drawTail(this.pen, layout, steps);
+      return;
+    }
     const { headPositions, clipHeadToField, headNumeralAlpha } =
       resolveHeadRenderOverride(animation);
     const blocker = animation.blockerHighlight;
@@ -364,19 +383,12 @@ export class BoardRenderer {
       blocker?.kind === BlockerHighlightKind.TAIL
         ? { cell: blocker.cell, intensity: blocker.intensity }
         : undefined;
-    const head = steps[steps.length - 1];
-    const headNumeralHighlight =
-      blocker?.kind === BlockerHighlightKind.LOCKED_TARGET &&
-      head !== undefined &&
-      cellsEqual(head.cell, blocker.headCell)
-        ? { intensity: blocker.intensity, reducedMotion: blocker.reducedMotion }
-        : undefined;
     drawTail(this.pen, layout, steps, {
       headPositions,
       clipHeadToField,
       headNumeralAlpha,
       tailHighlight,
-      headNumeralHighlight,
+      headNumeralHighlight: resolveHeadNumeralHighlight(steps, blocker),
     });
   }
 

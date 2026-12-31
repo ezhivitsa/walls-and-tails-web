@@ -24,6 +24,7 @@ const BLOCKER_HALO_RADIUS_SCALE = 1.24;
 const BLOCKER_HALO_ALPHA_SCALE = 0.6;
 const BLOCKER_RING_WIDTH_BOOST = 0.48;
 const HEAD_NUMERAL_PULSE_SCALE = 0.16;
+const EMPTY_TAIL_OPTIONS: TailRenderOptions = Object.freeze({});
 
 /** Fractional logical cell coordinates for animated head placement. */
 export interface TailCellPosition {
@@ -277,10 +278,21 @@ function drawHeadStep(
   headStep: TailStep,
   options: TailRenderOptions,
 ): void {
-  const positions =
+  const customPositions =
     options.headPositions && options.headPositions.length > 0
       ? options.headPositions
-      : [normalizeCoord(headStep.cell)];
+      : null;
+  if (!options.clipHeadToField && customPositions === null) {
+    drawSingleStep(context, {
+      step: headStep,
+      position: normalizeCoord(headStep.cell),
+      isHead: true,
+      numeralHighlight: options.headNumeralHighlight,
+      numeralAlpha: options.headNumeralAlpha,
+    });
+    return;
+  }
+  const positions = customPositions ?? [normalizeCoord(headStep.cell)];
   const paintHeads = (): void => {
     for (const position of positions) {
       drawSingleStep(context, {
@@ -312,7 +324,7 @@ export function drawTail(
   pen: SketchPen,
   layout: ViewportLayout,
   steps: readonly TailStep[],
-  options: TailRenderOptions = {},
+  options: TailRenderOptions = EMPTY_TAIL_OPTIONS,
 ): void {
   const headStep = steps[steps.length - 1];
   if (!headStep) {

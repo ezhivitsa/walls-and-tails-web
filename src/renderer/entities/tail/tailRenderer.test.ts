@@ -96,19 +96,34 @@ describe('tailCircleSeed and drawTail', () => {
     expect(partialPen.alphaCalls).toContain(0.5);
   });
 
-  it('produces identical draw calls for omitted and empty animation options', () => {
+  it('opens no alpha or clip scopes at rest and matches explicit no-op animation options', () => {
     const omittedPen = new RecordingSketchPen();
-    const emptyOptionsPen = new RecordingSketchPen();
+    const explicitNoOpPen = new RecordingSketchPen();
 
     drawTail(omittedPen, TEST_LAYOUT, LATE_ROUND_BOARD_STATE.steps);
-    drawTail(emptyOptionsPen, TEST_LAYOUT, LATE_ROUND_BOARD_STATE.steps, {});
+    drawTail(explicitNoOpPen, TEST_LAYOUT, LATE_ROUND_BOARD_STATE.steps, {
+      headPositions: [],
+      clipHeadToField: false,
+    });
 
-    expect(emptyOptionsPen.drawOrder).toEqual(omittedPen.drawOrder);
-    expect(emptyOptionsPen.tintCalls).toEqual(omittedPen.tintCalls);
-    expect(emptyOptionsPen.circleCalls).toEqual(omittedPen.circleCalls);
-    expect(emptyOptionsPen.textCalls).toEqual(omittedPen.textCalls);
-    expect(emptyOptionsPen.clipRectCalls).toEqual(omittedPen.clipRectCalls);
-    expect(emptyOptionsPen.alphaCalls).toEqual(omittedPen.alphaCalls);
+    expect(omittedPen.clipRectCalls).toEqual([]);
+    expect(omittedPen.alphaCalls).toEqual([]);
+    expect(explicitNoOpPen.drawOrder).toEqual(omittedPen.drawOrder);
+    expect(explicitNoOpPen.tintCalls).toEqual(omittedPen.tintCalls);
+    expect(explicitNoOpPen.circleCalls).toEqual(omittedPen.circleCalls);
+    expect(explicitNoOpPen.textCalls).toEqual(omittedPen.textCalls);
+    expect(explicitNoOpPen.clipRectCalls).toEqual([]);
+    expect(explicitNoOpPen.alphaCalls).toEqual([]);
+  });
+
+  it('draws nothing and opens no clip scope for empty steps even when clipHeadToField is true', () => {
+    const pen = new RecordingSketchPen();
+
+    drawTail(pen, TEST_LAYOUT, [], { clipHeadToField: true });
+
+    expect(pen.drawOrder).toEqual([]);
+    expect(pen.clipRectCalls).toEqual([]);
+    expect(pen.alphaCalls).toEqual([]);
   });
 
   it('suppresses cleared-tail ghost numerals at occupied cells while keeping other numerals', () => {

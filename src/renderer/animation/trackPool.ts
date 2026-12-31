@@ -34,7 +34,7 @@ function isValidTrackTiming(timing: TrackTiming): boolean {
 }
 
 /** Reports whether a timed track is still active at `nowMs` (`nowMs < end`). */
-export function isTimedTrackAlive(track: TrackTiming, nowMs: number): boolean {
+function isTimedTrackAlive(track: TrackTiming, nowMs: number): boolean {
   return (
     Number.isFinite(nowMs) &&
     isValidTrackTiming(track) &&
@@ -42,17 +42,24 @@ export function isTimedTrackAlive(track: TrackTiming, nowMs: number): boolean {
   );
 }
 
-/** Evaluates clamped `[0, 1]` track progress at `nowMs`, optionally eased. */
+/**
+ * Evaluates clamped `[0, 1]` progress for `track` at `nowMs`, optionally eased.
+ * Invalid timings (non-finite bounds, `durationMs <= 0`, or overflowing spans)
+ * settle to raw progress `1` before optional easing, matching
+ * `isTimedTrackAlive`'s dead classification.
+ */
 export function sampleTrackProgress(
   track: TrackTiming,
   nowMs: number,
   easing?: TrackEasing,
 ): number {
-  const raw = computeTrackProgress({
-    nowMs,
-    startMs: track.startMs,
-    durationMs: track.durationMs,
-  });
+  const raw = isValidTrackTiming(track)
+    ? computeTrackProgress({
+        nowMs,
+        startMs: track.startMs,
+        durationMs: track.durationMs,
+      })
+    : 1;
   return easing ? easing(raw) : raw;
 }
 
@@ -93,7 +100,10 @@ export class TrackSlot<T> {
     this.track = null;
   }
 
-  /** Samples the active track if alive at `nowMs`, pruning it when expired. */
+  /**
+   * Samples the active track if alive at `nowMs`, clearing it when expired or
+   * when `nowMs` is non-finite.
+   */
   sampleAndPrune<R>(
     nowMs: number,
     sample: (payload: T, progress: number) => R,
@@ -119,11 +129,6 @@ export class TrackSlot<T> {
  */
 export class KeyedTrackMap<T> {
   private readonly tracks = new Map<string, TimedTrack<T>>();
-
-  /** Number of currently stored (possibly unpruned) keyed tracks. */
-  get size(): number {
-    return this.tracks.size;
-  }
 
   /**
    * Stores `payload` under `key`, refreshing insertion order so newest writes
@@ -162,12 +167,17 @@ export class KeyedTrackMap<T> {
   }
 
   /**
-   * Evicts the oldest entries (optionally filtered by `predicate`) above
-   * `maxCount` while preserving insertion order for surviving keys.
+   * Evicts the oldest entries matching the pure filter `predicate` (or all
+   * entries when omitted) above `maxCount`, preserving insertion order for
+   * surviving keys. Short-circuits without invoking `predicate` when the map
+   * already holds at most `maxCount` entries.
    */
   evictOldest(maxCount: number, predicate?: (payload: T) => boolean): void {
     if (!Number.isInteger(maxCount) || maxCount < 0) {
       throw new RangeError('KeyedTrackMap cap must be a non-negative integer.');
+    }
+    if (this.tracks.size <= maxCount) {
+      return;
     }
     const matchingKeys: string[] = [];
     for (const [key, track] of this.tracks) {
@@ -189,16 +199,15 @@ export class KeyedTrackMap<T> {
     this.tracks.clear();
   }
 
-  /** Prunes expired tracks and visits each live entry in insertion order. */
+  /**
+   * Prunes expired tracks (or clears all tracks when `nowMs` is non-finite)
+   * and visits each live entry in insertion order.
+   */
   forEachAlive(
     nowMs: number,
     visit: (payload: T, progress: number, key: string) => void,
     easing?: TrackEasing,
   ): void {
-    if (!Number.isFinite(nowMs)) {
-      this.tracks.clear();
-      return;
-    }
     for (const [key, track] of this.tracks) {
       if (!isTimedTrackAlive(track, nowMs)) {
         this.tracks.delete(key);
@@ -206,23 +215,6 @@ export class KeyedTrackMap<T> {
       }
       visit(track.payload, sampleTrackProgress(track, nowMs, easing), key);
     }
-  }
-
-  /** Prunes expired tracks and returns mapped samples in insertion order. */
-  sampleAndPrune<R>(
-    nowMs: number,
-    sample: (payload: T, progress: number, key: string) => R,
-    easing?: TrackEasing,
-  ): readonly R[] {
-    const samples: R[] = [];
-    this.forEachAlive(
-      nowMs,
-      (payload, progress, key) => {
-        samples.push(sample(payload, progress, key));
-      },
-      easing,
-    );
-    return samples;
   }
 }
 
@@ -241,12 +233,10 @@ export class CappedTrackList<T> {
     this.capacity = capacity;
   }
 
-  /** Number of currently stored (possibly unpruned) tracks in the pool. */
-  get size(): number {
-    return this.tracks.length;
-  }
-
-  /** Appends a valid track and evicts the oldest entries above `capacity`. */
+  /**
+   * Appends a valid track (ignoring invalid timing without evicting existing
+   * entries) and evicts the oldest entries above `capacity`.
+   */
   push(payload: T, timing: TrackTiming): void {
     if (!isValidTrackTiming(timing)) {
       return;
@@ -266,16 +256,15 @@ export class CappedTrackList<T> {
     this.tracks.length = 0;
   }
 
-  /** Prunes expired tracks in place and returns mapped samples in FIFO order. */
+  /**
+   * Prunes expired tracks in place (or clears all tracks when `nowMs` is
+   * non-finite) and returns mapped samples in FIFO order.
+   */
   sampleAndPrune<R>(
     nowMs: number,
     sample: (payload: T, progress: number) => R,
     easing?: TrackEasing,
   ): readonly R[] {
-    if (!Number.isFinite(nowMs)) {
-      this.tracks.length = 0;
-      return [];
-    }
     let writeIndex = 0;
     for (const track of this.tracks) {
       if (isTimedTrackAlive(track, nowMs)) {
@@ -289,3 +278,8 @@ export class CappedTrackList<T> {
     );
   }
 }
+
+/** Internal track liveness helper exposed only for unit tests. */
+export const TEST_ONLY = {
+  isTimedTrackAlive,
+};
