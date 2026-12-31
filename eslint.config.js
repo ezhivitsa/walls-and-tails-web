@@ -14,10 +14,11 @@ import tseslint from 'typescript-eslint';
  * - L2 (Orchestration): `app`
  * - L3 (Composition Root & Tooling): `main.ts`, `dev`, `e2e`, `scripts`
  *
- * Enforces cross-slice public barrels and safety/isolation invariants without
- * policing intra-slice subfolder barrels. In ESLint flat config, every block
- * declaring `no-restricted-imports` composes its complete slice base patterns
- * (because flat config replaces rather than merges rule options).
+ * Enforces cross-slice public barrels, CQRS isolation, UI purity/direction
+ * guards, and global restrictions without policing intra-slice subfolder
+ * barrels. In ESLint flat config, every block declaring
+ * `no-restricted-imports` composes its complete slice base patterns (because
+ * flat config replaces rather than merges rule options).
  */
 const ALL_SLICES = [
   'game',
@@ -41,6 +42,7 @@ const UI_SCREEN_COMPONENTS = [
   'scoreNotice',
   'tutorial',
 ];
+const UI_CONNECTED_COMPONENTS = [...UI_SCREEN_COMPONENTS, 'shell'];
 const EXT_SUFFIX = '(?:\\.[cm]?[jt]sx?)?(?:/|$)';
 const TEST_GLOB = '**/*.test.{ts,tsx}';
 
@@ -135,9 +137,35 @@ const NO_UI_HARNESS = {
   regex: '^(?:\\.{1,2}/|src/ui/)testing/testUtils' + EXT_SUFFIX,
   message: 'Pure UI tests cannot import the React rendering harness.',
 };
+const NO_LOCAL_TEST_UTILS = {
+  regex: '^\\./testUtils' + EXT_SUFFIX,
+  message: NO_UI_HARNESS.message,
+};
 const NO_UI_STATE_OR_CONTEXT = {
-  regex: '^(?:\\.{1,2}/|src/ui/)(?:state|context)' + EXT_SUFFIX,
+  regex: '^src/ui/(?:state|context)' + EXT_SUFFIX,
   message: 'Leaf UI components cannot import UI state or context.',
+};
+const NO_UI_ROOT_OR_MOUNT = [
+  {
+    regex: '^src/ui(?:/(?:index|gameUi)' + EXT_SUFFIX + '|/?$)',
+    message:
+      'Pure UI modules and leaf components cannot import src/ui root or ' +
+      'gameUi.',
+  },
+  {
+    regex: '^\\.\\.(?:/(?:index|gameUi)' + EXT_SUFFIX + '|/?$)',
+    message:
+      'Pure UI modules and leaf components cannot import parent UI root or ' +
+      'gameUi.',
+  },
+];
+const NO_UI_CONNECTED_COMPONENTS = {
+  regex:
+    `^(?:\\.\\./|src/ui/components/)(?:${UI_CONNECTED_COMPONENTS.join('|')}|index)` +
+    EXT_SUFFIX +
+    '|^src/ui/components/?$',
+  message:
+    'Leaf UI components cannot import connected screen or shell components.',
 };
 
 /** Builds a regex restricting deep imports into `slice/` internals. */
@@ -163,11 +191,17 @@ function denyExternalTesting(slice) {
   };
 }
 
-/** Builds an ESLint flat-config entry with restricted imports and globals. */
+/**
+ * Builds an ESLint flat-config entry with restricted imports and optional
+ * global restrictions (`null` sets `'no-restricted-globals': 'off'`, while
+ * `undefined` omits the rule so it inherits from earlier matching blocks).
+ */
 function rule(options) {
   const { files, ignores, patterns, globalsRule } = options;
   const rules = { 'no-restricted-imports': ['error', { patterns }] };
-  if (globalsRule) {
+  if (globalsRule === null) {
+    rules['no-restricted-globals'] = 'off';
+  } else if (globalsRule !== undefined) {
     rules['no-restricted-globals'] = globalsRule;
   }
   return ignores ? { files, ignores, rules } : { files, rules };
@@ -201,61 +235,76 @@ function buildSlicePatterns(spec) {
 
 /** Builds test/testing flat-config blocks with pure vs DOM global isolation. */
 function buildSliceTestRules(slice, patterns, spec) {
-  const globalsRule = spec.globalsRule ?? PURE_GLOBALS;
+  const modeCount =
+    Number(spec.testsPure === false) +
+    Number(spec.pureTestGlobs !== undefined) +
+    Number(spec.domTestGlobs !== undefined);
+  if (modeCount > 1) {
+    throw new Error(
+      `Slice "${slice}" may set at most one of testsPure, pureTestGlobs, or ` +
+        'domTestGlobs.',
+    );
+  }
+  const globalsRule =
+    spec.globalsRule === undefined ? PURE_GLOBALS : spec.globalsRule;
   const allTests = [
     `src/${slice}/**/*.test.{ts,tsx}`,
     `src/${slice}/testing/**/*.{ts,tsx}`,
   ];
   if (spec.testsPure === false) {
-    return [rule({ files: allTests, patterns })];
+    return [rule({ files: allTests, patterns, globalsRule: null })];
   }
   if (spec.pureTestGlobs) {
     return [
+      rule({ files: allTests, patterns, globalsRule: null }),
       rule({ files: spec.pureTestGlobs, patterns, globalsRule }),
-      rule({ files: allTests, ignores: spec.pureTestGlobs, patterns }),
     ];
   }
   if (spec.domTestGlobs) {
     return [
-      rule({
-        files: allTests,
-        ignores: spec.domTestGlobs,
-        patterns,
-        globalsRule,
-      }),
-      rule({ files: spec.domTestGlobs, patterns }),
+      rule({ files: allTests, patterns, globalsRule }),
+      rule({ files: spec.domTestGlobs, patterns, globalsRule: null }),
     ];
   }
   return [rule({ files: allTests, patterns, globalsRule })];
 }
 
-/** Builds prod, override, and test flat-config blocks for a top-level slice. */
+/**
+ * Builds default prod, prod-override, and test flat-config blocks for a
+ * top-level slice.
+ *
+ * - `globalsRule`: defaults to `PURE_GLOBALS` when omitted (`undefined`); pass
+ *   `null` to emit `'no-restricted-globals': 'off'`.
+ * - `prodOverrides`: layered after the default prod block and automatically
+ *   ignoring test and `testing/` files. Omit `globalsRule` on an entry to
+ *   inherit the slice default; pass `null` to clear global restrictions. Each
+ *   matching override replaces `no-restricted-imports` with `[...prod, ...extra]`,
+ *   so overlapping overrides must be merged into a single entry.
+ * - `testsPure`, `pureTestGlobs`, `domTestGlobs`: mutually exclusive test
+ *   global-isolation modes (default: all tests use `globalsRule`).
+ */
 function sliceRules(spec) {
   const { slice, prodOverrides = [] } = spec;
-  const globalsRule = spec.globalsRule ?? PURE_GLOBALS;
+  const globalsRule =
+    spec.globalsRule === undefined ? PURE_GLOBALS : spec.globalsRule;
   const { prod, test } = buildSlicePatterns(spec);
-  const overrideFiles = prodOverrides.flatMap((entry) => entry.files);
+  const testIgnores = [TEST_GLOB, `src/${slice}/testing/**/*.{ts,tsx}`];
   const overrideRules = prodOverrides.map((entry) =>
     rule({
       files: entry.files,
-      ignores: entry.ignores,
+      ignores: [...testIgnores, ...(entry.ignores ?? [])],
       patterns: [...prod, ...(entry.extraPatterns ?? [])],
-      globalsRule:
-        entry.globalsRule === undefined ? globalsRule : entry.globalsRule,
+      globalsRule: entry.globalsRule,
     }),
   );
   return [
-    ...overrideRules,
     rule({
       files: [`src/${slice}/**/*.{ts,tsx}`],
-      ignores: [
-        TEST_GLOB,
-        `src/${slice}/testing/**/*.{ts,tsx}`,
-        ...overrideFiles,
-      ],
+      ignores: testIgnores,
       patterns: prod,
       globalsRule,
     }),
+    ...overrideRules,
     ...buildSliceTestRules(slice, test, spec),
   ];
 }
@@ -263,7 +312,7 @@ function sliceRules(spec) {
 /** Builds rules for a zero-dependency slice (local prod, bun:test tests). */
 function standaloneSliceRules(spec) {
   const { slice } = spec;
-  return sliceRules({
+  const fullSpec = {
     ...spec,
     allowed: [slice],
     message: `src/${slice} must stay pure with zero sibling slice imports.`,
@@ -279,7 +328,24 @@ function standaloneSliceRules(spec) {
         message: `src/${slice} tests may only import bun:test and local modules.`,
       },
     ],
-  });
+  };
+  const { prod, test } = buildSlicePatterns(fullSpec);
+  const rootParent = {
+    regex: '^\\.\\.(?:/|$)',
+    message: `src/${slice} root files cannot import parent directories.`,
+  };
+  return [
+    ...sliceRules(fullSpec),
+    rule({
+      files: [`src/${slice}/*.{ts,tsx}`],
+      ignores: [TEST_GLOB],
+      patterns: [...prod, rootParent],
+    }),
+    rule({
+      files: [`src/${slice}/*.test.{ts,tsx}`],
+      patterns: [...test, rootParent],
+    }),
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -287,15 +353,40 @@ function standaloneSliceRules(spec) {
 // `audio`, `pwa`, `app`, `dev`)
 // ---------------------------------------------------------------------------
 const STORAGE_QUERY_READ_ONLY_MSG =
-  'CQRS queries are read-only and cannot import commands or db.';
+  'CQRS queries are read-only and cannot import commands, db, gameStorage, ' +
+  'or the storage barrel.';
 const STORAGE_QUERY_READ_ONLY = [
   {
-    regex: '^(?:\\.{1,2}/)(?:commands|db)' + EXT_SUFFIX,
+    regex: '^(?:\\.{1,2}/)(?:commands|db|gameStorage|index)' + EXT_SUFFIX,
     message: STORAGE_QUERY_READ_ONLY_MSG,
   },
   {
-    regex: '^src/storage/(?:commands|db)' + EXT_SUFFIX,
+    regex:
+      '^src/storage(?:/(?:commands|db|gameStorage|index)' +
+      EXT_SUFFIX +
+      '|/?$)',
     message: STORAGE_QUERY_READ_ONLY_MSG,
+  },
+  {
+    regex: '^\\.\\./?$',
+    message: STORAGE_QUERY_READ_ONLY_MSG,
+  },
+];
+const STORAGE_COMMAND_WRITE_ONLY_MSG =
+  'CQRS commands cannot import queries, gameStorage, or the storage barrel.';
+const STORAGE_COMMAND_WRITE_ONLY = [
+  {
+    regex: '^(?:\\.{1,2}/)(?:queries|gameStorage|index)' + EXT_SUFFIX,
+    message: STORAGE_COMMAND_WRITE_ONLY_MSG,
+  },
+  {
+    regex:
+      '^src/storage(?:/(?:queries|gameStorage|index)' + EXT_SUFFIX + '|/?$)',
+    message: STORAGE_COMMAND_WRITE_ONLY_MSG,
+  },
+  {
+    regex: '^\\.\\./?$',
+    message: STORAGE_COMMAND_WRITE_ONLY_MSG,
   },
 ];
 const TUTORIAL_CTRL_NO_STORAGE = [
@@ -304,7 +395,10 @@ const TUTORIAL_CTRL_NO_STORAGE = [
     message: 'tutorialController must stay storage-blind without src/storage.',
   },
   {
-    regex: '^\\.(?:/(?:(?:playSession|gameApp|index)' + EXT_SUFFIX + ')?)?$',
+    regex:
+      '^(?:\\.|(?:\\.\\./|src/)app)(?:/(?:(?:playSession|gameApp|index)' +
+      EXT_SUFFIX +
+      ')?)?$',
     message: 'tutorialController cannot import storage-backed app modules.',
   },
 ];
@@ -346,7 +440,9 @@ const SLICE_RULES = [
   ...sliceRules({
     slice: 'renderer',
     allowed: ['game', 'renderer', 'styles'],
-    message: 'src/renderer may only import src/game and its own internals.',
+    message:
+      'src/renderer may only import src/game, src/styles, and its own ' +
+      'internals.',
     prodOverrides: [
       {
         files: ['src/renderer/animationDriver.ts', 'src/renderer/viewport.ts'],
@@ -381,8 +477,11 @@ const SLICE_RULES = [
     prodOverrides: [
       {
         files: ['src/storage/queries/**/*.{ts,tsx}'],
-        ignores: [TEST_GLOB],
         extraPatterns: STORAGE_QUERY_READ_ONLY,
+      },
+      {
+        files: ['src/storage/commands/**/*.{ts,tsx}'],
+        extraPatterns: STORAGE_COMMAND_WRITE_ONLY,
       },
       {
         files: ['src/storage/db/fallbackDatabase.ts'],
@@ -482,8 +581,7 @@ const UI_COMP_TEST = [
   deepSlice('game'),
   UI_FORBIDDEN_NESTED,
 ];
-const UI_SHELL_GLOB = 'src/ui/components/shell/**/*.{ts,tsx}';
-const UI_SCREEN_GLOBS = UI_SCREEN_COMPONENTS.map(
+const UI_CONNECTED_GLOBS = UI_CONNECTED_COMPONENTS.map(
   (name) => `src/ui/components/${name}/**/*.{ts,tsx}`,
 );
 const UI_PURE_TEST_HELPERS = [
@@ -491,17 +589,58 @@ const UI_PURE_TEST_HELPERS = [
   'src/ui/testing/testData.{ts,tsx}',
 ];
 const UI_RULES = [
+  // Fail-closed recursive defaults for all UI prod & test files; specialized
+  // overrides below layer cleanly on top.
+  rule({
+    files: ['src/ui/**/*.{ts,tsx}'],
+    ignores: [TEST_GLOB, 'src/ui/testing/**/*.{ts,tsx}'],
+    patterns: UI_ROOT_PROD,
+    globalsRule: PURE_GLOBALS,
+  }),
+  rule({
+    files: ['src/ui/**/*.test.{ts,tsx}', 'src/ui/testing/**/*.{ts,tsx}'],
+    patterns: UI_ROOT_TEST,
+    globalsRule: null,
+  }),
   ...[
-    { dir: 'utils', prod: [NO_REACT], test: [NO_REACT], pureTest: true },
+    {
+      dir: 'utils',
+      prod: [
+        NO_REACT,
+        ...NO_UI_ROOT_OR_MOUNT,
+        {
+          regex:
+            '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
+          message:
+            'src/ui/utils cannot import UI components, context, or state.',
+        },
+      ],
+      test: [NO_REACT],
+      pureTest: true,
+    },
     {
       dir: 'state',
-      prod: [NO_REACT_IN_STATE],
+      prod: [
+        NO_REACT_IN_STATE,
+        ...NO_UI_ROOT_OR_MOUNT,
+        {
+          regex: '^(?:\\.\\./|src/ui/)(?:components|context)' + EXT_SUFFIX,
+          message: 'src/ui/state cannot import UI components or context.',
+        },
+      ],
       test: [NO_REACT_IN_STATE],
       pureTest: true,
     },
     {
       dir: 'context',
-      prod: [NO_REACT_DOM_OR_REDUX],
+      prod: [
+        NO_REACT_DOM_OR_REDUX,
+        ...NO_UI_ROOT_OR_MOUNT,
+        {
+          regex: '^(?:\\.\\./|src/ui/)(?:components|state)' + EXT_SUFFIX,
+          message: 'src/ui/context cannot import UI components or Redux state.',
+        },
+      ],
       test: [NO_REDUX],
       pureTest: false,
     },
@@ -510,31 +649,29 @@ const UI_RULES = [
       files: [`src/ui/${dir}/**/*.{ts,tsx}`],
       ignores: [TEST_GLOB],
       patterns: [...UI_ROOT_PROD, ...prod, NO_DOM_IDS],
-      globalsRule: PURE_GLOBALS,
     }),
     rule({
       files: [`src/ui/${dir}/**/*.test.{ts,tsx}`],
       patterns: [...UI_ROOT_TEST, ...test, NO_DOM_IDS, NO_UI_HARNESS],
-      globalsRule: pureTest ? PURE_GLOBALS : undefined,
+      globalsRule: pureTest ? PURE_GLOBALS : null,
     }),
   ]),
   rule({
-    files: ['src/ui/components/*/**/*.{ts,tsx}'],
-    ignores: [TEST_GLOB, ...UI_SCREEN_GLOBS, UI_SHELL_GLOB],
-    patterns: [...UI_COMP_PROD, NO_REDUX, NO_DOM_IDS, NO_UI_STATE_OR_CONTEXT],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: [...UI_SCREEN_GLOBS, UI_SHELL_GLOB, 'src/ui/components/index.ts'],
+    files: ['src/ui/components/**/*.{ts,tsx}'],
     ignores: [TEST_GLOB],
     patterns: UI_COMP_PROD,
-    globalsRule: PURE_GLOBALS,
   }),
   rule({
-    files: ['src/ui/*.{ts,tsx}'],
-    ignores: [TEST_GLOB],
-    patterns: UI_ROOT_PROD,
-    globalsRule: PURE_GLOBALS,
+    files: ['src/ui/components/*/**/*.{ts,tsx}'],
+    ignores: [TEST_GLOB, ...UI_CONNECTED_GLOBS],
+    patterns: [
+      ...UI_COMP_PROD,
+      NO_REDUX,
+      NO_DOM_IDS,
+      NO_UI_STATE_OR_CONTEXT,
+      ...NO_UI_ROOT_OR_MOUNT,
+      NO_UI_CONNECTED_COMPONENTS,
+    ],
   }),
   rule({
     files: ['src/ui/components/**/*.test.{ts,tsx}'],
@@ -542,13 +679,15 @@ const UI_RULES = [
   }),
   rule({
     files: UI_PURE_TEST_HELPERS,
-    patterns: [...UI_ROOT_TEST, NO_REACT, NO_DOM_IDS, NO_UI_HARNESS],
+    patterns: [
+      ...UI_ROOT_TEST,
+      NO_REACT,
+      NO_DOM_IDS,
+      NO_UI_HARNESS,
+      NO_LOCAL_TEST_UTILS,
+      ...NO_UI_ROOT_OR_MOUNT,
+    ],
     globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/ui/*.test.{ts,tsx}', 'src/ui/testing/**/*.{ts,tsx}'],
-    ignores: UI_PURE_TEST_HELPERS,
-    patterns: UI_ROOT_TEST,
   }),
 ];
 

@@ -1,95 +1,202 @@
 /**
- * Boundary and threshold invariant tests for the root `eslint.config.js`
- * (`scripts/eslintConfig.test.ts`).
+ * Architectural boundary, global-isolation, and threshold invariant tests for
+ * the root `eslint.config.js` (`scripts/eslintConfig.test.ts`).
  *
  * Uses ESLint's programmatic API against a single shared instance to verify
- * that simplifying `eslint.config.js` preserves all 8 architectural/security
- * invariants (including flat-config inheritance on overridden paths) and
- * enforces the relaxed `max-lines-per-function` (80) and `max-params` (4)
- * thresholds cleanly.
+ * 4-layer slice purity, cross-slice barrels, CQRS read/write isolation, UI
+ * directionality and leaf guards, flat-config inheritance on overridden paths,
+ * preserved global lint rules (`DEEP_RELATIVE`, `simple-import-sort`,
+ * `react-hooks`, `complexity`, `max-depth`), and the `max-lines-per-function`
+ * (80) and `max-params` (4) thresholds.
  */
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it } from 'bun:test';
+import { beforeAll, describe, it } from 'bun:test';
 import { ESLint, type Linter } from 'eslint';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = join(REPO_ROOT, 'eslint.config.js');
 const WARMUP_TIMEOUT_MS = 15_000;
+const FUNCTION_WRAPPER_LINES = 4;
+
+type TestedRuleId =
+  | 'complexity'
+  | 'max-depth'
+  | 'max-lines-per-function'
+  | 'max-params'
+  | 'no-restricted-globals'
+  | 'no-restricted-imports'
+  | 'react-hooks/rules-of-hooks'
+  | 'simple-import-sort/imports';
 
 const eslint = new ESLint({
   cwd: REPO_ROOT,
   overrideConfigFile: CONFIG_PATH,
 });
 
-/** Lints a virtual TypeScript/TSX snippet as if it lived at `relativePath`. */
+/** Formats lint messages into compact `ruleId (sev N): message` strings. */
+function formatMessages(messages: readonly Linter.LintMessage[]): string {
+  const formatted = messages.map(
+    (item) =>
+      `${item.ruleId ?? 'null'} (sev ${item.severity}): ${item.message}`,
+  );
+  return JSON.stringify(formatted);
+}
+
+/**
+ * Lints a virtual snippet as if it lived at `relativePath`, failing loudly on
+ * missing results, ignored files, or fatal/null-ruleId parse diagnostics.
+ */
 async function lintVirtual(
   relativePath: string,
   code: string,
 ): Promise<readonly Linter.LintMessage[]> {
   const results = await eslint.lintText(code, {
     filePath: join(REPO_ROOT, relativePath),
+    warnIgnored: true,
   });
-  return results[0]?.messages ?? [];
+  if (results.length !== 1 || !results[0]) {
+    throw new Error(
+      `Expected 1 ESLint result for ${relativePath}, got ${results.length}.`,
+    );
+  }
+  const { messages } = results[0];
+  const unlinted = messages.filter(
+    (item) => item.fatal === true || item.ruleId === null,
+  );
+  if (unlinted.length > 0) {
+    throw new Error(
+      `ESLint failed to lint ${relativePath}: ${formatMessages(unlinted)}`,
+    );
+  }
+  return messages;
 }
 
 /** Filters lint messages down to a single exact ESLint rule ID. */
 function messagesForRule(
   messages: readonly Linter.LintMessage[],
-  ruleId: string,
+  ruleId: TestedRuleId,
 ): readonly Linter.LintMessage[] {
   return messages.filter((message) => message.ruleId === ruleId);
 }
 
-/** Asserts that linting `relativePath` triggers `ruleId` (and optional text). */
+/**
+ * Asserts that linting `relativePath` reports at least one severity-2 error
+ * for `ruleId` (optionally containing `messageSubstring`), throwing with full
+ * diagnostic context on failure.
+ */
 async function expectRuleError(
   relativePath: string,
   code: string,
-  ruleId: string,
+  ruleId: TestedRuleId,
   messageSubstring?: string,
 ): Promise<void> {
   const messages = await lintVirtual(relativePath, code);
-  const matched = messagesForRule(messages, ruleId);
-  expect(matched.length).toBeGreaterThan(0);
-  if (messageSubstring !== undefined) {
-    expect(
-      matched.some((item) => item.message.includes(messageSubstring)),
-    ).toBe(true);
+  const errors = messagesForRule(messages, ruleId)
+    .filter((item) => item.severity === 2)
+    .map((item) => item.message);
+  if (errors.length === 0) {
+    throw new Error(
+      `Expected severity-2 ${ruleId} on ${relativePath}, got: ` +
+        formatMessages(messages),
+    );
+  }
+  if (
+    messageSubstring !== undefined &&
+    !errors.some((text) => text.includes(messageSubstring))
+  ) {
+    throw new Error(
+      `Expected ${ruleId} on ${relativePath} to contain ` +
+        `${JSON.stringify(messageSubstring)}, got: ${JSON.stringify(errors)}`,
+    );
   }
 }
 
-/** Asserts that linting `relativePath` emits zero errors for `ruleId`. */
+/**
+ * Asserts that linting `relativePath` emits zero messages for `ruleId`,
+ * throwing with full diagnostic context on unexpected violations.
+ */
 async function expectRuleClean(
   relativePath: string,
   code: string,
-  ruleId: string,
+  ruleId: TestedRuleId,
 ): Promise<void> {
   const messages = await lintVirtual(relativePath, code);
-  expect(messagesForRule(messages, ruleId)).toEqual([]);
+  const matched = messagesForRule(messages, ruleId);
+  if (matched.length > 0) {
+    throw new Error(
+      `Expected zero ${ruleId} diagnostics on ${relativePath}, got: ` +
+        formatMessages(matched),
+    );
+  }
 }
 
-/** Generates a synthetic exported function with `bodyLines` non-blank lines. */
-function buildSizedFunctionSource(bodyLines: number): string {
+/**
+ * Generates an exported function spanning `totalLines` counted non-blank lines
+ * (including its 4 wrapper lines), optionally inserting skipped blank and
+ * comment lines and omitting TS return annotations for `.mjs` files.
+ */
+function buildSizedFunctionSource(
+  totalLines: number,
+  includeBlanksAndComments = false,
+  useTsTypes = true,
+): string {
+  if (totalLines < FUNCTION_WRAPPER_LINES) {
+    throw new RangeError(
+      `totalLines must be >= ${FUNCTION_WRAPPER_LINES}, got ${totalLines}.`,
+    );
+  }
   const statements = Array.from(
-    { length: bodyLines },
+    { length: totalLines - FUNCTION_WRAPPER_LINES },
     (_, index) => `  total += ${index + 1};`,
-  ).join('\n');
+  );
+  const header = useTsTypes
+    ? 'export function computeSum(): number {'
+    : 'export function computeSum() {';
+  const extras = includeBlanksAndComments
+    ? ['', '  // Comment lines are ignored by max-lines-per-function.']
+    : [];
   return [
-    'export function computeSum(): number {',
+    header,
     '  let total = 0;',
-    statements,
+    ...extras,
+    ...statements,
     '  return total;',
     '}',
     '',
   ].join('\n');
 }
 
+const DEV_IMPORT_SNIPPET =
+  "import { APP_TEST_EVENT } from 'src/dev';\nexport const ev = APP_TEST_EVENT;\n";
+
+const DEV_BLOCKED_PATHS = [
+  'src/game/types.ts',
+  'src/tutorial/stepMachine.ts',
+  'src/renderer/boardRenderer.ts',
+  'src/renderer/animationDriver.ts',
+  'src/input/inputController.ts',
+  'src/storage/gameStorage.ts',
+  'src/storage/db/fallbackDatabase.ts',
+  'src/storage/queries/handlers/getSavedGameHandler.ts',
+  'src/storage/commands/handlers/startNewRunHandler.ts',
+  'src/audio/browserAudioAdapter.ts',
+  'src/pwa/serviceWorkerSource.ts',
+  'src/ui/gameUi.tsx',
+  'src/ui/components/Shared.tsx',
+  'src/ui/hooks/useFoo.ts',
+  'src/app/gameApp.ts',
+  'src/app/tutorialController.ts',
+  'src/app/moveSound.ts',
+  'src/domIds.ts',
+];
+
 describe('eslint.config.js architectural invariants', () => {
   beforeAll(async () => {
     await lintVirtual('src/game/types.ts', 'export const warmup = 1;\n');
   }, WARMUP_TIMEOUT_MS);
 
-  it('enforces GAME_PURE_GLOBALS and slice purity on src/game/', async () => {
+  it('enforces GAME_PURE_GLOBALS and slice purity on src/game/ and src/tutorial/', async () => {
     await expectRuleError(
       'src/game/engine/engine.ts',
       'export const now = Date.now();\n',
@@ -97,7 +204,7 @@ describe('eslint.config.js architectural invariants', () => {
     );
     await expectRuleError(
       'src/game/engine/engine.ts',
-      'export const hasWin = typeof window !== "undefined" && Boolean(window);\n',
+      'export const hasWin = Boolean(window);\n',
       'no-restricted-globals',
     );
     await expectRuleError(
@@ -105,17 +212,43 @@ describe('eslint.config.js architectural invariants', () => {
       "import { createBoardCanvas } from 'src/renderer';\nexport const fn = createBoardCanvas;\n",
       'no-restricted-imports',
     );
+    await expectRuleClean(
+      'src/tutorial/stepMachine.ts',
+      "import { Direction } from 'src/game';\nexport const d = Direction;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/tutorial/stepMachine.ts',
+      "import { Direction } from 'src/game/types';\nexport const d = Direction;\n",
+      'no-restricted-imports',
+      'src/game barrel',
+    );
+    await expectRuleError(
+      'src/tutorial/stepMachine.ts',
+      'export const hasWin = Boolean(window);\n',
+      'no-restricted-globals',
+    );
   });
 
-  it('keeps PURE_GLOBALS on constructor-injected DB engines', async () => {
+  it('keeps PURE_GLOBALS on all constructor-injected DB engines and scopes STORAGE_COORDINATOR_GLOBALS', async () => {
     await expectRuleError(
       'src/storage/db/indexedDb/indexedDbDatabase.ts',
       'export const hasIdb = Boolean(indexedDB);\n',
       'no-restricted-globals',
     );
+    await expectRuleError(
+      'src/storage/db/localStorage/localStorageDatabase.ts',
+      'export const val = localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/storage/db/memory/memoryDatabase.ts',
+      'export const hasIdb = Boolean(indexedDB);\n',
+      'no-restricted-globals',
+    );
     await expectRuleClean(
       'src/storage/db/fallbackDatabase.ts',
-      'export const hasIdb = Boolean(indexedDB);\n',
+      'export const hasIdb = Boolean(indexedDB) && Boolean(localStorage);\n',
       'no-restricted-globals',
     );
     await expectRuleError(
@@ -125,26 +258,61 @@ describe('eslint.config.js architectural invariants', () => {
     );
   });
 
-  it('blocks src/dev imports across production slices including overridden sub-slices', async () => {
-    const devImport =
-      "import { APP_TEST_EVENT } from 'src/dev';\nexport const ev = APP_TEST_EVENT;\n";
-    for (const filePath of [
-      'src/game/types.ts',
-      'src/renderer/boardRenderer.ts',
-      'src/ui/gameUi.tsx',
-      'src/app/gameApp.ts',
-      'src/storage/queries/handlers/getSavedGameHandler.ts',
-    ]) {
-      await expectRuleError(
-        filePath,
-        devImport,
-        'no-restricted-imports',
-        'src/dev',
-      );
-    }
+  it('enforces browser adapter and pure-vs-DOM test global boundaries', async () => {
+    await expectRuleClean(
+      'src/renderer/animationDriver.ts',
+      'export const raf = window.requestAnimationFrame;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleClean(
+      'src/renderer/viewport.ts',
+      'export const w = window.innerWidth;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/renderer/animation/animationTimeline.test.ts',
+      'export const w = window.innerWidth;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleClean(
+      'src/input/inputController.ts',
+      'export const w = window.innerWidth;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/input/inputController.ts',
+      'export const body = document.body;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/input/keyboard/keyboardMapper.test.ts',
+      'export const w = window.innerWidth;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/dev/boardTestHook.ts',
+      'export const w = window.innerWidth;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleClean(
+      'src/dev/boardTestHook.test.ts',
+      'export const body = document.body;\n',
+      'no-restricted-globals',
+    );
   });
 
-  it('enforces NO_REACT outside src/ui and isolates pure UI state and leaf components', async () => {
+  for (const filePath of DEV_BLOCKED_PATHS) {
+    it(`blocks src/dev imports via NO_DEV_SLICE in ${filePath}`, async () => {
+      await expectRuleError(
+        filePath,
+        DEV_IMPORT_SNIPPET,
+        'no-restricted-imports',
+        'Only src/main.ts and E2E tests',
+      );
+    });
+  }
+
+  it('enforces NO_REACT outside src/ui and isolates pure UI submodules', async () => {
     const reactImport =
       "import { createElement } from 'react';\nexport const el = createElement;\n";
     await expectRuleError(
@@ -158,11 +326,53 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
     );
     await expectRuleError(
+      'src/ui/utils/formatDate.ts',
+      reactImport,
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/utils/formatDate.ts',
+      "import { useUiCallbacks } from '../context';\nexport const cb = useUiCallbacks;\n",
+      'no-restricted-imports',
+      'src/ui/utils cannot import',
+    );
+    await expectRuleError(
+      'src/ui/utils/formatDate.ts',
+      "import { mountReactGameUi } from 'src/ui/gameUi';\nexport const m = mountReactGameUi;\n",
+      'no-restricted-imports',
+      'src/ui root or gameUi',
+    );
+    await expectRuleError(
       'src/ui/state/uiSlice.ts',
       reactImport,
       'no-restricted-imports',
     );
+    await expectRuleError(
+      'src/ui/state/uiSlice.ts',
+      "import { useUiCallbacks } from '../context';\nexport const cb = useUiCallbacks;\n",
+      'no-restricted-imports',
+      'src/ui/state cannot import',
+    );
+    await expectRuleClean(
+      'src/ui/context/UiCallbacksContext.tsx',
+      reactImport,
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/context/UiCallbacksContext.tsx',
+      "import { createRoot } from 'react-dom/client';\nexport const fn = createRoot;\n",
+      'no-restricted-imports',
+      'core react APIs',
+    );
+    await expectRuleError(
+      'src/ui/context/UiCallbacksContext.tsx',
+      "import { createGameUiStore } from '../state';\nexport const s = createGameUiStore;\n",
+      'no-restricted-imports',
+      'src/ui/context cannot import',
+    );
+  });
 
+  it('isolates leaf UI components from Redux, domIds, state/context, screens, and gameUi while allowing local ./state', async () => {
     const leafPath = 'src/ui/components/button/SketchButton.tsx';
     await expectRuleError(
       leafPath,
@@ -187,6 +397,74 @@ describe('eslint.config.js architectural invariants', () => {
       "import { useUiCallbacks } from 'src/ui/context';\nexport const cb = useUiCallbacks;\n",
       'no-restricted-imports',
       'UI state or context',
+    );
+    await expectRuleError(
+      leafPath,
+      "import { GameUiShell } from '../shell';\nexport const S = GameUiShell;\n",
+      'no-restricted-imports',
+      'connected screen or shell',
+    );
+    await expectRuleError(
+      leafPath,
+      "import { mountReactGameUi } from 'src/ui/gameUi';\nexport const m = mountReactGameUi;\n",
+      'no-restricted-imports',
+      'src/ui root or gameUi',
+    );
+    await expectRuleClean(
+      leafPath,
+      "import { localState } from './state';\nexport const s = localState;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleClean(
+      leafPath,
+      "import { MenuIcon } from '../icons';\nexport const I = MenuIcon;\n",
+      'no-restricted-imports',
+    );
+  });
+
+  it('fails closed on flat UI component files, new UI folders, and pure UI test helpers', async () => {
+    await expectRuleError(
+      'src/ui/components/Shared.tsx',
+      "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/components/Shared.tsx',
+      'export const w = window.innerWidth;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/ui/hooks/useFoo.ts',
+      "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/hooks/useFoo.ts',
+      'export const w = window.innerWidth;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/ui/hooks/useFoo.test.ts',
+      "import { FOUR_WALLS } from 'src/game/testing/testData';\nexport const walls = FOUR_WALLS;\n",
+      'no-restricted-imports',
+      'external testing',
+    );
+    await expectRuleError(
+      'src/ui/testing/recordingCallbacks.ts',
+      "import { renderWithUiStore } from './testUtils';\nexport const fn = renderWithUiStore;\n",
+      'no-restricted-imports',
+      'React rendering harness',
+    );
+    await expectRuleError(
+      'src/ui/testing/testData.ts',
+      "import { renderWithUiStore } from 'src/ui/testing/testUtils';\nexport const fn = renderWithUiStore;\n",
+      'no-restricted-imports',
+      'React rendering harness',
+    );
+    await expectRuleError(
+      'src/ui/testing/recordingCallbacks.ts',
+      'export const w = window.innerWidth;\n',
+      'no-restricted-globals',
     );
   });
 
@@ -227,7 +505,7 @@ describe('eslint.config.js architectural invariants', () => {
     );
   });
 
-  it('enforces CQRS read-only queries (relative and alias) and storage-blind tutorialController', async () => {
+  it('enforces CQRS read-only boundaries on src/storage/queries/**', async () => {
     await expectRuleError(
       'src/storage/queries/queryBus.ts',
       "import { CommandType } from '../commands';\nexport const t = CommandType;\n",
@@ -237,6 +515,18 @@ describe('eslint.config.js architectural invariants', () => {
     await expectRuleError(
       'src/storage/queries/queryBus.ts',
       "import { MemoryDatabase } from '../db';\nexport const Db = MemoryDatabase;\n",
+      'no-restricted-imports',
+      'CQRS queries are read-only',
+    );
+    await expectRuleError(
+      'src/storage/queries/queryBus.ts',
+      "import { createGameStorage } from '../gameStorage';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+      'CQRS queries are read-only',
+    );
+    await expectRuleError(
+      'src/storage/queries/queryBus.ts',
+      "import { MemoryDatabase } from '..';\nexport const Db = MemoryDatabase;\n",
       'no-restricted-imports',
       'CQRS queries are read-only',
     );
@@ -253,6 +543,58 @@ describe('eslint.config.js architectural invariants', () => {
       'CQRS queries are read-only',
     );
     await expectRuleError(
+      'src/storage/queries/handlers/getSavedGameHandler.ts',
+      "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+      'CQRS queries are read-only',
+    );
+    await expectRuleError(
+      'src/storage/queries/handlers/getSavedGameHandler.ts',
+      "import { createGameStorage } from 'src/storage/gameStorage';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+      'CQRS queries are read-only',
+    );
+    await expectRuleClean(
+      'src/storage/queries/handlers/getSavedGameHandler.test.ts',
+      "import { MemoryDatabase } from 'src/storage/db';\nexport const Db = MemoryDatabase;\n",
+      'no-restricted-imports',
+    );
+  });
+
+  it('enforces CQRS write-only boundaries on src/storage/commands/**', async () => {
+    await expectRuleError(
+      'src/storage/commands/commandBus.ts',
+      "import { QueryType } from '../queries';\nexport const t = QueryType;\n",
+      'no-restricted-imports',
+      'CQRS commands cannot import',
+    );
+    await expectRuleError(
+      'src/storage/commands/commandBus.ts',
+      "import { createGameStorage } from '..';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+      'CQRS commands cannot import',
+    );
+    await expectRuleError(
+      'src/storage/commands/handlers/startNewRunHandler.ts',
+      "import { QueryType } from 'src/storage/queries';\nexport const t = QueryType;\n",
+      'no-restricted-imports',
+      'CQRS commands cannot import',
+    );
+    await expectRuleError(
+      'src/storage/commands/handlers/startNewRunHandler.ts',
+      "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+      'CQRS commands cannot import',
+    );
+    await expectRuleClean(
+      'src/storage/commands/handlers/startNewRunHandler.ts',
+      "import { DbTransactionMode } from 'src/storage/db';\nexport const m = DbTransactionMode;\n",
+      'no-restricted-imports',
+    );
+  });
+
+  it('keeps tutorialController isolated from src/storage and storage-backed app modules', async () => {
+    await expectRuleError(
       'src/app/tutorialController.ts',
       "import { CommandType } from 'src/storage';\nexport const t = CommandType;\n",
       'no-restricted-imports',
@@ -265,6 +607,32 @@ describe('eslint.config.js architectural invariants', () => {
       'storage-backed app modules',
     );
     await expectRuleError(
+      'src/app/tutorialController.ts',
+      "import { PlaySessionController } from 'src/app/playSession';\nexport const C = PlaySessionController;\n",
+      'no-restricted-imports',
+      'storage-backed app modules',
+    );
+    await expectRuleError(
+      'src/app/tutorialController.ts',
+      "import { createGameApp } from 'src/app';\nexport const fn = createGameApp;\n",
+      'no-restricted-imports',
+      'storage-backed app modules',
+    );
+    await expectRuleError(
+      'src/app/tutorialController.ts',
+      "import { PlaySessionController } from '../app/playSession';\nexport const C = PlaySessionController;\n",
+      'no-restricted-imports',
+      'storage-backed app modules',
+    );
+    await expectRuleClean(
+      'src/app/tutorialController.ts',
+      "import { playMoveSound } from './moveSound';\nexport const fn = playMoveSound;\n",
+      'no-restricted-imports',
+    );
+  });
+
+  it('limits moveSound to src/game and src/audio without sibling app imports', async () => {
+    await expectRuleError(
       'src/app/moveSound.ts',
       "import { CommandType } from 'src/storage';\nexport const t = CommandType;\n",
       'no-restricted-imports',
@@ -276,6 +644,12 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
       'sibling app modules',
     );
+    await expectRuleError(
+      'src/app/moveSound.ts',
+      "import { PlaySessionController } from 'src/app/playSession';\nexport const C = PlaySessionController;\n",
+      'no-restricted-imports',
+      'src/game and src/audio',
+    );
     await expectRuleClean(
       'src/app/moveSound.ts',
       "import { SoundEffect } from 'src/audio';\nexport const fx = SoundEffect;\n",
@@ -283,7 +657,55 @@ describe('eslint.config.js architectural invariants', () => {
     );
   });
 
-  it('enforces cross-slice barrels while permitting intra-slice imports and documented test exemptions', async () => {
+  it('enforces standalone root-parent guards and browserAudioAdapter exemptions on audio and pwa', async () => {
+    await expectRuleError(
+      'src/audio/soundRecipes.ts',
+      "import { CONSTANT } from '../constants';\nexport const c = CONSTANT;\n",
+      'no-restricted-imports',
+      'parent directories',
+    );
+    await expectRuleError(
+      'src/audio/soundRecipes.ts',
+      "import { SoundEffect } from '../audio/types';\nexport const fx = SoundEffect;\n",
+      'no-restricted-imports',
+      'parent directories',
+    );
+    await expectRuleError(
+      'src/pwa/index.ts',
+      "import { CONSTANT } from '../constants';\nexport const c = CONSTANT;\n",
+      'no-restricted-imports',
+      'parent directories',
+    );
+    await expectRuleError(
+      'src/audio/soundRecipes.test.ts',
+      "import { helper } from '../testing/helper';\nexport const h = helper;\n",
+      'no-restricted-imports',
+      'parent directories',
+    );
+    await expectRuleClean(
+      'src/audio/sub/helper.ts',
+      "import { SoundEffect } from '../types';\nexport const fx = SoundEffect;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleClean(
+      'src/audio/browserAudioAdapter.ts',
+      'export const hasCtx = Boolean(AudioContext);\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      "import { CONSTANT } from '../constants';\nexport const c = CONSTANT;\n",
+      'no-restricted-imports',
+      'parent directories',
+    );
+    await expectRuleClean(
+      'src/audio/browserAudioAdapter.test.ts',
+      'export const val = localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+  });
+
+  it('enforces cross-slice barrels, L3 entry/tooling boundaries, and documented exemptions', async () => {
     await expectRuleError(
       'src/renderer/boardRenderer.ts',
       "import { Direction } from 'src/game/types';\nexport const d = Direction;\n",
@@ -296,13 +718,13 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/storage/queries/handlers/getSavedGameHandler.test.ts',
-      "import { MemoryDatabase } from 'src/storage/db';\nexport const Db = MemoryDatabase;\n",
-      'no-restricted-imports',
-    );
-    await expectRuleClean(
       'src/ui/components/shell/GameUiShell.tsx',
       "import { TutorialChrome } from '../tutorial';\nexport const Comp = TutorialChrome;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/components/shell/GameUiShell.tsx',
+      "import { createTutorialStepMachine } from 'src/tutorial';\nexport const fn = createTutorialStepMachine;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
@@ -311,26 +733,124 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/audio/browserAudioAdapter.test.ts',
-      'export const val = localStorage.getItem("k");\n',
-      'no-restricted-globals',
+      'src/main.ts',
+      DEV_IMPORT_SNIPPET,
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/main.ts',
+      "import { Direction } from 'src/game/types';\nexport const d = Direction;\n",
+      'no-restricted-imports',
+      'src/game barrel',
+    );
+    await expectRuleError(
+      'scripts/pwaPrecachePlugin.ts',
+      "import { buildServiceWorker } from 'src/pwa/serviceWorkerSource';\nexport const fn = buildServiceWorker;\n",
+      'no-restricted-imports',
+      'src/pwa barrel',
+    );
+    await expectRuleClean(
+      'e2e/animations.spec.ts',
+      "import { OPENING_BOARD_STATE } from 'src/renderer/testing/testData';\nexport const s = OPENING_BOARD_STATE;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'e2e/animations.spec.ts',
+      "import { bootstrap } from 'src/main';\nexport const b = bootstrap;\n",
+      'no-restricted-imports',
+      'browser bootstrap src/main',
     );
   });
 
-  it('enforces relaxed max-lines-per-function (80) and max-params (4) thresholds', async () => {
+  it('preserves DEEP_RELATIVE, simple-import-sort, react-hooks, complexity, and max-depth', async () => {
+    await expectRuleError(
+      'src/storage/queries/handlers/getSavedGameHandler.ts',
+      "import { GameState } from '../../game';\nexport const g = GameState;\n",
+      'no-restricted-imports',
+      'Avoid ../../',
+    );
+    await expectRuleError(
+      'src/game/types.ts',
+      "import { b } from './b';\nimport { a } from './a';\nexport const pair = [a, b];\n",
+      'simple-import-sort/imports',
+    );
+    await expectRuleError(
+      'src/ui/components/button/SketchButton.tsx',
+      "import { useState } from 'react';\nexport function Bad(flag: boolean): number {\n  if (flag) {\n    return useState(0)[0];\n  }\n  return 0;\n}\n",
+      'react-hooks/rules-of-hooks',
+    );
+    await expectRuleError(
+      'src/game/types.ts',
+      [
+        'export function branchy(n: number): number {',
+        '  if (n === 1) return 1;',
+        '  if (n === 2) return 2;',
+        '  if (n === 3) return 3;',
+        '  if (n === 4) return 4;',
+        '  if (n === 5) return 5;',
+        '  if (n === 6) return 6;',
+        '  if (n === 7) return 7;',
+        '  if (n === 8) return 8;',
+        '  if (n === 9) return 9;',
+        '  if (n === 10) return 10;',
+        '  return 0;',
+        '}',
+        '',
+      ].join('\n'),
+      'complexity',
+    );
+    await expectRuleError(
+      'src/game/types.ts',
+      [
+        'export function nested(a: boolean, b: boolean, c: boolean, d: boolean): number {',
+        '  if (a) {',
+        '    if (b) {',
+        '      if (c) {',
+        '        if (d) {',
+        '          return 1;',
+        '        }',
+        '      }',
+        '    }',
+        '  }',
+        '  return 0;',
+        '}',
+        '',
+      ].join('\n'),
+      'max-depth',
+    );
+  });
+
+  it('enforces exact max-lines-per-function (80/81) and max-params (4/5) thresholds', async () => {
     await expectRuleClean(
       'src/game/types.ts',
-      buildSizedFunctionSource(/* bodyLines= */ 56),
+      buildSizedFunctionSource(
+        /* totalLines= */ 80,
+        /* includeBlanksAndComments= */ true,
+      ),
       'max-lines-per-function',
     );
     await expectRuleError(
       'src/game/types.ts',
-      buildSizedFunctionSource(/* bodyLines= */ 82),
+      buildSizedFunctionSource(/* totalLines= */ 81),
       'max-lines-per-function',
     );
     await expectRuleClean(
       'src/game/types.test.ts',
-      buildSizedFunctionSource(/* bodyLines= */ 82),
+      buildSizedFunctionSource(/* totalLines= */ 81),
+      'max-lines-per-function',
+    );
+    await expectRuleClean(
+      'src/game/types.spec.ts',
+      buildSizedFunctionSource(/* totalLines= */ 81),
+      'max-lines-per-function',
+    );
+    await expectRuleClean(
+      'scripts/sample.test.mjs',
+      buildSizedFunctionSource(
+        /* totalLines= */ 81,
+        /* includeBlanksAndComments= */ false,
+        /* useTsTypes= */ false,
+      ),
       'max-lines-per-function',
     );
     await expectRuleClean(
