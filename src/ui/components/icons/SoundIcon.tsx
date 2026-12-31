@@ -1,6 +1,6 @@
 /**
  * Hand-drawn notebook speaker sound-toggle icon component
- * (`src/ui/components/soundIcon/`).
+ * (`src/ui/components/icons/`).
  *
  * Differentiates sound ON (speaker + twin sound waves) from sound OFF
  * (speaker + bold diagonal slash) strictly by geometry rather than opacity
@@ -8,7 +8,7 @@
  */
 import type { ReactElement } from 'react';
 
-import styles from './SoundIcon.module.css';
+import styles from './Icons.module.css';
 
 /** Static accessible label shared by HUD and Main Menu sound toggle buttons. */
 export const SOUND_TOGGLE_LABEL = 'Sound effects';
@@ -45,7 +45,7 @@ const MUTED_SLASH_PRIMARY = 'M6.6 7.1C12.9 13.1 19.1 19.1 25.4 25.1';
 const MUTED_SLASH_RETRACE = 'M7.2 6.6C13.3 12.6 19.5 18.7 25.7 24.5';
 
 /** Renders the double-pass hand-drawn speaker cone outline. */
-function SpeakerCone() {
+function SpeakerCone(): ReactElement {
   return (
     <>
       <path
@@ -68,7 +68,7 @@ function SpeakerCone() {
 }
 
 /** Renders twin curved notebook sound wave arcs for the enabled state. */
-function SoundWaves() {
+function SoundWaves(): ReactElement {
   return (
     <g data-sound-geometry={SoundIconGeometry.WAVES}>
       <path
@@ -88,7 +88,7 @@ function SoundWaves() {
 }
 
 /** Renders a bold diagonal slash across the speaker for the muted state. */
-function MutedSlash() {
+function MutedSlash(): ReactElement {
   return (
     <g data-sound-geometry={SoundIconGeometry.SLASH}>
       <path
@@ -112,7 +112,7 @@ function MutedSlash() {
 export function SoundIcon({ enabled }: SoundIconProps): ReactElement {
   return (
     <svg
-      className={styles['sound-icon']}
+      className={styles.icon}
       viewBox="0 0 32 32"
       fill="none"
       aria-hidden="true"

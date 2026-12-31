@@ -1,0 +1,15 @@
+/*
+ * Scoped BEM styles shared by the hand-drawn chrome SVG icon components
+ * (`src/ui/components/icons/`).
+ */
+
+.icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  pointer-events: none;
+}
+
+.icon--sm {
+  width: 1.25rem;
+  height: 1.25rem;
+}

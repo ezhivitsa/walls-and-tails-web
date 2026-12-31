@@ -28,8 +28,8 @@ import {
   projectLeaderboardRows,
 } from 'src/ui/utils';
 
-import { BackArrowIcon } from '../backArrowIcon';
 import { SketchButton } from '../button';
+import { BackArrowIcon } from '../icons';
 import styles from './LeaderboardScreen.module.css';
 
 interface LeaderboardFocusOptions {

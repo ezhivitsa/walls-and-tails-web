@@ -1,13 +1,15 @@
 /**
- * Hand-drawn left arrow icon component (`src/ui/components/backArrowIcon/`).
+ * Hand-drawn left arrow icon component (`src/ui/components/icons/`).
  */
-import styles from './BackArrowIcon.module.css';
+import type { ReactElement } from 'react';
+
+import styles from './Icons.module.css';
 
 /** Renders the hand-drawn notebook back-arrow SVG icon. */
-export function BackArrowIcon() {
+export function BackArrowIcon(): ReactElement {
   return (
     <svg
-      className={styles['back-arrow-icon']}
+      className={`${styles.icon} ${styles['icon--sm']}`}
       viewBox="0 0 28 28"
       fill="none"
       aria-hidden="true"

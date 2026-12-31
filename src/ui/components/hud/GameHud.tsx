@@ -27,10 +27,13 @@ import {
 import { formatHudStreak } from 'src/ui/utils';
 
 import { SketchButton, SketchButtonVariant } from '../button';
-import { HintIcon } from '../hintIcon';
-import { MenuIcon } from '../menuIcon';
-import { ReloadIcon } from '../reloadIcon';
-import { SOUND_TOGGLE_LABEL, SoundIcon } from '../soundIcon';
+import {
+  HintIcon,
+  MenuIcon,
+  ReloadIcon,
+  SOUND_TOGGLE_LABEL,
+  SoundIcon,
+} from '../icons';
 import styles from './GameHud.module.css';
 
 /** Props accepted by the live `GameHud` component. */

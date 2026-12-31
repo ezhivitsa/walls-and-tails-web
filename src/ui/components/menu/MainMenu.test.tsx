@@ -19,7 +19,7 @@ import {
 } from 'src/ui/testing/testUtils';
 import { ActiveModal, BaseScreen } from 'src/ui/types';
 
-import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../soundIcon';
+import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../icons';
 import { MainMenu } from './MainMenu';
 import styles from './MainMenu.module.css';
 
