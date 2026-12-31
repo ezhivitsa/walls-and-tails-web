@@ -56,7 +56,11 @@ import {
   move,
   MoveKind,
   type NormalStepMove,
+  resolveBlockedOutcome,
+  resolveCaptureOutcome,
   resolveMove,
+  resolveNormalStepOutcome,
+  resolveZeroResetOutcome,
   StepPhase,
   type ZeroResetMove,
 } from './engine';
@@ -2744,5 +2748,267 @@ describe('canContinueSavedGame', () => {
     expect(canContinueSavedGame(null)).toBe(false);
     expect(canContinueSavedGame(emptySteps)).toBe(false);
     expect(canContinueSavedGame(ended)).toBe(false);
+  });
+});
+
+describe('deterministic resolve*Outcome() primitives', () => {
+  it('resolves blocked, normal step, capture, and zero-reset outcomes without calling Math.random()', () => {
+    const randomSpy = spyOn(Math, 'random').mockImplementation(() => {
+      throw new Error('Deterministic outcome helpers must not call RNG');
+    });
+
+    // Blocked across outer torus border into a locked 3-step target.
+    const lockedWrapState = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 5 }, number: 3 }],
+      target: { cell: { row: 2, col: 0 }, type: TargetType.ADD_WALL },
+      activeWalls: [],
+    });
+    const blockedMove = classifyMove(lockedWrapState, Direction.RIGHT);
+    expect(blockedMove.kind).toBe(MoveKind.BLOCKED);
+    if (blockedMove.kind !== MoveKind.BLOCKED) {
+      throw new Error('Expected BLOCKED classification');
+    }
+    expect(
+      resolveBlockedOutcome(lockedWrapState, Direction.RIGHT, blockedMove),
+    ).toEqual({
+      status: MoveOutcomeStatus.BLOCKED,
+      nextState: lockedWrapState,
+      fromCell: { row: 2, col: 5 },
+      direction: Direction.RIGHT,
+      wrapped: true,
+      blocker: {
+        kind: MoveBlockReason.LOCKED_TARGET,
+        cell: { row: 2, col: 0 },
+      },
+    });
+
+    // Wrapped normal step.
+    const wrapStepState = createTestGameState({
+      startSteps: 3,
+      steps: [
+        { cell: { row: 2, col: 5 }, number: 3 },
+        { cell: { row: 1, col: 5 }, number: 2 },
+      ],
+      target: { cell: { row: 2, col: 0 }, type: TargetType.ADD_WALL },
+    });
+    const normalMove = classifyMove(wrapStepState, Direction.RIGHT);
+    expect(normalMove.kind).toBe(MoveKind.NORMAL_STEP);
+    if (normalMove.kind !== MoveKind.NORMAL_STEP) {
+      throw new Error('Expected NORMAL_STEP classification');
+    }
+    const stepOutcome = resolveNormalStepOutcome(
+      wrapStepState,
+      Direction.RIGHT,
+      normalMove,
+    );
+    expect(stepOutcome).toMatchObject({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.STEP,
+      fromCell: { row: 1, col: 5 },
+      toCell: { row: 1, col: 0 },
+      direction: Direction.RIGHT,
+      wrapped: true,
+      addedWalls: [],
+      removedWalls: [],
+      clearedTail: [],
+      capturedTarget: null,
+      spawnedTarget: null,
+      becameGameOver: false,
+    });
+
+    // Capture with deterministic wall addition and null nextTarget.
+    const captureState = createTestGameState({
+      startSteps: 3,
+      captureStreak: 1,
+      captures: 1,
+      bestStreak: 1,
+      score: 10,
+      steps: [
+        { cell: { row: 1, col: 5 }, number: 2 },
+        { cell: { row: 1, col: 0 }, number: 1 },
+      ],
+      target: { cell: { row: 2, col: 0 }, type: TargetType.ADD_WALL },
+      activeWalls: [],
+    });
+    const captureMove = classifyMove(captureState, Direction.DOWN);
+    expect(captureMove.kind).toBe(MoveKind.CAPTURE);
+    if (captureMove.kind !== MoveKind.CAPTURE) {
+      throw new Error('Expected CAPTURE classification');
+    }
+    const addedWall: WallEdge = { row: 2, col: 1, side: WallSide.RIGHT };
+    const captureOutcome = resolveCaptureOutcome(captureState, captureMove, {
+      direction: Direction.DOWN,
+      nextWalls: [addedWall],
+      nextTarget: null,
+      addedWalls: [addedWall],
+      removedWalls: [],
+      roundTiming: { elapsedMs: 100, profile: TimingProfile.DESKTOP },
+    });
+    expect(captureOutcome).toMatchObject({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.CAPTURE,
+      fromCell: { row: 1, col: 0 },
+      toCell: { row: 2, col: 0 },
+      direction: Direction.DOWN,
+      wrapped: false,
+      capturedTarget: captureState.target,
+      spawnedTarget: null,
+      addedWalls: [addedWall],
+      removedWalls: [],
+      clearedTail: captureState.steps,
+      scoreBreakdown: {
+        total: BASE_CAPTURE_SCORE + 1 + TIME_BONUS_POINTS,
+        base: BASE_CAPTURE_SCORE,
+        streakBonus: 1,
+        timeBonus: TIME_BONUS_POINTS,
+        nextStreak: 2,
+      },
+      becameGameOver: false,
+    });
+    expect(captureOutcome.nextState.target).toBeNull();
+    expect(captureOutcome.nextState.activeWalls).toEqual([addedWall]);
+
+    // Zero-step reset with null nextTarget and streak break.
+    const resetState = createTestGameState({
+      startSteps: 3,
+      captures: 2,
+      captureStreak: 2,
+      bestStreak: 2,
+      steps: [
+        { cell: { row: 3, col: 3 }, number: 1 },
+        { cell: { row: 3, col: 2 }, number: 0 },
+      ],
+      target: { cell: { row: 0, col: 0 }, type: TargetType.ADD_WALL },
+      activeWalls: [],
+    });
+    const resetMove = classifyMove(resetState, Direction.RIGHT);
+    expect(resetMove.kind).toBe(MoveKind.ZERO_RESET);
+    if (resetMove.kind !== MoveKind.ZERO_RESET) {
+      throw new Error('Expected ZERO_RESET classification');
+    }
+    const resetOutcome = resolveZeroResetOutcome(resetState, resetMove, {
+      direction: Direction.RIGHT,
+      nextTarget: null,
+    });
+    expect(resetOutcome).toMatchObject({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.ZERO_STEP_RESET,
+      fromCell: { row: 3, col: 2 },
+      toCell: { row: 3, col: 3 },
+      direction: Direction.RIGHT,
+      wrapped: false,
+      capturedTarget: null,
+      spawnedTarget: null,
+      addedWalls: [],
+      removedWalls: [],
+      clearedTail: resetState.steps,
+      streakBroken: true,
+      becameGameOver: false,
+    });
+    expect(resetOutcome.nextState.target).toBeNull();
+    expect(resetOutcome.nextState.startSteps).toBe(4);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects mismatched directions, invalid kinds, and inconsistent wall deltas', () => {
+    const existingWall: WallEdge = { row: 2, col: 2, side: WallSide.TOP };
+    const otherWall: WallEdge = { row: 4, col: 4, side: WallSide.RIGHT };
+    const state = createTestGameState({
+      startSteps: 3,
+      steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
+      target: { cell: { row: 2, col: 3 }, type: TargetType.REMOVE_WALL },
+      activeWalls: [existingWall],
+    });
+    const blocked = classifyMove(state, Direction.UP);
+    const normal = classifyMove(state, Direction.DOWN);
+    const capture = classifyMove(state, Direction.RIGHT);
+    if (
+      blocked.kind !== MoveKind.BLOCKED ||
+      normal.kind !== MoveKind.NORMAL_STEP ||
+      capture.kind !== MoveKind.CAPTURE
+    ) {
+      throw new Error('Unexpected move classifications in validation fixture');
+    }
+
+    // Wrong block direction / kind.
+    expect(() => resolveBlockedOutcome(state, Direction.DOWN, blocked)).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      resolveBlockedOutcome(
+        state,
+        Direction.UP,
+        normal as unknown as typeof blocked,
+      ),
+    ).toThrow(RangeError);
+
+    // Direction mismatch on normal step & capture & zero-reset.
+    expect(() =>
+      resolveNormalStepOutcome(state, Direction.LEFT, normal),
+    ).toThrow(RangeError);
+    expect(() =>
+      resolveCaptureOutcome(state, capture, {
+        direction: Direction.LEFT,
+        nextWalls: [],
+        nextTarget: null,
+        removedWalls: [existingWall],
+      }),
+    ).toThrow(RangeError);
+
+    // Inconsistent wall deltas on capture.
+    expect(() =>
+      resolveCaptureOutcome(state, capture, {
+        direction: Direction.RIGHT,
+        nextWalls: [existingWall],
+        nextTarget: null,
+        addedWalls: [otherWall],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      resolveCaptureOutcome(state, capture, {
+        direction: Direction.RIGHT,
+        nextWalls: [existingWall],
+        nextTarget: null,
+        addedWalls: [existingWall],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      resolveCaptureOutcome(state, capture, {
+        direction: Direction.RIGHT,
+        nextWalls: [existingWall],
+        nextTarget: null,
+        removedWalls: [existingWall],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      resolveCaptureOutcome(state, capture, {
+        direction: Direction.RIGHT,
+        nextWalls: [],
+        nextTarget: null,
+        removedWalls: [otherWall],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      resolveCaptureOutcome(state, capture, {
+        direction: Direction.RIGHT,
+        nextWalls: [],
+        nextTarget: null,
+        removedWalls: [existingWall, existingWall],
+      }),
+    ).toThrow(RangeError);
+
+    // Valid wall removal succeeds cleanly.
+    const removedOutcome = resolveCaptureOutcome(state, capture, {
+      direction: Direction.RIGHT,
+      nextWalls: [],
+      nextTarget: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
+      removedWalls: [existingWall],
+    });
+    expect(removedOutcome.removedWalls).toEqual([existingWall]);
+    expect(removedOutcome.spawnedTarget).toEqual({
+      cell: { row: 5, col: 5 },
+      type: TargetType.ADD_WALL,
+    });
   });
 });

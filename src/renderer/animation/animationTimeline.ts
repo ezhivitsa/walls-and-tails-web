@@ -352,7 +352,7 @@ function enforceRemovedWallGhostCap(wallTracks: Map<string, WallTrack>): void {
 /** Returns true when a previously started blocker highlight became stale. */
 function isBlockerInvalidatedByMove(
   blocker: BlockerTrack,
-  outcome: MovedMoveOutcome,
+  outcome: MovedMoveOutcome<Target | null>,
 ): boolean {
   switch (blocker.kind) {
     case BlockerHighlightKind.WALL:
@@ -398,7 +398,10 @@ export class BoardAnimationTimeline {
    * soft-fade blocker highlight for `BLOCKED` outcomes. Clears all active
    * tracks when `nowMs` is non-finite (including for `IGNORED` outcomes).
    */
-  applyOutcome(outcome: MoveOutcome, options: TimelineUpdateOptions): void {
+  applyOutcome(
+    outcome: MoveOutcome<Target | null>,
+    options: TimelineUpdateOptions,
+  ): void {
     const { nowMs, reducedMotion } = options;
     if (!Number.isFinite(nowMs)) {
       this.clear();
@@ -543,7 +546,7 @@ export class BoardAnimationTimeline {
 
   /** Registers parallel glide, wall delta, target, and ghost tracks on move. */
   private applyMovedOutcome(
-    outcome: MovedMoveOutcome,
+    outcome: MovedMoveOutcome<Target | null>,
     nowMs: number,
     reducedMotion: boolean,
   ): void {
@@ -575,7 +578,10 @@ export class BoardAnimationTimeline {
   }
 
   /** Updates keyed wall tracks with last-write-wins add/remove handoffs. */
-  private applyWallDeltas(outcome: MovedMoveOutcome, nowMs: number): void {
+  private applyWallDeltas(
+    outcome: MovedMoveOutcome<Target | null>,
+    nowMs: number,
+  ): void {
     for (const rawWall of outcome.removedWalls) {
       this.transitionWallToFadeOut(canonicalizeWall(rawWall), nowMs);
     }
@@ -699,7 +705,7 @@ export class BoardAnimationTimeline {
 
   /** Queues capture pop, cleared-tail ghost fade, and spawned target sweep. */
   private applyRoundTransitionTracks(
-    outcome: MovedMoveOutcome,
+    outcome: MovedMoveOutcome<Target | null>,
     nowMs: number,
   ): void {
     if (outcome.clearedTail.length > 0) {
@@ -714,6 +720,8 @@ export class BoardAnimationTimeline {
         startMs: nowMs + ANIMATION_TIMING.targetSpawnDelayMs,
         durationMs: ANIMATION_TIMING.targetSpawnDurationMs,
       };
+    } else if (outcome.kind !== MoveTransitionKind.STEP) {
+      this.targetSpawn = null;
     }
   }
 

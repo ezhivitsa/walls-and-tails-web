@@ -1450,6 +1450,49 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
+  it('animates tutorial moves with live-parity SFX and settles the tutorial board on Escape to Main Menu', async () => {
+    const db = new MemoryDatabase();
+    const { app, board, sound, getUi, getInput } = mountTestApp(db);
+    await app.init();
+
+    getUi().callbacks.onOpenTutorial();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+    expect(board.renders).toHaveLength(1);
+
+    // Blocked locked-target move -> recoil animation + BLOCKED SFX.
+    getInput().triggerMove(Direction.RIGHT);
+    // Off-path move -> silent and non-animated.
+    getInput().triggerMove(Direction.LEFT);
+    // Guided Board 1 -> Board 3 walkthrough -> exact transition + GAME_OVER SFX.
+    completeAllTutorialBoards(getInput(), getUi());
+
+    expect(board.renders).toHaveLength(3);
+    expect(board.animatedOutcomes).toHaveLength(7);
+    expect(sound.playedEvents).toEqual([
+      { type: SoundEventType.BLOCKED },
+      { type: SoundEventType.STEP, wrapped: false },
+      { type: SoundEventType.STEP, wrapped: true },
+      {
+        type: SoundEventType.CAPTURE,
+        addedWallCount: 1,
+        removedWallCount: 0,
+      },
+      { type: SoundEventType.STEP, wrapped: false },
+      { type: SoundEventType.ZERO_STEP_RESET },
+      { type: SoundEventType.STEP, wrapped: false },
+      { type: SoundEventType.GAME_OVER },
+    ]);
+
+    // Escaping back to Main Menu settles the active tutorial board synchronously.
+    getInput().triggerEscape();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(board.renders).toHaveLength(4);
+    expect(board.renders[3]?.overlays).toEqual(board.animatedOverlays[6]);
+    app.destroy();
+  });
+
   it('toggles sound optimistically via UI or KeyM, persists synchronously, unlocks before TOGGLE_ON, and cleans up on destroy', async () => {
     const db = new MemoryDatabase();
     const { app, sound, soundPreference, getUi, getInput } = mountTestApp(db);

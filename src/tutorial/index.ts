@@ -13,10 +13,12 @@ export {
 export {
   type ActiveTutorialSession,
   type AdvancedTutorialMoveResult,
+  type BlockedTutorialMoveResult,
   type BoardAnnotation,
   BoardAnnotationKind,
   type CellFocusAnnotation,
   type CompletedTutorialSession,
+  type NonAnimatedTutorialMoveResult,
   type PathArrowAnnotation,
   TUTORIAL_BOARD_COUNT,
   TUTORIAL_BOARD_IDS,

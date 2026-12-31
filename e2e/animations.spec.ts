@@ -29,6 +29,8 @@ import {
   SOUND_STATUS_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_FEEDBACK_ELEMENT_ID,
+  TUTORIAL_NEXT_BUTTON_ID,
+  TUTORIAL_PROGRESS_ELEMENT_ID,
   TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
 import {
@@ -59,6 +61,7 @@ import {
 } from './testing/testUtils';
 
 const APP_URL = '/';
+const ARROW_DOWN_KEY = 'ArrowDown';
 const ARROW_LEFT_KEY = 'ArrowLeft';
 const ARROW_RIGHT_KEY = 'ArrowRight';
 const ARROW_UP_KEY = 'ArrowUp';
@@ -73,6 +76,11 @@ const SETTLE_REMAINDER_MS = 300;
 const FULL_SETTLE_MS = 350;
 const POST_SETTLE_CHECK_MS = 100;
 const ADDED_WALL_MIN_RED_INK = 500;
+const TUTORIAL_BOARD_1_CAPTURE_WALL: WallEdge = {
+  row: 2,
+  col: 1,
+  side: WallSide.RIGHT,
+};
 
 const ALL_CANONICAL_WALLS: readonly WallEdge[] = Array.from(
   { length: FIELD_ROWS * FIELD_COLS },
@@ -522,5 +530,149 @@ test('announces KeyM on Leaderboard, Tutorial, and Game Over without disturbing 
   await expect(menuSound).toHaveAttribute('aria-pressed', 'false');
   await expect(gameOverStatus).toHaveText('');
   await expect(shellStatus).toHaveText('');
+  expect(appErrors).toEqual([]);
+});
+
+/** Runs a paused-clock animated move and verifies mid-flight + idle settle. */
+async function expectAnimatedTutorialMove(
+  page: Page,
+  key: string,
+): Promise<{
+  readonly prePng: string;
+  readonly midPng: string;
+  readonly settledPng: string;
+}> {
+  const prePng = await readCanvasDataUrl(page);
+  await page.keyboard.press(key);
+  await page.clock.runFor(MID_FLIGHT_MS);
+  const midPng = await readCanvasDataUrl(page);
+  await page.clock.runFor(SETTLE_REMAINDER_MS);
+  const settledPng = await readCanvasDataUrl(page);
+  await page.clock.runFor(POST_SETTLE_CHECK_MS);
+  expect(await readCanvasDataUrl(page)).toBe(settledPng);
+  expect(midPng).not.toBe(prePng);
+  expect(midPng).not.toBe(settledPng);
+  expect(settledPng).not.toBe(prePng);
+  return { prePng, midPng, settledPng };
+}
+
+/** Runs a paused-clock blocked move and verifies recoil returns byte-for-byte. */
+async function expectBlockedTutorialMove(
+  page: Page,
+  key: string,
+): Promise<void> {
+  const prePng = await readCanvasDataUrl(page);
+  await page.keyboard.press(key);
+  await page.clock.runFor(MID_FLIGHT_MS);
+  const midPng = await readCanvasDataUrl(page);
+  await page.clock.runFor(SETTLE_REMAINDER_MS);
+  const settledPng = await readCanvasDataUrl(page);
+  expect(midPng).not.toBe(prePng);
+  expect(settledPng).toBe(prePng);
+}
+
+test('animates tutorial blocked recoil, torus wrap, capture wall draw-in, 0-step reset, and Board 3 trap while keeping off-path static', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.clock.install({ time: new Date(INITIAL_CLOCK_ISO) });
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`).click();
+  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+  await waitForCanvasStageMatch(page);
+  await pauseClockNow(page);
+
+  const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
+  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  const progress = page.locator(`#${TUTORIAL_PROGRESS_ELEMENT_ID}`);
+
+  // Board 1 blocked move into locked 3 target recoils and returns byte-for-byte.
+  await expectBlockedTutorialMove(page, ARROW_RIGHT_KEY);
+  await expect(feedback).toContainText('Blocked while your number is 3');
+
+  // Board 1 off-path legal move shows hint copy with zero canvas animation.
+  const preOffPathPng = await readCanvasDataUrl(page);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(feedback).toContainText('Move up first');
+  expect(await readCanvasDataUrl(page)).toBe(preOffPathPng);
+  await page.clock.runFor(MID_FLIGHT_MS);
+  expect(await readCanvasDataUrl(page)).toBe(preOffPathPng);
+  await page.clock.runFor(SETTLE_REMAINDER_MS);
+  expect(await readCanvasDataUrl(page)).toBe(preOffPathPng);
+
+  // Board 1 Step 1 (normal UP) and Step 2 (torus-wrap RIGHT) animate & settle.
+  await expectAnimatedTutorialMove(page, ARROW_UP_KEY);
+  await expectAnimatedTutorialMove(page, ARROW_RIGHT_KEY);
+
+  // Board 1 Step 3 (capture DOWN): target pop + tail fade + red wall draw-in.
+  const preCapturePng = await readCanvasDataUrl(page);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(nextBtn).toBeEnabled();
+  // At t=0ms WALL_SPOTLIGHT is already drawn while wall draw-in (delay 45ms) has not started.
+  const [t0WallInk = 0] = await measureWallEdgesRedInk(page, [
+    TUTORIAL_BOARD_1_CAPTURE_WALL,
+  ]);
+  await page.clock.runFor(MID_FLIGHT_MS);
+  const midCaptureHeadPng = await readCanvasDataUrl(page);
+  await page.clock.runFor(MID_WALL_DRAW_STEP_MS);
+  const midCaptureWallPng = await readCanvasDataUrl(page);
+  const [midWallInk = 0] = await measureWallEdgesRedInk(page, [
+    TUTORIAL_BOARD_1_CAPTURE_WALL,
+  ]);
+  await page.clock.runFor(SETTLE_REMAINDER_MS);
+  const settledBoard1DonePng = await readCanvasDataUrl(page);
+  const [settledWallInk = 0] = await measureWallEdgesRedInk(page, [
+    TUTORIAL_BOARD_1_CAPTURE_WALL,
+  ]);
+  await page.clock.runFor(POST_SETTLE_CHECK_MS);
+  expect(await readCanvasDataUrl(page)).toBe(settledBoard1DonePng);
+
+  expect(midCaptureHeadPng).not.toBe(preCapturePng);
+  expect(midCaptureHeadPng).not.toBe(settledBoard1DonePng);
+  expect(midCaptureWallPng).not.toBe(midCaptureHeadPng);
+  expect(midCaptureWallPng).not.toBe(settledBoard1DonePng);
+  const addedWallDelta = settledWallInk - t0WallInk;
+  const midWallDelta = midWallInk - t0WallInk;
+  expect(addedWallDelta).toBeGreaterThan(ADDED_WALL_MIN_RED_INK);
+  expect(midWallDelta).toBeGreaterThan(addedWallDelta * 0.15);
+  expect(midWallDelta).toBeLessThan(addedWallDelta * 0.85);
+
+  // Advance to Board 2: step to 0, recoil on red wall at 0, then 0-step reset.
+  await page.clock.resume();
+  await nextBtn.click();
+  await expect(progress).toHaveText('2 / 3');
+  await waitForCanvasStageMatch(page);
+  await pauseClockNow(page);
+
+  await expectAnimatedTutorialMove(page, ARROW_LEFT_KEY);
+  await expectBlockedTutorialMove(page, ARROW_UP_KEY);
+  await expect(feedback).toContainText('Red walls still block even at 0');
+  await expectAnimatedTutorialMove(page, ARROW_RIGHT_KEY);
+  await expect(nextBtn).toBeEnabled();
+
+  // Advance to Board 3: trapped corner step animates and enables Back to Menu.
+  await page.clock.resume();
+  await nextBtn.click();
+  await expect(progress).toHaveText('3 / 3');
+  await waitForCanvasStageMatch(page);
+  await pauseClockNow(page);
+
+  await expectAnimatedTutorialMove(page, ARROW_LEFT_KEY);
+  await expect(nextBtn).toBeEnabled();
+
+  // Verify settled Board 1 completion matches synchronous reduced-motion resting frame byte-for-byte.
+  await page.clock.resume();
+  await nextBtn.click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`).click();
+  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+  await waitForCanvasStageMatch(page);
+
+  await page.keyboard.press(ARROW_UP_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(nextBtn).toBeEnabled();
+  expect(await readCanvasDataUrl(page)).toBe(settledBoard1DonePng);
   expect(appErrors).toEqual([]);
 });

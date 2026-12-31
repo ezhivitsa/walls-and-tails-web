@@ -6,7 +6,7 @@
  * `resolveMove()` transition outcomes (`animateMove`) without touching
  * `SketchPen`, `CanvasViewport`, animation tracks, or entity renderers.
  */
-import { type MoveOutcome, MoveOutcomeStatus } from '../game';
+import { type MoveOutcome, MoveOutcomeStatus, type Target } from '../game';
 import { type BoardAnimationFrame, BoardAnimationTimeline } from './animation';
 import {
   type AnimationDriver,
@@ -14,6 +14,7 @@ import {
 } from './animationDriver';
 import { BackdropCache } from './backdropCache';
 import { BoardRenderer, type BoardRenderState } from './boardRenderer';
+import type { BoardOverlay } from './entities/overlay';
 import { SketchPen } from './sketch/pen';
 import {
   CanvasViewport,
@@ -45,6 +46,16 @@ export interface BoardCanvasOptions {
   readonly onError?: (error: unknown) => void;
 }
 
+/** Optional per-transition overlays applied during `BoardCanvas.animateMove`. */
+export interface AnimateMoveOptions {
+  /**
+   * Static board overlays to display across the animated and settled frames.
+   * When omitted, `BLOCKED` outcomes preserve the current overlays while
+   * `MOVED` outcomes clear prior overlays.
+   */
+  readonly overlays?: readonly BoardOverlay[];
+}
+
 /** Mounted board canvas controller supporting resting redraws and animations. */
 export interface BoardCanvas {
   /**
@@ -53,10 +64,14 @@ export interface BoardCanvas {
    */
   render(state: BoardRenderState): void;
   /**
-   * Applies a `resolveMove()` outcome and runs non-blocking parallel board
-   * animations on demand (`IGNORED` outcomes are a no-op).
+   * Applies a pure engine `MoveOutcome` (live or deterministic tutorial) and
+   * runs non-blocking parallel board animations on demand (`IGNORED` outcomes
+   * are a no-op).
    */
-  animateMove(outcome: MoveOutcome): void;
+  animateMove(
+    outcome: MoveOutcome<Target | null>,
+    options?: AnimateMoveOptions,
+  ): void;
   /**
    * Cancels pending animation frames, detaches viewport, reduced-motion, and
    * visibility listeners, releases cached bitmaps, and ignores further calls.
@@ -70,11 +85,15 @@ interface MountedBoardDependencies {
   readonly onError?: (error: unknown) => void;
 }
 
-/** Carries over active board overlays across non-mutating blocked attempts. */
+/** Resolves board overlays for an animated transition state. */
 function resolveAnimatedNextState(
-  outcome: MoveOutcome,
+  outcome: MoveOutcome<Target | null>,
   currentState: BoardRenderState | undefined,
+  options?: AnimateMoveOptions,
 ): BoardRenderState {
+  if (options?.overlays !== undefined) {
+    return { ...outcome.nextState, overlays: options.overlays };
+  }
   if (outcome.status === MoveOutcomeStatus.BLOCKED && currentState?.overlays) {
     return { ...outcome.nextState, overlays: currentState.overlays };
   }
@@ -136,12 +155,19 @@ class MountedBoardController implements BoardCanvas {
     this.boardState = state;
   }
 
-  /** Applies a `resolveMove()` outcome and drives on-demand parallel frames. */
-  animateMove(outcome: MoveOutcome): void {
+  /** Applies a pure engine `MoveOutcome` and drives on-demand parallel frames. */
+  animateMove(
+    outcome: MoveOutcome<Target | null>,
+    options?: AnimateMoveOptions,
+  ): void {
     if (!this.currentLayout || outcome.status === MoveOutcomeStatus.IGNORED) {
       return;
     }
-    const nextState = resolveAnimatedNextState(outcome, this.boardState);
+    const nextState = resolveAnimatedNextState(
+      outcome,
+      this.boardState,
+      options,
+    );
     if (this.driver.isHidden() || !this.driver.canRequestFrame()) {
       this.render(nextState);
       return;

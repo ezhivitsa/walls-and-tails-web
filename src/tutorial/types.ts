@@ -7,9 +7,11 @@
  * tutorial domain to renderer, UI, or storage layers.
  */
 import type {
+  BlockedMoveOutcome,
   CellCoord,
   Direction,
   GameState,
+  MovedMoveOutcome,
   Target,
   WallEdge,
 } from '../game';
@@ -158,17 +160,31 @@ export interface AdvancedTutorialMoveResult {
   readonly session: TutorialSession;
   readonly outcome: TutorialMoveOutcome.ADVANCED;
   readonly feedback: null;
+  /** Pure engine transition outcome driving board animations and SFX. */
+  readonly moveOutcome: MovedMoveOutcome<Target | null>;
+}
+
+/** Move result when a game rule blocks the move without changing session. */
+export interface BlockedTutorialMoveResult {
+  readonly session: TutorialSession;
+  readonly outcome: TutorialMoveOutcome.BLOCKED;
+  readonly feedback: TutorialFeedback;
+  /** Pure engine blocked-move outcome driving recoil/highlight and SFX. */
+  readonly moveOutcome: BlockedMoveOutcome;
+}
+
+/** Move result when an off-path or completed-board move is silently ignored. */
+export interface NonAnimatedTutorialMoveResult {
+  readonly session: TutorialSession;
+  readonly outcome: TutorialMoveOutcome.OFF_PATH | TutorialMoveOutcome.IGNORED;
+  readonly feedback: TutorialFeedback;
+  /** No board animation or sound effect is emitted for off-path/ignored input. */
+  readonly moveOutcome: null;
 }
 
 /** Move result when a move leaves the session unchanged with feedback. */
-export interface UnchangedTutorialMoveResult {
-  readonly session: TutorialSession;
-  readonly outcome:
-    | TutorialMoveOutcome.BLOCKED
-    | TutorialMoveOutcome.OFF_PATH
-    | TutorialMoveOutcome.IGNORED;
-  readonly feedback: TutorialFeedback;
-}
+export type UnchangedTutorialMoveResult =
+  BlockedTutorialMoveResult | NonAnimatedTutorialMoveResult;
 
 /** Result returned by `applyTutorialMove(session, direction)`. */
 export type TutorialMoveResult =

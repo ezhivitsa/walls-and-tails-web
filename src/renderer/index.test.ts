@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import {
   type BlockedMoveOutcome,
+  type CaptureMoveOutcome,
   Direction,
   type GameState,
   GameStatus,
@@ -927,6 +928,90 @@ describe('createBoardCanvas', () => {
     const blockedWithoutOverlayArcs = arcsAfterBlocked();
 
     expect(blockedWithOverlayArcs).toBeGreaterThan(blockedWithoutOverlayArcs);
+    board.destroy();
+  });
+
+  it('applies explicit animateMove overlays across animated frames, resizes, and null-target captures', () => {
+    activeFakes = installBrowserFakes({ withRaf: true });
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage, setStageSize } = createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+    const wall = { row: 2, col: 1, side: WallSide.RIGHT };
+    const spotlightOverlays: readonly BoardOverlay[] = [
+      { kind: BoardOverlayKind.WALL_SPOTLIGHT, wall },
+    ];
+    const captureOutcome: CaptureMoveOutcome<null> = {
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.CAPTURE,
+      nextState: {
+        status: GameStatus.PLAYING,
+        score: 10,
+        captures: 1,
+        captureStreak: 1,
+        bestStreak: 1,
+        round: 2,
+        startSteps: 3,
+        steps: [{ cell: { row: 2, col: 0 }, number: 3 }],
+        target: null,
+        activeWalls: [wall],
+      },
+      fromCell: { row: 1, col: 0 },
+      toCell: { row: 2, col: 0 },
+      direction: Direction.DOWN,
+      wrapped: false,
+      addedWalls: [wall],
+      removedWalls: [],
+      clearedTail: [{ cell: { row: 1, col: 0 }, number: 1 }],
+      capturedTarget: { cell: { row: 2, col: 0 }, type: TargetType.ADD_WALL },
+      spawnedTarget: null,
+      scoreBreakdown: {
+        total: 10,
+        base: 10,
+        streakBonus: 0,
+        timeBonus: 0,
+        nextStreak: 1,
+      },
+      becameGameOver: false,
+    };
+
+    const countStrokes = (fn: () => void): number => {
+      const before = mockCtx.getFillCalls();
+      fn();
+      return mockCtx.getFillCalls() - before;
+    };
+
+    const withOverlayFills = countStrokes(() => {
+      board.animateMove(captureOutcome, { overlays: spotlightOverlays });
+    });
+    expect(activeFakes.getPendingRafCount()).toBe(1);
+
+    // Mid-animation resize retains the explicit spotlight overlays.
+    activeFakes.setNowMs(/* nowMs= */ 1080);
+    setStageSize(/* width= */ 480, /* height= */ 480);
+    const resizedWithOverlayFills = countStrokes(() => {
+      activeFakes?.triggerResize();
+    });
+
+    // Settle all tracks, then compare resize with overlays vs without overlays.
+    activeFakes.flushNextRaf(/* timestampMs= */ 1400);
+    expect(activeFakes.getPendingRafCount()).toBe(0);
+    const settledResizeWithOverlays = countStrokes(() => {
+      activeFakes?.triggerResize();
+    });
+
+    board.animateMove(captureOutcome);
+    activeFakes.flushNextRaf(/* timestampMs= */ 1800);
+    const settledResizeWithoutOverlays = countStrokes(() => {
+      activeFakes?.triggerResize();
+    });
+
+    expect(withOverlayFills).toBeGreaterThan(0);
+    expect(resizedWithOverlayFills).toBeGreaterThan(
+      settledResizeWithoutOverlays,
+    );
+    expect(settledResizeWithOverlays).toBeGreaterThan(
+      settledResizeWithoutOverlays,
+    );
     board.destroy();
   });
 

@@ -210,6 +210,7 @@ class WallsAndTailsApp implements GameApp {
   private createTutorialController(): TutorialSessionController {
     return new TutorialSessionController({
       board: this.board,
+      soundPlayer: this.soundPlayer,
       view: this.ui.tutorial,
       resetInput: () => {
         this.input.reset();
@@ -219,6 +220,9 @@ class WallsAndTailsApp implements GameApp {
       },
       onCompleteTutorial: (origin) => {
         void this.exitTutorial(origin, /* completed= */ true);
+      },
+      onError: (error) => {
+        this.notifyError(error);
       },
     });
   }
@@ -456,6 +460,7 @@ class WallsAndTailsApp implements GameApp {
       return;
     }
     this.playSession.settleBoard();
+    this.tutorial.settleBoard();
     this.ui.menu.setCanContinue(canContinueSavedGame(saved));
     this.input.reset();
     this.setView(BaseScreen.MAIN_MENU);

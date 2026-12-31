@@ -7,7 +7,8 @@
  * `src/storage` references so tutorial swipes can never overwrite
  * `GAME_STATE` or `LEADERBOARD`.
  */
-import type { Direction } from '../game';
+import type { SoundPlayer } from '../audio';
+import type { Direction, MovedMoveOutcome, Target } from '../game';
 import {
   type BoardCanvas,
   type BoardOverlay,
@@ -32,6 +33,7 @@ import {
   type TutorialView,
   type TutorialViewState,
 } from '../ui';
+import { playMoveOutcomeSounds } from './moveSound';
 
 const NEXT_BOARD_LABEL = 'Next';
 const START_PLAYING_LABEL = 'Start Playing';
@@ -48,6 +50,7 @@ export enum TutorialOrigin {
 /** Dependencies and lifecycle hooks for `TutorialSessionController`. */
 export interface TutorialControllerOptions {
   readonly board: BoardCanvas;
+  readonly soundPlayer: SoundPlayer;
   readonly view: TutorialView;
   /** Resets in-flight swipe gestures on tutorial start, completion, or step. */
   readonly resetInput: () => void;
@@ -55,6 +58,8 @@ export interface TutorialControllerOptions {
   readonly onEnterTutorial: () => void;
   /** Invoked when the player completes Board 3 and clicks the final CTA. */
   readonly onCompleteTutorial: (origin: TutorialOrigin) => void;
+  /** Optional sink receiving best-effort `settleBoard()` render failures. */
+  readonly onError?: (error: unknown) => void;
 }
 
 /** Exhaustively maps a tutorial annotation into a renderer-owned overlay. */
@@ -85,13 +90,18 @@ function toBoardOverlay(annotation: BoardAnnotation): BoardOverlay {
   }
 }
 
+/** Maps all declarative tutorial annotations on `session` to board overlays. */
+function toBoardOverlays(session: TutorialSession): readonly BoardOverlay[] {
+  return session.annotations.map(toBoardOverlay);
+}
+
 /** Projects a `TutorialSession` and its static cues into `BoardRenderState`. */
 function toTutorialRenderState(session: TutorialSession): BoardRenderState {
   return {
     activeWalls: session.board.activeWalls,
     steps: session.board.steps,
     target: session.board.target,
-    overlays: session.annotations.map(toBoardOverlay),
+    overlays: toBoardOverlays(session),
   };
 }
 
@@ -152,24 +162,28 @@ function toTutorialViewState(
   };
 }
 
-/** Owns ephemeral tutorial step progression and canvas/UI synchronization. */
+/** Owns ephemeral tutorial step progression and canvas/UI/SFX synchronization. */
 export class TutorialSessionController {
   private readonly board: BoardCanvas;
+  private readonly soundPlayer: SoundPlayer;
   private readonly view: TutorialView;
   private readonly resetInput: () => void;
   private readonly onEnterTutorial: () => void;
   private readonly onCompleteTutorial: (origin: TutorialOrigin) => void;
+  private readonly onError?: (error: unknown) => void;
   private session: TutorialSession | null = null;
   private origin: TutorialOrigin | null = null;
   private destroyed = false;
 
-  /** Constructs a storage-blind tutorial session bound to canvas and view. */
+  /** Constructs a storage-blind tutorial session bound to canvas, SFX, & view. */
   constructor(options: TutorialControllerOptions) {
     this.board = options.board;
+    this.soundPlayer = options.soundPlayer;
     this.view = options.view;
     this.resetInput = options.resetInput;
     this.onEnterTutorial = options.onEnterTutorial;
     this.onCompleteTutorial = options.onCompleteTutorial;
+    this.onError = options.onError;
   }
 
   /** Returns the active entry origin, or `null` when no tutorial is active. */
@@ -197,18 +211,33 @@ export class TutorialSessionController {
       return;
     }
     const result = applyTutorialMove(this.session, direction);
-    if (result.outcome !== TutorialMoveOutcome.ADVANCED) {
-      this.view.setState(
-        toTutorialViewState(this.session, this.origin, result.feedback),
-      );
-      return;
-    }
-    this.session = result.session;
-    this.view.setState(toTutorialViewState(this.session, this.origin));
-    this.board.render(toTutorialRenderState(this.session));
-    if (this.session.phase !== TutorialPhase.AWAITING_MOVE) {
-      this.resetInput();
-      this.view.focusProceed();
+    switch (result.outcome) {
+      case TutorialMoveOutcome.ADVANCED:
+        this.applyAdvancedMove(result.session, result.moveOutcome);
+        return;
+      case TutorialMoveOutcome.BLOCKED:
+        // Render frame 0 before updating feedback/SFX so a throwing draw
+        // leaves UI and audio aligned with the canvas.
+        this.board.animateMove(result.moveOutcome, {
+          overlays: toBoardOverlays(this.session),
+        });
+        this.view.setState(
+          toTutorialViewState(this.session, this.origin, result.feedback),
+        );
+        playMoveOutcomeSounds(this.soundPlayer, result.moveOutcome);
+        return;
+      case TutorialMoveOutcome.OFF_PATH:
+      case TutorialMoveOutcome.IGNORED:
+        this.view.setState(
+          toTutorialViewState(this.session, this.origin, result.feedback),
+        );
+        return;
+      default: {
+        const unexpected: never = result;
+        throw new RangeError(
+          `Unexpected tutorial move result: ${String(unexpected)}`,
+        );
+      }
     }
   }
 
@@ -230,6 +259,23 @@ export class TutorialSessionController {
     }
   }
 
+  /**
+   * Snaps the board to the active tutorial step's resting state (cancelling
+   * in-flight animations) without clearing session references. No-ops when
+   * destroyed or no tutorial is active; forwards best-effort render errors to
+   * `onError`.
+   */
+  settleBoard(): void {
+    if (this.destroyed || this.session === null) {
+      return;
+    }
+    try {
+      this.board.render(toTutorialRenderState(this.session));
+    } catch (error) {
+      this.onError?.(error);
+    }
+  }
+
   /** Clears ephemeral tutorial state when navigating away from `TUTORIAL`. */
   clear(): void {
     this.session = null;
@@ -240,5 +286,27 @@ export class TutorialSessionController {
   destroy(): void {
     this.destroyed = true;
     this.clear();
+  }
+
+  /** Animates, commits, focuses CTA if done, & plays SFX for a guided move. */
+  private applyAdvancedMove(
+    nextSession: TutorialSession,
+    moveOutcome: MovedMoveOutcome<Target | null>,
+  ): void {
+    if (this.origin === null) {
+      return;
+    }
+    // Render frame 0 before committing session/view/SFX so a throwing
+    // synchronous draw leaves controller state and UI aligned with canvas.
+    this.board.animateMove(moveOutcome, {
+      overlays: toBoardOverlays(nextSession),
+    });
+    this.session = nextSession;
+    this.view.setState(toTutorialViewState(nextSession, this.origin));
+    if (nextSession.phase !== TutorialPhase.AWAITING_MOVE) {
+      this.resetInput();
+      this.view.focusProceed();
+    }
+    playMoveOutcomeSounds(this.soundPlayer, moveOutcome);
   }
 }

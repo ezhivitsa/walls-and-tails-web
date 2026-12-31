@@ -15,6 +15,7 @@ export {
   canMove,
   CAPTURE_SCORE_DELTA,
   type CaptureMove,
+  type CaptureMoveResolution,
   type CaptureOutcome,
   type ClassifiedMove,
   classifyMove,
@@ -28,11 +29,16 @@ export {
   move,
   MoveKind,
   type NormalStepMove,
+  resolveBlockedOutcome,
+  resolveCaptureOutcome,
   type ResolvedBoardState,
   resolveMove,
   type ResolveMoveOptions,
+  resolveNormalStepOutcome,
+  resolveZeroResetOutcome,
   StepPhase,
   type ZeroResetMove,
+  type ZeroResetMoveResolution,
 } from './engine';
 export { cellsEqual, normalizeCoord, stepCell } from './grid';
 export {

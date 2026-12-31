@@ -3,9 +3,9 @@
  * in pure Bun without DOM or canvas dependencies (`src/app/testing/`).
  */
 import type { SoundEvent, SoundPlayer, SoundPreferenceStore } from 'src/audio';
-import type { Direction, MoveOutcome } from 'src/game';
+import type { Direction, MoveOutcome, Target } from 'src/game';
 import { type InputController, MoveInputSource } from 'src/input';
-import type { BoardCanvas, BoardRenderState } from 'src/renderer';
+import type { BoardCanvas, BoardOverlay, BoardRenderState } from 'src/renderer';
 import type { CommandType, GameStorage, QueryType } from 'src/storage';
 import {
   ActiveModal,
@@ -72,7 +72,8 @@ export interface MockUiHarness {
 export interface MockBoardHarness {
   readonly board: BoardCanvas;
   readonly renders: BoardRenderState[];
-  readonly animatedOutcomes: MoveOutcome[];
+  readonly animatedOutcomes: MoveOutcome<Target | null>[];
+  readonly animatedOverlays: Array<readonly BoardOverlay[] | undefined>;
   isDestroyed(): boolean;
 }
 
@@ -108,18 +109,21 @@ export interface MockInputHarness {
 /** Creates a mock BoardCanvas recording every rendered BoardRenderState. */
 export function createMockBoard(): MockBoardHarness {
   const renders: BoardRenderState[] = [];
-  const animatedOutcomes: MoveOutcome[] = [];
+  const animatedOutcomes: MoveOutcome<Target | null>[] = [];
+  const animatedOverlays: Array<readonly BoardOverlay[] | undefined> = [];
   let destroyed = false;
   return {
     renders,
     animatedOutcomes,
+    animatedOverlays,
     isDestroyed: () => destroyed,
     board: {
       render(state) {
         renders.push(state);
       },
-      animateMove(outcome) {
+      animateMove(outcome, options) {
         animatedOutcomes.push(outcome);
+        animatedOverlays.push(options?.overlays);
       },
       destroy() {
         destroyed = true;

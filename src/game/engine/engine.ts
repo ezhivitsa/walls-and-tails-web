@@ -43,6 +43,7 @@ import {
   type MoveOutcome,
   MoveOutcomeStatus,
   MoveTransitionKind,
+  type ResolvedBoardState,
   type RoundTiming,
   type ScoreBreakdown,
   type StepMoveOutcome,
@@ -57,6 +58,7 @@ import {
   isMoveBlockedByWall,
   isWrapWall,
   wallForStep,
+  wallKey,
 } from '../walls';
 
 const INITIAL_SCORE = 0;
@@ -145,19 +147,30 @@ export interface CaptureOutcome<TTarget extends Target | null> {
   readonly roundTiming?: RoundTiming;
 }
 
+/** Inputs for building a full deterministic `CaptureMoveOutcome`. */
+export interface CaptureMoveResolution<
+  TTarget extends Target | null,
+> extends CaptureOutcome<TTarget> {
+  readonly direction: Direction;
+  /** Canonical wall edges newly added by this capture (default empty). */
+  readonly addedWalls?: readonly WallEdge[];
+  /** Canonical wall edges removed by this capture (default empty). */
+  readonly removedWalls?: readonly WallEdge[];
+}
+
+/** Inputs for building a full deterministic `ZeroStepResetMoveOutcome`. */
+export interface ZeroResetMoveResolution<TTarget extends Target | null> {
+  readonly direction: Direction;
+  readonly nextTarget: TTarget;
+}
+
 /** Optional configuration passed to `resolveMove(state, direction, options?)`. */
 export interface ResolveMoveOptions {
   /** Optional round timing (omitted or `elapsedMs: null` awards `0` time bonus). */
   readonly roundTiming?: RoundTiming;
 }
 
-/** Game state snapshot parameterized on whether a next target is present. */
-export interface ResolvedBoardState<TTarget extends Target | null> extends Omit<
-  GameState,
-  'target'
-> {
-  readonly target: TTarget;
-}
+export type { ResolvedBoardState };
 
 interface NextRoundCounters {
   readonly score: number;
@@ -186,6 +199,31 @@ interface MoveContext {
 interface TargetCaptureResolution {
   readonly effect: TargetEffectOutcome;
   readonly nextTarget: Target;
+}
+
+interface WallDeltaValidation {
+  readonly prevKeys: ReadonlySet<string>;
+  readonly nextKeys: ReadonlySet<string>;
+  readonly isAddition: boolean;
+}
+
+interface CaptureOutcomeBuildInput<TTarget extends Target | null> {
+  readonly state: GameState;
+  readonly nextState: ResolvedBoardState<TTarget>;
+  readonly toCell: CellCoord;
+  readonly context: MoveContext;
+  readonly addedWalls: readonly WallEdge[];
+  readonly removedWalls: readonly WallEdge[];
+  readonly clearedTail: readonly TailStep[];
+  readonly scoreBreakdown: ScoreBreakdown;
+}
+
+interface ZeroResetOutcomeBuildInput<TTarget extends Target | null> {
+  readonly state: GameState;
+  readonly nextState: ResolvedBoardState<TTarget>;
+  readonly toCell: CellCoord;
+  readonly context: MoveContext;
+  readonly clearedTail: readonly TailStep[];
 }
 
 /**
@@ -621,6 +659,52 @@ function normalizeClearedTail(steps: readonly TailStep[]): readonly TailStep[] {
   }));
 }
 
+/** Verifies `direction` steps from `fromCell` to `nextCell` and builds context. */
+function buildVerifiedStepContext(
+  fromCell: CellCoord,
+  direction: Direction,
+  nextCell: CellCoord,
+): MoveContext {
+  const normalizedFrom = normalizeCoord(fromCell);
+  const normalizedNext = normalizeCoord(nextCell);
+  if (!cellsEqual(stepCell(normalizedFrom, direction), normalizedNext)) {
+    throw new RangeError(
+      `Direction ${String(direction)} from (${normalizedFrom.row},` +
+        `${normalizedFrom.col}) does not lead to (${normalizedNext.row},` +
+        `${normalizedNext.col})`,
+    );
+  }
+  return {
+    fromCell: normalizedFrom,
+    direction,
+    wrapped: isWrapWall(wallForStep(normalizedFrom, direction)),
+  };
+}
+
+/** Canonicalizes wall delta entries, rejecting duplicates or state mismatches. */
+function normalizeWallDelta(
+  walls: readonly WallEdge[],
+  validation: WallDeltaValidation,
+): readonly WallEdge[] {
+  const { prevKeys, nextKeys, isAddition } = validation;
+  const seen = new Set<string>();
+  return walls.map((wall) => {
+    const { row, col } = normalizeCoord(wall);
+    const entry: WallEdge = { row, col, side: wall.side };
+    const key = wallKey(entry);
+    if (seen.has(key)) {
+      throw new RangeError(`Duplicate wall delta entry: ${key}`);
+    }
+    if (prevKeys.has(key) === isAddition || nextKeys.has(key) !== isAddition) {
+      throw new RangeError(
+        `Wall delta ${key} is inconsistent with board wall transition`,
+      );
+    }
+    seen.add(key);
+    return entry;
+  });
+}
+
 /** Maps a `MoveBlockReason` to the exact canonical wall or cell blocker. */
 function buildMoveBlocker(
   fromCell: CellCoord,
@@ -666,6 +750,256 @@ function buildBlockedMoveOutcome(
   };
 }
 
+/** Assembles a canonical `StepMoveOutcome` from a validated step transition. */
+function buildNormalStepOutcome(
+  nextState: GameState,
+  toCell: CellCoord,
+  context: MoveContext,
+): StepMoveOutcome {
+  return {
+    status: MoveOutcomeStatus.MOVED,
+    kind: MoveTransitionKind.STEP,
+    nextState,
+    fromCell: context.fromCell,
+    toCell,
+    direction: context.direction,
+    wrapped: context.wrapped,
+    capturedTarget: null,
+    spawnedTarget: null,
+    addedWalls: [],
+    removedWalls: [],
+    clearedTail: [],
+    becameGameOver: nextState.status === GameStatus.GAME_OVER,
+  };
+}
+
+/** Assembles a canonical `CaptureMoveOutcome` from validated transition data. */
+function buildCaptureMoveOutcome<TTarget extends Target | null>(
+  input: CaptureOutcomeBuildInput<TTarget>,
+): CaptureMoveOutcome<TTarget> {
+  return {
+    status: MoveOutcomeStatus.MOVED,
+    kind: MoveTransitionKind.CAPTURE,
+    nextState: input.nextState,
+    fromCell: input.context.fromCell,
+    toCell: input.toCell,
+    direction: input.context.direction,
+    wrapped: input.context.wrapped,
+    capturedTarget: {
+      cell: normalizeCoord(input.state.target.cell),
+      type: input.state.target.type,
+    },
+    spawnedTarget: input.nextState.target,
+    addedWalls: input.addedWalls,
+    removedWalls: input.removedWalls,
+    clearedTail: input.clearedTail,
+    scoreBreakdown: input.scoreBreakdown,
+    becameGameOver: input.nextState.status === GameStatus.GAME_OVER,
+  };
+}
+
+/** Assembles a canonical `ZeroStepResetMoveOutcome` from validated data. */
+function buildZeroResetMoveOutcome<TTarget extends Target | null>(
+  input: ZeroResetOutcomeBuildInput<TTarget>,
+): ZeroStepResetMoveOutcome<TTarget> {
+  return {
+    status: MoveOutcomeStatus.MOVED,
+    kind: MoveTransitionKind.ZERO_STEP_RESET,
+    nextState: input.nextState,
+    fromCell: input.context.fromCell,
+    toCell: input.toCell,
+    direction: input.context.direction,
+    wrapped: input.context.wrapped,
+    capturedTarget: null,
+    spawnedTarget: input.nextState.target,
+    addedWalls: [],
+    removedWalls: [],
+    clearedTail: input.clearedTail,
+    streakBroken: input.state.captureStreak > 0,
+    becameGameOver: input.nextState.status === GameStatus.GAME_OVER,
+  };
+}
+
+/**
+ * Builds the deterministic `BlockedMoveOutcome` for a validated `BlockedMove`
+ * from `classifyMove(state, direction)` without mutating `state`.
+ */
+export function resolveBlockedOutcome(
+  state: GameState,
+  direction: Direction,
+  blocked: BlockedMove,
+): BlockedMoveOutcome {
+  const head = assertPlayingBoard(state);
+  if (blocked.kind !== MoveKind.BLOCKED) {
+    throw new RangeError(
+      `Expected ${MoveKind.BLOCKED} move, got ${String(blocked.kind)}`,
+    );
+  }
+  const actualReason = getDirectionBlockReason(state, head, direction);
+  if (actualReason !== blocked.reason) {
+    throw new RangeError(
+      `Expected direction ${String(direction)} to be blocked by ` +
+        `${blocked.reason}, got ${String(actualReason)}`,
+    );
+  }
+  const fromCell = normalizeCoord(head.cell);
+  const context: MoveContext = {
+    fromCell,
+    direction,
+    wrapped: isWrapWall(wallForStep(fromCell, direction)),
+  };
+  return buildBlockedMoveOutcome(state, blocked.reason, context);
+}
+
+/**
+ * Applies a validated `NormalStepMove` deterministically and returns its full
+ * `StepMoveOutcome` without calling `Math.random()`.
+ */
+export function resolveNormalStepOutcome(
+  state: GameState,
+  direction: Direction,
+  normalStep: NormalStepMove,
+): StepMoveOutcome {
+  const nextState = applyNormalStep(state, normalStep);
+  const fromCell = normalizeCoord(getHeadStep(state).cell);
+  const toCell = normalizeCoord(normalStep.nextCell);
+  const context = buildVerifiedStepContext(fromCell, direction, toCell);
+  return buildNormalStepOutcome(nextState, toCell, context);
+}
+
+/** Canonicalizes and validates capture wall additions and removals together. */
+function resolveValidatedWallDeltas(
+  prevWalls: readonly WallEdge[],
+  resolution: Pick<
+    CaptureMoveResolution<Target | null>,
+    'nextWalls' | 'addedWalls' | 'removedWalls'
+  >,
+): {
+  readonly addedWalls: readonly WallEdge[];
+  readonly removedWalls: readonly WallEdge[];
+} {
+  const prevKeys = new Set(prevWalls.map((wall) => wallKey(wall)));
+  const nextKeys = new Set(resolution.nextWalls.map((wall) => wallKey(wall)));
+  return {
+    addedWalls: normalizeWallDelta(resolution.addedWalls ?? [], {
+      prevKeys,
+      nextKeys,
+      isAddition: true,
+    }),
+    removedWalls: normalizeWallDelta(resolution.removedWalls ?? [], {
+      prevKeys,
+      nextKeys,
+      isAddition: false,
+    }),
+  };
+}
+
+/**
+ * Builds a full deterministic `CaptureMoveOutcome` (including wall deltas,
+ * cleared tail, and score breakdown) without calling `Math.random()`.
+ */
+export function resolveCaptureOutcome(
+  state: GameState,
+  captureMove: CaptureMove,
+  resolution: CaptureMoveResolution<Target>,
+): CaptureMoveOutcome<Target>;
+export function resolveCaptureOutcome(
+  state: GameState,
+  captureMove: CaptureMove,
+  resolution: CaptureMoveResolution<null>,
+): CaptureMoveOutcome<null>;
+export function resolveCaptureOutcome(
+  state: GameState,
+  captureMove: CaptureMove,
+  resolution: CaptureMoveResolution<Target | null>,
+): CaptureMoveOutcome<Target | null>;
+export function resolveCaptureOutcome(
+  state: GameState,
+  captureMove: CaptureMove,
+  resolution: CaptureMoveResolution<Target | null>,
+): CaptureMoveOutcome<Target | null> {
+  const nextCell = assertValidCaptureMove(state, captureMove);
+  const fromCell = normalizeCoord(getHeadStep(state).cell);
+  const context = buildVerifiedStepContext(
+    fromCell,
+    resolution.direction,
+    nextCell,
+  );
+  const scoreBreakdown = computeCaptureScore({
+    currentStreak: state.captureStreak,
+    startSteps: state.startSteps,
+    roundTiming: resolution.roundTiming,
+  });
+  const counters = buildValidatedCaptureCounters(state, scoreBreakdown);
+  const clearedTail = normalizeClearedTail(state.steps);
+  const { addedWalls, removedWalls } = resolveValidatedWallDeltas(
+    state.activeWalls,
+    resolution,
+  );
+  const nextState = buildNextRoundState({
+    ...counters,
+    headCell: nextCell,
+    activeWalls: resolution.nextWalls,
+    nextTarget: resolution.nextTarget,
+  });
+  return buildCaptureMoveOutcome({
+    state,
+    nextState,
+    toCell: nextCell,
+    context,
+    addedWalls,
+    removedWalls,
+    clearedTail,
+    scoreBreakdown,
+  });
+}
+
+/**
+ * Builds a full deterministic `ZeroStepResetMoveOutcome` (including cleared
+ * tail and streak-break flag) without calling `Math.random()`.
+ */
+export function resolveZeroResetOutcome(
+  state: GameState,
+  resetMove: ZeroResetMove,
+  resolution: ZeroResetMoveResolution<Target>,
+): ZeroStepResetMoveOutcome<Target>;
+export function resolveZeroResetOutcome(
+  state: GameState,
+  resetMove: ZeroResetMove,
+  resolution: ZeroResetMoveResolution<null>,
+): ZeroStepResetMoveOutcome<null>;
+export function resolveZeroResetOutcome(
+  state: GameState,
+  resetMove: ZeroResetMove,
+  resolution: ZeroResetMoveResolution<Target | null>,
+): ZeroStepResetMoveOutcome<Target | null>;
+export function resolveZeroResetOutcome(
+  state: GameState,
+  resetMove: ZeroResetMove,
+  resolution: ZeroResetMoveResolution<Target | null>,
+): ZeroStepResetMoveOutcome<Target | null> {
+  const nextState = applyZeroResetOutcome(
+    state,
+    resetMove,
+    resolution.nextTarget,
+  );
+  const fromCell = normalizeCoord(getHeadStep(state).cell);
+  const toCell = normalizeCoord(resetMove.nextCell);
+  const context = buildVerifiedStepContext(
+    fromCell,
+    resolution.direction,
+    toCell,
+  );
+  const clearedTail = normalizeClearedTail(state.steps);
+  return buildZeroResetMoveOutcome({
+    state,
+    nextState,
+    toCell,
+    context,
+    clearedTail,
+  });
+}
+
 /** Executes an atomic 0-step reset transition and returns its `MoveOutcome`. */
 function resolveZeroStepReset(
   state: GameState,
@@ -688,22 +1022,13 @@ function resolveZeroStepReset(
     activeWalls: state.activeWalls,
     nextTarget,
   });
-  return {
-    status: MoveOutcomeStatus.MOVED,
-    kind: MoveTransitionKind.ZERO_STEP_RESET,
+  return buildZeroResetMoveOutcome({
+    state,
     nextState,
-    fromCell: context.fromCell,
     toCell: resetMove.nextCell,
-    direction: context.direction,
-    wrapped: context.wrapped,
-    capturedTarget: null,
-    spawnedTarget: nextState.target,
-    addedWalls: [],
-    removedWalls: [],
+    context,
     clearedTail,
-    streakBroken: state.captureStreak > 0,
-    becameGameOver: nextState.status === GameStatus.GAME_OVER,
-  };
+  });
 }
 
 /** Applies capture wall/startSteps mutations and rolls the next target. */
@@ -742,13 +1067,14 @@ function resolveTargetCapture(
   context: MoveContext,
 ): CaptureMoveOutcome {
   const nextCell = assertValidCaptureMove(state, captureMove);
-  // Compute scoreBreakdown and validate post-capture bounds before RNG runs.
+  // Compute scoreBreakdown and validate trail/bounds before RNG runs.
   const scoreBreakdown = computeCaptureScore({
     currentStreak: state.captureStreak,
     startSteps: state.startSteps,
     roundTiming: context.roundTiming,
   });
   const counters = buildValidatedCaptureCounters(state, scoreBreakdown);
+  const clearedTail = normalizeClearedTail(state.steps);
   const { effect, nextTarget } = computeTargetCapture(state, nextCell);
   const nextState = buildNextRoundState({
     ...counters,
@@ -756,25 +1082,16 @@ function resolveTargetCapture(
     activeWalls: effect.walls,
     nextTarget,
   });
-  return {
-    status: MoveOutcomeStatus.MOVED,
-    kind: MoveTransitionKind.CAPTURE,
+  return buildCaptureMoveOutcome({
+    state,
     nextState,
-    fromCell: context.fromCell,
     toCell: nextCell,
-    direction: context.direction,
-    wrapped: context.wrapped,
-    capturedTarget: {
-      cell: normalizeCoord(state.target.cell),
-      type: state.target.type,
-    },
-    spawnedTarget: nextState.target,
+    context,
     addedWalls: effect.addedWalls,
     removedWalls: effect.removedWalls,
-    clearedTail: normalizeClearedTail(state.steps),
+    clearedTail,
     scoreBreakdown,
-    becameGameOver: nextState.status === GameStatus.GAME_OVER,
-  };
+  });
 }
 
 /** Applies a normal countdown step and returns its `MoveOutcome`. */
@@ -784,21 +1101,11 @@ function resolveNormalStep(
   context: MoveContext,
 ): StepMoveOutcome {
   const nextState = applyNormalStep(state, normalStep);
-  return {
-    status: MoveOutcomeStatus.MOVED,
-    kind: MoveTransitionKind.STEP,
+  return buildNormalStepOutcome(
     nextState,
-    fromCell: context.fromCell,
-    toCell: normalStep.nextCell,
-    direction: context.direction,
-    wrapped: context.wrapped,
-    capturedTarget: null,
-    spawnedTarget: null,
-    addedWalls: [],
-    removedWalls: [],
-    clearedTail: [],
-    becameGameOver: nextState.status === GameStatus.GAME_OVER,
-  };
+    normalizeCoord(normalStep.nextCell),
+    context,
+  );
 }
 
 /**
