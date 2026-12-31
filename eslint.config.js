@@ -313,9 +313,9 @@ function sliceRules(spec) {
  * Builds rules for a zero-dependency slice (local prod, bun:test tests) and
  * blocks `..` imports from root-level files.
  *
- * Root-level `prodOverrides` only support `globalsRule` (the trailing root
- * block replaces `no-restricted-imports`); `prodPatterns` and `testPatterns`
- * are fixed by this helper.
+ * `prodOverrides` cannot set `extraPatterns` (the trailing root block replaces
+ * `no-restricted-imports`); `allowed`, `message`, `prodPatterns`, and
+ * `testPatterns` are fixed by this helper.
  */
 function standaloneSliceRules(spec) {
   const { slice } = spec;

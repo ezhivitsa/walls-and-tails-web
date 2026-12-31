@@ -370,6 +370,18 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
       'src/ui/context cannot import',
     );
+    await expectRuleError(
+      'src/ui/utils/formatDate.test.ts',
+      "import { GameUiShell } from '../components';\nexport const S = GameUiShell;\n",
+      'no-restricted-imports',
+      'src/ui/utils cannot import',
+    );
+    await expectRuleError(
+      'src/ui/state/uiStore.test.ts',
+      "import { mountReactGameUi } from 'src/ui';\nexport const m = mountReactGameUi;\n",
+      'no-restricted-imports',
+      'src/ui root or gameUi',
+    );
   });
 
   it('isolates leaf UI components from Redux, domIds, state/context, screens, and gameUi while allowing local ./state', async () => {
@@ -478,18 +490,6 @@ describe('eslint.config.js architectural invariants', () => {
       "import { createGameUiStore } from '../state';\nexport const s = createGameUiStore;\n",
       'no-restricted-imports',
       'Pure UI test helpers cannot import',
-    );
-    await expectRuleError(
-      'src/ui/utils/formatDate.test.ts',
-      "import { GameUiShell } from '../components';\nexport const S = GameUiShell;\n",
-      'no-restricted-imports',
-      'src/ui/utils cannot import',
-    );
-    await expectRuleError(
-      'src/ui/state/uiStore.test.ts',
-      "import { mountReactGameUi } from 'src/ui';\nexport const m = mountReactGameUi;\n",
-      'no-restricted-imports',
-      'src/ui root or gameUi',
     );
     await expectRuleError(
       'src/ui/testing/recordingCallbacks.ts',
