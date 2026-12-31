@@ -7,13 +7,21 @@ import { describe, expect, it } from 'bun:test';
 import { SoundEventType } from '../audio';
 import {
   Direction,
+  MAX_SEIZABLE_STEP,
   MoveBlockReason,
   MoveOutcomeStatus,
   MoveTransitionKind,
   WallSide,
 } from '../game';
 import { BoardOverlayKind } from '../renderer';
-import { TutorialFeedbackTone, type TutorialViewState } from '../ui';
+import {
+  TutorialBoardId,
+  TutorialFeedbackCode,
+  TutorialOffPathKey,
+  TutorialPhase,
+  TutorialPromptKey,
+} from '../tutorial';
+import { TutorialProceedAction, type TutorialViewState } from '../ui';
 import { createMockBoard, createMockSoundPlayer } from './testing/testUtils';
 import {
   TutorialOrigin,
@@ -102,14 +110,17 @@ describe('TutorialSessionController', () => {
     expect(harness.board.animatedOutcomes).toHaveLength(0);
 
     const view = harness.getLatestView();
-    expect(view).toMatchObject({
+    expect(view).toEqual({
+      boardId: TutorialBoardId.WRAP_AND_CAPTURE,
       boardNumber: 1,
       totalBoards: 3,
-      title: 'Wrap edges & capture',
-      feedbackMessage: null,
-      feedbackTone: null,
+      prompt: {
+        key: TutorialPromptKey.WRAP_COUNTDOWN,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+      },
+      feedback: null,
       canProceed: false,
-      proceedLabel: 'Next',
+      proceedAction: TutorialProceedAction.NEXT_BOARD,
     });
 
     expect(harness.board.renders).toHaveLength(1);
@@ -131,10 +142,11 @@ describe('TutorialSessionController', () => {
     // RIGHT wraps directly into locked green target at step 3 -> BLOCKED recoil + SFX.
     harness.controller.handleMove(Direction.RIGHT);
     const blockedView = harness.getLatestView();
-    expect(blockedView.feedbackTone).toBe(TutorialFeedbackTone.BLOCKED);
-    expect(blockedView.feedbackMessage).toContain(
-      'Blocked while your number is 3',
-    );
+    expect(blockedView.feedback).toEqual({
+      code: TutorialFeedbackCode.LOCKED_TARGET,
+      headNumber: 3,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+    });
     expect(blockedView.canProceed).toBe(false);
     expect(harness.board.renders).toHaveLength(rendersAfterStart);
     expect(harness.board.animatedOutcomes).toHaveLength(1);
@@ -153,11 +165,13 @@ describe('TutorialSessionController', () => {
       { type: SoundEventType.BLOCKED },
     ]);
 
-    // LEFT is legal on the board but off the guided path -> silent HINT cue only.
+    // LEFT is legal on the board but off the guided path -> silent off-path cue only.
     harness.controller.handleMove(Direction.LEFT);
     const offPathView = harness.getLatestView();
-    expect(offPathView.feedbackTone).toBe(TutorialFeedbackTone.HINT);
-    expect(offPathView.feedbackMessage).toContain('Move up first');
+    expect(offPathView.feedback).toEqual({
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.WRAP_COUNTDOWN,
+    });
     expect(offPathView.canProceed).toBe(false);
     expect(harness.board.renders).toHaveLength(rendersAfterStart);
     expect(harness.board.animatedOutcomes).toHaveLength(1);
@@ -168,8 +182,7 @@ describe('TutorialSessionController', () => {
     // Guided UP animates via animateMove with updated overlays and plays STEP SFX.
     harness.controller.handleMove(Direction.UP);
     const advancedView = harness.getLatestView();
-    expect(advancedView.feedbackMessage).toBeNull();
-    expect(advancedView.feedbackTone).toBeNull();
+    expect(advancedView.feedback).toBeNull();
     expect(harness.board.renders).toHaveLength(rendersAfterStart);
     expect(harness.board.animatedOutcomes).toHaveLength(2);
     expect(harness.board.animatedOutcomes[1]).toMatchObject({
@@ -208,7 +221,7 @@ describe('TutorialSessionController', () => {
     const board1Done = harness.getLatestView();
     expect(board1Done.boardNumber).toBe(1);
     expect(board1Done.canProceed).toBe(true);
-    expect(board1Done.proceedLabel).toBe('Next');
+    expect(board1Done.proceedAction).toBe(TutorialProceedAction.NEXT_BOARD);
     expect(harness.getFocusProceedCount()).toBe(1);
     expect(harness.getResetInputCount()).toBe(2);
     expect(harness.board.renders).toHaveLength(1);
@@ -229,41 +242,49 @@ describe('TutorialSessionController', () => {
       },
     ]);
 
-    // Extra swipe on a completed board returns HINT feedback with zero animation/SFX.
+    // Extra move on a completed board returns BOARD_ALREADY_COMPLETE with zero animation/SFX.
     harness.controller.handleMove(Direction.UP);
-    expect(harness.getLatestView().feedbackTone).toBe(
-      TutorialFeedbackTone.HINT,
-    );
+    expect(harness.getLatestView().feedback).toEqual({
+      code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE,
+      phase: TutorialPhase.BOARD_COMPLETE,
+    });
     expect(harness.board.animatedOutcomes).toHaveLength(3);
 
     // Advance to Board 2 (synchronous resting render, zero SFX) and test wall block + reset.
     harness.controller.proceed();
     expect(harness.getLatestView().boardNumber).toBe(2);
     expect(harness.getLatestView().canProceed).toBe(false);
-    expect(harness.getLatestView().feedbackMessage).toBeNull();
+    expect(harness.getLatestView().feedback).toBeNull();
     expect(harness.getResetInputCount()).toBe(3);
     expect(harness.board.renders).toHaveLength(2);
 
     harness.controller.handleMove(Direction.LEFT);
     harness.controller.handleMove(Direction.UP);
-    expect(harness.getLatestView().feedbackTone).toBe(
-      TutorialFeedbackTone.BLOCKED,
-    );
+    expect(harness.getLatestView().feedback).toEqual({
+      code: TutorialFeedbackCode.BLOCKED_BY_WALL,
+      headNumber: 0,
+    });
     harness.controller.handleMove(Direction.RIGHT);
     expect(harness.getLatestView().canProceed).toBe(true);
-    expect(harness.getLatestView().proceedLabel).toBe('Next');
+    expect(harness.getLatestView().proceedAction).toBe(
+      TutorialProceedAction.NEXT_BOARD,
+    );
     expect(harness.getFocusProceedCount()).toBe(2);
 
     // Advance to Board 3 (synchronous resting render) and trigger trapped step + GAME_OVER SFX.
     harness.controller.proceed();
     expect(harness.getLatestView().boardNumber).toBe(3);
     expect(harness.getLatestView().canProceed).toBe(false);
-    expect(harness.getLatestView().proceedLabel).toBe('Start Playing');
+    expect(harness.getLatestView().proceedAction).toBe(
+      TutorialProceedAction.START_PLAYING,
+    );
     expect(harness.board.renders).toHaveLength(3);
 
     harness.controller.handleMove(Direction.LEFT);
     expect(harness.getLatestView().canProceed).toBe(true);
-    expect(harness.getLatestView().proceedLabel).toBe('Start Playing');
+    expect(harness.getLatestView().proceedAction).toBe(
+      TutorialProceedAction.START_PLAYING,
+    );
     expect(harness.getFocusProceedCount()).toBe(3);
     expect(harness.completedOrigins).toEqual([]);
 
@@ -301,10 +322,14 @@ describe('TutorialSessionController', () => {
     harness.controller.handleMove(Direction.DOWN);
     harness.controller.proceed();
 
-    expect(harness.getLatestView().proceedLabel).toBe('Back to Menu');
+    expect(harness.getLatestView().proceedAction).toBe(
+      TutorialProceedAction.BACK_TO_MENU,
+    );
     harness.controller.handleMove(Direction.LEFT);
     expect(harness.getLatestView().canProceed).toBe(true);
-    expect(harness.getLatestView().proceedLabel).toBe('Back to Menu');
+    expect(harness.getLatestView().proceedAction).toBe(
+      TutorialProceedAction.BACK_TO_MENU,
+    );
 
     harness.controller.proceed();
     expect(harness.completedOrigins).toEqual([TutorialOrigin.MENU_REPLAY]);

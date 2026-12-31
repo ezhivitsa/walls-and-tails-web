@@ -9,7 +9,6 @@ export {
   describeTargetType,
   projectBoardHint,
   type StepPhaseHint,
-  StepPhaseKind,
   type TargetLegendEntry,
   type WrapReminderHint,
 } from './boardHint';
@@ -26,3 +25,8 @@ export {
   formatHudStreak,
   MIN_VISIBLE_STREAK,
 } from './scoreNotice';
+export { formatSoundAnnouncement } from './soundAnnouncement';
+export {
+  projectTutorialCopy,
+  type TutorialCopyViewModel,
+} from './tutorialCopy';

@@ -9,6 +9,7 @@ import {
   MAX_ACTIVE_WALLS,
   MAX_SEIZABLE_STEP,
   MIN_START_STEPS,
+  StepPhase,
   TARGET_TYPES,
   TargetType,
 } from 'src/game';
@@ -18,7 +19,6 @@ import {
   buildTargetLegend,
   describeTargetType,
   projectBoardHint,
-  StepPhaseKind,
 } from './boardHint';
 
 const BASE_CONTEXT: BoardHintContext = {
@@ -118,7 +118,7 @@ function collectAllHintText(context: BoardHintContext): readonly string[] {
 describe('projectBoardHint', () => {
   it('explains blocked target at the opening countdown threshold (head 3)', () => {
     const hint = projectBoardHint(BASE_CONTEXT);
-    expect(hint.stepPhase.kind).toBe(StepPhaseKind.COUNTDOWN);
+    expect(hint.stepPhase.kind).toBe(StepPhase.COUNTDOWN);
     expect(hint.stepPhase.title).toContain(String(INITIAL_START_STEPS));
     expect(hint.stepPhase.description).toContain(`${MAX_SEIZABLE_STEP} or 1`);
     expect(hint.stepPhase.description).toContain('red walls');
@@ -132,7 +132,7 @@ describe('projectBoardHint', () => {
       headNumber: 4,
       startSteps: 4,
     });
-    expect(hint.stepPhase.kind).toBe(StepPhaseKind.COUNTDOWN);
+    expect(hint.stepPhase.kind).toBe(StepPhase.COUNTDOWN);
     expect(hint.stepPhase.title).toContain('4');
     expect(hint.stepPhase.description).toContain(`${MAX_SEIZABLE_STEP} or 1`);
   });
@@ -143,7 +143,7 @@ describe('projectBoardHint', () => {
         ...BASE_CONTEXT,
         headNumber: capturableHead,
       });
-      expect(hint.stepPhase.kind).toBe(StepPhaseKind.CAPTURE);
+      expect(hint.stepPhase.kind).toBe(StepPhase.CAPTURE);
       expect(hint.stepPhase.title).toBe(`${capturableHead} — Target open`);
       expect(hint.stepPhase.description).toContain('+10 base points');
       expect(hint.stepPhase.description).toContain('clears your tail');
@@ -161,7 +161,7 @@ describe('projectBoardHint', () => {
       headNumber: 0,
       startSteps: 4,
     });
-    expect(hint.stepPhase.kind).toBe(StepPhaseKind.RESET);
+    expect(hint.stepPhase.kind).toBe(StepPhase.RESET);
     expect(hint.stepPhase.description).toContain('Any unblocked move');
     expect(hint.stepPhase.description).toContain(
       'without capturing the current target',
@@ -181,7 +181,7 @@ describe('projectBoardHint', () => {
       targetType: null,
     });
     expect(hint.activeTarget).toBeNull();
-    expect(hint.stepPhase.kind).toBe(StepPhaseKind.CAPTURE);
+    expect(hint.stepPhase.kind).toBe(StepPhase.CAPTURE);
     expect(hint.stepPhase.title).toBe('1 — Capture range');
     expect(hint.stepPhase.description).toContain(
       'When a green target is on the board',
@@ -202,7 +202,7 @@ describe('projectBoardHint', () => {
       targetType: null,
     });
     expect(hint.activeTarget).toBeNull();
-    expect(hint.stepPhase.kind).toBe(StepPhaseKind.RESET);
+    expect(hint.stepPhase.kind).toBe(StepPhase.RESET);
     expect(hint.stepPhase.description).toContain('Any unblocked move');
     expect(hint.stepPhase.description).not.toContain('the green target');
     expectAtMostThreeSentences(hint.stepPhase.description);
@@ -215,7 +215,7 @@ describe('projectBoardHint', () => {
       targetType: null,
     });
     expect(hint.activeTarget).toBeNull();
-    expect(hint.stepPhase.kind).toBe(StepPhaseKind.COUNTDOWN);
+    expect(hint.stepPhase.kind).toBe(StepPhase.COUNTDOWN);
     expect(hint.stepPhase.description).toContain('Green targets stay blocked');
     expectAtMostThreeSentences(hint.stepPhase.description);
   });

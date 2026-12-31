@@ -55,6 +55,53 @@ export enum TutorialMoveOutcome {
   IGNORED = 'ignored',
 }
 
+/** Semantic prompt keys identifying every guided step and completion cue. */
+export enum TutorialPromptKey {
+  WRAP_COUNTDOWN = 'wrap_countdown',
+  WRAP_CROSS_EDGE = 'wrap_cross_edge',
+  WRAP_CAPTURE = 'wrap_capture',
+  WRAP_COMPLETE = 'wrap_complete',
+  RESET_ENTER_CORNER = 'reset_enter_corner',
+  RESET_EXIT_THROUGH_TAIL = 'reset_exit_through_tail',
+  RESET_COMPLETE = 'reset_complete',
+  TRAP_ENTER_CORNER = 'trap_enter_corner',
+  TRAP_COMPLETE = 'trap_complete',
+}
+
+/** Language-agnostic tutorial prompt descriptor plus structured parameters. */
+export type TutorialPrompt =
+  | {
+      readonly key: TutorialPromptKey.WRAP_COUNTDOWN;
+      readonly maxSeizableStep: number;
+    }
+  | { readonly key: TutorialPromptKey.WRAP_CROSS_EDGE }
+  | { readonly key: TutorialPromptKey.WRAP_CAPTURE }
+  | {
+      readonly key: TutorialPromptKey.WRAP_COMPLETE;
+      readonly points: number;
+    }
+  | { readonly key: TutorialPromptKey.RESET_ENTER_CORNER }
+  | { readonly key: TutorialPromptKey.RESET_EXIT_THROUGH_TAIL }
+  | {
+      readonly key: TutorialPromptKey.RESET_COMPLETE;
+      readonly fromStartSteps: number;
+      readonly toStartSteps: number;
+    }
+  | {
+      readonly key: TutorialPromptKey.TRAP_ENTER_CORNER;
+      readonly startSteps: number;
+    }
+  | { readonly key: TutorialPromptKey.TRAP_COMPLETE };
+
+/** Semantic off-path hint keys for legal moves outside the active lesson. */
+export enum TutorialOffPathKey {
+  WRAP_COUNTDOWN = 'wrap_countdown',
+  WRAP_CROSS_EDGE = 'wrap_cross_edge',
+  WRAP_CAPTURE = 'wrap_capture',
+  RESET_ENTER_CORNER = 'reset_enter_corner',
+  TRAP_ENTER_CORNER = 'trap_enter_corner',
+}
+
 /** Machine-readable inline feedback codes for tutorial cues and tests. */
 export enum TutorialFeedbackCode {
   LOCKED_TARGET = 'locked_target',
@@ -64,11 +111,27 @@ export enum TutorialFeedbackCode {
   BOARD_ALREADY_COMPLETE = 'board_already_complete',
 }
 
-/** Inline guidance cue returned when a swipe does not advance the lesson. */
-export interface TutorialFeedback {
-  readonly code: TutorialFeedbackCode;
-  readonly message: string;
-}
+/** Language-agnostic guidance cue returned when a move does not advance. */
+export type TutorialFeedback =
+  | {
+      readonly code: TutorialFeedbackCode.LOCKED_TARGET;
+      readonly headNumber: number;
+      readonly maxSeizableStep: number;
+    }
+  | {
+      readonly code: TutorialFeedbackCode.BLOCKED_BY_WALL;
+      readonly headNumber: number;
+    }
+  | { readonly code: TutorialFeedbackCode.BLOCKED_BY_TAIL }
+  | {
+      readonly code: TutorialFeedbackCode.OFF_PATH;
+      readonly hintKey: TutorialOffPathKey;
+    }
+  | {
+      readonly code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE;
+      readonly phase:
+        TutorialPhase.BOARD_COMPLETE | TutorialPhase.TUTORIAL_COMPLETE;
+    };
 
 /** Renderer-agnostic static cue category for a tutorial board frame. */
 export enum BoardAnnotationKind {
@@ -125,10 +188,8 @@ interface TutorialSessionBase {
   readonly stepIndex: number;
   /** Total guided moves required to complete the active board. */
   readonly totalStepsInBoard: number;
-  /** Concise title for the active lesson board. */
-  readonly title: string;
-  /** Plain-English instruction prompt or completion explanation. */
-  readonly prompt: string;
+  /** Semantic instruction prompt or completion descriptor for the frame. */
+  readonly prompt: TutorialPrompt;
   /** Declarative static canvas cues for the current frame. */
   readonly annotations: readonly BoardAnnotation[];
 }

@@ -13,15 +13,10 @@ import {
   type GameOverStats,
   type GameUiState,
   type LeaderboardEntryDto,
+  SoundAnnouncementKind,
   type TutorialViewState,
   type UiViewState,
 } from '../types';
-
-/** Polite live-region text announced when sound effects are turned on. */
-export const SOUND_STATUS_ON_TEXT = 'Sound effects on';
-
-/** Polite live-region text announced when sound effects are turned off. */
-export const SOUND_STATUS_OFF_TEXT = 'Sound effects off';
 
 /** Initial Main Menu state rendered synchronously on mount before `init()`. */
 export const INITIAL_GAME_UI_STATE: GameUiState = {
@@ -29,7 +24,7 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   activeModal: null,
   busy: false,
   soundEnabled: true,
-  soundAnnouncement: '',
+  soundAnnouncement: null,
   soundAnnouncementModal: null,
   pendingBusySoundAnnouncement: false,
   hudScore: 0,
@@ -46,6 +41,11 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   leaderboardEntries: [],
   leaderboardFocusToken: 0,
 };
+
+/** Maps a boolean sound state to its semantic announcement kind. */
+function toSoundAnnouncementKind(enabled: boolean): SoundAnnouncementKind {
+  return enabled ? SoundAnnouncementKind.ON : SoundAnnouncementKind.OFF;
+}
 
 /** Resolves the currently open top-layer modal `<dialog>`, if any. */
 function resolveOpenModal(state: GameUiState): ActiveModal | null {
@@ -74,7 +74,7 @@ const uiSlice = createSlice({
       }
       state.captureNotice = null;
       if (resolveOpenModal(state) !== prevOpenModal) {
-        state.soundAnnouncement = '';
+        state.soundAnnouncement = null;
         state.soundAnnouncementModal = null;
       }
     },
@@ -82,9 +82,7 @@ const uiSlice = createSlice({
       state.busy = action.payload;
       if (!action.payload && state.pendingBusySoundAnnouncement) {
         state.pendingBusySoundAnnouncement = false;
-        state.soundAnnouncement = state.soundEnabled
-          ? SOUND_STATUS_ON_TEXT
-          : SOUND_STATUS_OFF_TEXT;
+        state.soundAnnouncement = toSoundAnnouncementKind(state.soundEnabled);
         state.soundAnnouncementModal = resolveOpenModal(state);
       }
     },
@@ -96,14 +94,12 @@ const uiSlice = createSlice({
       if (state.busy) {
         // Defer live-region delivery until busy clears so announcements never
         // land in an inert dialog or aria-busy main, or get wiped mid-close.
-        state.soundAnnouncement = '';
+        state.soundAnnouncement = null;
         state.soundAnnouncementModal = null;
         state.pendingBusySoundAnnouncement = true;
         return;
       }
-      state.soundAnnouncement = action.payload
-        ? SOUND_STATUS_ON_TEXT
-        : SOUND_STATUS_OFF_TEXT;
+      state.soundAnnouncement = toSoundAnnouncementKind(action.payload);
       state.soundAnnouncementModal = resolveOpenModal(state);
     },
     setHudScore(state, action: PayloadAction<number>) {
@@ -137,12 +133,17 @@ const uiSlice = createSlice({
       const prevOpenModal = resolveOpenModal(state);
       state.hintContext = { ...action.payload };
       if (resolveOpenModal(state) !== prevOpenModal) {
-        state.soundAnnouncement = '';
+        state.soundAnnouncement = null;
         state.soundAnnouncementModal = null;
       }
     },
     setTutorialState(state, action: PayloadAction<TutorialViewState>) {
-      state.tutorialState = { ...action.payload };
+      const { prompt, feedback } = action.payload;
+      state.tutorialState = {
+        ...action.payload,
+        prompt: { ...prompt },
+        feedback: feedback !== null ? { ...feedback } : null,
+      };
     },
     requestTutorialFocus(state) {
       state.tutorialFocusToken += 1;

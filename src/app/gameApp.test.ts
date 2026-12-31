@@ -10,6 +10,7 @@ import {
   Direction,
   type GameState,
   INITIAL_START_STEPS,
+  MAX_SEIZABLE_STEP,
   MoveOutcomeStatus,
   MoveTransitionKind,
   TargetType,
@@ -25,7 +26,8 @@ import {
   MemoryDatabase,
   QueryType,
 } from '../storage';
-import { ActiveModal, BaseScreen, TutorialFeedbackTone } from '../ui';
+import { TutorialFeedbackCode } from '../tutorial';
+import { ActiveModal, BaseScreen, TutorialProceedAction } from '../ui';
 import { createGameApp } from './gameApp';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
@@ -1000,9 +1002,11 @@ describe('createGameApp', () => {
 
     // Blocked 3-lock bump surfaces inline feedback without touching storage.
     getInput().triggerMove(Direction.RIGHT);
-    expect(getUi().state.tutorialState?.feedbackTone).toBe(
-      TutorialFeedbackTone.BLOCKED,
-    );
+    expect(getUi().state.tutorialState?.feedback).toEqual({
+      code: TutorialFeedbackCode.LOCKED_TARGET,
+      headNumber: 3,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+    });
 
     // Completing all 3 boards (including Board 3's trapped state) never enters GAME_OVER.
     completeAllTutorialBoards(getInput(), getUi());
@@ -1010,7 +1014,9 @@ describe('createGameApp', () => {
     expect(app.getActiveModal()).toBeNull();
     expect(getUi().state.tutorialState?.boardNumber).toBe(3);
     expect(getUi().state.tutorialState?.canProceed).toBe(true);
-    expect(getUi().state.tutorialState?.proceedLabel).toBe('Start Playing');
+    expect(getUi().state.tutorialState?.proceedAction).toBe(
+      TutorialProceedAction.START_PLAYING,
+    );
     expect(
       await storage.queryBus.execute({ type: QueryType.HAS_SAVED_GAME }),
     ).toBe(false);
@@ -1134,7 +1140,9 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
     completeAllTutorialBoards(getInput(), getUi());
-    expect(getUi().state.tutorialState?.proceedLabel).toBe('Back to Menu');
+    expect(getUi().state.tutorialState?.proceedAction).toBe(
+      TutorialProceedAction.BACK_TO_MENU,
+    );
     const rendersBeforeBack = board.renders.length;
 
     getUi().callbacks.onTutorialProceed();

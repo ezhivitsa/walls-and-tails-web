@@ -25,17 +25,15 @@ import {
 } from 'src/game';
 
 import type { BoardHintContext } from '../types';
-
-/** Distinct rule phases for the active head countdown number. */
-export enum StepPhaseKind {
-  RESET = 'reset',
-  CAPTURE = 'capture',
-  COUNTDOWN = 'countdown',
-}
+import {
+  assertMinInteger,
+  formatCapturableRange,
+  pluralizePoints,
+} from './copyFormat';
 
 /** Plain-English rule guidance for the active head number. */
 export interface StepPhaseHint {
-  readonly kind: StepPhaseKind;
+  readonly kind: StepPhase;
   readonly title: string;
   readonly description: string;
 }
@@ -70,13 +68,6 @@ export interface BoardHintViewModel {
   readonly legend: readonly TargetLegendEntry[];
 }
 
-/** Validates an integer count against a minimum bound. */
-function assertMinInteger(value: number, min: number, name: string): void {
-  if (!Number.isInteger(value) || value < min) {
-    throw new RangeError(`Expected integer ${name} >= ${min}, got ${value}`);
-  }
-}
-
 /** Validates numeric fields of `BoardHintContext`. */
 function assertValidContext(context: BoardHintContext): void {
   assertMinInteger(context.headNumber, /* min= */ 0, 'headNumber');
@@ -87,11 +78,6 @@ function assertValidContext(context: BoardHintContext): void {
 /** Formats singular or plural wall nouns (`1 wall`, `2 walls`). */
 function pluralizeWalls(count: number): string {
   return count === 1 ? 'wall' : 'walls';
-}
-
-/** Formats singular or plural point nouns (`1 point`, `2 points`). */
-function pluralizePoints(count: number): string {
-  return count === 1 ? 'point' : 'points';
 }
 
 /** Formats a signed delta (`+1`, `-2`) for compact chips. */
@@ -106,17 +92,6 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
     return `a ${color}wall`;
   }
   return `${count} ${color}${pluralizeWalls(count)}`;
-}
-
-/** Formats the positive capturable head-number window from `maxStep`. */
-function formatCapturableRange(maxStep: number): string {
-  if (maxStep <= 1) {
-    return '1';
-  }
-  if (maxStep === 2) {
-    return '2 or 1';
-  }
-  return `1 to ${maxStep}`;
 }
 
 /** Builds a nominal compact effect summary directly from `TargetEffect`. */
@@ -272,7 +247,7 @@ function projectResetPhase(
     : 'Any unblocked move (even through your own tail) clears your tail and ' +
       'starts a fresh round.';
   return {
-    kind: StepPhaseKind.RESET,
+    kind: StepPhase.RESET,
     title: '0 — Reset move',
     description:
       `${lead} Your next starting number rises to ${nextStart} ` +
@@ -290,7 +265,7 @@ function projectCapturePhase(
   if (!hasTarget) {
     const range = formatCapturableRange(MAX_SEIZABLE_STEP);
     return {
-      kind: StepPhaseKind.CAPTURE,
+      kind: StepPhase.CAPTURE,
       title: `${headNumber} — Capture range`,
       description:
         `When a green target is on the board, stepping onto it at ${range} ` +
@@ -299,7 +274,7 @@ function projectCapturePhase(
     };
   }
   return {
-    kind: StepPhaseKind.CAPTURE,
+    kind: StepPhase.CAPTURE,
     title: `${headNumber} — Target open`,
     description:
       `Step onto the target for ${pointsLabel} plus any streak bonus (guide ` +
@@ -318,7 +293,7 @@ function projectCountdownPhase(
     ? 'The green target is blocked'
     : 'Green targets stay blocked';
   return {
-    kind: StepPhaseKind.COUNTDOWN,
+    kind: StepPhase.COUNTDOWN,
     title: `${headNumber} — Count down first`,
     description:
       `${subject} until your active number reaches ${range}. Step onto open ` +

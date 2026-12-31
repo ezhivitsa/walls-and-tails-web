@@ -24,6 +24,7 @@ import {
   selectGameOverVisible,
 } from 'src/ui/state';
 import type { GameOverStats } from 'src/ui/types';
+import { formatSoundAnnouncement } from 'src/ui/utils';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import { SketchDialog } from '../dialog';
@@ -108,7 +109,9 @@ export function GameOverDialog() {
   const finalScore = useSelector(selectGameOverScore);
   const stats = useSelector(selectGameOverStats);
   const busy = useSelector(selectBusy);
-  const soundAnnouncement = useSelector(selectGameOverSoundAnnouncement);
+  const soundAnnouncement = formatSoundAnnouncement(
+    useSelector(selectGameOverSoundAnnouncement),
+  );
   const { onBackToMenu } = useUiCallbacks();
   const tryAgainRef = useRef<HTMLButtonElement>(null);
 

@@ -154,7 +154,7 @@ visible from either side.
 | `src/ui/components/icons/`           | `BackArrowIcon`, `HintIcon`, `MenuIcon`, `ReloadIcon`, & `SoundIcon`.   |
 | `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
 | `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
-| `src/ui/utils/`                      | Pure UTC date, leaderboard, score notice, & `BoardHintContext` helpers. |
+| `src/ui/utils/`                      | Pure date, leaderboard, score, sound, tutorial, & Board Guide helpers.  |
 | `src/app/index.ts`                   | Public `createGameApp` router, `GameClock`, & `AppLifecycle` types.     |
 | `src/app/screenHandlers.ts`          | Exhaustive per-`BaseScreen` scene handlers (capabilities, exit, moves). |
 | `src/app/moveSound.ts`               | Shared storage-blind mapping from `MoveOutcome` to `SoundPlayer` SFX.   |

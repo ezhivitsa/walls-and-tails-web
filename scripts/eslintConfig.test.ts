@@ -769,9 +769,88 @@ describe('eslint.config.js architectural invariants', () => {
       "import { TutorialChrome } from '../tutorial';\nexport const Comp = TutorialChrome;\n",
       'no-restricted-imports',
     );
+    await expectRuleClean(
+      'src/ui/components/shell/GameUiShell.tsx',
+      "import { TutorialChrome } from '../tutorial/TutorialChrome';\nexport const Comp = TutorialChrome;\n",
+      'no-restricted-imports',
+    );
     await expectRuleError(
       'src/ui/components/shell/GameUiShell.tsx',
-      "import { createTutorialStepMachine } from 'src/tutorial';\nexport const fn = createTutorialStepMachine;\n",
+      "import { createTutorialSession } from 'src/tutorial';\nexport const fn = createTutorialSession;\n",
+      'no-restricted-imports',
+      'src/tutorial metadata is limited',
+    );
+    await expectRuleError(
+      'src/ui/components/shell/GameUiShell.tsx',
+      "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
+      'no-restricted-imports',
+      'src/tutorial metadata is limited',
+    );
+    await expectRuleError(
+      'src/ui/state/uiSlice.ts',
+      "import { createTutorialSession } from 'src/tutorial';\nexport const fn = createTutorialSession;\n",
+      'no-restricted-imports',
+      'src/tutorial metadata is limited',
+    );
+    await expectRuleClean(
+      'src/ui/types.ts',
+      "import type { TutorialBoardId } from 'src/tutorial';\nexport type Id = TutorialBoardId;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/types.ts',
+      "import { getTutorialBoardSpec } from '../tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
+      'no-restricted-imports',
+      'src/tutorial barrel',
+    );
+    await expectRuleError(
+      'src/ui/types.ts',
+      "import { applyTutorialMove } from '../tutorial';\nexport const fn = applyTutorialMove;\n",
+      'no-restricted-imports',
+      'step-machine transition functions',
+    );
+    await expectRuleClean(
+      'src/ui/utils/tutorialCopy.ts',
+      "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/utils/tutorialCopy.ts',
+      "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
+      'no-restricted-imports',
+      'src/tutorial barrel',
+    );
+    await expectRuleError(
+      'src/ui/utils/tutorialCopy.ts',
+      "import { applyTutorialMove } from 'src/tutorial';\nexport const fn = applyTutorialMove;\n",
+      'no-restricted-imports',
+      'step-machine transition functions',
+    );
+    await expectRuleError(
+      'src/ui/utils/tutorialCopy.ts',
+      "import { undoTutorialMove } from 'src/tutorial';\nexport const fn = undoTutorialMove;\n",
+      'no-restricted-imports',
+      'step-machine transition functions',
+    );
+    await expectRuleClean(
+      'src/ui/utils/tutorialCopy.test.ts',
+      "import { applyTutorialMove } from 'src/tutorial';\nexport const fn = applyTutorialMove;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleClean(
+      'src/ui/components/tutorial/TutorialChrome.test.tsx',
+      "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/components/tutorial/TutorialChrome.test.tsx',
+      "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
+      'no-restricted-imports',
+      'src/tutorial barrel',
+    );
+    await expectRuleError(
+      'src/ui/components/shell/GameUiShell.tsx',
+      "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(

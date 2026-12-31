@@ -10,6 +10,7 @@ import {
   type GameOverStats,
   type GameUiState,
   type LeaderboardEntryDto,
+  type SoundAnnouncementKind,
   type TutorialViewState,
 } from '../types';
 import type { UiRootState } from './uiStore';
@@ -113,25 +114,31 @@ export function selectSoundEnabled(state: UiRootState): boolean {
   return state.ui.soundEnabled;
 }
 
-/** Selects polite shell sound status text when no modal owns announcements. */
-export function selectShellSoundAnnouncement(state: UiRootState): string {
+/** Selects semantic shell sound announcement when no modal owns status. */
+export function selectShellSoundAnnouncement(
+  state: UiRootState,
+): SoundAnnouncementKind | null {
   return state.ui.soundAnnouncementModal === null
     ? state.ui.soundAnnouncement
-    : '';
+    : null;
 }
 
-/** Selects polite Board Guide modal sound status announcement text. */
-export function selectBoardGuideSoundAnnouncement(state: UiRootState): string {
+/** Selects semantic Board Guide modal sound status announcement kind. */
+export function selectBoardGuideSoundAnnouncement(
+  state: UiRootState,
+): SoundAnnouncementKind | null {
   return state.ui.soundAnnouncementModal === ActiveModal.BOARD_GUIDE
     ? state.ui.soundAnnouncement
-    : '';
+    : null;
 }
 
-/** Selects polite Game Over modal sound status announcement text. */
-export function selectGameOverSoundAnnouncement(state: UiRootState): string {
+/** Selects semantic Game Over modal sound status announcement kind. */
+export function selectGameOverSoundAnnouncement(
+  state: UiRootState,
+): SoundAnnouncementKind | null {
   return state.ui.soundAnnouncementModal === ActiveModal.GAME_OVER
     ? state.ui.soundAnnouncement
-    : '';
+    : null;
 }
 
 /** Selects whether the live Game HUD is visible. */
