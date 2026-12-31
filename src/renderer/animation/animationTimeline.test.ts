@@ -862,6 +862,107 @@ describe('BoardAnimationTimeline', () => {
     expect(timeline.sample(Number.NaN)).toBeNull();
   });
 
+  it('supports null-next-target capture and zero-step reset outcomes and clears stale spawns', () => {
+    const timeline = new BoardAnimationTimeline();
+    const addedWall: WallEdge = { row: 2, col: 1, side: WallSide.RIGHT };
+
+    // Start a live spawn track first to ensure null-target transitions clear it.
+    timeline.applyOutcome(
+      makeCaptureOutcome({
+        spawnedCell: { row: 5, col: 5 },
+        spawnedType: TargetType.REMOVE_WALL,
+      }),
+      { nowMs: 0, reducedMotion: false },
+    );
+    expect(
+      requireFrame(timeline, ANIMATION_TIMING.targetSpawnDelayMs + 10)
+        .targetSpawn,
+    ).not.toBeNull();
+
+    const tutorialCapture: CaptureMoveOutcome<null> = {
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.CAPTURE,
+      nextState: {
+        ...makeState({
+          score: 10,
+          captures: 1,
+          captureStreak: 1,
+          bestStreak: 1,
+          round: 2,
+          activeWalls: [addedWall],
+          steps: [{ cell: { row: 2, col: 0 }, number: 3 }],
+        }),
+        target: null,
+      },
+      fromCell: { row: 1, col: 0 },
+      toCell: { row: 2, col: 0 },
+      direction: Direction.DOWN,
+      wrapped: false,
+      addedWalls: [addedWall],
+      removedWalls: [],
+      clearedTail: [
+        { cell: { row: 2, col: 5 }, number: 3 },
+        { cell: { row: 1, col: 5 }, number: 2 },
+        { cell: { row: 1, col: 0 }, number: 1 },
+      ],
+      capturedTarget: { cell: { row: 2, col: 0 }, type: TargetType.ADD_WALL },
+      spawnedTarget: null,
+      scoreBreakdown: {
+        total: 10,
+        base: 10,
+        streakBonus: 0,
+        timeBonus: 0,
+        nextStreak: 1,
+      },
+      becameGameOver: false,
+    };
+
+    timeline.applyOutcome(tutorialCapture, {
+      nowMs: 100,
+      reducedMotion: false,
+    });
+    const midCapture = requireFrame(timeline, /* nowMs= */ 160);
+    expect(midCapture.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
+    expect(midCapture.targetSpawn).toBeNull();
+    expect(midCapture.capturedTargets).toHaveLength(1);
+    expect(midCapture.clearedTails.length).toBeGreaterThanOrEqual(1);
+    expect(requireFirst(midCapture.wallDrawIns).key).toBe(wallKey(addedWall));
+
+    // Re-seed a spawn track and confirm ZERO_STEP_RESET with spawnedTarget: null clears it.
+    const seededSpawn = makeCaptureOutcome({ spawnedCell: { row: 4, col: 4 } });
+    timeline.applyOutcome(seededSpawn, { nowMs: 500, reducedMotion: false });
+    const tutorialReset: ZeroStepResetMoveOutcome<null> = {
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.ZERO_STEP_RESET,
+      nextState: {
+        ...makeState({
+          round: 2,
+          startSteps: 4,
+          steps: [{ cell: { row: 3, col: 3 }, number: 4 }],
+        }),
+        target: null,
+      },
+      fromCell: { row: 3, col: 2 },
+      toCell: { row: 3, col: 3 },
+      direction: Direction.RIGHT,
+      wrapped: false,
+      addedWalls: [],
+      removedWalls: [],
+      clearedTail: [{ cell: { row: 3, col: 2 }, number: 0 }],
+      capturedTarget: null,
+      spawnedTarget: null,
+      streakBroken: false,
+      becameGameOver: false,
+    };
+    timeline.applyOutcome(tutorialReset, { nowMs: 540, reducedMotion: false });
+    const midReset = requireFrame(timeline, /* nowMs= */ 580);
+    expect(midReset.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
+    expect(midReset.targetSpawn).toBeNull();
+    expect(midReset.clearedTails.map((ghost) => ghost.steps)).toContainEqual(
+      tutorialReset.clearedTail,
+    );
+  });
+
   it('evaluates easing and envelope boundaries deterministically', () => {
     expect(clamp01(Number.NaN)).toBe(1);
     expect(

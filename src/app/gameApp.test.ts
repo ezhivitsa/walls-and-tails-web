@@ -45,6 +45,7 @@ import {
   createMockUi,
   createSpyStorage,
   flushAsyncWork,
+  type MockBoardHarness,
   type MockInputHarness,
   type MockUiHarness,
 } from './testing/testUtils';
@@ -210,6 +211,28 @@ function completeAllTutorialBoards(
 
   // Board 3: LEFT (trapped at 1 -> Board 3 complete, never Game Over dialog).
   input.triggerMove(Direction.LEFT);
+}
+
+/** Asserts one extra resting `render()` settled the last animated move. */
+function expectSettledLastAnimatedBoard(
+  board: MockBoardHarness,
+  rendersBefore: number,
+): void {
+  const lastOutcome = board.animatedOutcomes[board.animatedOutcomes.length - 1];
+  const lastOverlays =
+    board.animatedOverlays[board.animatedOverlays.length - 1];
+  expect(lastOutcome).toBeDefined();
+  expect(lastOverlays).toBeDefined();
+  if (lastOutcome === undefined || lastOverlays === undefined) {
+    throw new Error('Expected animated tutorial move before settle');
+  }
+  expect(board.renders).toHaveLength(rendersBefore + 1);
+  expect(board.renders[board.renders.length - 1]).toEqual({
+    activeWalls: lastOutcome.nextState.activeWalls,
+    steps: lastOutcome.nextState.steps,
+    target: lastOutcome.nextState.target,
+    overlays: lastOverlays,
+  });
 }
 
 describe('createGameApp', () => {
@@ -1101,40 +1124,48 @@ describe('createGameApp', () => {
       runId: 'run-preserved',
     });
 
-    const { app, storage, getUi, getInput } = mountTestApp(db);
+    const { app, board, storage, getUi, getInput } = mountTestApp(db);
     await app.init();
     expect(getUi().state.canContinue).toBe(true);
 
-    // Full replay ending via Back to Menu preserves saved run and leaderboard.
+    // Full replay ending via Back to Menu settles board and preserves saved run.
     getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
     completeAllTutorialBoards(getInput(), getUi());
     expect(getUi().state.tutorialState?.proceedLabel).toBe('Back to Menu');
+    const rendersBeforeBack = board.renders.length;
 
     getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
+    expectSettledLastAnimatedBoard(board, rendersBeforeBack);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
     ).toEqual({ state: APP_ONE_MOVE_FROM_CAPTURE, runId: 'run-preserved' });
 
-    // Skip on MENU_REPLAY also returns to Main Menu with Continue intact.
+    // Skip on MENU_REPLAY settles the active tutorial board and keeps Continue intact.
     getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
+    getInput().triggerMove(Direction.UP);
+    const rendersBeforeSkip = board.renders.length;
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
+    expectSettledLastAnimatedBoard(board, rendersBeforeSkip);
 
-    // Escape on MENU_REPLAY also returns to Main Menu with Continue intact.
+    // Escape on MENU_REPLAY settles the active tutorial board and keeps Continue intact.
     getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
+    getInput().triggerMove(Direction.UP);
+    const rendersBeforeEscape = board.renders.length;
     getInput().triggerEscape();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
+    expectSettledLastAnimatedBoard(board, rendersBeforeEscape);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([]);
@@ -1207,32 +1238,42 @@ describe('createGameApp', () => {
     expect(tabB.app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
     expect(tabC.app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
 
-    // Tab B skips and starts playing first.
+    // Tab B skips and starts playing first (renders the new live board, no extra tutorial settle).
+    const tabBRendersBeforeSkip = tabB.board.renders.length;
     tabB.getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(tabB.app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(tabB.board.renders).toHaveLength(tabBRendersBeforeSkip + 1);
+    expect(tabB.board.renders[tabB.board.renders.length - 1]?.overlays).toBe(
+      undefined,
+    );
     const tabBSavedRun = await tabB.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
     expect(tabBSavedRun).not.toBeNull();
 
-    // Tab A later skips its stale tutorial: B's run survives and A returns to Main Menu.
+    // Tab A makes a tutorial move then skips: B's run survives and A settles its tutorial board to Main Menu.
+    tabA.getInput().triggerMove(Direction.UP);
+    const tabARendersBeforeSkip = tabA.board.renders.length;
     const focusBeforeA = tabA.getUi().state.menuFocusCount;
     tabA.getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabA.getUi().state.canContinue).toBe(true);
     expect(tabA.getUi().state.menuFocusCount).toBe(focusBeforeA + 1);
+    expectSettledLastAnimatedBoard(tabA.board, tabARendersBeforeSkip);
     expect(errorsA).toEqual([]);
 
-    // Tab C later finishes Board 3 and clicks Start Playing: B's run still survives.
+    // Tab C finishes Board 3 and clicks Start Playing: B's run survives and C settles Board 3 to Main Menu.
     completeAllTutorialBoards(tabC.getInput(), tabC.getUi());
+    const tabCRendersBeforeProceed = tabC.board.renders.length;
     const focusBeforeC = tabC.getUi().state.menuFocusCount;
     tabC.getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
     expect(tabC.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabC.getUi().state.canContinue).toBe(true);
     expect(tabC.getUi().state.menuFocusCount).toBe(focusBeforeC + 1);
+    expectSettledLastAnimatedBoard(tabC.board, tabCRendersBeforeProceed);
     expect(errorsC).toEqual([]);
 
     expect(
@@ -1447,6 +1488,49 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(board.renders).toHaveLength(2);
+    app.destroy();
+  });
+
+  it('animates tutorial moves with live-parity SFX and settles the tutorial board on Escape to Main Menu', async () => {
+    const db = new MemoryDatabase();
+    const { app, board, sound, getUi, getInput } = mountTestApp(db);
+    await app.init();
+
+    getUi().callbacks.onOpenTutorial();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+    expect(board.renders).toHaveLength(1);
+
+    // Blocked locked-target move -> recoil animation + BLOCKED SFX.
+    getInput().triggerMove(Direction.RIGHT);
+    // Off-path move -> silent and non-animated.
+    getInput().triggerMove(Direction.LEFT);
+    // Guided Board 1 -> Board 3 walkthrough -> exact transition + GAME_OVER SFX.
+    completeAllTutorialBoards(getInput(), getUi());
+
+    expect(board.renders).toHaveLength(3);
+    expect(board.animatedOutcomes).toHaveLength(7);
+    expect(sound.playedEvents).toEqual([
+      { type: SoundEventType.BLOCKED },
+      { type: SoundEventType.STEP, wrapped: false },
+      { type: SoundEventType.STEP, wrapped: true },
+      {
+        type: SoundEventType.CAPTURE,
+        addedWallCount: 1,
+        removedWallCount: 0,
+      },
+      { type: SoundEventType.STEP, wrapped: false },
+      { type: SoundEventType.ZERO_STEP_RESET },
+      { type: SoundEventType.STEP, wrapped: false },
+      { type: SoundEventType.GAME_OVER },
+    ]);
+
+    // Escaping back to Main Menu settles the active tutorial board synchronously.
+    getInput().triggerEscape();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(board.renders).toHaveLength(4);
+    expect(board.renders[3]?.overlays).toEqual(board.animatedOverlays[6]);
     app.destroy();
   });
 

@@ -956,10 +956,26 @@ const APP_RULES = [
     globalsRule: PURE_GLOBALS,
   }),
   rule({
+    files: ['src/app/moveSound.ts'],
+    patterns: [
+      ...APP_PROD,
+      denyTargets({
+        allowed: ['game', 'audio'],
+        message: 'moveSound must depend only on src/game and src/audio.',
+      }),
+      {
+        regex: '^\\.(?:/|$)',
+        message: 'moveSound cannot import sibling app modules.',
+      },
+    ],
+    globalsRule: PURE_GLOBALS,
+  }),
+  rule({
     files: ['src/app/**/*.{ts,tsx}'],
     ignores: [
       TEST_GLOB,
       'src/app/tutorialController.ts',
+      'src/app/moveSound.ts',
       'src/app/testing/**/*.{ts,tsx}',
     ],
     patterns: APP_PROD,

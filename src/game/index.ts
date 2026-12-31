@@ -7,7 +7,6 @@
  * internal graph or probability helpers.
  */
 export {
-  applyCaptureOutcome,
   applyNormalStep,
   applyZeroResetOutcome,
   type BlockedMove,
@@ -15,7 +14,7 @@ export {
   canMove,
   CAPTURE_SCORE_DELTA,
   type CaptureMove,
-  type CaptureOutcome,
+  type CaptureMoveResolution,
   type ClassifiedMove,
   classifyMove,
   createInitialGameState,
@@ -28,11 +27,16 @@ export {
   move,
   MoveKind,
   type NormalStepMove,
+  resolveBlockedOutcome,
+  resolveCaptureOutcome,
   type ResolvedBoardState,
   resolveMove,
   type ResolveMoveOptions,
+  resolveNormalStepOutcome,
+  resolveZeroResetOutcome,
   StepPhase,
   type ZeroResetMove,
+  type ZeroResetMoveResolution,
 } from './engine';
 export { cellsEqual, normalizeCoord, stepCell } from './grid';
 export {

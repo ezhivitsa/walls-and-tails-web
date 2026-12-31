@@ -157,8 +157,9 @@ visible from either side.
 | `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
 | `src/ui/utils/`                      | Pure UTC date, leaderboard, score notice, & `BoardHintContext` helpers. |
 | `src/app/index.ts`                   | Public `createGameApp` router, `GameClock`, & `AppLifecycle` types.     |
+| `src/app/moveSound.ts`               | Shared storage-blind mapping from `MoveOutcome` to `SoundPlayer` SFX.   |
 | `src/app/playSession.ts`             | Live run controller, ephemeral round par timer, HUD notices, & CAS.     |
-| `src/app/tutorialController.ts`      | Storage-blind 3-board tutorial controller & overlay projection.         |
+| `src/app/tutorialController.ts`      | Storage-blind 3-board tutorial controller, animations, SFX, & overlays. |
 | `src/pwa/index.ts`                   | Public barrel for SW registration and `sw.js` source generation.        |
 | `src/pwa/registerServiceWorker.ts`   | Pure, DOM-free Service Worker registration helper (`updateViaCache`).   |
 | `src/pwa/serviceWorkerSource.ts`     | Deterministic precaching `sw.js` generator with repo-scoped caches.     |
@@ -184,11 +185,12 @@ visible from either side.
 
 ## Animations & Synthesized SFX
 
-Live gameplay transitions fan a single pure `resolveMove()` outcome
-(`src/game/engine/`) to both the Canvas2D animation engine and the zero-asset
-Web Audio synthesizer while keeping non-move transitions (`New Game`, `Continue
-Game`, `Reload`, `Main Menu`, and `Tutorial`) on synchronous resting
-`board.render(state)`:
+Live gameplay and interactive tutorial moves fan pure engine `MoveOutcome`
+transitions (`src/game/engine/`) to both the Canvas2D animation engine and the
+zero-asset Web Audio synthesizer (while off-path and already-complete tutorial
+inputs stay silent and non-animated), keeping non-move transitions (`New Game`,
+`Continue Game`, `Reload`, `Main Menu`, and tutorial board loads/advances) on
+synchronous resting `board.render(state)`:
 
 - **Keyed Canvas2D animation engine (`src/renderer/animation/` &
   `src/renderer/animationDriver.ts`):** `BoardCanvas.animateMove(outcome)`

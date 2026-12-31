@@ -159,6 +159,13 @@ export interface GameState {
   readonly activeWalls: readonly WallEdge[];
 }
 
+/** Game state snapshot parameterized on whether a next target is present. */
+export interface ResolvedBoardState<
+  TTarget extends Target | null = Target,
+> extends Omit<GameState, 'target'> {
+  readonly target: TTarget;
+}
+
 /** Reason why a cardinal move from the active head is blocked by game rules. */
 export enum MoveBlockReason {
   WALL = 'wall',
@@ -223,9 +230,9 @@ export interface BlockedMoveOutcome {
   readonly blocker: MoveBlocker;
 }
 
-interface MovedMoveOutcomeBase {
+interface MovedMoveOutcomeBase<TTarget extends Target | null = Target> {
   readonly status: MoveOutcomeStatus.MOVED;
-  readonly nextState: GameState;
+  readonly nextState: ResolvedBoardState<TTarget>;
   /** Canonical `[0..5]` origin cell of the active head before the move. */
   readonly fromCell: CellCoord;
   /** Canonical `[0..5]` landing cell of the active head after the move. */
@@ -255,40 +262,47 @@ interface MovedMoveOutcomeBase {
 }
 
 /** Outcome for an ordinary countdown step onto an open non-target cell. */
-export interface StepMoveOutcome extends MovedMoveOutcomeBase {
+export interface StepMoveOutcome extends MovedMoveOutcomeBase<Target> {
   readonly kind: MoveTransitionKind.STEP;
   readonly capturedTarget: null;
   readonly spawnedTarget: null;
 }
 
 /** Outcome for capturing the green target at head `1` or `2`. */
-export interface CaptureMoveOutcome extends MovedMoveOutcomeBase {
+export interface CaptureMoveOutcome<
+  TTarget extends Target | null = Target,
+> extends MovedMoveOutcomeBase<TTarget> {
   readonly kind: MoveTransitionKind.CAPTURE;
   /** Canonicalized copy of the target captured at `toCell`. */
   readonly capturedTarget: Target;
-  /** Newly spawned target for the next round. */
-  readonly spawnedTarget: Target;
+  /** Newly spawned target for the next round (`null` on deterministic review frames). */
+  readonly spawnedTarget: TTarget;
   /** Deterministic breakdown of base, streak, and time points awarded. */
   readonly scoreBreakdown: ScoreBreakdown;
 }
 
 /** Outcome for stepping from head `0` to reset the trail without scoring. */
-export interface ZeroStepResetMoveOutcome extends MovedMoveOutcomeBase {
+export interface ZeroStepResetMoveOutcome<
+  TTarget extends Target | null = Target,
+> extends MovedMoveOutcomeBase<TTarget> {
   readonly kind: MoveTransitionKind.ZERO_STEP_RESET;
   readonly capturedTarget: null;
   /**
-   * Replacement target spawned for the next round, populated even when it
-   * respawns on the same cell and type as the previous target.
+   * Replacement target spawned for the next round (`null` on deterministic
+   * review frames), populated even when it respawns on the same cell and type
+   * as the previous target.
    */
-  readonly spawnedTarget: Target;
+  readonly spawnedTarget: TTarget;
   /** True when the reset ended a non-zero `captureStreak` (`>= 1`). */
   readonly streakBroken: boolean;
 }
 
 /** Discriminated union of all accepted board transition outcomes. */
-export type MovedMoveOutcome =
-  StepMoveOutcome | CaptureMoveOutcome | ZeroStepResetMoveOutcome;
+export type MovedMoveOutcome<TTarget extends Target | null = Target> =
+  | StepMoveOutcome
+  | CaptureMoveOutcome<TTarget>
+  | ZeroStepResetMoveOutcome<TTarget>;
 
 /** Full discriminated-union result returned by `resolveMove(state, dir)`. */
-export type MoveOutcome =
-  IgnoredMoveOutcome | BlockedMoveOutcome | MovedMoveOutcome;
+export type MoveOutcome<TTarget extends Target | null = Target> =
+  IgnoredMoveOutcome | BlockedMoveOutcome | MovedMoveOutcome<TTarget>;

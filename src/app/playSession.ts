@@ -5,7 +5,7 @@
  * queue, `RunConflictError` recovery signal, and synchronous live move
  * handling so `gameApp.ts` stays a thin screen and transition router.
  */
-import { type SoundEvent, SoundEventType, type SoundPlayer } from '../audio';
+import type { SoundPlayer } from '../audio';
 import {
   canContinueSavedGame,
   countUniqueWalls,
@@ -30,6 +30,7 @@ import {
   RunConflictError,
 } from '../storage';
 import type { BoardHintContext, GameHudView, GameOverOverlayView } from '../ui';
+import { playMoveOutcomeSounds } from './moveSound';
 import type { GameClock } from './types';
 
 let fallbackRunCounter = 0;
@@ -56,28 +57,6 @@ function toBoardRenderState(state: GameState): BoardRenderState {
     steps: state.steps,
     target: state.target,
   };
-}
-
-/** Maps an accepted `MovedMoveOutcome` into its primary transition SFX cue. */
-function toTransitionSoundEvent(outcome: MovedMoveOutcome): SoundEvent {
-  switch (outcome.kind) {
-    case MoveTransitionKind.STEP:
-      return { type: SoundEventType.STEP, wrapped: outcome.wrapped };
-    case MoveTransitionKind.CAPTURE:
-      return {
-        type: SoundEventType.CAPTURE,
-        addedWallCount: outcome.addedWalls.length,
-        removedWallCount: outcome.removedWalls.length,
-      };
-    case MoveTransitionKind.ZERO_STEP_RESET:
-      return { type: SoundEventType.ZERO_STEP_RESET };
-    default: {
-      const unexpected: never = outcome;
-      throw new RangeError(
-        `Unexpected move transition kind: ${String(unexpected)}`,
-      );
-    }
-  }
 }
 
 /** Options controlling `PlaySessionController.startFreshRun()`. */
@@ -300,7 +279,7 @@ export class PlaySessionController {
     if (outcome.status === MoveOutcomeStatus.BLOCKED) {
       this.board.animateMove(outcome);
       this.roundTimingProfile = nextProfile;
-      this.soundPlayer.play({ type: SoundEventType.BLOCKED });
+      playMoveOutcomeSounds(this.soundPlayer, outcome);
       return;
     }
     this.commitMovedOutcome(outcome, nextProfile);
@@ -389,8 +368,7 @@ export class PlaySessionController {
           expectedRunId,
         }),
       );
-      this.soundPlayer.play(toTransitionSoundEvent(outcome));
-      this.soundPlayer.play({ type: SoundEventType.GAME_OVER });
+      playMoveOutcomeSounds(this.soundPlayer, outcome);
       return;
     }
     const nextRunId = createRunId();
@@ -408,7 +386,7 @@ export class PlaySessionController {
         expectedRunId,
       }),
     );
-    this.soundPlayer.play(toTransitionSoundEvent(outcome));
+    playMoveOutcomeSounds(this.soundPlayer, outcome);
   }
 
   /** Updates active state/runId, resets input, transitions screen, renders. */

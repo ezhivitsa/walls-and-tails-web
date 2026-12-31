@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import {
   type BlockedMoveOutcome,
+  type CaptureMoveOutcome,
   Direction,
   type GameState,
   GameStatus,
@@ -756,7 +757,7 @@ describe('createBoardCanvas', () => {
     board.destroy();
   });
 
-  it('snaps directly to resting state in one paint when rAF is unavailable', () => {
+  it('snaps directly to resting state in one paint when rAF is unavailable and keeps explicit overlays', () => {
     activeFakes = installBrowserFakes({
       withRaf: false,
       withMatchMedia: false,
@@ -764,25 +765,57 @@ describe('createBoardCanvas', () => {
     const noRafCtx = createMockCanvasContext();
     const noRafDom = createDomDoubles(noRafCtx.ctx);
     const noRafBoard = createBoardCanvas(noRafDom.canvas, noRafDom.stage);
+    const focusOverlay: readonly BoardOverlay[] = [
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 2, col: 3 } },
+    ];
     const clearsBefore = noRafCtx.getClearRectCalls();
 
     noRafBoard.animateMove(makeStepMoveOutcome());
+    const arcsWithoutOverlay = (() => {
+      const before = noRafCtx.getArcCalls();
+      activeFakes.triggerResize();
+      return noRafCtx.getArcCalls() - before;
+    })();
 
-    expect(noRafCtx.getClearRectCalls()).toBe(clearsBefore + 1);
+    noRafBoard.animateMove(makeStepMoveOutcome(), { overlays: focusOverlay });
+    const arcsWithOverlay = (() => {
+      const before = noRafCtx.getArcCalls();
+      activeFakes.triggerResize();
+      return noRafCtx.getArcCalls() - before;
+    })();
+
+    expect(noRafCtx.getClearRectCalls()).toBe(clearsBefore + 4);
+    expect(arcsWithOverlay).toBeGreaterThan(arcsWithoutOverlay);
     noRafBoard.destroy();
   });
 
-  it('snaps directly to resting state without scheduling rAF when tab is already hidden', () => {
+  it('snaps directly to resting state without scheduling rAF when tab is already hidden and keeps explicit overlays', () => {
     activeFakes = installBrowserFakes({ withRaf: true });
     const hiddenCtx = createMockCanvasContext();
     const hiddenDom = createDomDoubles(hiddenCtx.ctx);
     const hiddenBoard = createBoardCanvas(hiddenDom.canvas, hiddenDom.stage);
+    const focusOverlay: readonly BoardOverlay[] = [
+      { kind: BoardOverlayKind.CELL_FOCUS, cell: { row: 2, col: 3 } },
+    ];
     hiddenDom.setVisibilityState('hidden');
     const hiddenClearsBefore = hiddenCtx.getClearRectCalls();
 
     hiddenBoard.animateMove(makeStepMoveOutcome());
+    const arcsWithoutOverlay = (() => {
+      const before = hiddenCtx.getArcCalls();
+      activeFakes.triggerResize();
+      return hiddenCtx.getArcCalls() - before;
+    })();
 
-    expect(hiddenCtx.getClearRectCalls()).toBe(hiddenClearsBefore + 1);
+    hiddenBoard.animateMove(makeStepMoveOutcome(), { overlays: focusOverlay });
+    const arcsWithOverlay = (() => {
+      const before = hiddenCtx.getArcCalls();
+      activeFakes.triggerResize();
+      return hiddenCtx.getArcCalls() - before;
+    })();
+
+    expect(hiddenCtx.getClearRectCalls()).toBe(hiddenClearsBefore + 4);
+    expect(arcsWithOverlay).toBeGreaterThan(arcsWithoutOverlay);
     expect(activeFakes.getPendingRafCount()).toBe(0);
     hiddenBoard.destroy();
   });
@@ -902,7 +935,7 @@ describe('createBoardCanvas', () => {
     board.destroy();
   });
 
-  it('preserves board overlays on BLOCKED outcomes and clears them on MOVED outcomes', () => {
+  it('preserves board overlays on BLOCKED outcomes when omitted, clears them on explicit [] or MOVED', () => {
     activeFakes = installBrowserFakes({ withRaf: true });
     const mockCtx = createMockCanvasContext();
     const { canvas, stage } = createDomDoubles(mockCtx.ctx);
@@ -915,18 +948,119 @@ describe('createBoardCanvas', () => {
     ];
     board.render({ ...makeBlockedWallOutcome().nextState, overlays });
 
-    const arcsAfterBlocked = (): number => {
+    const arcsAfterBlocked = (override?: readonly BoardOverlay[]): number => {
       const before = mockCtx.getArcCalls();
-      board.animateMove(makeBlockedWallOutcome());
+      board.animateMove(
+        makeBlockedWallOutcome(),
+        override !== undefined ? { overlays: override } : undefined,
+      );
       return mockCtx.getArcCalls() - before;
     };
-    const blockedWithOverlayArcs = arcsAfterBlocked();
+    const blockedPreservedArcs = arcsAfterBlocked();
+    // Explicit empty overlays clears pre-seeded overlays even on BLOCKED.
+    const blockedClearedByEmptyArcs = arcsAfterBlocked([]);
 
-    // MOVED clears previous overlays, then a subsequent BLOCKED has fewer arcs.
+    // Re-seed overlays, then verify MOVED without options also clears them.
+    board.render({ ...makeBlockedWallOutcome().nextState, overlays });
     board.animateMove(makeStepMoveOutcome());
-    const blockedWithoutOverlayArcs = arcsAfterBlocked();
+    const blockedAfterMovedArcs = arcsAfterBlocked();
 
-    expect(blockedWithOverlayArcs).toBeGreaterThan(blockedWithoutOverlayArcs);
+    expect(blockedPreservedArcs).toBeGreaterThan(blockedClearedByEmptyArcs);
+    expect(blockedClearedByEmptyArcs).toBe(blockedAfterMovedArcs);
+    board.destroy();
+  });
+
+  it('applies explicit animateMove overlays across identical frame-0, mid-animation resize, and settled frames', () => {
+    activeFakes = installBrowserFakes({ withRaf: true });
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage, setStageSize } = createDomDoubles(mockCtx.ctx);
+    const board = createBoardCanvas(canvas, stage);
+    const wall = { row: 2, col: 1, side: WallSide.RIGHT };
+    const spotlightOverlays: readonly BoardOverlay[] = [
+      { kind: BoardOverlayKind.WALL_SPOTLIGHT, wall },
+    ];
+    const captureOutcome: CaptureMoveOutcome<null> = {
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.CAPTURE,
+      nextState: {
+        status: GameStatus.PLAYING,
+        score: 10,
+        captures: 1,
+        captureStreak: 1,
+        bestStreak: 1,
+        round: 2,
+        startSteps: 3,
+        steps: [{ cell: { row: 2, col: 0 }, number: 3 }],
+        target: null,
+        activeWalls: [wall],
+      },
+      fromCell: { row: 1, col: 0 },
+      toCell: { row: 2, col: 0 },
+      direction: Direction.DOWN,
+      wrapped: false,
+      addedWalls: [wall],
+      removedWalls: [],
+      clearedTail: [{ cell: { row: 1, col: 0 }, number: 1 }],
+      capturedTarget: { cell: { row: 2, col: 0 }, type: TargetType.ADD_WALL },
+      spawnedTarget: null,
+      scoreBreakdown: {
+        total: 10,
+        base: 10,
+        streakBonus: 0,
+        timeBonus: 0,
+        nextStreak: 1,
+      },
+      becameGameOver: false,
+    };
+
+    const countFills = (fn: () => void): number => {
+      const before = mockCtx.getFillCalls();
+      fn();
+      return mockCtx.getFillCalls() - before;
+    };
+
+    const measureCapturePass = (
+      startMs: number,
+      overlays?: readonly BoardOverlay[],
+    ) => {
+      board.render(OPENING_BOARD_STATE);
+      setStageSize(/* width= */ 600, /* height= */ 600);
+      activeFakes?.triggerResize();
+      activeFakes?.setNowMs(startMs);
+      const frame0 = countFills(() => {
+        board.animateMove(
+          captureOutcome,
+          overlays !== undefined ? { overlays } : undefined,
+        );
+      });
+      expect(activeFakes?.getPendingRafCount()).toBe(1);
+
+      activeFakes?.setNowMs(startMs + 80);
+      setStageSize(/* width= */ 480, /* height= */ 480);
+      const midResize = countFills(() => {
+        activeFakes?.triggerResize();
+      });
+
+      activeFakes?.setNowMs(startMs + 400);
+      activeFakes?.flushNextRaf(startMs + 400);
+      expect(activeFakes?.getPendingRafCount()).toBe(0);
+      const settledResize = countFills(() => {
+        activeFakes?.triggerResize();
+      });
+      return { frame0, midResize, settledResize };
+    };
+
+    const withOverlays = measureCapturePass(
+      /* startMs= */ 1000,
+      spotlightOverlays,
+    );
+    const withoutOverlays = measureCapturePass(/* startMs= */ 2000);
+
+    expect(withOverlays.frame0).toBeGreaterThan(withoutOverlays.frame0);
+    expect(withOverlays.midResize).toBeGreaterThan(withoutOverlays.midResize);
+    expect(withOverlays.settledResize).toBeGreaterThan(
+      withoutOverlays.settledResize,
+    );
     board.destroy();
   });
 

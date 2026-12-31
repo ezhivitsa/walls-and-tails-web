@@ -3,14 +3,12 @@
  * (`src/tutorial/`).
  *
  * Delegates all move legality, blocking precedence, and board transition math
- * directly to `src/game` (`classifyMove`, `applyNormalStep`,
- * `applyCaptureOutcome`, `applyZeroResetOutcome`, `canPlaceWall`) while
- * supplying deterministic lesson walls and zero `Math.random()` calls.
+ * directly to `src/game` (`classifyMove`, `resolveBlockedOutcome`,
+ * `resolveNormalStepOutcome`, `resolveCaptureOutcome`,
+ * `resolveZeroResetOutcome`, `canPlaceWall`) while supplying deterministic
+ * lesson walls and zero `Math.random()` calls.
  */
 import {
-  applyCaptureOutcome,
-  applyNormalStep,
-  applyZeroResetOutcome,
   type BlockedMove,
   canPlaceWall,
   type ClassifiedMove,
@@ -21,7 +19,12 @@ import {
   getHeadStep,
   getTargetEffect,
   MoveBlockReason,
+  type MovedMoveOutcome,
   MoveKind,
+  resolveBlockedOutcome,
+  resolveCaptureOutcome,
+  resolveNormalStepOutcome,
+  resolveZeroResetOutcome,
   type Target,
   type WallEdge,
 } from '../game';
@@ -33,7 +36,9 @@ import {
 } from './scenarios';
 import {
   type ActiveTutorialSession,
+  type BlockedTutorialMoveResult,
   type CompletedTutorialSession,
+  type NonAnimatedTutorialMoveResult,
   TUTORIAL_BOARD_COUNT,
   TUTORIAL_BOARD_IDS,
   TutorialBoardId,
@@ -44,7 +49,6 @@ import {
   type TutorialMoveResult,
   TutorialPhase,
   type TutorialSession,
-  type UnchangedTutorialMoveResult,
 } from './types';
 
 const TAIL_BLOCK_MESSAGE =
@@ -139,32 +143,38 @@ function resolveTutorialCaptureWalls(
   return [...board.activeWalls, addedWall];
 }
 
+interface GuidedMoveContext {
+  readonly direction: Direction;
+  readonly classified: Exclude<ClassifiedMove, BlockedMove>;
+}
+
 /** Applies a non-blocked classified move deterministically via `src/game`. */
 function applyGuidedBoardStep(
   gameState: GameState,
   spec: TutorialBoardSpec,
-  classified: Exclude<ClassifiedMove, BlockedMove>,
-): TutorialBoardState {
+  moveContext: GuidedMoveContext,
+): MovedMoveOutcome<Target | null> {
+  const { direction, classified } = moveContext;
   switch (classified.kind) {
     case MoveKind.ZERO_RESET:
-      return applyZeroResetOutcome(
-        gameState,
-        classified,
-        /* nextTarget= */ null,
-      );
+      return resolveZeroResetOutcome(gameState, classified, {
+        direction,
+        nextTarget: null,
+      });
     case MoveKind.CAPTURE: {
       const nextWalls = resolveTutorialCaptureWalls(
         gameState,
         classified.target,
         spec.captureAddedWall,
       );
-      return applyCaptureOutcome(gameState, classified, {
+      return resolveCaptureOutcome(gameState, classified, {
+        direction,
         nextWalls,
         nextTarget: null,
       });
     }
     case MoveKind.NORMAL_STEP:
-      return applyNormalStep(gameState, classified);
+      return resolveNormalStepOutcome(gameState, direction, classified);
     default: {
       const unexpected: never = classified;
       throw new RangeError(`Unexpected move kind: ${String(unexpected)}`);
@@ -243,7 +253,7 @@ export function createTutorialSession(
 /** Builds the ignored-move result when a board or tutorial is already done. */
 function buildIgnoredResult(
   session: CompletedTutorialSession,
-): UnchangedTutorialMoveResult {
+): NonAnimatedTutorialMoveResult {
   let message: string;
   switch (session.phase) {
     case TutorialPhase.BOARD_COMPLETE:
@@ -264,18 +274,24 @@ function buildIgnoredResult(
       code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE,
       message,
     },
+    moveOutcome: null,
   };
 }
 
 /** Builds the blocked-move result without mutating tutorial state. */
 function buildBlockedResult(
   session: ActiveTutorialSession,
-  reason: MoveBlockReason,
-): UnchangedTutorialMoveResult {
+  direction: Direction,
+  blocked: BlockedMove,
+): BlockedTutorialMoveResult {
   return {
     session,
     outcome: TutorialMoveOutcome.BLOCKED,
-    feedback: formatBlockedFeedback(getHeadStep(session.board).number, reason),
+    feedback: formatBlockedFeedback(
+      getHeadStep(session.board).number,
+      blocked.reason,
+    ),
+    moveOutcome: resolveBlockedOutcome(session.board, direction, blocked),
   };
 }
 
@@ -283,11 +299,12 @@ function buildBlockedResult(
 function buildOffPathResult(
   session: ActiveTutorialSession,
   message: string,
-): UnchangedTutorialMoveResult {
+): NonAnimatedTutorialMoveResult {
   return {
     session,
     outcome: TutorialMoveOutcome.OFF_PATH,
     feedback: { code: TutorialFeedbackCode.OFF_PATH, message },
+    moveOutcome: null,
   };
 }
 
@@ -296,8 +313,9 @@ function buildOffPathResult(
  *
  * Never mutates the input session and never softlocks on blocked or off-path
  * moves: blocked moves return rule-accurate cues (such as the `3`-lock bump
- * on Board 1), off-path legal moves return a gentle directional nudge, and
- * valid guided moves advance deterministically with zero `Math.random()` calls.
+ * on Board 1) plus a pure `BlockedMoveOutcome`, off-path legal moves return a
+ * gentle directional nudge without animating, and valid guided moves advance
+ * deterministically with a full `MovedMoveOutcome` and zero `Math.random()`.
  */
 export function applyTutorialMove(
   session: TutorialSession,
@@ -317,16 +335,20 @@ export function applyTutorialMove(
   }
   const classified = classifyMove(session.board, direction);
   if (classified.kind === MoveKind.BLOCKED) {
-    return buildBlockedResult(session, classified.reason);
+    return buildBlockedResult(session, direction, classified);
   }
   if (!currentStep.allowedDirections.includes(direction)) {
     return buildOffPathResult(session, currentStep.offPathMessage);
   }
-  const nextBoard = applyGuidedBoardStep(session.board, spec, classified);
+  const moveOutcome = applyGuidedBoardStep(session.board, spec, {
+    direction,
+    classified,
+  });
   return {
-    session: buildNextStepSession(session, spec, nextBoard),
+    session: buildNextStepSession(session, spec, moveOutcome.nextState),
     outcome: TutorialMoveOutcome.ADVANCED,
     feedback: null,
+    moveOutcome,
   };
 }
 

@@ -26,6 +26,9 @@ import {
   isValidWallGraph,
   MAX_ACTIVE_WALLS,
   MAX_SEIZABLE_STEP,
+  MoveBlockReason,
+  MoveOutcomeStatus,
+  MoveTransitionKind,
   TargetType,
   type WallEdge,
   wallKey,
@@ -33,8 +36,10 @@ import {
 } from '../game';
 import {
   type ActiveTutorialSession,
+  type AdvancedTutorialMoveResult,
   advanceTutorialBoard,
   applyTutorialMove,
+  type BlockedTutorialMoveResult,
   BoardAnnotationKind,
   canAdvanceTutorialBoard,
   type CompletedTutorialSession,
@@ -154,6 +159,32 @@ function expectUnchangedMove(
     throw new Error(`Expected ${expectedOutcome}, got ADVANCED`);
   }
   return result.feedback;
+}
+
+/** Applies a guided move, asserts `ADVANCED`, and returns the narrowed result. */
+function expectAdvancedMove(
+  session: TutorialSession,
+  direction: Direction,
+): AdvancedTutorialMoveResult {
+  const result = applyTutorialMove(session, direction);
+  expect(result.outcome).toBe(TutorialMoveOutcome.ADVANCED);
+  if (result.outcome !== TutorialMoveOutcome.ADVANCED) {
+    throw new Error(`Expected ADVANCED outcome, got ${result.outcome}`);
+  }
+  return result;
+}
+
+/** Applies a move, asserts `BLOCKED`, and returns the narrowed result. */
+function expectBlockedMove(
+  session: TutorialSession,
+  direction: Direction,
+): BlockedTutorialMoveResult {
+  const result = applyTutorialMove(session, direction);
+  expect(result.outcome).toBe(TutorialMoveOutcome.BLOCKED);
+  if (result.outcome !== TutorialMoveOutcome.BLOCKED) {
+    throw new Error(`Expected BLOCKED outcome, got ${result.outcome}`);
+  }
+  return result;
 }
 
 /** Asserts every `CELL_FOCUS` annotation precedes every `PATH_ARROW`. */
@@ -882,5 +913,123 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
       pattern.test(combined),
     );
     expect(matched).toEqual([]);
+  });
+
+  it('returns pure MoveOutcome metadata on guided/blocked moves and null on off-path/ignored inputs', () => {
+    const b1Start = createTutorialSession(TutorialBoardId.WRAP_AND_CAPTURE);
+
+    // Locked 3-target wrap bump emits a BLOCKED MoveOutcome with wrapped: true.
+    const b1Locked = expectBlockedMove(b1Start, Direction.RIGHT);
+    expect(b1Locked.moveOutcome).toEqual({
+      status: MoveOutcomeStatus.BLOCKED,
+      nextState: b1Start.board,
+      fromCell: { row: 2, col: 5 },
+      direction: Direction.RIGHT,
+      wrapped: true,
+      blocker: {
+        kind: MoveBlockReason.LOCKED_TARGET,
+        cell: { row: 2, col: 0 },
+      },
+    });
+
+    // Legal off-path move emits no animation/audio outcome.
+    const b1OffPath = applyTutorialMove(b1Start, Direction.LEFT);
+    expect(b1OffPath.outcome).toBe(TutorialMoveOutcome.OFF_PATH);
+    expect(b1OffPath.moveOutcome).toBeNull();
+
+    // Board 1: interior step -> wrapped step -> capture (+1 wall, null next target).
+    const b1Step1 = expectAdvancedMove(b1Start, Direction.UP);
+    expect(b1Step1.moveOutcome).toMatchObject({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.STEP,
+      fromCell: { row: 2, col: 5 },
+      toCell: { row: 1, col: 5 },
+      wrapped: false,
+      becameGameOver: false,
+    });
+
+    const b1Step2 = expectAdvancedMove(b1Step1.session, Direction.RIGHT);
+    expect(b1Step2.moveOutcome).toMatchObject({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.STEP,
+      fromCell: { row: 1, col: 5 },
+      toCell: { row: 1, col: 0 },
+      wrapped: true,
+      becameGameOver: false,
+    });
+
+    // Wrap-back LEFT into own tail at (1, 5) produces wrapped TAIL blocker.
+    const b1TailWrapBlock = expectBlockedMove(b1Step2.session, Direction.LEFT);
+    expect(b1TailWrapBlock.moveOutcome).toMatchObject({
+      status: MoveOutcomeStatus.BLOCKED,
+      wrapped: true,
+      blocker: { kind: MoveBlockReason.TAIL, cell: { row: 1, col: 5 } },
+    });
+
+    const b1Capture = expectAdvancedMove(b1Step2.session, Direction.DOWN);
+    expect(b1Capture.moveOutcome).toMatchObject({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.CAPTURE,
+      fromCell: { row: 1, col: 0 },
+      toCell: { row: 2, col: 0 },
+      wrapped: false,
+      capturedTarget: { cell: { row: 2, col: 0 }, type: TargetType.ADD_WALL },
+      spawnedTarget: null,
+      addedWalls: [EXPECTED_BOARD_1_WALL],
+      removedWalls: [],
+      scoreBreakdown: {
+        total: CAPTURE_SCORE_DELTA,
+        base: CAPTURE_SCORE_DELTA,
+        streakBonus: 0,
+        timeBonus: 0,
+        nextStreak: 1,
+      },
+      becameGameOver: false,
+    });
+    expect(b1Capture.moveOutcome.clearedTail).toHaveLength(3);
+
+    // Completed board ignores further moves with moveOutcome: null.
+    const b1Ignored = applyTutorialMove(b1Capture.session, Direction.UP);
+    expect(b1Ignored.outcome).toBe(TutorialMoveOutcome.IGNORED);
+    expect(b1Ignored.moveOutcome).toBeNull();
+
+    // Board 2: step -> wall block at 0 -> 0-step reset (null next target).
+    const b2Start = createTutorialSession(TutorialBoardId.ZERO_STEP_RESET);
+    const b2Step1 = expectAdvancedMove(b2Start, Direction.LEFT);
+    const b2WallBlock = expectBlockedMove(b2Step1.session, Direction.UP);
+    expect(b2WallBlock.moveOutcome).toMatchObject({
+      status: MoveOutcomeStatus.BLOCKED,
+      blocker: {
+        kind: MoveBlockReason.WALL,
+        wall: { row: 3, col: 2, side: WallSide.TOP },
+      },
+    });
+    const b2Reset = expectAdvancedMove(b2Step1.session, Direction.RIGHT);
+    expect(b2Reset.moveOutcome).toMatchObject({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.ZERO_STEP_RESET,
+      fromCell: { row: 3, col: 2 },
+      toCell: { row: 3, col: 3 },
+      wrapped: false,
+      capturedTarget: null,
+      spawnedTarget: null,
+      addedWalls: [],
+      removedWalls: [],
+      streakBroken: false,
+      becameGameOver: false,
+    });
+    expect(b2Reset.moveOutcome.clearedTail).toHaveLength(4);
+
+    // Board 3: lethal trapped step emits STEP with becameGameOver: true.
+    const b3Start = createTutorialSession(TutorialBoardId.TRAPPED_GAME_OVER);
+    const b3Trapped = expectAdvancedMove(b3Start, Direction.LEFT);
+    expect(b3Trapped.moveOutcome).toMatchObject({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.STEP,
+      fromCell: { row: 3, col: 3 },
+      toCell: { row: 3, col: 2 },
+      wrapped: false,
+      becameGameOver: true,
+    });
   });
 });
