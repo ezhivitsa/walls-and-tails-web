@@ -3,7 +3,13 @@
  * through the 3-board interactive tutorial outside `#stage`
  * (`src/ui/components/tutorial/`).
  */
-import { type ReactElement, type RefObject, useEffect, useRef } from 'react';
+import {
+  type ReactElement,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -25,6 +31,7 @@ import {
   selectTutorialVisible,
 } from 'src/ui/state';
 import { TutorialFeedbackTone, type TutorialViewState } from 'src/ui/types';
+import { projectTutorialCopy, type TutorialCopyViewModel } from 'src/ui/utils';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import styles from './TutorialChrome.module.css';
@@ -129,11 +136,12 @@ function buildFeedbackClassName(tone: TutorialFeedbackTone | null): string {
 
 interface TutorialHeaderProps {
   readonly state: TutorialViewState;
+  readonly title: string;
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
 }
 
 /** Renders the board progress badge (`1 / 3`) and active lesson title. */
-function TutorialHeader({ state, headingRef }: TutorialHeaderProps) {
+function TutorialHeader({ state, title, headingRef }: TutorialHeaderProps) {
   const progressText = `${state.boardNumber} / ${state.totalBoards}`;
   const progressLabel = `Board ${state.boardNumber} of ${state.totalBoards}`;
   return (
@@ -150,10 +158,10 @@ function TutorialHeader({ state, headingRef }: TutorialHeaderProps) {
         id={TUTORIAL_TITLE_ELEMENT_ID}
         ref={headingRef}
         className={styles.tutorial__title}
-        title={state.title}
+        title={title}
         tabIndex={-1}
       >
-        {state.title}
+        {title}
       </h2>
     </div>
   );
@@ -161,6 +169,8 @@ function TutorialHeader({ state, headingRef }: TutorialHeaderProps) {
 
 interface TutorialCopyScrollOptions {
   readonly state: TutorialViewState;
+  readonly promptText: string;
+  readonly hasFeedback: boolean;
   readonly chromeRef: RefObject<HTMLElement | null>;
   readonly copyRef: RefObject<HTMLDivElement | null>;
   readonly feedbackRef: RefObject<HTMLParagraphElement | null>;
@@ -168,8 +178,9 @@ interface TutorialCopyScrollOptions {
 
 /** Resets scroll on prompt changes and reveals overflowing feedback. */
 function useTutorialCopyScroll(options: TutorialCopyScrollOptions): void {
-  const { state, chromeRef, copyRef, feedbackRef } = options;
-  const { boardNumber, prompt } = state;
+  const { state, promptText, hasFeedback, chromeRef, copyRef, feedbackRef } =
+    options;
+  const { boardNumber } = state;
 
   useEffect(() => {
     if (chromeRef.current) {
@@ -178,27 +189,35 @@ function useTutorialCopyScroll(options: TutorialCopyScrollOptions): void {
     if (copyRef.current) {
       copyRef.current.scrollTop = 0;
     }
-  }, [boardNumber, prompt, chromeRef, copyRef]);
+  }, [boardNumber, promptText, chromeRef, copyRef]);
 
   // Depend on `state` (fresh copy per setTutorialState) so repeated identical
   // feedback messages still re-scroll into view.
   useEffect(() => {
-    if (state.feedbackMessage !== null) {
+    if (hasFeedback) {
       feedbackRef.current?.scrollIntoView({ block: 'nearest' });
     }
-  }, [state, feedbackRef]);
+  }, [state, hasFeedback, feedbackRef]);
 }
 
 interface TutorialCopyProps {
   readonly state: TutorialViewState;
+  readonly copy: TutorialCopyViewModel;
   readonly chromeRef: RefObject<HTMLElement | null>;
 }
 
 /** Renders the live step prompt and persistent inline status feedback slot. */
-function TutorialCopy({ state, chromeRef }: TutorialCopyProps) {
+function TutorialCopy({ state, copy, chromeRef }: TutorialCopyProps) {
   const copyRef = useRef<HTMLDivElement>(null);
   const feedbackRef = useRef<HTMLParagraphElement>(null);
-  useTutorialCopyScroll({ state, chromeRef, copyRef, feedbackRef });
+  useTutorialCopyScroll({
+    state,
+    promptText: copy.prompt,
+    hasFeedback: copy.feedbackMessage !== null,
+    chromeRef,
+    copyRef,
+    feedbackRef,
+  });
 
   return (
     <div
@@ -215,16 +234,16 @@ function TutorialCopy({ state, chromeRef }: TutorialCopyProps) {
         aria-live="polite"
         aria-atomic="true"
       >
-        {state.prompt}
+        {copy.prompt}
       </p>
       <div className={styles['tutorial__feedback-slot']} role="status">
-        {state.feedbackMessage !== null && (
+        {copy.feedbackMessage !== null && (
           <p
             id={TUTORIAL_FEEDBACK_ELEMENT_ID}
             ref={feedbackRef}
-            className={buildFeedbackClassName(state.feedbackTone)}
+            className={buildFeedbackClassName(copy.feedbackTone)}
           >
-            {state.feedbackMessage}
+            {copy.feedbackMessage}
           </p>
         )}
       </div>
@@ -234,11 +253,16 @@ function TutorialCopy({ state, chromeRef }: TutorialCopyProps) {
 
 interface TutorialActionsProps {
   readonly state: TutorialViewState;
+  readonly proceedLabel: string;
   readonly proceedRef: RefObject<HTMLButtonElement | null>;
 }
 
 /** Renders the subtle `Skip` and primary `Next` / completion CTA buttons. */
-function TutorialActions({ state, proceedRef }: TutorialActionsProps) {
+function TutorialActions({
+  state,
+  proceedLabel,
+  proceedRef,
+}: TutorialActionsProps) {
   const { onTutorialSkip, onTutorialProceed } = useUiCallbacks();
   const isComplete = state.boardNumber >= state.totalBoards && state.canProceed;
   const proceedVariant = state.canProceed
@@ -269,7 +293,7 @@ function TutorialActions({ state, proceedRef }: TutorialActionsProps) {
           }
         }}
       >
-        {state.proceedLabel}
+        {proceedLabel}
       </SketchButton>
     </div>
   );
@@ -299,6 +323,10 @@ function useTutorialChromeState() {
  */
 export function TutorialChrome(): ReactElement {
   const { state, shown, covered, inert, focusToken } = useTutorialChromeState();
+  const copy = useMemo(
+    () => (state !== null ? projectTutorialCopy(state) : null),
+    [state],
+  );
   const chromeRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const proceedRef = useRef<HTMLButtonElement>(null);
@@ -323,11 +351,19 @@ export function TutorialChrome(): ReactElement {
       inert={inert}
       aria-hidden={covered || undefined}
     >
-      {state !== null && (
+      {state !== null && copy !== null && (
         <div className={styles.tutorial__inner}>
-          <TutorialHeader state={state} headingRef={headingRef} />
-          <TutorialCopy state={state} chromeRef={chromeRef} />
-          <TutorialActions state={state} proceedRef={proceedRef} />
+          <TutorialHeader
+            state={state}
+            title={copy.title}
+            headingRef={headingRef}
+          />
+          <TutorialCopy state={state} copy={copy} chromeRef={chromeRef} />
+          <TutorialActions
+            state={state}
+            proceedLabel={copy.proceedLabel}
+            proceedRef={proceedRef}
+          />
         </div>
       )}
     </section>

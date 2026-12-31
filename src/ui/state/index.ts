@@ -42,13 +42,7 @@ export {
   selectTutorialVisible,
   selectUiState,
 } from './selectors';
-export {
-  INITIAL_GAME_UI_STATE,
-  SOUND_STATUS_OFF_TEXT,
-  SOUND_STATUS_ON_TEXT,
-  uiActions,
-  uiReducer,
-} from './uiSlice';
+export { INITIAL_GAME_UI_STATE, uiActions, uiReducer } from './uiSlice';
 export {
   createGameUiAdapter,
   createGameUiStore,

@@ -769,9 +769,26 @@ describe('eslint.config.js architectural invariants', () => {
       "import { TutorialChrome } from '../tutorial';\nexport const Comp = TutorialChrome;\n",
       'no-restricted-imports',
     );
+    await expectRuleClean(
+      'src/ui/utils/tutorialCopy.ts',
+      "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/utils/tutorialCopy.ts',
+      "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
+      'no-restricted-imports',
+      'src/tutorial barrel',
+    );
     await expectRuleError(
       'src/ui/components/shell/GameUiShell.tsx',
-      "import { createTutorialStepMachine } from 'src/tutorial';\nexport const fn = createTutorialStepMachine;\n",
+      "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
+      'no-restricted-imports',
+      'src/tutorial barrel',
+    );
+    await expectRuleError(
+      'src/ui/components/shell/GameUiShell.tsx',
+      "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(

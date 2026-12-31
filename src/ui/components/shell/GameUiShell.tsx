@@ -19,6 +19,7 @@ import {
   selectShellSoundAnnouncement,
   selectStageCovered,
 } from 'src/ui/state';
+import { formatSoundAnnouncement } from 'src/ui/utils';
 
 import { BoardGuideDialog } from '../boardGuide';
 import { GameOverDialog } from '../gameOver';
@@ -68,7 +69,9 @@ const GameCanvasStage = memo(function GameCanvasStage({
 
 /** Renders the shell's polite screen-reader status region for sound toggles. */
 function ShellSoundStatus() {
-  const soundAnnouncement = useSelector(selectShellSoundAnnouncement);
+  const soundAnnouncement = formatSoundAnnouncement(
+    useSelector(selectShellSoundAnnouncement),
+  );
   return (
     <p
       id={SOUND_STATUS_ELEMENT_ID}

@@ -6,6 +6,8 @@
  * `isBoardBiconnected()`, and `MAX_WALLS_PER_CELL = 2`. Board 2 (`startSteps =
  * 3`) and Board 3 (`startSteps = 4`) share identical corner walls, tail cells,
  * and target placement so players see the exact `0`-reset vs `1+`-trap mirror.
+ * All copy is represented as typed semantic descriptors so L0 `src/tutorial/`
+ * stays strictly language-agnostic.
  */
 import {
   CAPTURE_SCORE_DELTA,
@@ -28,25 +30,27 @@ import {
   TUTORIAL_BOARD_IDS,
   TutorialBoardId,
   type TutorialBoardState,
+  TutorialOffPathKey,
+  type TutorialPrompt,
+  TutorialPromptKey,
 } from './types';
 
-/** Guided swipe definition for one interactive step within a tutorial board. */
+/** Guided move definition for one interactive step within a tutorial board. */
 export interface TutorialStepSpec {
   readonly allowedDirections: readonly Direction[];
-  readonly prompt: string;
-  readonly offPathMessage: string;
+  readonly prompt: TutorialPrompt;
+  readonly offPathKey: TutorialOffPathKey;
   readonly annotations: readonly BoardAnnotation[];
 }
 
 /** Complete static definition of one curated tutorial board. */
 export interface TutorialBoardSpec {
   readonly id: TutorialBoardId;
-  readonly title: string;
   readonly initialBoard: GameState;
   readonly steps: readonly TutorialStepSpec[];
   /** Deterministic V4-valid wall added on Board 1's `ADD_WALL` capture. */
   readonly captureAddedWall: WallEdge | null;
-  readonly completionPrompt: (board: TutorialBoardState) => string;
+  readonly completionPrompt: (board: TutorialBoardState) => TutorialPrompt;
   readonly completionAnnotations: (
     board: TutorialBoardState,
   ) => readonly BoardAnnotation[];
@@ -91,34 +95,8 @@ function buildTrailSteps(
   }));
 }
 
-/** Formats singular/plural capture score delta (`+1 point`, `+2 points`). */
-function formatCapturePoints(points: number = CAPTURE_SCORE_DELTA): string {
-  if (!Number.isInteger(points) || points < 1) {
-    throw new RangeError(`Expected integer points >= 1, got ${points}`);
-  }
-  const unit = points === 1 ? 'point' : 'points';
-  return `+${points} ${unit}`;
-}
-
-/** Formats the positive capturable countdown window (`1`, `2 or 1`, `1 to N`). */
-export function formatCapturableRange(
-  maxStep: number = MAX_SEIZABLE_STEP,
-): string {
-  if (!Number.isInteger(maxStep) || maxStep < 1) {
-    throw new RangeError(`Expected integer maxStep >= 1, got ${maxStep}`);
-  }
-  if (maxStep === 1) {
-    return '1';
-  }
-  if (maxStep === 2) {
-    return '2 or 1';
-  }
-  return `1 to ${maxStep}`;
-}
-
 const BOARD_1_SPEC: TutorialBoardSpec = {
   id: TutorialBoardId.WRAP_AND_CAPTURE,
-  title: 'Wrap edges & capture',
   initialBoard: {
     status: GameStatus.PLAYING,
     score: 0,
@@ -134,10 +112,11 @@ const BOARD_1_SPEC: TutorialBoardSpec = {
   steps: [
     {
       allowedDirections: [Direction.UP],
-      prompt:
-        `Count down to ${formatCapturableRange()} before capturing ` +
-        'the green target. Move up first.',
-      offPathMessage: 'Move up first to count down toward the wrap edge.',
+      prompt: {
+        key: TutorialPromptKey.WRAP_COUNTDOWN,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+      },
+      offPathKey: TutorialOffPathKey.WRAP_COUNTDOWN,
       annotations: [
         { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 2, col: 0 } },
         {
@@ -149,11 +128,8 @@ const BOARD_1_SPEC: TutorialBoardSpec = {
     },
     {
       allowedDirections: [Direction.RIGHT],
-      prompt:
-        'Outer edges wrap around to the opposite side. Move right across ' +
-        'the edge.',
-      offPathMessage:
-        'Move right past the outer edge to wrap to the opposite side.',
+      prompt: { key: TutorialPromptKey.WRAP_CROSS_EDGE },
+      offPathKey: TutorialOffPathKey.WRAP_CROSS_EDGE,
       annotations: [
         { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 1, col: 0 } },
         {
@@ -165,10 +141,8 @@ const BOARD_1_SPEC: TutorialBoardSpec = {
     },
     {
       allowedDirections: [Direction.DOWN],
-      prompt:
-        'Your number is 1 — the green target is open! Move down to capture ' +
-        'it.',
-      offPathMessage: 'Move down onto the green target to capture it.',
+      prompt: { key: TutorialPromptKey.WRAP_CAPTURE },
+      offPathKey: TutorialOffPathKey.WRAP_CAPTURE,
       annotations: [
         { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 2, col: 0 } },
         {
@@ -180,9 +154,10 @@ const BOARD_1_SPEC: TutorialBoardSpec = {
     },
   ],
   captureAddedWall: BOARD_1_CAPTURE_WALL,
-  completionPrompt: () =>
-    `Captured for ${formatCapturePoints()}! Your tail cleared and the red + ` +
-    'inside the green target added a new red wall.',
+  completionPrompt: () => ({
+    key: TutorialPromptKey.WRAP_COMPLETE,
+    points: CAPTURE_SCORE_DELTA,
+  }),
   completionAnnotations: () => [
     {
       kind: BoardAnnotationKind.WALL_SPOTLIGHT,
@@ -193,7 +168,6 @@ const BOARD_1_SPEC: TutorialBoardSpec = {
 
 const BOARD_2_SPEC: TutorialBoardSpec = {
   id: TutorialBoardId.ZERO_STEP_RESET,
-  title: '0-step reset',
   initialBoard: {
     status: GameStatus.PLAYING,
     score: 0,
@@ -209,8 +183,8 @@ const BOARD_2_SPEC: TutorialBoardSpec = {
   steps: [
     {
       allowedDirections: [Direction.LEFT],
-      prompt: 'Move left into the walled corner to reach 0.',
-      offPathMessage: 'Move left into the corner square to reach 0.',
+      prompt: { key: TutorialPromptKey.RESET_ENTER_CORNER },
+      offPathKey: TutorialOffPathKey.RESET_ENTER_CORNER,
       annotations: [
         { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
         {
@@ -222,10 +196,8 @@ const BOARD_2_SPEC: TutorialBoardSpec = {
     },
     {
       allowedDirections: [Direction.RIGHT, Direction.DOWN],
-      prompt:
-        'At 0, you can move through your own tail to reset! Move right or ' +
-        'down.',
-      offPathMessage: 'Move right or down through your own tail to reset.',
+      prompt: { key: TutorialPromptKey.RESET_EXIT_THROUGH_TAIL },
+      offPathKey: TutorialOffPathKey.RESET_EXIT_THROUGH_TAIL,
       annotations: [
         { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
         {
@@ -242,9 +214,11 @@ const BOARD_2_SPEC: TutorialBoardSpec = {
     },
   ],
   captureAddedWall: null,
-  completionPrompt: (board) =>
-    'Reset! Moving from 0 cleared your tail for 0 points and raised your ' +
-    `starting number from ${INITIAL_START_STEPS} to ${board.startSteps}.`,
+  completionPrompt: (board) => ({
+    key: TutorialPromptKey.RESET_COMPLETE,
+    fromStartSteps: INITIAL_START_STEPS,
+    toStartSteps: board.startSteps,
+  }),
   completionAnnotations: (board) => [
     { kind: BoardAnnotationKind.CELL_FOCUS, cell: getHeadStep(board).cell },
   ],
@@ -252,7 +226,6 @@ const BOARD_2_SPEC: TutorialBoardSpec = {
 
 const BOARD_3_SPEC: TutorialBoardSpec = {
   id: TutorialBoardId.TRAPPED_GAME_OVER,
-  title: 'Trapped at 1+ = Game Over',
   initialBoard: {
     status: GameStatus.PLAYING,
     score: 0,
@@ -268,11 +241,11 @@ const BOARD_3_SPEC: TutorialBoardSpec = {
   steps: [
     {
       allowedDirections: [Direction.LEFT],
-      prompt:
-        `Same corner, but your starting number is ${BOARD_3_START_STEPS}. ` +
-        'Move left to see what happens at 1.',
-      offPathMessage:
-        'Move left into the corner square to compare 1 with the 0-step reset.',
+      prompt: {
+        key: TutorialPromptKey.TRAP_ENTER_CORNER,
+        startSteps: BOARD_3_START_STEPS,
+      },
+      offPathKey: TutorialOffPathKey.TRAP_ENTER_CORNER,
       annotations: [
         { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
         {
@@ -284,9 +257,7 @@ const BOARD_3_SPEC: TutorialBoardSpec = {
     },
   ],
   captureAddedWall: null,
-  completionPrompt: () =>
-    'Trapped at 1 — Game Over! Unlike 0, numbers 1 and higher cannot pass ' +
-    'through your own tail. You are ready to play.',
+  completionPrompt: () => ({ key: TutorialPromptKey.TRAP_COMPLETE }),
   completionAnnotations: () => [
     { kind: BoardAnnotationKind.CELL_FOCUS, cell: { row: 3, col: 2 } },
   ],
@@ -320,6 +291,3 @@ export function getTutorialBoardIndex(boardId: TutorialBoardId): number {
   }
   return index;
 }
-
-/** Internal helpers exported solely for unit tests. */
-export const TEST_ONLY = { formatCapturePoints };

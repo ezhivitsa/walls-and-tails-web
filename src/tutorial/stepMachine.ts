@@ -18,6 +18,7 @@ import {
   GameStatus,
   getHeadStep,
   getTargetEffect,
+  MAX_SEIZABLE_STEP,
   MoveBlockReason,
   type MovedMoveOutcome,
   MoveKind,
@@ -29,7 +30,6 @@ import {
   type WallEdge,
 } from '../game';
 import {
-  formatCapturableRange,
   getTutorialBoardIndex,
   getTutorialBoardSpec,
   type TutorialBoardSpec,
@@ -47,13 +47,10 @@ import {
   TutorialFeedbackCode,
   TutorialMoveOutcome,
   type TutorialMoveResult,
+  type TutorialOffPathKey,
   TutorialPhase,
   type TutorialSession,
 } from './types';
-
-const TAIL_BLOCK_MESSAGE =
-  'Your own tail blocks you while your number is 1 or higher — follow the ' +
-  'arrow.';
 
 /** Validates a cardinal `Direction` exhaustively before inspecting phase. */
 function assertValidDirection(direction: Direction): void {
@@ -86,15 +83,8 @@ function asActiveGameState(board: TutorialBoardState): GameState {
   return { ...board, target: board.target };
 }
 
-/** Returns wall-block guidance tailored to step `0` vs countdown steps. */
-function formatWallBlockMessage(headNumber: number): string {
-  return headNumber === 0
-    ? 'Red walls still block even at 0 — move through your tail instead.'
-    : 'A red wall blocks that side.';
-}
-
-/** Maps a `MoveBlockReason` from `classifyMove()` to plain-English feedback. */
-function formatBlockedFeedback(
+/** Maps a `MoveBlockReason` from `classifyMove()` to semantic feedback. */
+function buildBlockedFeedback(
   headNumber: number,
   reason: MoveBlockReason,
 ): TutorialFeedback {
@@ -102,19 +92,17 @@ function formatBlockedFeedback(
     case MoveBlockReason.WALL:
       return {
         code: TutorialFeedbackCode.BLOCKED_BY_WALL,
-        message: formatWallBlockMessage(headNumber),
+        headNumber,
       };
     case MoveBlockReason.TAIL:
       return {
         code: TutorialFeedbackCode.BLOCKED_BY_TAIL,
-        message: TAIL_BLOCK_MESSAGE,
       };
     case MoveBlockReason.LOCKED_TARGET:
       return {
         code: TutorialFeedbackCode.LOCKED_TARGET,
-        message:
-          `Blocked while your number is ${headNumber} — count down to ` +
-          `${formatCapturableRange()} first.`,
+        headNumber,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
       };
     default: {
       const unexpected: never = reason;
@@ -242,7 +230,6 @@ export function createTutorialSession(
     stepIndex: 0,
     totalStepsInBoard: spec.steps.length,
     phase: TutorialPhase.AWAITING_MOVE,
-    title: spec.title,
     prompt: firstStep.prompt,
     board: spec.initialBoard,
     annotations: firstStep.annotations,
@@ -254,28 +241,23 @@ export function createTutorialSession(
 function buildIgnoredResult(
   session: CompletedTutorialSession,
 ): NonAnimatedTutorialMoveResult {
-  let message: string;
   switch (session.phase) {
     case TutorialPhase.BOARD_COMPLETE:
-      message = 'This board is complete — continue to the next board.';
-      break;
     case TutorialPhase.TUTORIAL_COMPLETE:
-      message = 'Tutorial complete — no more moves needed.';
-      break;
+      return {
+        session,
+        outcome: TutorialMoveOutcome.IGNORED,
+        feedback: {
+          code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE,
+          phase: session.phase,
+        },
+        moveOutcome: null,
+      };
     default: {
       const unexpected: never = session.phase;
       throw new RangeError(`Unexpected tutorial phase: ${String(unexpected)}`);
     }
   }
-  return {
-    session,
-    outcome: TutorialMoveOutcome.IGNORED,
-    feedback: {
-      code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE,
-      message,
-    },
-    moveOutcome: null,
-  };
 }
 
 /** Builds the blocked-move result without mutating tutorial state. */
@@ -287,7 +269,7 @@ function buildBlockedResult(
   return {
     session,
     outcome: TutorialMoveOutcome.BLOCKED,
-    feedback: formatBlockedFeedback(
+    feedback: buildBlockedFeedback(
       getHeadStep(session.board).number,
       blocked.reason,
     ),
@@ -298,12 +280,12 @@ function buildBlockedResult(
 /** Builds the off-path move result without mutating tutorial state. */
 function buildOffPathResult(
   session: ActiveTutorialSession,
-  message: string,
+  hintKey: TutorialOffPathKey,
 ): NonAnimatedTutorialMoveResult {
   return {
     session,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    feedback: { code: TutorialFeedbackCode.OFF_PATH, message },
+    feedback: { code: TutorialFeedbackCode.OFF_PATH, hintKey },
     moveOutcome: null,
   };
 }
@@ -338,7 +320,7 @@ export function applyTutorialMove(
     return buildBlockedResult(session, direction, classified);
   }
   if (!currentStep.allowedDirections.includes(direction)) {
-    return buildOffPathResult(session, currentStep.offPathMessage);
+    return buildOffPathResult(session, currentStep.offPathKey);
   }
   const moveOutcome = applyGuidedBoardStep(session.board, spec, {
     direction,

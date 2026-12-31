@@ -1,14 +1,20 @@
 /**
  * Static fixtures for Walls and Tails UI unit tests (`src/ui/testing/`).
  */
-import { TargetType } from 'src/game';
+import { MAX_SEIZABLE_STEP, TargetType } from 'src/game';
+import {
+  TutorialBoardId,
+  TutorialFeedbackCode,
+  TutorialOffPathKey,
+  TutorialPromptKey,
+} from 'src/tutorial';
 
 import {
   type BoardHintContext,
   type CaptureNoticeInput,
   type GameOverStats,
   type LeaderboardEntryDto,
-  TutorialFeedbackTone,
+  TutorialProceedAction,
   type TutorialViewState,
 } from '../types';
 
@@ -61,46 +67,48 @@ export const UI_HINT_CONTEXT_NO_TARGET: BoardHintContext = {
   hasWrapWalls: false,
 };
 
-/** Tutorial chrome fixture awaiting the first guided swipe on Board 1. */
+/** Tutorial chrome fixture awaiting the first guided move on Board 1. */
 export const UI_TUTORIAL_AWAITING_STATE: TutorialViewState = {
+  boardId: TutorialBoardId.WRAP_AND_CAPTURE,
   boardNumber: 1,
   totalBoards: 3,
-  title: 'Wrap edges & capture',
-  prompt:
-    'Count down to 2 or 1 before capturing the green target. Move up first.',
-  feedbackMessage: null,
-  feedbackTone: null,
+  prompt: {
+    key: TutorialPromptKey.WRAP_COUNTDOWN,
+    maxSeizableStep: MAX_SEIZABLE_STEP,
+  },
+  feedback: null,
   canProceed: false,
-  proceedLabel: 'Next',
+  proceedAction: TutorialProceedAction.NEXT_BOARD,
 };
 
 /** Tutorial chrome fixture showing a blocked 3-lock bump feedback cue. */
 export const UI_TUTORIAL_BLOCKED_STATE: TutorialViewState = {
   ...UI_TUTORIAL_AWAITING_STATE,
-  feedbackMessage:
-    'Blocked while your number is 3 — count down to 2 or 1 first.',
-  feedbackTone: TutorialFeedbackTone.BLOCKED,
+  feedback: {
+    code: TutorialFeedbackCode.LOCKED_TARGET,
+    headNumber: 3,
+    maxSeizableStep: MAX_SEIZABLE_STEP,
+  },
 };
 
 /** Tutorial chrome fixture showing a gentle off-path directional nudge. */
 export const UI_TUTORIAL_OFF_PATH_STATE: TutorialViewState = {
   ...UI_TUTORIAL_AWAITING_STATE,
-  feedbackMessage: 'Move up first to count down toward the wrap edge.',
-  feedbackTone: TutorialFeedbackTone.HINT,
+  feedback: {
+    code: TutorialFeedbackCode.OFF_PATH,
+    hintKey: TutorialOffPathKey.WRAP_COUNTDOWN,
+  },
 };
 
 /** Tutorial chrome fixture on Board 3 completion ready to start a live run. */
 export const UI_TUTORIAL_COMPLETE_STATE: TutorialViewState = {
+  boardId: TutorialBoardId.TRAPPED_GAME_OVER,
   boardNumber: 3,
   totalBoards: 3,
-  title: 'Trapped at 1+ = Game Over',
-  prompt:
-    'Trapped at 1 — Game Over! Unlike 0, numbers 1 and higher cannot pass ' +
-    'through your own tail. You are ready to play.',
-  feedbackMessage: null,
-  feedbackTone: null,
+  prompt: { key: TutorialPromptKey.TRAP_COMPLETE },
+  feedback: null,
   canProceed: true,
-  proceedLabel: 'Start Playing',
+  proceedAction: TutorialProceedAction.START_PLAYING,
 };
 
 /** Capture notice fixture with base points only (`+10`). */

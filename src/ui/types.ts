@@ -3,6 +3,11 @@
  * (`src/ui/`).
  */
 import type { TargetType } from 'src/game';
+import type {
+  TutorialBoardId,
+  TutorialFeedback,
+  TutorialPrompt,
+} from 'src/tutorial';
 
 /** Full-viewport base screen underlying any optional modal `<dialog>`. */
 export enum BaseScreen {
@@ -71,6 +76,12 @@ export interface BoardHintContext {
   readonly hasWrapWalls: boolean;
 }
 
+/** Semantic screen-reader announcement emitted on sound toggle. */
+export enum SoundAnnouncementKind {
+  ON = 'on',
+  OFF = 'off',
+}
+
 /** Presentation tone for inline tutorial feedback messages. */
 export enum TutorialFeedbackTone {
   /** Move blocked by a core game rule (locked 3+ target, wall, or tail). */
@@ -79,24 +90,29 @@ export enum TutorialFeedbackTone {
   HINT = 'hint',
 }
 
-/** UI-owned snapshot rendered inside `TutorialChrome`. */
+/** Semantic primary CTA action rendered inside `TutorialChrome`. */
+export enum TutorialProceedAction {
+  NEXT_BOARD = 'next_board',
+  START_PLAYING = 'start_playing',
+  BACK_TO_MENU = 'back_to_menu',
+}
+
+/** UI-owned semantic snapshot rendered inside `TutorialChrome`. */
 export interface TutorialViewState {
+  /** Active tutorial board identifier determining the lesson title. */
+  readonly boardId: TutorialBoardId;
   /** 1-based active board number (`1..totalBoards`). */
   readonly boardNumber: number;
   /** Total number of tutorial boards (`3`). */
   readonly totalBoards: number;
-  /** Concise title for the active lesson board. */
-  readonly title: string;
-  /** Plain-English instruction prompt or completion explanation. */
-  readonly prompt: string;
-  /** Optional inline feedback cue after a blocked or off-path swipe. */
-  readonly feedbackMessage: string | null;
-  /** Visual tone styling for `feedbackMessage`, or `null` when absent. */
-  readonly feedbackTone: TutorialFeedbackTone | null;
+  /** Typed semantic instruction prompt or completion explanation. */
+  readonly prompt: TutorialPrompt;
+  /** Optional typed feedback cue after a blocked, off-path, or ignored move. */
+  readonly feedback: TutorialFeedback | null;
   /** Whether the active board is complete and the primary CTA is enabled. */
   readonly canProceed: boolean;
-  /** Label for the primary CTA (`Next`, `Start Playing`, `Back to Menu`). */
-  readonly proceedLabel: string;
+  /** Semantic primary CTA action (`Next`, `Start Playing`, `Back to Menu`). */
+  readonly proceedAction: TutorialProceedAction;
 }
 
 /** Callbacks triggered by user interactions across all UI screens. */
@@ -179,7 +195,7 @@ export interface GameUiState {
   readonly activeModal: ActiveModal | null;
   readonly busy: boolean;
   readonly soundEnabled: boolean;
-  readonly soundAnnouncement: string;
+  readonly soundAnnouncement: SoundAnnouncementKind | null;
   readonly soundAnnouncementModal: ActiveModal | null;
   readonly pendingBusySoundAnnouncement: boolean;
   readonly hudScore: number;

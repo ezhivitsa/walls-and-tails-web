@@ -23,21 +23,16 @@ import {
   canAdvanceTutorialBoard,
   createTutorialSession,
   type TutorialFeedback,
-  TutorialFeedbackCode,
   TutorialMoveOutcome,
   TutorialPhase,
   type TutorialSession,
 } from '../tutorial';
 import {
-  TutorialFeedbackTone,
+  TutorialProceedAction,
   type TutorialView,
   type TutorialViewState,
 } from '../ui';
 import { playMoveOutcomeSounds } from './moveSound';
-
-const NEXT_BOARD_LABEL = 'Next';
-const START_PLAYING_LABEL = 'Start Playing';
-const BACK_TO_MENU_LABEL = 'Back to Menu';
 
 /** Entry context governing tutorial completion CTA copy and exit routing. */
 export enum TutorialOrigin {
@@ -105,38 +100,19 @@ function toTutorialRenderState(session: TutorialSession): BoardRenderState {
   };
 }
 
-/** Maps a domain `TutorialFeedbackCode` to a UI-owned presentation tone. */
-function toFeedbackTone(code: TutorialFeedbackCode): TutorialFeedbackTone {
-  switch (code) {
-    case TutorialFeedbackCode.LOCKED_TARGET:
-    case TutorialFeedbackCode.BLOCKED_BY_WALL:
-    case TutorialFeedbackCode.BLOCKED_BY_TAIL:
-      return TutorialFeedbackTone.BLOCKED;
-    case TutorialFeedbackCode.OFF_PATH:
-    case TutorialFeedbackCode.BOARD_ALREADY_COMPLETE:
-      return TutorialFeedbackTone.HINT;
-    default: {
-      const unexpected: never = code;
-      throw new RangeError(
-        `Unexpected tutorial feedback code: ${String(unexpected)}`,
-      );
-    }
-  }
-}
-
-/** Resolves the primary button label for intermediate vs final boards. */
-function resolveProceedLabel(
+/** Resolves the semantic primary CTA action for intermediate vs final boards. */
+function resolveProceedAction(
   session: TutorialSession,
   origin: TutorialOrigin,
-): string {
+): TutorialProceedAction {
   if (session.boardIndex < session.totalBoards - 1) {
-    return NEXT_BOARD_LABEL;
+    return TutorialProceedAction.NEXT_BOARD;
   }
   switch (origin) {
     case TutorialOrigin.FIRST_RUN_NEW_GAME:
-      return START_PLAYING_LABEL;
+      return TutorialProceedAction.START_PLAYING;
     case TutorialOrigin.MENU_REPLAY:
-      return BACK_TO_MENU_LABEL;
+      return TutorialProceedAction.BACK_TO_MENU;
     default: {
       const unexpected: never = origin;
       throw new RangeError(`Unexpected tutorial origin: ${String(unexpected)}`);
@@ -151,14 +127,13 @@ function toTutorialViewState(
   feedback: TutorialFeedback | null = null,
 ): TutorialViewState {
   return {
+    boardId: session.boardId,
     boardNumber: session.boardIndex + 1,
     totalBoards: session.totalBoards,
-    title: session.title,
     prompt: session.prompt,
-    feedbackMessage: feedback ? feedback.message : null,
-    feedbackTone: feedback ? toFeedbackTone(feedback.code) : null,
+    feedback,
     canProceed: session.phase !== TutorialPhase.AWAITING_MOVE,
-    proceedLabel: resolveProceedLabel(session, origin),
+    proceedAction: resolveProceedAction(session, origin),
   };
 }
 

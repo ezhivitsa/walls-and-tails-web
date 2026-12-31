@@ -11,6 +11,7 @@ import {
   BOARD_GUIDE_ELEMENT_ID,
   BOARD_GUIDE_HEADING_ID,
 } from 'src/domIds';
+import { StepPhase } from 'src/game';
 import { useUiCallbacks } from 'src/ui/context';
 import {
   selectBoardGuideSoundAnnouncement,
@@ -21,9 +22,9 @@ import {
 import {
   type ActiveTargetHint,
   type BoardHintViewModel,
+  formatSoundAnnouncement,
   projectBoardHint,
   type StepPhaseHint,
-  StepPhaseKind,
   type TargetLegendEntry,
   type WrapReminderHint,
 } from 'src/ui/utils';
@@ -43,10 +44,10 @@ const SECTION_BASE_CLASS = styles['board-guide__section'];
 const TARGET_SECTION_CLASS = `${SECTION_BASE_CLASS} ${styles['board-guide__section--target']}`;
 const WRAP_HIGHLIGHT_CLASS = `${SECTION_BASE_CLASS} ${styles['board-guide__section--wrap-highlight']}`;
 
-const STEP_PHASE_MODIFIER: Readonly<Record<StepPhaseKind, string>> = {
-  [StepPhaseKind.RESET]: styles['board-guide__section--reset'],
-  [StepPhaseKind.CAPTURE]: styles['board-guide__section--capture'],
-  [StepPhaseKind.COUNTDOWN]: styles['board-guide__section--countdown'],
+const STEP_PHASE_MODIFIER: Readonly<Record<StepPhase, string>> = {
+  [StepPhase.RESET]: styles['board-guide__section--reset'],
+  [StepPhase.CAPTURE]: styles['board-guide__section--capture'],
+  [StepPhase.COUNTDOWN]: styles['board-guide__section--countdown'],
 };
 
 /** Renders the contextual countdown/capture/reset rule callout. */
@@ -222,7 +223,9 @@ export function BoardGuideDialog({
   const visible = useSelector(selectHintVisible);
   const context = useSelector(selectHintContext);
   const busy = useSelector(selectBusy);
-  const soundAnnouncement = useSelector(selectBoardGuideSoundAnnouncement);
+  const soundAnnouncement = formatSoundAnnouncement(
+    useSelector(selectBoardGuideSoundAnnouncement),
+  );
   const { onCloseHint } = useUiCallbacks();
   const closeRef = useRef<HTMLButtonElement>(null);
 

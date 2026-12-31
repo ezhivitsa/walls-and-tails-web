@@ -53,29 +53,17 @@ import {
   type TutorialFeedback,
   TutorialFeedbackCode,
   TutorialMoveOutcome,
+  TutorialOffPathKey,
   TutorialPhase,
+  TutorialPromptKey,
   type TutorialSession,
 } from './index';
-import { formatCapturableRange, TEST_ONLY } from './scenarios';
-
-const { formatCapturePoints } = TEST_ONLY;
 
 const EXPECTED_BOARD_1_WALL: WallEdge = {
   row: 2,
   col: 1,
   side: WallSide.RIGHT,
 };
-
-const FORBIDDEN_COPY_PATTERNS = [
-  /\btorus\b/i,
-  /\bAddTail/i,
-  /\bRemoveTail/i,
-  /\bAddWall\b/,
-  /\bRemoveWall\b/,
-  /\bstartSteps\b/,
-  /\bcapture lock\b/i,
-  /\bswipe\b/i,
-];
 
 beforeEach(() => {
   spyOn(Math, 'random').mockImplementation(() => {
@@ -199,12 +187,14 @@ function assertAnnotationOrder(session: TutorialSession): void {
   }
 }
 
-/** Recursively collects all reachable copy across all guided branches. */
-function collectReachableTexts(
+/** Recursively collects all reachable semantic prompt & feedback keys. */
+function collectReachableKeys(
   session: TutorialSession,
-  texts: string[],
+  promptKeys: Set<TutorialPromptKey>,
+  offPathKeys: Set<TutorialOffPathKey>,
+  feedbackCodes: Set<TutorialFeedbackCode>,
 ): void {
-  texts.push(session.prompt);
+  promptKeys.add(session.prompt.key);
   assertAnnotationOrder(session);
   if (session.phase !== TutorialPhase.AWAITING_MOVE) {
     const ignored = expectUnchangedMove(
@@ -212,22 +202,25 @@ function collectReachableTexts(
       Direction.UP,
       TutorialMoveOutcome.IGNORED,
     );
-    texts.push(ignored.message);
+    feedbackCodes.add(ignored.code);
     return;
   }
   for (const direction of DIRECTIONS) {
     const preview = applyTutorialMove(session, direction);
     if (preview.outcome !== TutorialMoveOutcome.ADVANCED) {
-      texts.push(preview.feedback.message);
+      feedbackCodes.add(preview.feedback.code);
+      if (preview.feedback.code === TutorialFeedbackCode.OFF_PATH) {
+        offPathKeys.add(preview.feedback.hintKey);
+      }
     }
   }
   for (const allowedDirection of session.allowedDirections) {
     const next = applyExpectedMove(session, allowedDirection);
-    collectReachableTexts(next, texts);
+    collectReachableKeys(next, promptKeys, offPathKeys, feedbackCodes);
   }
 }
 
-describe('tutorial scenarios, formatters, and V4 invariants', () => {
+describe('tutorial scenarios and V4 invariants', () => {
   it('registers all three TutorialBoardId enum members in order with 6 total moves', () => {
     const allEnumValues = Object.values(TutorialBoardId);
 
@@ -257,24 +250,6 @@ describe('tutorial scenarios, formatters, and V4 invariants', () => {
       expect(session.phase).toBe(TutorialPhase.AWAITING_MOVE);
       expect(session.board.status).toBe(GameStatus.PLAYING);
       expect(isGameOver(session.board)).toBe(false);
-    });
-  }
-
-  it('formats capture range and score delta for valid inputs and defaults', () => {
-    expect(formatCapturableRange(/* maxStep= */ 1)).toBe('1');
-    expect(formatCapturableRange(/* maxStep= */ 2)).toBe('2 or 1');
-    expect(formatCapturableRange(/* maxStep= */ 4)).toBe('1 to 4');
-    expect(formatCapturableRange()).toBe('2 or 1');
-
-    expect(formatCapturePoints(/* points= */ 1)).toBe('+1 point');
-    expect(formatCapturePoints(/* points= */ 2)).toBe('+2 points');
-    expect(formatCapturePoints()).toBe('+10 points');
-  });
-
-  for (const badValue of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-    it(`rejects invalid formatter input ${badValue} with RangeError`, () => {
-      expect(() => formatCapturableRange(badValue)).toThrow(RangeError);
-      expect(() => formatCapturePoints(badValue)).toThrow(RangeError);
     });
   }
 
@@ -435,9 +410,10 @@ describe('complete 6-move tutorial walkthrough', () => {
     const b1Done = applyExpectedCompletedMove(b1Step2, Direction.DOWN);
     expect(b1Done.phase).toBe(TutorialPhase.BOARD_COMPLETE);
     expect(canAdvanceTutorialBoard(b1Done)).toBe(true);
-    expect(b1Done.prompt).toContain(
-      'inside the green target added a new red wall',
-    );
+    expect(b1Done.prompt).toEqual({
+      key: TutorialPromptKey.WRAP_COMPLETE,
+      points: CAPTURE_SCORE_DELTA,
+    });
     expect(b1Done.board).toEqual({
       status: GameStatus.PLAYING,
       score: CAPTURE_SCORE_DELTA,
@@ -479,7 +455,11 @@ describe('complete 6-move tutorial walkthrough', () => {
 
     const b2Done = applyExpectedCompletedMove(b2Step1, Direction.RIGHT);
     expect(b2Done.phase).toBe(TutorialPhase.BOARD_COMPLETE);
-    expect(b2Done.prompt).toContain('from 3 to 4');
+    expect(b2Done.prompt).toEqual({
+      key: TutorialPromptKey.RESET_COMPLETE,
+      fromStartSteps: INITIAL_START_STEPS,
+      toStartSteps: 4,
+    });
     expect(b2Done.board).toEqual({
       status: GameStatus.PLAYING,
       score: 0,
@@ -801,7 +781,6 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
       );
 
       expect(feedback.code).toBe(testCase.code);
-      expect(feedback.message.trim().length).toBeGreaterThan(0);
 
       // The guided move still succeeds right after any blocked/off-path input.
       const resumed = applyExpectedMove(session, testCase.resumeDirection);
@@ -809,7 +788,7 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
     });
   }
 
-  it('explains the 3-lock threshold on Board 1 RIGHT bump and wall cue at 0', () => {
+  it('emits structured 3-lock threshold on Board 1 RIGHT bump and wall cue at 0', () => {
     const b1Start = createTutorialSession(TutorialBoardId.WRAP_AND_CAPTURE);
     const b2AtZero = applyExpectedActiveMove(
       createTutorialSession(TutorialBoardId.ZERO_STEP_RESET),
@@ -827,9 +806,15 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
       TutorialMoveOutcome.BLOCKED,
     );
 
-    expect(lockFeedback.message).toContain('Blocked while your number is 3');
-    expect(lockFeedback.message).toContain('2 or 1');
-    expect(wallFeedback.message).toContain('Red walls still block even at 0');
+    expect(lockFeedback).toEqual({
+      code: TutorialFeedbackCode.LOCKED_TARGET,
+      headNumber: 3,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+    });
+    expect(wallFeedback).toEqual({
+      code: TutorialFeedbackCode.BLOCKED_BY_WALL,
+      headNumber: 0,
+    });
   });
 
   it('blocks premature advancement until a board is completed', () => {
@@ -839,7 +824,7 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
     expect(advanceTutorialBoard(start)).toBe(start);
   });
 
-  it('ignores moves on BOARD_COMPLETE with next-board copy', () => {
+  it('ignores moves on BOARD_COMPLETE with BOARD_COMPLETE phase metadata', () => {
     const b1Step1 = applyExpectedActiveMove(
       createTutorialSession(TutorialBoardId.WRAP_AND_CAPTURE),
       Direction.UP,
@@ -853,13 +838,13 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
       TutorialMoveOutcome.IGNORED,
     );
 
-    expect(feedback.code).toBe(TutorialFeedbackCode.BOARD_ALREADY_COMPLETE);
-    expect(feedback.message).toBe(
-      'This board is complete — continue to the next board.',
-    );
+    expect(feedback).toEqual({
+      code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE,
+      phase: TutorialPhase.BOARD_COMPLETE,
+    });
   });
 
-  it('ignores moves and advancement on TUTORIAL_COMPLETE with finish copy', () => {
+  it('ignores moves and advancement on TUTORIAL_COMPLETE with TUTORIAL_COMPLETE phase metadata', () => {
     const b3Done = applyExpectedCompletedMove(
       createTutorialSession(TutorialBoardId.TRAPPED_GAME_OVER),
       Direction.LEFT,
@@ -871,8 +856,10 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
       TutorialMoveOutcome.IGNORED,
     );
 
-    expect(feedback.code).toBe(TutorialFeedbackCode.BOARD_ALREADY_COMPLETE);
-    expect(feedback.message).toBe('Tutorial complete — no more moves needed.');
+    expect(feedback).toEqual({
+      code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE,
+      phase: TutorialPhase.TUTORIAL_COMPLETE,
+    });
     expect(advanceTutorialBoard(b3Done)).toBe(b3Done);
   });
 
@@ -900,19 +887,28 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
     );
   });
 
-  it('keeps all reachable tutorial copy free of internal jargon and swipe-only wording', () => {
-    const texts: string[] = [];
+  it('covers every TutorialPromptKey, TutorialOffPathKey, and TutorialFeedbackCode across reachable states', () => {
+    const promptKeys = new Set<TutorialPromptKey>();
+    const offPathKeys = new Set<TutorialOffPathKey>();
+    const feedbackCodes = new Set<TutorialFeedbackCode>();
     for (const boardId of TUTORIAL_BOARD_IDS) {
-      const start = createTutorialSession(boardId);
-      texts.push(start.title);
-      collectReachableTexts(start, texts);
+      collectReachableKeys(
+        createTutorialSession(boardId),
+        promptKeys,
+        offPathKeys,
+        feedbackCodes,
+      );
     }
 
-    const combined = texts.join(' ');
-    const matched = FORBIDDEN_COPY_PATTERNS.filter((pattern) =>
-      pattern.test(combined),
+    expect([...promptKeys].sort()).toEqual(
+      Object.values(TutorialPromptKey).sort(),
     );
-    expect(matched).toEqual([]);
+    expect([...offPathKeys].sort()).toEqual(
+      Object.values(TutorialOffPathKey).sort(),
+    );
+    expect([...feedbackCodes].sort()).toEqual(
+      Object.values(TutorialFeedbackCode).sort(),
+    );
   });
 
   it('returns pure MoveOutcome metadata on guided/blocked moves and null on off-path/ignored inputs', () => {

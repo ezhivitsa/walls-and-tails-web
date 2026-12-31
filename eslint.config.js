@@ -533,17 +533,18 @@ const SLICE_RULES = [
 // L1 UI Slice (`src/ui/` — React/Redux boundary & leaf component isolation)
 // ---------------------------------------------------------------------------
 const UI_FORBIDDEN_MSG =
-  'src/ui may only import src/game, src/domIds, and its own internals ' +
-  '(zero src/storage or sibling slice imports).';
+  'src/ui may only import src/game, src/tutorial, src/domIds, and its own ' +
+  'internals (zero src/storage or sibling slice imports).';
 const UI_FORBIDDEN_ROOT = denyTargets({
-  allowed: ['game', 'ui', 'domIds'],
+  allowed: ['game', 'tutorial', 'ui', 'domIds'],
   message: UI_FORBIDDEN_MSG,
 });
 // `src/ui/components/tutorial/` shares a folder name with L0 `src/tutorial/`.
 // Using `prefix: 'src/'` lets `../tutorial` and `./tutorial` work while
+// `deepSlice('tutorial', 'src/')` blocks deep `src/tutorial/*` imports and
 // `DEEP_RELATIVE` prevents `../../tutorial` escapes.
 const UI_FORBIDDEN_NESTED = denyTargets({
-  allowed: ['game', 'ui', 'domIds'],
+  allowed: ['game', 'tutorial', 'ui', 'domIds'],
   prefix: 'src/',
   message: UI_FORBIDDEN_MSG,
 });
@@ -552,6 +553,7 @@ const UI_ROOT_PROD = [
   NO_DEV_SLICE,
   NO_TESTING,
   deepSlice('game'),
+  deepSlice('tutorial'),
   UI_FORBIDDEN_ROOT,
 ];
 const UI_ROOT_TEST = [
@@ -559,6 +561,7 @@ const UI_ROOT_TEST = [
   NO_DEV_SLICE,
   denyExternalTesting('ui'),
   deepSlice('game'),
+  deepSlice('tutorial'),
   UI_FORBIDDEN_ROOT,
 ];
 const UI_COMP_PROD = [
@@ -566,6 +569,7 @@ const UI_COMP_PROD = [
   NO_DEV_SLICE,
   NO_TESTING,
   deepSlice('game'),
+  deepSlice('tutorial', 'src/'),
   UI_FORBIDDEN_NESTED,
 ];
 const UI_COMP_TEST = [
@@ -573,6 +577,7 @@ const UI_COMP_TEST = [
   NO_DEV_SLICE,
   denyExternalTesting('ui'),
   deepSlice('game'),
+  deepSlice('tutorial', 'src/'),
   UI_FORBIDDEN_NESTED,
 ];
 const UI_CONNECTED_GLOBS = UI_CONNECTED_COMPONENTS.map(

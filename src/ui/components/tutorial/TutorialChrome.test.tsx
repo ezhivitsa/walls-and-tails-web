@@ -15,6 +15,7 @@ import {
   TUTORIAL_SKIP_BUTTON_ID,
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
+import { TutorialBoardId, TutorialPromptKey } from 'src/tutorial';
 import {
   UI_TUTORIAL_AWAITING_STATE,
   UI_TUTORIAL_BLOCKED_STATE,
@@ -146,9 +147,11 @@ describe('TutorialChrome', () => {
     expect(progress.textContent).toBe('1 / 3');
     expect(progress.getAttribute('role')).toBe('img');
     expect(progress.getAttribute('aria-label')).toBe('Board 1 of 3');
-    expect(title.textContent).toBe(UI_TUTORIAL_AWAITING_STATE.title);
+    expect(title.textContent).toBe('Wrap edges & capture');
     expect(title.tabIndex).toBe(-1);
-    expect(prompt.textContent).toBe(UI_TUTORIAL_AWAITING_STATE.prompt);
+    expect(prompt.textContent).toBe(
+      'Count down to 2 or 1 before capturing the green target. Move up first.',
+    );
     expect(prompt.getAttribute('aria-live')).toBe('polite');
     expect(prompt.getAttribute('aria-atomic')).toBe('true');
 
@@ -168,7 +171,7 @@ describe('TutorialChrome', () => {
     );
     expect(statusRegion?.contains(blockedFeedback)).toBe(true);
     expect(blockedFeedback.textContent).toBe(
-      UI_TUTORIAL_BLOCKED_STATE.feedbackMessage ?? '',
+      'Blocked while your number is 3 — count down to 2 or 1 first.',
     );
     expect(
       blockedFeedback.classList.contains(styles['tutorial__feedback--blocked']),
@@ -183,7 +186,7 @@ describe('TutorialChrome', () => {
     );
     expect(statusRegion?.contains(hintFeedback)).toBe(true);
     expect(hintFeedback.textContent).toBe(
-      UI_TUTORIAL_OFF_PATH_STATE.feedbackMessage ?? '',
+      'Move up first to count down toward the wrap edge.',
     );
     expect(
       hintFeedback.classList.contains(styles['tutorial__feedback--hint']),
@@ -237,11 +240,12 @@ describe('TutorialChrome', () => {
     act(() => {
       ui.tutorial.setState({
         ...UI_TUTORIAL_AWAITING_STATE,
+        boardId: TutorialBoardId.ZERO_STEP_RESET,
         boardNumber: 2,
-        title: '0-step reset',
       });
     });
     expect(document.activeElement).toBe(title);
+    expect(title.textContent).toBe('0-step reset');
 
     // Completing Board 3 hides Skip and focuses primary CTA once non-busy.
     act(() => {
@@ -290,7 +294,7 @@ describe('TutorialChrome', () => {
     expect(copyRegion.getAttribute('aria-label')).toBe('Tutorial instructions');
   });
 
-  it('resets chrome and copy scrollTop when the prompt changes', () => {
+  it('resets chrome and copy scrollTop when the prompt changes without resetting on same-step feedback', () => {
     const { container, ui } = renderWithUiStore(<TutorialChrome />);
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
@@ -301,10 +305,17 @@ describe('TutorialChrome', () => {
     chrome.scrollTop = 32;
     copyRegion.scrollTop = 48;
 
+    // Feedback on the same prompt must keep existing scroll offsets intact.
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_BLOCKED_STATE);
+    });
+    expect(chrome.scrollTop).toBe(32);
+    expect(copyRegion.scrollTop).toBe(48);
+
     act(() => {
       ui.tutorial.setState({
         ...UI_TUTORIAL_AWAITING_STATE,
-        prompt: 'Outer edges wrap around to the opposite side.',
+        prompt: { key: TutorialPromptKey.WRAP_CROSS_EDGE },
       });
     });
 
