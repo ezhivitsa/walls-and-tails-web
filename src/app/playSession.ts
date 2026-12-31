@@ -290,10 +290,10 @@ export class PlaySessionController {
 
   /**
    * Resumes the persisted active run (with CAS `runId`) if playable, returning
-   * `true` when resumed or `false` when no continuable save exists or the
-   * controller is destroyed. Callers must serialize calls and await
-   * `drainPendingWrites()` first to avoid reading stale state; rejects on
-   * storage failure.
+   * `true` when the run remains active or `false` when no continuable save
+   * exists or the controller is cleared or destroyed. Callers must serialize
+   * calls and await `drainPendingWrites()` first to avoid reading stale state;
+   * rejects on storage failure.
    */
   async continueSavedRun(): Promise<boolean> {
     if (this.destroyed) {
@@ -315,7 +315,7 @@ export class PlaySessionController {
       /* speedEligible= */ false,
       (listener) => listener.onRunContinued?.(savedRun.state),
     );
-    return !this.destroyed;
+    return this.activeState !== null;
   }
 
   /** Resolves one directional move synchronously and fans out hooks. */

@@ -1781,6 +1781,26 @@ describe('PlaySessionController', () => {
       expect(harness.session.getActiveState()).toBeNull();
     });
 
+    it('returns false and skips board.render() when a listener clears the session during onRunContinued', async () => {
+      const harness = createPlaySessionHarness();
+      await harness.storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: APP_ONE_MOVE_FROM_CAPTURE,
+        runId: 'run-clear-on-continue',
+      });
+      harness.session.subscribe({
+        onRunContinued: () => {
+          harness.session.clear();
+        },
+      });
+
+      const resumed = await harness.session.continueSavedRun();
+
+      expect(resumed).toBe(false);
+      expect(harness.board.renders).toHaveLength(0);
+      expect(harness.session.getActiveState()).toBeNull();
+    });
+
     it('skips the initial board.render() if an onRunContinued listener advances the run', async () => {
       const harness = createPlaySessionHarness();
       await harness.storage.commandBus.dispatch({
@@ -2024,9 +2044,9 @@ describe('PlaySessionController', () => {
       const firstErr = new Error('first thenable rejection');
       const secondErr = new Error('post-reject throw');
       const fulfillingThenable = {
-        then(resolve: () => void) {
+        then: mock((resolve: () => void) => {
           resolve();
-        },
+        }),
       };
       const rejectThenThrowThenable = {
         then(resolve: () => void, reject: (reason?: unknown) => void) {
@@ -2049,6 +2069,7 @@ describe('PlaySessionController', () => {
       await harness.session.startFreshRun();
       await flushAsyncWork();
 
+      expect(fulfillingThenable.then).toHaveBeenCalledTimes(1);
       expect(harness.errors).toEqual([firstErr]);
       expect(harness.hudScores).toEqual([0]);
       expect(harness.board.renders).toHaveLength(1);
