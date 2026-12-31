@@ -406,6 +406,12 @@ describe('eslint.config.js architectural invariants', () => {
     );
     await expectRuleError(
       leafPath,
+      "import { GameUiShell } from '..';\nexport const S = GameUiShell;\n",
+      'no-restricted-imports',
+      'connected screen or shell',
+    );
+    await expectRuleError(
+      leafPath,
       "import { mountReactGameUi } from 'src/ui/gameUi';\nexport const m = mountReactGameUi;\n",
       'no-restricted-imports',
       'src/ui root or gameUi',
@@ -460,6 +466,30 @@ describe('eslint.config.js architectural invariants', () => {
       "import { renderWithUiStore } from 'src/ui/testing/testUtils';\nexport const fn = renderWithUiStore;\n",
       'no-restricted-imports',
       'React rendering harness',
+    );
+    await expectRuleError(
+      'src/ui/testing/recordingCallbacks.ts',
+      "import { UiCallbacksProvider } from '../context';\nexport const P = UiCallbacksProvider;\n",
+      'no-restricted-imports',
+      'Pure UI test helpers cannot import',
+    );
+    await expectRuleError(
+      'src/ui/testing/testData.ts',
+      "import { createGameUiStore } from '../state';\nexport const s = createGameUiStore;\n",
+      'no-restricted-imports',
+      'Pure UI test helpers cannot import',
+    );
+    await expectRuleError(
+      'src/ui/utils/formatDate.test.ts',
+      "import { GameUiShell } from '../components';\nexport const S = GameUiShell;\n",
+      'no-restricted-imports',
+      'src/ui/utils cannot import',
+    );
+    await expectRuleError(
+      'src/ui/state/uiStore.test.ts',
+      "import { mountReactGameUi } from 'src/ui';\nexport const m = mountReactGameUi;\n",
+      'no-restricted-imports',
+      'src/ui root or gameUi',
     );
     await expectRuleError(
       'src/ui/testing/recordingCallbacks.ts',
@@ -623,6 +653,23 @@ describe('eslint.config.js architectural invariants', () => {
       "import { PlaySessionController } from '../app/playSession';\nexport const C = PlaySessionController;\n",
       'no-restricted-imports',
       'storage-backed app modules',
+    );
+    await expectRuleError(
+      'src/app/tutorialController.ts',
+      "import { helper } from 'src/app/playSession/sub';\nexport const h = helper;\n",
+      'no-restricted-imports',
+      'storage-backed app modules',
+    );
+    await expectRuleError(
+      'src/app/tutorialController.ts',
+      "import { helper } from './gameApp/sub';\nexport const h = helper;\n",
+      'no-restricted-imports',
+      'storage-backed app modules',
+    );
+    await expectRuleClean(
+      'src/app/tutorialController.ts',
+      "import { helper } from './playSessionHelper';\nexport const h = helper;\n",
+      'no-restricted-imports',
     );
     await expectRuleClean(
       'src/app/tutorialController.ts',

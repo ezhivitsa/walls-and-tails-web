@@ -145,25 +145,24 @@ const NO_UI_STATE_OR_CONTEXT = {
   regex: '^src/ui/(?:state|context)' + EXT_SUFFIX,
   message: 'Leaf UI components cannot import UI state or context.',
 };
+const NO_UI_ROOT_OR_MOUNT_ALIAS = {
+  regex: '^src/ui(?:/(?:index|gameUi)' + EXT_SUFFIX + '|/?$)',
+  message:
+    'Pure UI modules and leaf components cannot import src/ui root or ' +
+    'gameUi.',
+};
 const NO_UI_ROOT_OR_MOUNT = [
-  {
-    regex: '^src/ui(?:/(?:index|gameUi)' + EXT_SUFFIX + '|/?$)',
-    message:
-      'Pure UI modules and leaf components cannot import src/ui root or ' +
-      'gameUi.',
-  },
+  NO_UI_ROOT_OR_MOUNT_ALIAS,
   {
     regex: '^\\.\\.(?:/(?:index|gameUi)' + EXT_SUFFIX + '|/?$)',
-    message:
-      'Pure UI modules and leaf components cannot import parent UI root or ' +
-      'gameUi.',
+    message: 'Pure UI modules cannot import parent UI root or gameUi.',
   },
 ];
 const NO_UI_CONNECTED_COMPONENTS = {
   regex:
     `^(?:\\.\\./|src/ui/components/)(?:${UI_CONNECTED_COMPONENTS.join('|')}|index)` +
     EXT_SUFFIX +
-    '|^src/ui/components/?$',
+    '|^(?:\\.\\.|src/ui/components)/?$',
   message:
     'Leaf UI components cannot import connected screen or shell components.',
 };
@@ -236,7 +235,7 @@ function buildSlicePatterns(spec) {
 /** Builds test/testing flat-config blocks with pure vs DOM global isolation. */
 function buildSliceTestRules(slice, patterns, spec) {
   const modeCount =
-    Number(spec.testsPure === false) +
+    Number(spec.testsPure !== undefined) +
     Number(spec.pureTestGlobs !== undefined) +
     Number(spec.domTestGlobs !== undefined);
   if (modeCount > 1) {
@@ -278,8 +277,9 @@ function buildSliceTestRules(slice, patterns, spec) {
  * - `prodOverrides`: layered after the default prod block and automatically
  *   ignoring test and `testing/` files. Omit `globalsRule` on an entry to
  *   inherit the slice default; pass `null` to clear global restrictions. Each
- *   matching override replaces `no-restricted-imports` with `[...prod, ...extra]`,
- *   so overlapping overrides must be merged into a single entry.
+ *   matching override replaces `no-restricted-imports` with
+ *   `[...prod, ...extraPatterns]`, so overlapping overrides must be merged
+ *   into a single entry.
  * - `testsPure`, `pureTestGlobs`, `domTestGlobs`: mutually exclusive test
  *   global-isolation modes (default: all tests use `globalsRule`).
  */
@@ -309,9 +309,21 @@ function sliceRules(spec) {
   ];
 }
 
-/** Builds rules for a zero-dependency slice (local prod, bun:test tests). */
+/**
+ * Builds rules for a zero-dependency slice (local prod, bun:test tests) and
+ * blocks `..` imports from root-level files.
+ *
+ * Root-level `prodOverrides` only support `globalsRule` (the trailing root
+ * block replaces `no-restricted-imports`); `prodPatterns` and `testPatterns`
+ * are fixed by this helper.
+ */
 function standaloneSliceRules(spec) {
   const { slice } = spec;
+  if (spec.prodOverrides?.some((entry) => entry.extraPatterns !== undefined)) {
+    throw new Error(
+      `Standalone slice "${slice}" prodOverrides cannot set extraPatterns.`,
+    );
+  }
   const fullSpec = {
     ...spec,
     allowed: [slice],
@@ -352,43 +364,25 @@ function standaloneSliceRules(spec) {
 // L0–L3 Slice Rules (`game`, `tutorial`, `renderer`, `input`, `storage`,
 // `audio`, `pwa`, `app`, `dev`)
 // ---------------------------------------------------------------------------
-const STORAGE_QUERY_READ_ONLY_MSG =
+/** Builds relative and alias `src/storage` CQRS isolation patterns. */
+function storageCqrsPatterns(blocked, message) {
+  const names = [...blocked, 'gameStorage', 'index'].join('|');
+  return [
+    { regex: `^\\.{1,2}/(?:${names})${EXT_SUFFIX}`, message },
+    { regex: `^src/storage(?:/(?:${names})${EXT_SUFFIX}|/?$)`, message },
+    { regex: '^\\.\\./?$', message },
+  ];
+}
+
+const STORAGE_QUERY_READ_ONLY = storageCqrsPatterns(
+  ['commands', 'db'],
   'CQRS queries are read-only and cannot import commands, db, gameStorage, ' +
-  'or the storage barrel.';
-const STORAGE_QUERY_READ_ONLY = [
-  {
-    regex: '^(?:\\.{1,2}/)(?:commands|db|gameStorage|index)' + EXT_SUFFIX,
-    message: STORAGE_QUERY_READ_ONLY_MSG,
-  },
-  {
-    regex:
-      '^src/storage(?:/(?:commands|db|gameStorage|index)' +
-      EXT_SUFFIX +
-      '|/?$)',
-    message: STORAGE_QUERY_READ_ONLY_MSG,
-  },
-  {
-    regex: '^\\.\\./?$',
-    message: STORAGE_QUERY_READ_ONLY_MSG,
-  },
-];
-const STORAGE_COMMAND_WRITE_ONLY_MSG =
-  'CQRS commands cannot import queries, gameStorage, or the storage barrel.';
-const STORAGE_COMMAND_WRITE_ONLY = [
-  {
-    regex: '^(?:\\.{1,2}/)(?:queries|gameStorage|index)' + EXT_SUFFIX,
-    message: STORAGE_COMMAND_WRITE_ONLY_MSG,
-  },
-  {
-    regex:
-      '^src/storage(?:/(?:queries|gameStorage|index)' + EXT_SUFFIX + '|/?$)',
-    message: STORAGE_COMMAND_WRITE_ONLY_MSG,
-  },
-  {
-    regex: '^\\.\\./?$',
-    message: STORAGE_COMMAND_WRITE_ONLY_MSG,
-  },
-];
+    'or the storage barrel.',
+);
+const STORAGE_COMMAND_WRITE_ONLY = storageCqrsPatterns(
+  ['queries'],
+  'CQRS commands cannot import queries, gameStorage, or the storage barrel.',
+);
 const TUTORIAL_CTRL_NO_STORAGE = [
   {
     regex: '^(?:\\.{1,2}/|src/)storage' + EXT_SUFFIX,
@@ -396,9 +390,9 @@ const TUTORIAL_CTRL_NO_STORAGE = [
   },
   {
     regex:
-      '^(?:\\.|(?:\\.\\./|src/)app)(?:/(?:(?:playSession|gameApp|index)' +
+      '^(?:\\.|(?:\\.\\./|src/)app)(?:/(?:playSession|gameApp|index)' +
       EXT_SUFFIX +
-      ')?)?$',
+      '|/?$)',
     message: 'tutorialController cannot import storage-backed app modules.',
   },
 ];
@@ -605,8 +599,9 @@ const UI_RULES = [
   ...[
     {
       dir: 'utils',
-      prod: [
-        NO_REACT,
+      prod: [NO_REACT],
+      test: [NO_REACT],
+      cross: [
         ...NO_UI_ROOT_OR_MOUNT,
         {
           regex:
@@ -615,44 +610,43 @@ const UI_RULES = [
             'src/ui/utils cannot import UI components, context, or state.',
         },
       ],
-      test: [NO_REACT],
       pureTest: true,
     },
     {
       dir: 'state',
-      prod: [
-        NO_REACT_IN_STATE,
+      prod: [NO_REACT_IN_STATE],
+      test: [NO_REACT_IN_STATE],
+      cross: [
         ...NO_UI_ROOT_OR_MOUNT,
         {
           regex: '^(?:\\.\\./|src/ui/)(?:components|context)' + EXT_SUFFIX,
           message: 'src/ui/state cannot import UI components or context.',
         },
       ],
-      test: [NO_REACT_IN_STATE],
       pureTest: true,
     },
     {
       dir: 'context',
-      prod: [
-        NO_REACT_DOM_OR_REDUX,
+      prod: [NO_REACT_DOM_OR_REDUX],
+      test: [NO_REDUX],
+      cross: [
         ...NO_UI_ROOT_OR_MOUNT,
         {
           regex: '^(?:\\.\\./|src/ui/)(?:components|state)' + EXT_SUFFIX,
           message: 'src/ui/context cannot import UI components or Redux state.',
         },
       ],
-      test: [NO_REDUX],
       pureTest: false,
     },
-  ].flatMap(({ dir, prod, test, pureTest }) => [
+  ].flatMap(({ dir, prod, test, cross, pureTest }) => [
     rule({
       files: [`src/ui/${dir}/**/*.{ts,tsx}`],
       ignores: [TEST_GLOB],
-      patterns: [...UI_ROOT_PROD, ...prod, NO_DOM_IDS],
+      patterns: [...UI_ROOT_PROD, ...prod, ...cross, NO_DOM_IDS],
     }),
     rule({
       files: [`src/ui/${dir}/**/*.test.{ts,tsx}`],
-      patterns: [...UI_ROOT_TEST, ...test, NO_DOM_IDS, NO_UI_HARNESS],
+      patterns: [...UI_ROOT_TEST, ...test, ...cross, NO_DOM_IDS, NO_UI_HARNESS],
       globalsRule: pureTest ? PURE_GLOBALS : null,
     }),
   ]),
@@ -669,7 +663,7 @@ const UI_RULES = [
       NO_REDUX,
       NO_DOM_IDS,
       NO_UI_STATE_OR_CONTEXT,
-      ...NO_UI_ROOT_OR_MOUNT,
+      NO_UI_ROOT_OR_MOUNT_ALIAS,
       NO_UI_CONNECTED_COMPONENTS,
     ],
   }),
@@ -686,6 +680,12 @@ const UI_RULES = [
       NO_UI_HARNESS,
       NO_LOCAL_TEST_UTILS,
       ...NO_UI_ROOT_OR_MOUNT,
+      {
+        regex: '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
+        message:
+          'Pure UI test helpers cannot import UI components, context, or ' +
+          'state.',
+      },
     ],
     globalsRule: PURE_GLOBALS,
   }),
