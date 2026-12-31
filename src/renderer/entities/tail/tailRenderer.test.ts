@@ -7,12 +7,7 @@ import {
 } from 'src/renderer/testing/testUtils';
 import { BOARD_THEME } from 'src/renderer/theme';
 
-import {
-  drawAnimatedTail,
-  drawTail,
-  drawTailGhostLayer,
-  TEST_ONLY,
-} from './tailRenderer';
+import { drawTail, drawTailGhostLayer, TEST_ONLY } from './tailRenderer';
 
 const { tailCircleSeed } = TEST_ONLY;
 const TEST_LAYOUT = createTestLayout();
@@ -87,13 +82,11 @@ describe('tailCircleSeed and drawTail', () => {
       { cell: { row: 2, col: 3 }, number: 1 },
     ];
 
-    drawAnimatedTail(frameZeroPen, TEST_LAYOUT, {
-      steps,
+    drawTail(frameZeroPen, TEST_LAYOUT, steps, {
       headPositions: [{ row: 2, col: 2 }],
       headNumeralAlpha: 0,
     });
-    drawAnimatedTail(partialPen, TEST_LAYOUT, {
-      steps,
+    drawTail(partialPen, TEST_LAYOUT, steps, {
       headPositions: [{ row: 2, col: 2.4 }],
       headNumeralAlpha: 0.5,
     });
@@ -101,6 +94,21 @@ describe('tailCircleSeed and drawTail', () => {
     expect(frameZeroPen.textCalls.map((call) => call.text)).toEqual(['2']);
     expect(partialPen.textCalls.map((call) => call.text)).toEqual(['2', '1']);
     expect(partialPen.alphaCalls).toContain(0.5);
+  });
+
+  it('produces identical draw calls for omitted and empty animation options', () => {
+    const omittedPen = new RecordingSketchPen();
+    const emptyOptionsPen = new RecordingSketchPen();
+
+    drawTail(omittedPen, TEST_LAYOUT, LATE_ROUND_BOARD_STATE.steps);
+    drawTail(emptyOptionsPen, TEST_LAYOUT, LATE_ROUND_BOARD_STATE.steps, {});
+
+    expect(emptyOptionsPen.drawOrder).toEqual(omittedPen.drawOrder);
+    expect(emptyOptionsPen.tintCalls).toEqual(omittedPen.tintCalls);
+    expect(emptyOptionsPen.circleCalls).toEqual(omittedPen.circleCalls);
+    expect(emptyOptionsPen.textCalls).toEqual(omittedPen.textCalls);
+    expect(emptyOptionsPen.clipRectCalls).toEqual(omittedPen.clipRectCalls);
+    expect(emptyOptionsPen.alphaCalls).toEqual(omittedPen.alphaCalls);
   });
 
   it('suppresses cleared-tail ghost numerals at occupied cells while keeping other numerals', () => {

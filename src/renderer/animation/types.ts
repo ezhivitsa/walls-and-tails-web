@@ -169,3 +169,16 @@ export interface BoardAnimationFrame {
   readonly clearedTails: readonly ClearedTailSample[];
   readonly blockerHighlight: BlockerHighlightSample | null;
 }
+
+const EMPTY_SAMPLES: readonly never[] = Object.freeze([]);
+
+/** Deeply frozen resting frame with zero active tracks, ghosts, or cues. */
+export const EMPTY_ANIMATION_FRAME: BoardAnimationFrame = Object.freeze({
+  headMotion: null,
+  wallDrawIns: EMPTY_SAMPLES,
+  wallFadeOuts: EMPTY_SAMPLES,
+  targetSpawn: null,
+  capturedTargets: EMPTY_SAMPLES,
+  clearedTails: EMPTY_SAMPLES,
+  blockerHighlight: null,
+});

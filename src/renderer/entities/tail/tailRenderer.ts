@@ -51,9 +51,8 @@ export interface TailGhostLayerSpec {
   readonly suppressNumeralCells?: readonly CellCoord[];
 }
 
-/** Inputs for rendering tail circles with animated head positions/highlights. */
-export interface AnimatedTailSpec {
-  readonly steps: readonly TailStep[];
+/** Optional per-frame animation overrides and blocker cues for `drawTail`. */
+export interface TailRenderOptions {
   /** Override logical positions for the active head (2 entries on torus wrap). */
   readonly headPositions?: readonly TailCellPosition[];
   /** Clips active head circles strictly inside the 6x6 board rect. */
@@ -214,30 +213,6 @@ function drawSingleStep(
   drawStepNumeral(context, spec, { center: rect, inkColor });
 }
 
-/** Draws numbered charcoal tail circles, emphasizing the active head step. */
-export function drawTail(
-  pen: SketchPen,
-  layout: ViewportLayout,
-  steps: readonly TailStep[],
-): void {
-  const context: TailDrawContext = {
-    pen,
-    layout,
-    metrics: computeTailMetrics(layout.cellSize),
-  };
-  // The final entry in `steps` is always the player's current active head;
-  // draw it last with a fill tint, bolder ink, extra retrace, and bold text.
-  const lastIndex = steps.length - 1;
-
-  for (const [i, step] of steps.entries()) {
-    drawSingleStep(context, {
-      step,
-      position: normalizeCoord(step.cell),
-      isHead: i === lastIndex,
-    });
-  }
-}
-
 /**
  * Draws a prior round's cleared tail as a faded non-head ghost trail so the
  * new round's gliding head and target paint cleanly on top.
@@ -297,14 +272,14 @@ function drawRestingTailPrefix(
 }
 
 /** Draws active head circle(s), optionally clipped strictly to the 6x6 board. */
-function drawAnimatedHeadStep(
+function drawHeadStep(
   context: TailDrawContext,
   headStep: TailStep,
-  spec: AnimatedTailSpec,
+  options: TailRenderOptions,
 ): void {
   const positions =
-    spec.headPositions && spec.headPositions.length > 0
-      ? spec.headPositions
+    options.headPositions && options.headPositions.length > 0
+      ? options.headPositions
       : [normalizeCoord(headStep.cell)];
   const paintHeads = (): void => {
     for (const position of positions) {
@@ -312,12 +287,12 @@ function drawAnimatedHeadStep(
         step: headStep,
         position,
         isHead: true,
-        numeralHighlight: spec.headNumeralHighlight,
-        numeralAlpha: spec.headNumeralAlpha,
+        numeralHighlight: options.headNumeralHighlight,
+        numeralAlpha: options.headNumeralAlpha,
       });
     }
   };
-  if (spec.clipHeadToField) {
+  if (options.clipHeadToField) {
     const { fieldX, fieldY, fieldSize } = context.layout;
     context.pen.withClipRect(
       { x: fieldX, y: fieldY, width: fieldSize, height: fieldSize },
@@ -329,15 +304,17 @@ function drawAnimatedHeadStep(
 }
 
 /**
- * Draws the round's resting tail circles plus an animated active head (single
- * glide/recoil or clipped dual-ghost torus wrap) and optional blocker cues.
+ * Draws numbered charcoal tail circles and the emphasized active head,
+ * optionally applying animated head positions (single glide/recoil or clipped
+ * dual-ghost torus wrap), numeral fade, and blocker cues.
  */
-export function drawAnimatedTail(
+export function drawTail(
   pen: SketchPen,
   layout: ViewportLayout,
-  spec: AnimatedTailSpec,
+  steps: readonly TailStep[],
+  options: TailRenderOptions = {},
 ): void {
-  const headStep = spec.steps[spec.steps.length - 1];
+  const headStep = steps[steps.length - 1];
   if (!headStep) {
     return;
   }
@@ -346,8 +323,10 @@ export function drawAnimatedTail(
     layout,
     metrics: computeTailMetrics(layout.cellSize),
   };
-  drawRestingTailPrefix(context, spec.steps, spec.tailHighlight);
-  drawAnimatedHeadStep(context, headStep, spec);
+  // The final entry in `steps` is always the player's current active head;
+  // draw it last with a fill tint, bolder ink, extra retrace, and bold text.
+  drawRestingTailPrefix(context, steps, options.tailHighlight);
+  drawHeadStep(context, headStep, options);
 }
 
 /** Internal tail seed helper exposed only for unit tests. */

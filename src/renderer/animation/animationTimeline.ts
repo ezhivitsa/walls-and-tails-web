@@ -29,13 +29,18 @@ import {
 } from 'src/game';
 
 import {
-  computeTrackProgress,
   directionToGridVector,
   easeOutCubic,
   glideNumeralAlpha,
   highlightEnvelope,
   recoilEnvelope,
 } from './easing';
+import {
+  CappedTrackList,
+  KeyedTrackMap,
+  sampleTrackProgress,
+  TrackSlot,
+} from './trackPool';
 import {
   ANIMATION_TIMING,
   BlockerHighlightKind,
@@ -55,98 +60,68 @@ enum HeadTrackKind {
   RECOIL = 'recoil',
 }
 
-interface HeadGlideTrack {
+interface HeadGlidePayload {
   readonly kind: HeadTrackKind.GLIDE;
   readonly fromCell: CellCoord;
   readonly toCell: CellCoord;
   readonly direction: Direction;
   readonly wrapped: boolean;
-  readonly startMs: number;
-  readonly durationMs: number;
 }
 
-interface HeadRecoilTrack {
+interface HeadRecoilPayload {
   readonly kind: HeadTrackKind.RECOIL;
   readonly cell: CellCoord;
   readonly direction: Direction;
-  readonly startMs: number;
-  readonly durationMs: number;
 }
 
-type HeadTrack = HeadGlideTrack | HeadRecoilTrack;
+type HeadTrackPayload = HeadGlidePayload | HeadRecoilPayload;
 
 enum WallTrackKind {
   DRAW_IN = 'draw_in',
   FADE_OUT = 'fade_out',
 }
 
-interface WallDrawInTrack {
+interface WallDrawInPayload {
   readonly kind: WallTrackKind.DRAW_IN;
-  readonly key: string;
   readonly wall: WallEdge;
-  readonly startMs: number;
-  readonly durationMs: number;
 }
 
-interface WallFadeOutTrack {
+interface WallFadeOutPayload {
   readonly kind: WallTrackKind.FADE_OUT;
-  readonly key: string;
   readonly wall: WallEdge;
-  readonly startMs: number;
-  readonly durationMs: number;
   readonly clipProgress: number;
 }
 
-type WallTrack = WallDrawInTrack | WallFadeOutTrack;
+type WallTrackPayload = WallDrawInPayload | WallFadeOutPayload;
 
-interface TargetSpawnTrack {
+interface CapturedTargetPayload {
   readonly target: Target;
-  readonly startMs: number;
-  readonly durationMs: number;
-}
-
-interface CapturedTargetTrack {
-  readonly target: Target;
-  readonly startMs: number;
-  readonly durationMs: number;
   readonly revealProgress: number;
 }
 
-interface ClearedTailTrack {
-  readonly steps: readonly TailStep[];
-  readonly startMs: number;
-  readonly durationMs: number;
-}
-
-interface WallBlockerTrack {
+interface WallBlockerPayload {
   readonly kind: BlockerHighlightKind.WALL;
   readonly key: string;
   readonly wall: WallEdge;
   readonly direction: Direction;
-  readonly startMs: number;
-  readonly durationMs: number;
   readonly reducedMotion: boolean;
 }
 
-interface TailBlockerTrack {
+interface TailBlockerPayload {
   readonly kind: BlockerHighlightKind.TAIL;
   readonly cell: CellCoord;
-  readonly startMs: number;
-  readonly durationMs: number;
   readonly reducedMotion: boolean;
 }
 
-interface LockedTargetBlockerTrack {
+interface LockedTargetBlockerPayload {
   readonly kind: BlockerHighlightKind.LOCKED_TARGET;
   readonly targetCell: CellCoord;
   readonly headCell: CellCoord;
-  readonly startMs: number;
-  readonly durationMs: number;
   readonly reducedMotion: boolean;
 }
 
-type BlockerTrack =
-  WallBlockerTrack | TailBlockerTrack | LockedTargetBlockerTrack;
+type BlockerTrackPayload =
+  WallBlockerPayload | TailBlockerPayload | LockedTargetBlockerPayload;
 
 /** Returns a normalized canonical copy of a target pickup. */
 function canonicalizeTarget(target: Target): Target {
@@ -159,32 +134,23 @@ function canonicalizeWall(wall: WallEdge): WallEdge {
   return { row, col, side: wall.side };
 }
 
-/** Reports whether a track is still active at `nowMs` (`nowMs < end`). */
-function isTrackAlive(
-  nowMs: number,
-  startMs: number,
-  durationMs: number,
-): boolean {
-  return Number.isFinite(nowMs) && nowMs < startMs + durationMs;
-}
-
 /** Samples a normal or torus-wrap head glide from `fromCell` to `toCell`. */
 function sampleGlideTrack(
-  track: HeadGlideTrack,
+  payload: HeadGlidePayload,
   eased: number,
 ): HeadMotionSample {
-  const { dRow, dCol } = directionToGridVector(track.direction);
+  const { dRow, dCol } = directionToGridVector(payload.direction);
   const numeralAlpha = glideNumeralAlpha(eased);
-  if (track.wrapped) {
+  if (payload.wrapped) {
     return {
       kind: HeadMotionKind.WRAP_GLIDE,
       exitPosition: {
-        row: track.fromCell.row + dRow * eased,
-        col: track.fromCell.col + dCol * eased,
+        row: payload.fromCell.row + dRow * eased,
+        col: payload.fromCell.col + dCol * eased,
       },
       enterPosition: {
-        row: track.toCell.row - dRow * (1 - eased),
-        col: track.toCell.col - dCol * (1 - eased),
+        row: payload.toCell.row - dRow * (1 - eased),
+        col: payload.toCell.col - dCol * (1 - eased),
       },
       numeralAlpha,
     };
@@ -192,8 +158,8 @@ function sampleGlideTrack(
   return {
     kind: HeadMotionKind.GLIDE,
     position: {
-      row: track.toCell.row - dRow * (1 - eased),
-      col: track.toCell.col - dCol * (1 - eased),
+      row: payload.toCell.row - dRow * (1 - eased),
+      col: payload.toCell.col - dCol * (1 - eased),
     },
     numeralAlpha,
   };
@@ -201,121 +167,89 @@ function sampleGlideTrack(
 
 /** Samples active head glide, clipped torus wrap glide, or blocked recoil. */
 function sampleHeadTrack(
-  track: HeadTrack,
-  nowMs: number,
-): HeadMotionSample | null {
-  if (!isTrackAlive(nowMs, track.startMs, track.durationMs)) {
-    return null;
-  }
-  const progress = computeTrackProgress({
-    nowMs,
-    startMs: track.startMs,
-    durationMs: track.durationMs,
-  });
-  if (track.kind === HeadTrackKind.RECOIL) {
-    const { dRow, dCol } = directionToGridVector(track.direction);
+  payload: HeadTrackPayload,
+  progress: number,
+): HeadMotionSample {
+  if (payload.kind === HeadTrackKind.RECOIL) {
+    const { dRow, dCol } = directionToGridVector(payload.direction);
     const offset = recoilEnvelope(progress) * ANIMATION_TIMING.maxRecoilCells;
     return {
       kind: HeadMotionKind.RECOIL,
       position: {
-        row: track.cell.row + dRow * offset,
-        col: track.cell.col + dCol * offset,
+        row: payload.cell.row + dRow * offset,
+        col: payload.cell.col + dCol * offset,
       },
     };
   }
-  return sampleGlideTrack(track, easeOutCubic(progress));
+  return sampleGlideTrack(payload, easeOutCubic(progress));
 }
 
 /** Samples active blocked-move highlight intensity for walls, tails, or targets. */
 function sampleBlockerTrack(
-  track: BlockerTrack,
-  nowMs: number,
-): BlockerHighlightSample | null {
-  if (!isTrackAlive(nowMs, track.startMs, track.durationMs)) {
-    return null;
-  }
-  const progress = computeTrackProgress({
-    nowMs,
-    startMs: track.startMs,
-    durationMs: track.durationMs,
-  });
+  payload: BlockerTrackPayload,
+  progress: number,
+): BlockerHighlightSample {
   const intensity = highlightEnvelope(progress, {
-    reducedMotion: track.reducedMotion,
+    reducedMotion: payload.reducedMotion,
   });
-  const common = { intensity, reducedMotion: track.reducedMotion };
-  switch (track.kind) {
+  const common = { intensity, reducedMotion: payload.reducedMotion };
+  switch (payload.kind) {
     case BlockerHighlightKind.WALL:
       return {
         kind: BlockerHighlightKind.WALL,
-        wall: track.wall,
-        direction: track.direction,
+        wall: payload.wall,
+        direction: payload.direction,
         ...common,
       };
     case BlockerHighlightKind.TAIL:
-      return { kind: BlockerHighlightKind.TAIL, cell: track.cell, ...common };
+      return {
+        kind: BlockerHighlightKind.TAIL,
+        cell: payload.cell,
+        ...common,
+      };
     case BlockerHighlightKind.LOCKED_TARGET:
       return {
         kind: BlockerHighlightKind.LOCKED_TARGET,
-        targetCell: track.targetCell,
-        headCell: track.headCell,
+        targetCell: payload.targetCell,
+        headCell: payload.headCell,
         ...common,
       };
     default: {
-      const unexpected: never = track;
+      const unexpected: never = payload;
       throw new RangeError(`Unexpected blocker track: ${String(unexpected)}`);
     }
   }
 }
 
-/** Builds a canonical wall blocker highlight track. */
-function buildWallBlockerTrack(
+/** Creates a keyed blocker highlight payload from a `BlockedMoveOutcome`. */
+function buildBlockerPayload(
   outcome: BlockedMoveOutcome,
-  wall: WallEdge,
-  timing: {
-    readonly startMs: number;
-    readonly durationMs: number;
-    readonly reducedMotion: boolean;
-  },
-): WallBlockerTrack {
-  const canonical = canonicalizeWall(wall);
-  return {
-    kind: BlockerHighlightKind.WALL,
-    key: wallKey(canonical),
-    wall: canonical,
-    direction: outcome.direction,
-    ...timing,
-  };
-}
-
-/** Creates a keyed blocker highlight track from a `BlockedMoveOutcome`. */
-function buildBlockerTrack(
-  outcome: BlockedMoveOutcome,
-  nowMs: number,
   reducedMotion: boolean,
-): BlockerTrack {
-  const timing = {
-    startMs: nowMs,
-    durationMs: reducedMotion
-      ? ANIMATION_TIMING.blockerReducedHighlightMs
-      : ANIMATION_TIMING.blockerHighlightMs,
-    reducedMotion,
-  };
+): BlockerTrackPayload {
   const { blocker } = outcome;
   switch (blocker.kind) {
-    case MoveBlockReason.WALL:
-      return buildWallBlockerTrack(outcome, blocker.wall, timing);
+    case MoveBlockReason.WALL: {
+      const wall = canonicalizeWall(blocker.wall);
+      return {
+        kind: BlockerHighlightKind.WALL,
+        key: wallKey(wall),
+        wall,
+        direction: outcome.direction,
+        reducedMotion,
+      };
+    }
     case MoveBlockReason.TAIL:
       return {
         kind: BlockerHighlightKind.TAIL,
         cell: normalizeCoord(blocker.cell),
-        ...timing,
+        reducedMotion,
       };
     case MoveBlockReason.LOCKED_TARGET:
       return {
         kind: BlockerHighlightKind.LOCKED_TARGET,
         targetCell: normalizeCoord(blocker.cell),
         headCell: normalizeCoord(outcome.fromCell),
-        ...timing,
+        reducedMotion,
       };
     default: {
       const unexpected: never = blocker;
@@ -324,34 +258,9 @@ function buildBlockerTrack(
   }
 }
 
-/** Appends a ghost track to a FIFO list while enforcing a maximum capacity. */
-function pushCappedTrack<T>(list: T[], entry: T, cap: number): void {
-  list.push(entry);
-  while (list.length > cap) {
-    list.shift();
-  }
-}
-
-/** Evicts the oldest wall fade-out ghost entries above the configured cap. */
-function enforceRemovedWallGhostCap(wallTracks: Map<string, WallTrack>): void {
-  const fadeKeys: string[] = [];
-  for (const [key, track] of wallTracks) {
-    if (track.kind === WallTrackKind.FADE_OUT) {
-      fadeKeys.push(key);
-    }
-  }
-  const excess = fadeKeys.length - ANIMATION_TIMING.maxRemovedWallGhosts;
-  for (let i = 0; i < excess; i += 1) {
-    const key = fadeKeys[i];
-    if (key !== undefined) {
-      wallTracks.delete(key);
-    }
-  }
-}
-
 /** Returns true when a previously started blocker highlight became stale. */
 function isBlockerInvalidatedByMove(
-  blocker: BlockerTrack,
+  blocker: BlockerTrackPayload,
   outcome: MovedMoveOutcome<Target | null>,
 ): boolean {
   switch (blocker.kind) {
@@ -384,12 +293,16 @@ export interface TimelineUpdateOptions {
 
 /** Pure keyed parallel animation track controller for one board instance. */
 export class BoardAnimationTimeline {
-  private headTrack: HeadTrack | null = null;
-  private readonly wallTracks = new Map<string, WallTrack>();
-  private targetSpawn: TargetSpawnTrack | null = null;
-  private readonly capturedTargets: CapturedTargetTrack[] = [];
-  private readonly clearedTails: ClearedTailTrack[] = [];
-  private blockerTrack: BlockerTrack | null = null;
+  private readonly headTrack = new TrackSlot<HeadTrackPayload>();
+  private readonly wallTracks = new KeyedTrackMap<WallTrackPayload>();
+  private readonly targetSpawn = new TrackSlot<Target>();
+  private readonly capturedTargets = new CappedTrackList<CapturedTargetPayload>(
+    ANIMATION_TIMING.maxCapturedTargetGhosts,
+  );
+  private readonly clearedTails = new CappedTrackList<readonly TailStep[]>(
+    ANIMATION_TIMING.maxClearedTailGhosts,
+  );
+  private readonly blockerTrack = new TrackSlot<BlockerTrackPayload>();
 
   /**
    * Updates parallel animation tracks from a `resolveMove()` outcome at
@@ -430,33 +343,26 @@ export class BoardAnimationTimeline {
    */
   switchToReducedMotion(nowMs: number): void {
     this.clearSpatialTracks();
-    if (!this.blockerTrack) {
+    const blocker = this.blockerTrack.takeAlive(nowMs);
+    if (!blocker) {
       return;
     }
-    if (
-      !isTrackAlive(
-        nowMs,
-        this.blockerTrack.startMs,
-        this.blockerTrack.durationMs,
-      )
-    ) {
-      this.blockerTrack = null;
-      return;
-    }
-    this.blockerTrack = {
-      ...this.blockerTrack,
-      reducedMotion: true,
-      durationMs: Math.min(
-        this.blockerTrack.durationMs,
-        ANIMATION_TIMING.blockerReducedHighlightMs,
-      ),
-    };
+    this.blockerTrack.set(
+      { ...blocker.payload, reducedMotion: true },
+      {
+        startMs: blocker.startMs,
+        durationMs: Math.min(
+          blocker.durationMs,
+          ANIMATION_TIMING.blockerReducedHighlightMs,
+        ),
+      },
+    );
   }
 
   /** Cancels and discards all active tracks immediately. */
   clear(): void {
     this.clearSpatialTracks();
-    this.blockerTrack = null;
+    this.blockerTrack.clear();
   }
 
   /**
@@ -469,12 +375,35 @@ export class BoardAnimationTimeline {
       this.clear();
       return null;
     }
-    const headMotion = this.sampleAndPruneHead(nowMs);
+    const headMotion = this.headTrack.sampleAndPrune(nowMs, sampleHeadTrack);
     const { wallDrawIns, wallFadeOuts } = this.sampleAndPruneWalls(nowMs);
-    const targetSpawn = this.sampleAndPruneTargetSpawn(nowMs);
-    const capturedTargets = this.sampleAndPruneCapturedTargets(nowMs);
-    const clearedTails = this.sampleAndPruneClearedTails(nowMs);
-    const blockerHighlight = this.sampleAndPruneBlocker(nowMs);
+    const targetSpawn: TargetSpawnSample | null =
+      this.targetSpawn.sampleAndPrune(
+        nowMs,
+        (target, progress) => ({ target, progress }),
+        easeOutCubic,
+      );
+    const capturedTargets: readonly CapturedTargetSample[] =
+      this.capturedTargets.sampleAndPrune(
+        nowMs,
+        (payload, eased) => ({
+          target: payload.target,
+          progress: eased,
+          alpha: 1 - eased,
+          revealProgress: payload.revealProgress,
+        }),
+        easeOutCubic,
+      );
+    const clearedTails: readonly ClearedTailSample[] =
+      this.clearedTails.sampleAndPrune(
+        nowMs,
+        (steps, eased) => ({ steps, alpha: 1 - eased }),
+        easeOutCubic,
+      );
+    const blockerHighlight = this.blockerTrack.sampleAndPrune(
+      nowMs,
+      sampleBlockerTrack,
+    );
 
     const hasAny =
       headMotion !== null ||
@@ -500,28 +429,29 @@ export class BoardAnimationTimeline {
 
   /** Clears all motion/sweep tracks while preserving stationary highlights. */
   private clearSpatialTracks(): void {
-    this.headTrack = null;
+    this.headTrack.clear();
     this.wallTracks.clear();
-    this.targetSpawn = null;
-    this.capturedTargets.length = 0;
-    this.clearedTails.length = 0;
+    this.targetSpawn.clear();
+    this.capturedTargets.clear();
+    this.clearedTails.clear();
   }
 
   /** Settles any in-flight draw-in or spawn for a newly bumped blocker. */
   private settleBumpedBlockerTrack(blocker: MoveBlocker): void {
     if (blocker.kind === MoveBlockReason.WALL) {
       const key = wallKey(canonicalizeWall(blocker.wall));
-      if (this.wallTracks.get(key)?.kind === WallTrackKind.DRAW_IN) {
+      if (this.wallTracks.get(key)?.payload.kind === WallTrackKind.DRAW_IN) {
         this.wallTracks.delete(key);
       }
       return;
     }
+    const spawn = this.targetSpawn.peek();
     if (
       blocker.kind === MoveBlockReason.LOCKED_TARGET &&
-      this.targetSpawn &&
-      cellsEqual(this.targetSpawn.target.cell, blocker.cell)
+      spawn &&
+      cellsEqual(spawn.payload.cell, blocker.cell)
     ) {
-      this.targetSpawn = null;
+      this.targetSpawn.clear();
     }
   }
 
@@ -532,16 +462,24 @@ export class BoardAnimationTimeline {
     reducedMotion: boolean,
   ): void {
     this.settleBumpedBlockerTrack(outcome.blocker);
-    this.headTrack = reducedMotion
-      ? null
-      : {
+    if (reducedMotion) {
+      this.headTrack.clear();
+    } else {
+      this.headTrack.set(
+        {
           kind: HeadTrackKind.RECOIL,
           cell: normalizeCoord(outcome.fromCell),
           direction: outcome.direction,
-          startMs: nowMs,
-          durationMs: ANIMATION_TIMING.headRecoilMs,
-        };
-    this.blockerTrack = buildBlockerTrack(outcome, nowMs, reducedMotion);
+        },
+        { startMs: nowMs, durationMs: ANIMATION_TIMING.headRecoilMs },
+      );
+    }
+    this.blockerTrack.set(buildBlockerPayload(outcome, reducedMotion), {
+      startMs: nowMs,
+      durationMs: reducedMotion
+        ? ANIMATION_TIMING.blockerReducedHighlightMs
+        : ANIMATION_TIMING.blockerHighlightMs,
+    });
   }
 
   /** Registers parallel glide, wall delta, target, and ghost tracks on move. */
@@ -550,11 +488,9 @@ export class BoardAnimationTimeline {
     nowMs: number,
     reducedMotion: boolean,
   ): void {
-    if (
-      this.blockerTrack &&
-      isBlockerInvalidatedByMove(this.blockerTrack, outcome)
-    ) {
-      this.blockerTrack = null;
+    const blocker = this.blockerTrack.peek();
+    if (blocker && isBlockerInvalidatedByMove(blocker.payload, outcome)) {
+      this.blockerTrack.clear();
     }
     if (reducedMotion) {
       this.clearSpatialTracks();
@@ -564,15 +500,16 @@ export class BoardAnimationTimeline {
     // Replacing headTrack directly ensures rapid perpendicular moves (A->B
     // interrupted by B->C) immediately commit B as resting tail and launch
     // B->C orthogonally with zero diagonal corner cutting.
-    this.headTrack = {
-      kind: HeadTrackKind.GLIDE,
-      fromCell: normalizeCoord(outcome.fromCell),
-      toCell: normalizeCoord(outcome.toCell),
-      direction: outcome.direction,
-      wrapped: outcome.wrapped,
-      startMs: nowMs,
-      durationMs: ANIMATION_TIMING.headGlideMs,
-    };
+    this.headTrack.set(
+      {
+        kind: HeadTrackKind.GLIDE,
+        fromCell: normalizeCoord(outcome.fromCell),
+        toCell: normalizeCoord(outcome.toCell),
+        direction: outcome.direction,
+        wrapped: outcome.wrapped,
+      },
+      { startMs: nowMs, durationMs: ANIMATION_TIMING.headGlideMs },
+    );
     this.applyWallDeltas(outcome, nowMs);
     this.applyRoundTransitionTracks(outcome, nowMs);
   }
@@ -587,101 +524,61 @@ export class BoardAnimationTimeline {
     }
     for (const rawWall of outcome.addedWalls) {
       const wall = canonicalizeWall(rawWall);
-      const key = wallKey(wall);
-      this.wallTracks.delete(key);
-      this.wallTracks.set(key, {
-        kind: WallTrackKind.DRAW_IN,
-        key,
-        wall,
-        startMs: nowMs + ANIMATION_TIMING.wallDrawInDelayMs,
-        durationMs: ANIMATION_TIMING.wallDrawInDurationMs,
-      });
+      this.wallTracks.set(
+        wallKey(wall),
+        { kind: WallTrackKind.DRAW_IN, wall },
+        {
+          startMs: nowMs + ANIMATION_TIMING.wallDrawInDelayMs,
+          durationMs: ANIMATION_TIMING.wallDrawInDurationMs,
+        },
+      );
     }
-    enforceRemovedWallGhostCap(this.wallTracks);
+    this.wallTracks.evictOldest(
+      ANIMATION_TIMING.maxRemovedWallGhosts,
+      (payload) => payload.kind === WallTrackKind.FADE_OUT,
+    );
   }
 
   /** Hands off a removed wall from active or partial draw-in to fade-out. */
   private transitionWallToFadeOut(wall: WallEdge, nowMs: number): void {
     const key = wallKey(wall);
-    const existing = this.wallTracks.get(key);
-    this.wallTracks.delete(key);
+    const existing = this.wallTracks.takeAlive(key, nowMs);
 
-    if (
-      existing?.kind === WallTrackKind.DRAW_IN &&
-      isTrackAlive(nowMs, existing.startMs, existing.durationMs)
-    ) {
-      const drawProgress = easeOutCubic(
-        computeTrackProgress({
-          nowMs,
-          startMs: existing.startMs,
-          durationMs: existing.durationMs,
-        }),
-      );
+    if (existing?.payload.kind === WallTrackKind.DRAW_IN) {
+      const drawProgress = sampleTrackProgress(existing, nowMs, easeOutCubic);
       if (drawProgress <= 0) {
         return;
       }
-      this.wallTracks.set(key, {
-        kind: WallTrackKind.FADE_OUT,
+      this.wallTracks.set(
         key,
-        wall,
-        startMs: nowMs,
-        durationMs: ANIMATION_TIMING.wallFadeOutDurationMs,
-        clipProgress: drawProgress,
-      });
+        { kind: WallTrackKind.FADE_OUT, wall, clipProgress: drawProgress },
+        { startMs: nowMs, durationMs: ANIMATION_TIMING.wallFadeOutDurationMs },
+      );
       return;
     }
 
-    this.wallTracks.set(key, {
-      kind: WallTrackKind.FADE_OUT,
+    this.wallTracks.set(
       key,
-      wall,
-      startMs: nowMs + ANIMATION_TIMING.wallFadeOutDelayMs,
-      durationMs: ANIMATION_TIMING.wallFadeOutDurationMs,
-      clipProgress: 1,
-    });
-  }
-
-  /** Appends a canonicalized cleared-tail ghost fade track with cap. */
-  private recordClearedTail(
-    clearedTail: readonly TailStep[],
-    nowMs: number,
-  ): void {
-    const steps = clearedTail.map((step) => ({
-      cell: normalizeCoord(step.cell),
-      number: step.number,
-    }));
-    pushCappedTrack(
-      this.clearedTails,
+      { kind: WallTrackKind.FADE_OUT, wall, clipProgress: 1 },
       {
-        steps,
-        startMs: nowMs,
-        durationMs: ANIMATION_TIMING.clearedTailFadeMs,
+        startMs: nowMs + ANIMATION_TIMING.wallFadeOutDelayMs,
+        durationMs: ANIMATION_TIMING.wallFadeOutDurationMs,
       },
-      ANIMATION_TIMING.maxClearedTailGhosts,
     );
   }
 
   /** Consumes matching live spawn track and returns its reveal fraction. */
   private consumeMatchingSpawnReveal(captured: Target, nowMs: number): number {
+    const spawn = this.targetSpawn.peek();
     if (
-      !this.targetSpawn ||
-      this.targetSpawn.target.type !== captured.type ||
-      !cellsEqual(this.targetSpawn.target.cell, captured.cell)
+      !spawn ||
+      spawn.payload.type !== captured.type ||
+      !cellsEqual(spawn.payload.cell, captured.cell)
     ) {
       return 1;
     }
-    const spawn = this.targetSpawn;
-    this.targetSpawn = null;
-    if (!isTrackAlive(nowMs, spawn.startMs, spawn.durationMs)) {
-      return 1;
-    }
-    return easeOutCubic(
-      computeTrackProgress({
-        nowMs,
-        startMs: spawn.startMs,
-        durationMs: spawn.durationMs,
-      }),
-    );
+    const liveSpawn = this.targetSpawn.takeAlive(nowMs);
+    return liveSpawn ? sampleTrackProgress(liveSpawn, nowMs, easeOutCubic) : 1;
   }
 
   /** Appends a captured-target pop track preserving any partial spawn reveal. */
@@ -691,15 +588,9 @@ export class BoardAnimationTimeline {
     if (revealProgress <= 0) {
       return;
     }
-    pushCappedTrack(
-      this.capturedTargets,
-      {
-        target,
-        startMs: nowMs,
-        durationMs: ANIMATION_TIMING.capturedTargetPopMs,
-        revealProgress,
-      },
-      ANIMATION_TIMING.maxCapturedTargetGhosts,
+    this.capturedTargets.push(
+      { target, revealProgress },
+      { startMs: nowMs, durationMs: ANIMATION_TIMING.capturedTargetPopMs },
     );
   }
 
@@ -709,32 +600,26 @@ export class BoardAnimationTimeline {
     nowMs: number,
   ): void {
     if (outcome.clearedTail.length > 0) {
-      this.recordClearedTail(outcome.clearedTail, nowMs);
+      const steps = outcome.clearedTail.map((step) => ({
+        cell: normalizeCoord(step.cell),
+        number: step.number,
+      }));
+      this.clearedTails.push(steps, {
+        startMs: nowMs,
+        durationMs: ANIMATION_TIMING.clearedTailFadeMs,
+      });
     }
     if (outcome.capturedTarget) {
       this.recordCapturedTarget(outcome.capturedTarget, nowMs);
     }
     if (outcome.spawnedTarget) {
-      this.targetSpawn = {
-        target: canonicalizeTarget(outcome.spawnedTarget),
+      this.targetSpawn.set(canonicalizeTarget(outcome.spawnedTarget), {
         startMs: nowMs + ANIMATION_TIMING.targetSpawnDelayMs,
         durationMs: ANIMATION_TIMING.targetSpawnDurationMs,
-      };
+      });
     } else if (outcome.kind !== MoveTransitionKind.STEP) {
-      this.targetSpawn = null;
+      this.targetSpawn.clear();
     }
-  }
-
-  /** Samples and prunes the active head motion track. */
-  private sampleAndPruneHead(nowMs: number): HeadMotionSample | null {
-    if (!this.headTrack) {
-      return null;
-    }
-    const sample = sampleHeadTrack(this.headTrack, nowMs);
-    if (!sample) {
-      this.headTrack = null;
-    }
-    return sample;
   }
 
   /** Samples and prunes keyed wall draw-in and fade-out tracks. */
@@ -744,123 +629,22 @@ export class BoardAnimationTimeline {
   } {
     const wallDrawIns: WallDrawInSample[] = [];
     const wallFadeOuts: WallFadeOutSample[] = [];
-    for (const [key, track] of this.wallTracks) {
-      if (!isTrackAlive(nowMs, track.startMs, track.durationMs)) {
-        this.wallTracks.delete(key);
-        continue;
-      }
-      const rawT = computeTrackProgress({
-        nowMs,
-        startMs: track.startMs,
-        durationMs: track.durationMs,
-      });
-      if (track.kind === WallTrackKind.DRAW_IN) {
-        wallDrawIns.push({
-          key: track.key,
-          wall: track.wall,
-          progress: easeOutCubic(rawT),
-        });
-      } else {
-        wallFadeOuts.push({
-          key: track.key,
-          wall: track.wall,
-          alpha: 1 - easeOutCubic(rawT),
-          clipProgress: track.clipProgress,
-        });
-      }
-    }
-    return { wallDrawIns, wallFadeOuts };
-  }
-
-  /** Samples and prunes the spawned target draw-in track. */
-  private sampleAndPruneTargetSpawn(nowMs: number): TargetSpawnSample | null {
-    if (!this.targetSpawn) {
-      return null;
-    }
-    if (
-      !isTrackAlive(
-        nowMs,
-        this.targetSpawn.startMs,
-        this.targetSpawn.durationMs,
-      )
-    ) {
-      this.targetSpawn = null;
-      return null;
-    }
-    const rawT = computeTrackProgress({
+    this.wallTracks.forEachAlive(
       nowMs,
-      startMs: this.targetSpawn.startMs,
-      durationMs: this.targetSpawn.durationMs,
-    });
-    return {
-      target: this.targetSpawn.target,
-      progress: easeOutCubic(rawT),
-    };
-  }
-
-  /** Samples and prunes quick captured-target pop tracks. */
-  private sampleAndPruneCapturedTargets(
-    nowMs: number,
-  ): readonly CapturedTargetSample[] {
-    const active: CapturedTargetSample[] = [];
-    for (let i = this.capturedTargets.length - 1; i >= 0; i -= 1) {
-      const track = this.capturedTargets[i];
-      if (!track || !isTrackAlive(nowMs, track.startMs, track.durationMs)) {
-        this.capturedTargets.splice(i, /* deleteCount= */ 1);
-        continue;
-      }
-      const eased = easeOutCubic(
-        computeTrackProgress({
-          nowMs,
-          startMs: track.startMs,
-          durationMs: track.durationMs,
-        }),
-      );
-      active.unshift({
-        target: track.target,
-        progress: eased,
-        alpha: 1 - eased,
-        revealProgress: track.revealProgress,
-      });
-    }
-    return active;
-  }
-
-  /** Samples and prunes cleared-tail ghost fade tracks. */
-  private sampleAndPruneClearedTails(
-    nowMs: number,
-  ): readonly ClearedTailSample[] {
-    const active: ClearedTailSample[] = [];
-    for (let i = this.clearedTails.length - 1; i >= 0; i -= 1) {
-      const track = this.clearedTails[i];
-      if (!track || !isTrackAlive(nowMs, track.startMs, track.durationMs)) {
-        this.clearedTails.splice(i, /* deleteCount= */ 1);
-        continue;
-      }
-      const eased = easeOutCubic(
-        computeTrackProgress({
-          nowMs,
-          startMs: track.startMs,
-          durationMs: track.durationMs,
-        }),
-      );
-      active.unshift({
-        steps: track.steps,
-        alpha: 1 - eased,
-      });
-    }
-    return active;
-  }
-
-  /** Samples and prunes the active blocker highlight track. */
-  private sampleAndPruneBlocker(nowMs: number): BlockerHighlightSample | null {
-    if (!this.blockerTrack) {
-      return null;
-    }
-    const sample = sampleBlockerTrack(this.blockerTrack, nowMs);
-    if (!sample) {
-      this.blockerTrack = null;
-    }
-    return sample;
+      (payload, eased, key) => {
+        if (payload.kind === WallTrackKind.DRAW_IN) {
+          wallDrawIns.push({ key, wall: payload.wall, progress: eased });
+        } else {
+          wallFadeOuts.push({
+            key,
+            wall: payload.wall,
+            alpha: 1 - eased,
+            clipProgress: payload.clipProgress,
+          });
+        }
+      },
+      easeOutCubic,
+    );
+    return { wallDrawIns, wallFadeOuts };
   }
 }

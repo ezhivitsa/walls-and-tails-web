@@ -13,6 +13,7 @@ export {
   type BoardAnimationFrame,
   type CapturedTargetSample,
   type ClearedTailSample,
+  EMPTY_ANIMATION_FRAME,
   type HeadGlideSample,
   HeadMotionKind,
   type HeadMotionSample,

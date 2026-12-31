@@ -8,6 +8,7 @@ import { Direction, TargetType, wallKey, WallSide } from '../game';
 import {
   BlockerHighlightKind,
   type BoardAnimationFrame,
+  EMPTY_ANIMATION_FRAME,
   HeadMotionKind,
 } from './animation';
 import { BackdropCache } from './backdropCache';
@@ -438,6 +439,43 @@ describe('BoardRenderer', () => {
   });
 
   describe('keyed board animation rendering', () => {
+    it('freezes EMPTY_ANIMATION_FRAME deeply and renders resting states identically when omitted or explicit', () => {
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME)).toBe(true);
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME.wallDrawIns)).toBe(true);
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME.wallFadeOuts)).toBe(true);
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME.capturedTargets)).toBe(true);
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME.clearedTails)).toBe(true);
+
+      for (const state of [
+        MIDGAME_BOARD_STATE,
+        LOCKED_TARGET_BOARD_STATE,
+        OVERLAY_BOARD_STATE,
+      ]) {
+        const omittedPen = new RecordingSketchPen();
+        const explicitEmptyPen = new RecordingSketchPen();
+
+        new BoardRenderer(omittedPen).render(TEST_LAYOUT, state);
+        new BoardRenderer(explicitEmptyPen).render(
+          TEST_LAYOUT,
+          state,
+          EMPTY_ANIMATION_FRAME,
+        );
+
+        expect(explicitEmptyPen.drawOrder).toEqual(omittedPen.drawOrder);
+        expect(explicitEmptyPen.lineCalls).toEqual(omittedPen.lineCalls);
+        expect(explicitEmptyPen.circleCalls).toEqual(omittedPen.circleCalls);
+        expect(explicitEmptyPen.dashedCircleCalls).toEqual(
+          omittedPen.dashedCircleCalls,
+        );
+        expect(explicitEmptyPen.tintCalls).toEqual(omittedPen.tintCalls);
+        expect(explicitEmptyPen.textCalls).toEqual(omittedPen.textCalls);
+        expect(explicitEmptyPen.clipRectCalls).toEqual(
+          omittedPen.clipRectCalls,
+        );
+        expect(explicitEmptyPen.alphaCalls).toEqual(omittedPen.alphaCalls);
+      }
+    });
+
     it('clips torus wrap-glide dual ghosts strictly inside fieldRect without bleeding into paper margin', () => {
       const pen = new RecordingSketchPen();
       const animation: BoardAnimationFrame = {

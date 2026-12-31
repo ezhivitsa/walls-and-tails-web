@@ -103,7 +103,7 @@ visible from either side.
 | `src/game/engine/`                   | Pure move primitives, `canContinueSavedGame`, `resolveMove`, & `move`.  |
 | `src/tutorial/`                      | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
 | `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade, animations, & layout. |
-| `src/renderer/animation/`            | Keyed logical-coordinate parallel animation timeline and easing curves. |
+| `src/renderer/animation/`            | Keyed animation timeline, generic track pools, and easing curves.       |
 | `src/renderer/animationDriver.ts`    | On-demand `rAF`, `prefers-reduced-motion`, and visibility clock driver. |
 | `src/renderer/theme.ts`              | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
 | `src/renderer/viewport.ts`           | Responsive square 6x6 layout math, offscreen surface, & ResizeObserver. |
