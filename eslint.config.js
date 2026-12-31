@@ -372,8 +372,7 @@ const I18N_NO_SELF_BARREL = {
     'src/i18n barrel.',
 };
 const I18N_LOCALE_NO_BARREL_OR_CATALOG = {
-  regex:
-    '^\\.\\.(?:/(?:index|catalog)' + EXT_SUFFIX + '|/?$)|^src/i18n(?:/|$)',
+  regex: '^\\.\\.(?:/(?:index|catalog)' + EXT_SUFFIX + '|/?$)|^src/i18n(?:/|$)',
   message:
     'src/i18n/locales modules cannot import src/i18n barrel or catalog to ' +
     'prevent circular dependencies.',
