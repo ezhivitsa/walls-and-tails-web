@@ -45,6 +45,7 @@ import {
   createMockUi,
   createSpyStorage,
   flushAsyncWork,
+  type MockBoardHarness,
   type MockInputHarness,
   type MockUiHarness,
 } from './testing/testUtils';
@@ -210,6 +211,28 @@ function completeAllTutorialBoards(
 
   // Board 3: LEFT (trapped at 1 -> Board 3 complete, never Game Over dialog).
   input.triggerMove(Direction.LEFT);
+}
+
+/** Asserts one extra resting `render()` settled the last animated move. */
+function expectSettledLastAnimatedBoard(
+  board: MockBoardHarness,
+  rendersBefore: number,
+): void {
+  const lastOutcome = board.animatedOutcomes[board.animatedOutcomes.length - 1];
+  const lastOverlays =
+    board.animatedOverlays[board.animatedOverlays.length - 1];
+  expect(lastOutcome).toBeDefined();
+  expect(lastOverlays).toBeDefined();
+  if (lastOutcome === undefined || lastOverlays === undefined) {
+    throw new Error('Expected animated tutorial move before settle');
+  }
+  expect(board.renders).toHaveLength(rendersBefore + 1);
+  expect(board.renders[board.renders.length - 1]).toEqual({
+    activeWalls: lastOutcome.nextState.activeWalls,
+    steps: lastOutcome.nextState.steps,
+    target: lastOutcome.nextState.target,
+    overlays: lastOverlays,
+  });
 }
 
 describe('createGameApp', () => {
@@ -1112,22 +1135,12 @@ describe('createGameApp', () => {
     completeAllTutorialBoards(getInput(), getUi());
     expect(getUi().state.tutorialState?.proceedLabel).toBe('Back to Menu');
     const rendersBeforeBack = board.renders.length;
-    const lastBoard3Outcome =
-      board.animatedOutcomes[board.animatedOutcomes.length - 1];
-    const lastBoard3Overlays =
-      board.animatedOverlays[board.animatedOverlays.length - 1];
 
     getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
-    expect(board.renders).toHaveLength(rendersBeforeBack + 1);
-    expect(board.renders[board.renders.length - 1]).toEqual({
-      activeWalls: lastBoard3Outcome?.nextState.activeWalls,
-      steps: lastBoard3Outcome?.nextState.steps,
-      target: lastBoard3Outcome?.nextState.target,
-      overlays: lastBoard3Overlays,
-    });
+    expectSettledLastAnimatedBoard(board, rendersBeforeBack);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
     ).toEqual({ state: APP_ONE_MOVE_FROM_CAPTURE, runId: 'run-preserved' });
@@ -1137,21 +1150,11 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     getInput().triggerMove(Direction.UP);
     const rendersBeforeSkip = board.renders.length;
-    const lastSkipOutcome =
-      board.animatedOutcomes[board.animatedOutcomes.length - 1];
-    const lastSkipOverlays =
-      board.animatedOverlays[board.animatedOverlays.length - 1];
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
-    expect(board.renders).toHaveLength(rendersBeforeSkip + 1);
-    expect(board.renders[board.renders.length - 1]).toEqual({
-      activeWalls: lastSkipOutcome?.nextState.activeWalls,
-      steps: lastSkipOutcome?.nextState.steps,
-      target: lastSkipOutcome?.nextState.target,
-      overlays: lastSkipOverlays,
-    });
+    expectSettledLastAnimatedBoard(board, rendersBeforeSkip);
 
     // Escape on MENU_REPLAY settles the active tutorial board and keeps Continue intact.
     getUi().callbacks.onOpenTutorial();
@@ -1162,7 +1165,7 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
-    expect(board.renders).toHaveLength(rendersBeforeEscape + 1);
+    expectSettledLastAnimatedBoard(board, rendersBeforeEscape);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([]);
@@ -1258,35 +1261,19 @@ describe('createGameApp', () => {
     expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabA.getUi().state.canContinue).toBe(true);
     expect(tabA.getUi().state.menuFocusCount).toBe(focusBeforeA + 1);
-    expect(tabA.board.renders).toHaveLength(tabARendersBeforeSkip + 1);
-    expect(tabA.board.renders[tabA.board.renders.length - 1]).toEqual({
-      activeWalls: tabA.board.animatedOutcomes[0]?.nextState.activeWalls,
-      steps: tabA.board.animatedOutcomes[0]?.nextState.steps,
-      target: tabA.board.animatedOutcomes[0]?.nextState.target,
-      overlays: tabA.board.animatedOverlays[0],
-    });
+    expectSettledLastAnimatedBoard(tabA.board, tabARendersBeforeSkip);
     expect(errorsA).toEqual([]);
 
     // Tab C finishes Board 3 and clicks Start Playing: B's run survives and C settles Board 3 to Main Menu.
     completeAllTutorialBoards(tabC.getInput(), tabC.getUi());
     const tabCRendersBeforeProceed = tabC.board.renders.length;
-    const tabCLastOutcome =
-      tabC.board.animatedOutcomes[tabC.board.animatedOutcomes.length - 1];
-    const tabCLastOverlays =
-      tabC.board.animatedOverlays[tabC.board.animatedOverlays.length - 1];
     const focusBeforeC = tabC.getUi().state.menuFocusCount;
     tabC.getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
     expect(tabC.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabC.getUi().state.canContinue).toBe(true);
     expect(tabC.getUi().state.menuFocusCount).toBe(focusBeforeC + 1);
-    expect(tabC.board.renders).toHaveLength(tabCRendersBeforeProceed + 1);
-    expect(tabC.board.renders[tabC.board.renders.length - 1]).toEqual({
-      activeWalls: tabCLastOutcome?.nextState.activeWalls,
-      steps: tabCLastOutcome?.nextState.steps,
-      target: tabCLastOutcome?.nextState.target,
-      overlays: tabCLastOverlays,
-    });
+    expectSettledLastAnimatedBoard(tabC.board, tabCRendersBeforeProceed);
     expect(errorsC).toEqual([]);
 
     expect(
