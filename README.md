@@ -151,7 +151,7 @@ visible from either side.
 | `src/ui/components/scoreNotice/`     | Out-of-flow turn-driven capture breakdown pill & polite live region.    |
 | `src/ui/components/tutorial/`        | Slot-substituted `TutorialChrome` banner/sidebar and scoped CSS Module. |
 | `src/ui/components/shell/`           | Root `GameUiShell`, polite status region, & CSS Module around canvas.   |
-| `src/ui/components/icons/`           | Hand-drawn `BackArrow`, `Hint`, `Menu`, `Reload`, & `SoundIcon` SVGs.   |
+| `src/ui/components/icons/`           | `BackArrowIcon`, `HintIcon`, `MenuIcon`, `ReloadIcon`, & `SoundIcon`.   |
 | `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
 | `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
 | `src/ui/utils/`                      | Pure UTC date, leaderboard, score notice, & `BoardHintContext` helpers. |
