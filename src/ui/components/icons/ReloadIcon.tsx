@@ -1,14 +1,16 @@
 /**
  * Hand-drawn circular restart arrow icon component
- * (`src/ui/components/reloadIcon/`).
+ * (`src/ui/components/icons/`).
  */
-import styles from './ReloadIcon.module.css';
+import type { ReactElement } from 'react';
+
+import styles from './Icons.module.css';
 
 /** Renders the hand-drawn circular restart arrow SVG icon. */
-export function ReloadIcon() {
+export function ReloadIcon(): ReactElement {
   return (
     <svg
-      className={styles['reload-icon']}
+      className={styles.icon}
       viewBox="0 0 32 32"
       fill="none"
       aria-hidden="true"

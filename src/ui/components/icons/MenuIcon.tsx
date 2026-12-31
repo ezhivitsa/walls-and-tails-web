@@ -1,13 +1,15 @@
 /**
- * Hand-drawn three-line menu icon component (`src/ui/components/menuIcon/`).
+ * Hand-drawn three-line menu icon component (`src/ui/components/icons/`).
  */
-import styles from './MenuIcon.module.css';
+import type { ReactElement } from 'react';
+
+import styles from './Icons.module.css';
 
 /** Renders the hand-drawn three-line menu SVG icon. */
-export function MenuIcon() {
+export function MenuIcon(): ReactElement {
   return (
     <svg
-      className={styles['menu-icon']}
+      className={styles.icon}
       viewBox="0 0 32 32"
       fill="none"
       aria-hidden="true"

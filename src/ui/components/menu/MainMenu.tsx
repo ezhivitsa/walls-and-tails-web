@@ -24,8 +24,8 @@ import {
 } from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
+import { SOUND_TOGGLE_LABEL, SoundIcon } from '../icons';
 import { MenuEmblem } from '../menuEmblem';
-import { SOUND_TOGGLE_LABEL, SoundIcon } from '../soundIcon';
 import styles from './MainMenu.module.css';
 
 interface MenuFocusOptions {

@@ -991,6 +991,10 @@ test('renders Top-10 Leaderboard with MM/dd/yyyy and placeholders', async ({
   const screen = page.locator(`#${LEADERBOARD_ELEMENT_ID}`);
   await expect(screen).toBeVisible();
   await expect(page.locator(`#${LEADERBOARD_BACK_BUTTON_ID}`)).toBeFocused();
+  await expect(page.locator(`#${LEADERBOARD_BACK_BUTTON_ID} svg`)).toHaveCSS(
+    'pointer-events',
+    'none',
+  );
   const rows = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`);
   await expect(rows).toHaveCount(10);
   await expect(rows.nth(0).getByTestId(LEADERBOARD_SCORE_TEST_ID)).toHaveText(

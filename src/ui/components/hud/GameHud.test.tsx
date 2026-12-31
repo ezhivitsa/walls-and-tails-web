@@ -22,7 +22,7 @@ import {
 } from 'src/ui/testing/testUtils';
 import { ActiveModal, BaseScreen } from 'src/ui/types';
 
-import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../soundIcon';
+import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../icons';
 import { GameHud } from './GameHud';
 import styles from './GameHud.module.css';
 

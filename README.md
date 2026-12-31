@@ -139,7 +139,7 @@ visible from either side.
 | `src/ui/index.ts`                    | Public React UI host (`mountReactGameUi`), view contracts, and DTOs.    |
 | `src/ui/types.ts`                    | `BaseScreen`, `ActiveModal`, `GameUi`, `LeaderboardEntryDto`, & views.  |
 | `src/ui/context/`                    | React `UiCallbacksProvider`, `useUiCallbacks`, and callback bridge.     |
-| `src/ui/components/`                 | One folder per React component with colocated typed `*.module.css`.     |
+| `src/ui/components/`                 | React UI components with colocated typed `*.module.css` modules.        |
 | `src/ui/components/boardGuide/`      | Contextual Board Guide modal `<dialog>` (`?`) and scoped CSS Module.    |
 | `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
 | `src/ui/components/dialog/`          | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
@@ -151,9 +151,8 @@ visible from either side.
 | `src/ui/components/scoreNotice/`     | Out-of-flow turn-driven capture breakdown pill & polite live region.    |
 | `src/ui/components/tutorial/`        | Slot-substituted `TutorialChrome` banner/sidebar and scoped CSS Module. |
 | `src/ui/components/shell/`           | Root `GameUiShell`, polite status region, & CSS Module around canvas.   |
-| `src/ui/components/soundIcon/`       | Hand-drawn `SoundIcon` geometry toggle (waves vs. muted slash).         |
+| `src/ui/components/icons/`           | `BackArrowIcon`, `HintIcon`, `MenuIcon`, `ReloadIcon`, & `SoundIcon`.   |
 | `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
-| `src/ui/components/*Icon/`           | Folders for `BackArrowIcon`, `HintIcon`, `MenuIcon`, and `ReloadIcon`.  |
 | `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
 | `src/ui/utils/`                      | Pure UTC date, leaderboard, score notice, & `BoardHintContext` helpers. |
 | `src/app/index.ts`                   | Public `createGameApp` router, `GameClock`, & `AppLifecycle` types.     |
