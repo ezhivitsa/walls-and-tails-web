@@ -2,9 +2,9 @@
  * Typed per-`BaseScreen` scene handlers (`src/app/screenHandlers.ts`).
  *
  * Encapsulates screen-local input capabilities, move routing, `Escape`
- * behavior, visibility handling, board settling, exit cleanup, and screen-
- * scoped UI actions so `WallsAndTailsApp` stays a thin transition and modal
- * coordinator without scattered `baseScreen === ...` checks.
+ * behavior, visibility handling, board settling, exit cleanup, and synchronous
+ * screen-scoped UI actions so `WallsAndTailsApp` stays a thin transition and
+ * modal coordinator without scattered `baseScreen === ...` checks.
  */
 import type { Direction } from '../game';
 import type { MoveInputSource } from '../input';
@@ -27,7 +27,21 @@ export type TutorialSceneSession = Pick<
   'handleMove' | 'clear' | 'settleBoard' | 'proceed' | 'getOrigin'
 >;
 
-/** Behavior contract implemented for each full-viewport `BaseScreen`. */
+/**
+ * Behavior contract implemented for each full-viewport `BaseScreen`.
+ *
+ * Caller preconditions by hook category:
+ * - Idle unobstructed actions (`onMove`, `onOpenHint`, `onTutorialProceed`,
+ *   `onTutorialSkip`): invoked via `runActiveScreenAction()` only when
+ *   `!destroyed && !transitionPending && activeModal === null`.
+ * - Unobstructed `Escape` (`onEscape`): invoked when `activeModal === null`
+ *   (the target transition itself guards `destroyed` and `transitionPending`).
+ * - View-transition hooks (`onExit`, `onOpenModal`): invoked synchronously
+ *   inside `setView()` before `baseScreen` / `activeModal` update.
+ * - Transition settle hook (`settleBoard`): invoked inside `runTransition()`
+ *   after startup and queued persistence writes settle, before exiting to menu.
+ * - Lifecycle hook (`onVisibilityHidden`): invoked whenever `!destroyed`.
+ */
 export interface ScreenHandler {
   /** Routes an unobstructed directional move, or `undefined` when disabled. */
   readonly onMove?: (direction: Direction, source: MoveInputSource) => void;
@@ -35,19 +49,17 @@ export interface ScreenHandler {
   readonly onEscape?: () => void;
   /** Cleans up screen-owned session state when navigating to another screen. */
   readonly onExit?: () => void;
-  /** Settles in-flight board animations before returning to Main Menu. */
+  /** Settles in-flight board animations inside `runTransition()` before menu. */
   readonly settleBoard?: () => void;
-  /** Invoked when a modal opens over this unobstructed base screen. */
+  /** Invoked by `setView()` when a modal opens over this unobstructed screen. */
   readonly onOpenModal?: () => void;
-  /** Invoked when the browser tab becomes hidden while on this screen. */
+  /** Invoked whenever `!destroyed` and the browser tab becomes hidden. */
   readonly onVisibilityHidden?: () => void;
-  /** Starts a tutorial replay when invoked on Main Menu. */
-  readonly onOpenTutorialReplay?: () => void;
-  /** Opens the contextual Board Guide when invoked on Playing. */
+  /** Opens the contextual Board Guide when idle on Playing with no modal. */
   readonly onOpenHint?: () => void;
-  /** Advances or completes the active tutorial board when on Tutorial. */
+  /** Advances or completes the active tutorial board when idle on Tutorial. */
   readonly onTutorialProceed?: () => void;
-  /** Skips the active tutorial when on Tutorial. */
+  /** Skips the active tutorial when idle on Tutorial with no modal. */
   readonly onTutorialSkip?: () => void;
 }
 
@@ -59,7 +71,6 @@ export interface ScreenHandlerDeps {
   readonly playSession: PlayingSceneSession;
   readonly tutorial: TutorialSceneSession;
   readonly openMainMenu: () => void;
-  readonly startTutorialReplay: () => void;
   readonly openBoardGuide: () => void;
   readonly skipTutorial: (origin: TutorialOrigin) => void;
 }
@@ -68,19 +79,11 @@ export interface ScreenHandlerDeps {
 export function createScreenHandlers(
   deps: ScreenHandlerDeps,
 ): ScreenHandlerMap {
-  const {
-    playSession,
-    tutorial,
-    openMainMenu,
-    startTutorialReplay,
-    openBoardGuide,
-    skipTutorial,
-  } = deps;
+  const { playSession, tutorial, openMainMenu, openBoardGuide, skipTutorial } =
+    deps;
 
   return {
-    [BaseScreen.MAIN_MENU]: {
-      onOpenTutorialReplay: startTutorialReplay,
-    },
+    [BaseScreen.MAIN_MENU]: {},
     [BaseScreen.PLAYING]: {
       onMove: (direction, source) => {
         playSession.handleMove(direction, source);

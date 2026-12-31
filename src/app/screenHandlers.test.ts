@@ -30,7 +30,6 @@ function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
     getOrigin: mock(() => activeOrigin),
   } satisfies TutorialSceneSession;
   const openMainMenu = mock(() => {});
-  const startTutorialReplay = mock(() => {});
   const openBoardGuide = mock(() => {});
   const skipTutorial = mock(() => {});
 
@@ -38,7 +37,6 @@ function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
     playSession,
     tutorial,
     openMainMenu,
-    startTutorialReplay,
     openBoardGuide,
     skipTutorial,
   });
@@ -48,7 +46,6 @@ function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
     playSession,
     tutorial,
     openMainMenu,
-    startTutorialReplay,
     openBoardGuide,
     skipTutorial,
     setTutorialOrigin: (origin: TutorialOrigin | null) => {
@@ -61,57 +58,29 @@ describe('createScreenHandlers', () => {
   it('defines exhaustive handlers for every BaseScreen with exact capability presence', () => {
     const { screens } = createHandlerHarness();
 
-    expect(Object.keys(screens).sort()).toEqual(
-      Object.values(BaseScreen).sort(),
-    );
-
-    const menu = screens[BaseScreen.MAIN_MENU];
-    expect(menu.onMove).toBeUndefined();
-    expect(menu.onEscape).toBeUndefined();
-    expect(menu.onExit).toBeUndefined();
-    expect(menu.settleBoard).toBeUndefined();
-    expect(menu.onOpenModal).toBeUndefined();
-    expect(menu.onVisibilityHidden).toBeUndefined();
-    expect(menu.onOpenHint).toBeUndefined();
-    expect(menu.onTutorialProceed).toBeUndefined();
-    expect(menu.onTutorialSkip).toBeUndefined();
-    expect(menu.onOpenTutorialReplay).toBeDefined();
-
-    const playing = screens[BaseScreen.PLAYING];
-    expect(playing.onMove).toBeDefined();
-    expect(playing.onEscape).toBeDefined();
-    expect(playing.onExit).toBeDefined();
-    expect(playing.settleBoard).toBeDefined();
-    expect(playing.onOpenModal).toBeDefined();
-    expect(playing.onVisibilityHidden).toBeDefined();
-    expect(playing.onOpenHint).toBeDefined();
-    expect(playing.onOpenTutorialReplay).toBeUndefined();
-    expect(playing.onTutorialProceed).toBeUndefined();
-    expect(playing.onTutorialSkip).toBeUndefined();
-
-    const tutorial = screens[BaseScreen.TUTORIAL];
-    expect(tutorial.onMove).toBeDefined();
-    expect(tutorial.onEscape).toBeDefined();
-    expect(tutorial.onExit).toBeDefined();
-    expect(tutorial.settleBoard).toBeDefined();
-    expect(tutorial.onTutorialProceed).toBeDefined();
-    expect(tutorial.onTutorialSkip).toBeDefined();
-    expect(tutorial.onOpenModal).toBeUndefined();
-    expect(tutorial.onVisibilityHidden).toBeUndefined();
-    expect(tutorial.onOpenTutorialReplay).toBeUndefined();
-    expect(tutorial.onOpenHint).toBeUndefined();
-
-    const leaderboard = screens[BaseScreen.LEADERBOARD];
-    expect(leaderboard.onEscape).toBeDefined();
-    expect(leaderboard.onMove).toBeUndefined();
-    expect(leaderboard.onExit).toBeUndefined();
-    expect(leaderboard.settleBoard).toBeUndefined();
-    expect(leaderboard.onOpenModal).toBeUndefined();
-    expect(leaderboard.onVisibilityHidden).toBeUndefined();
-    expect(leaderboard.onOpenTutorialReplay).toBeUndefined();
-    expect(leaderboard.onOpenHint).toBeUndefined();
-    expect(leaderboard.onTutorialProceed).toBeUndefined();
-    expect(leaderboard.onTutorialSkip).toBeUndefined();
+    expect(screens).toEqual({
+      [BaseScreen.MAIN_MENU]: {},
+      [BaseScreen.PLAYING]: {
+        onMove: expect.any(Function),
+        onEscape: expect.any(Function),
+        onExit: expect.any(Function),
+        settleBoard: expect.any(Function),
+        onOpenModal: expect.any(Function),
+        onVisibilityHidden: expect.any(Function),
+        onOpenHint: expect.any(Function),
+      },
+      [BaseScreen.TUTORIAL]: {
+        onMove: expect.any(Function),
+        onEscape: expect.any(Function),
+        onExit: expect.any(Function),
+        settleBoard: expect.any(Function),
+        onTutorialProceed: expect.any(Function),
+        onTutorialSkip: expect.any(Function),
+      },
+      [BaseScreen.LEADERBOARD]: {
+        onEscape: expect.any(Function),
+      },
+    });
   });
 
   it('delegates PLAYING hooks to PlaySessionController and router actions', () => {
@@ -163,13 +132,11 @@ describe('createScreenHandlers', () => {
     );
   });
 
-  it('delegates MAIN_MENU tutorial replay and LEADERBOARD Escape cleanly', () => {
+  it('delegates LEADERBOARD Escape cleanly', () => {
     const harness = createHandlerHarness();
 
-    harness.screens[BaseScreen.MAIN_MENU].onOpenTutorialReplay?.();
     harness.screens[BaseScreen.LEADERBOARD].onEscape?.();
 
-    expect(harness.startTutorialReplay).toHaveBeenCalledTimes(1);
     expect(harness.openMainMenu).toHaveBeenCalledTimes(1);
   });
 });

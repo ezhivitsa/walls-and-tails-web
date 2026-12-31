@@ -201,9 +201,6 @@ class WallsAndTailsApp implements GameApp {
       playSession: this.playSession,
       tutorial: this.tutorial,
       openMainMenu: this.openMainMenuAction,
-      startTutorialReplay: () => {
-        this.tutorial.start(TutorialOrigin.MENU_REPLAY);
-      },
       openBoardGuide: () => {
         this.openBoardGuide();
       },
@@ -354,8 +351,11 @@ class WallsAndTailsApp implements GameApp {
    * Switches active `BaseScreen` and optional `ActiveModal`, runs scene exit
    * or modal-open hooks, and updates UI atomically.
    *
-   * Transitions leaving `PLAYING` must run inside `runTransition()` after
-   * draining writes (except initial startup before any move).
+   * Relies on the single-owner invariant that `playSession` and `tutorial`
+   * hold live state only while their owning `BaseScreen` is active, so leaving
+   * `previousBase` clears the outgoing session cleanly. Transitions leaving
+   * `PLAYING` must run inside `runTransition()` after draining writes (except
+   * initial startup before any move).
    */
   private setView(
     baseScreen: BaseScreen,
@@ -476,10 +476,14 @@ class WallsAndTailsApp implements GameApp {
   /** Launches a storage-blind tutorial replay from Main Menu `How to Play`. */
   private async openTutorialReplay(): Promise<void> {
     await this.runTransition(async () => {
-      if (this.destroyed || this.activeModal !== null) {
+      if (
+        this.destroyed ||
+        this.baseScreen !== BaseScreen.MAIN_MENU ||
+        this.activeModal !== null
+      ) {
         return;
       }
-      this.getActiveScreen().onOpenTutorialReplay?.();
+      this.tutorial.start(TutorialOrigin.MENU_REPLAY);
     });
   }
 

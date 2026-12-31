@@ -59,23 +59,40 @@ function toBoardRenderState(state: GameState): BoardRenderState {
   };
 }
 
+/** Reports whether `value` exposes a callable `.then` method. */
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
+}
+
 /** Non-ignored move outcome emitted synchronously to session listeners. */
 export type ResolvedPlayMoveOutcome = BlockedMoveOutcome | MovedMoveOutcome;
 
 /**
  * Synchronous observer hook notified on live gameplay lifecycle events.
  *
- * Every callback executes inside an error-isolated boundary forwarding thrown
- * errors to `PlaySessionOptions.onError`, so a failing side-effect subscriber
- * (SFX, HUD projection, analytics, or replay recorder) never aborts core state
- * updates, board rendering, remaining listeners, or FIFO `persistChain` writes.
+ * Callbacks should execute synchronously and never block core play.
+ * Synchronous throws and rejections from any returned Promise/thenable are
+ * isolated and forwarded to `PlaySessionOptions.onError` (when not destroyed),
+ * so failing side-effect subscribers (SFX, HUD projection, analytics, or replay
+ * recorder) never abort core state updates, board rendering, remaining
+ * listeners, or FIFO `persistChain` writes. Returned Promises are not awaited,
+ * and detached fire-and-forget async tasks not returned must catch their own
+ * rejections.
  */
 export interface PlaySessionListener {
-  /** Fired after a fresh run persists and renders on the board. */
+  /** Fired after a fresh run persists and enters play, before board render. */
   readonly onRunStarted?: (state: GameState) => void;
-  /** Fired after a saved run resumes and renders on the board. */
+  /** Fired after a saved run resumes and enters play, before board render. */
   readonly onRunContinued?: (state: GameState) => void;
-  /** Fired after a non-ignored move animates, updates state, & queues writes. */
+  /**
+   * Fired after a non-ignored move animates (and, for `MOVED` outcomes,
+   * updates `activeState` and queues persistence writes; `BLOCKED` does not).
+   */
   readonly onMoveResolved?: (
     outcome: ResolvedPlayMoveOutcome,
     source: MoveInputSource,
@@ -272,8 +289,16 @@ export class PlaySessionController {
       requireEmptyActiveSlot: options.requireEmptyActiveSlot,
     });
     if (!this.destroyed) {
-      this.presentPlayingState(nextState, runId, /* speedEligible= */ true);
-      this.notifyListeners((listener) => listener.onRunStarted?.(nextState));
+      this.presentPlayingState(
+        nextState,
+        runId,
+        /* speedEligible= */ true,
+        () => {
+          this.notifyListeners((listener) =>
+            listener.onRunStarted?.(nextState),
+          );
+        },
+      );
     }
   }
 
@@ -302,9 +327,11 @@ export class PlaySessionController {
       savedRun.state,
       savedRun.runId,
       /* speedEligible= */ false,
-    );
-    this.notifyListeners((listener) =>
-      listener.onRunContinued?.(savedRun.state),
+      () => {
+        this.notifyListeners((listener) =>
+          listener.onRunContinued?.(savedRun.state),
+        );
+      },
     );
     return true;
   }
@@ -433,11 +460,12 @@ export class PlaySessionController {
     );
   }
 
-  /** Updates active state/runId, resets input, transitions screen, renders. */
+  /** Updates active state/runId, transitions screen, notifies, then renders. */
   private presentPlayingState(
     state: GameState,
     runId: string | null,
     speedEligible: boolean,
+    onPresented: () => void,
   ): void {
     this.activeState = state;
     this.activeRunId = runId;
@@ -448,7 +476,10 @@ export class PlaySessionController {
     }
     this.resetInput();
     this.onEnterPlaying();
-    this.board.render(toBoardRenderState(state));
+    onPresented();
+    if (!this.destroyed) {
+      this.board.render(toBoardRenderState(state));
+    }
   }
 
   /** Keeps the trapped animated board visible behind modal Game Over dialog. */
@@ -467,27 +498,40 @@ export class PlaySessionController {
     this.onEnterGameOver();
   }
 
+  /** Invokes one listener hook, isolating sync throws and returned thenables. */
+  private invokeListener(
+    listener: PlaySessionListener,
+    invoke: (listener: PlaySessionListener) => unknown,
+  ): void {
+    try {
+      const result = invoke(listener);
+      if (isPromiseLike(result)) {
+        void result.then(undefined, (error: unknown) => {
+          if (!this.destroyed) {
+            this.onError?.(error);
+          }
+        });
+      }
+    } catch (error) {
+      if (!this.destroyed) {
+        this.onError?.(error);
+      }
+    }
+  }
+
   /** Dispatches a lifecycle callback to all live listeners with error isolation. */
   private notifyListeners(
-    invoke: (listener: PlaySessionListener) => void,
+    invoke: (listener: PlaySessionListener) => unknown,
   ): void {
-    if (this.destroyed) {
+    // destroy() clears `listeners`, so empty/has checks also halt dispatch.
+    if (this.listeners.size === 0) {
       return;
     }
     for (const listener of [...this.listeners]) {
-      if (this.destroyed) {
-        return;
-      }
       if (!this.listeners.has(listener)) {
         continue;
       }
-      try {
-        invoke(listener);
-      } catch (error) {
-        if (!this.destroyed) {
-          this.onError?.(error);
-        }
-      }
+      this.invokeListener(listener, invoke);
     }
   }
 

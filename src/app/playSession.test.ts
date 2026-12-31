@@ -245,11 +245,11 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
       captureNotices.push(null);
     },
   };
-  session.subscribe(createPlayHudListener(hud));
-  session.subscribe(createPlaySoundListener(sound.player));
   for (const listener of options.listeners ?? []) {
     session.subscribe(listener);
   }
+  session.subscribe(createPlayHudListener(hud));
+  session.subscribe(createPlaySoundListener(sound.player));
 
   return {
     storage,
@@ -1381,84 +1381,47 @@ describe('PlaySessionController', () => {
   });
 
   describe('typed synchronous lifecycle listener fan-out', () => {
-    it('dispatches onRunStarted, onRunContinued, onMoveResolved (with source), and onGameOver in order', async () => {
-      const trace: string[] = [];
-      const sources: MoveInputSource[] = [];
-      const harness = createPlaySessionHarness({
-        listeners: [
-          {
-            onRunStarted: (state) => {
-              trace.push(`started:${state.score}`);
-            },
-            onRunContinued: (state) => {
-              trace.push(`continued:${state.score}`);
-            },
-            onMoveResolved: (outcome, source) => {
-              trace.push(`move:${outcome.status}`);
-              sources.push(source);
-            },
-            onGameOver: (state) => {
-              trace.push(`gameOver:${state.score}`);
-            },
-          },
-        ],
-      });
+    interface ThrowingObserverErrors {
+      readonly start?: Error;
+      readonly cont?: Error;
+      readonly blocked?: Error;
+      readonly moved?: Error;
+      readonly gameOver?: Error;
+    }
 
-      await harness.session.startFreshRun();
-      harness.session.clear();
-      await harness.storage.commandBus.dispatch({
-        type: CommandType.SAVE_GAME_STATE,
-        state: APP_ONE_MOVE_FROM_GAME_OVER,
-        runId: 'run-lifecycle',
-      });
-      await harness.session.continueSavedRun();
-      harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH);
-      harness.session.handleMove(
-        Direction.RIGHT,
-        MoveInputSource.KEYBOARD_OR_MOUSE,
-      );
-      // Ignored post-Game-Over move must not notify listeners.
-      harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH);
-      await harness.session.drainPendingWrites();
-
-      expect(trace).toEqual([
-        'started:0',
-        'continued:66',
-        `move:${MoveOutcomeStatus.BLOCKED}`,
-        `move:${MoveOutcomeStatus.MOVED}`,
-        'gameOver:66',
-      ]);
-      expect(sources).toEqual([
-        MoveInputSource.TOUCH,
-        MoveInputSource.KEYBOARD_OR_MOUSE,
-      ]);
-      expect(harness.errors).toEqual([]);
-    });
-
-    it('isolates throwing listeners on start, continue, blocked, moved, and Game Over without aborting state or persistence', async () => {
-      const startErr = new Error('start listener failed');
-      const continueErr = new Error('continue listener failed');
-      const blockedErr = new Error('blocked listener failed');
-      const moveErr = new Error('move listener failed');
-      const gameOverErr = new Error('gameOver listener failed');
+    /** Creates a harness whose throwing observer subscribes ahead of HUD/SFX. */
+    function createThrowingObserverHarness(
+      throwErrors: ThrowingObserverErrors,
+    ) {
       const survivingCalls: string[] = [];
-
-      const harness = createPlaySessionHarness();
-      harness.session.subscribe({
+      const throwingListener: PlaySessionListener = {
         onRunStarted: () => {
-          throw startErr;
+          if (throwErrors.start) {
+            throw throwErrors.start;
+          }
         },
         onRunContinued: () => {
-          throw continueErr;
+          if (throwErrors.cont) {
+            throw throwErrors.cont;
+          }
         },
         onMoveResolved: (outcome) => {
-          throw outcome.status === MoveOutcomeStatus.BLOCKED
-            ? blockedErr
-            : moveErr;
+          const error =
+            outcome.status === MoveOutcomeStatus.BLOCKED
+              ? throwErrors.blocked
+              : throwErrors.moved;
+          if (error) {
+            throw error;
+          }
         },
         onGameOver: () => {
-          throw gameOverErr;
+          if (throwErrors.gameOver) {
+            throw throwErrors.gameOver;
+          }
         },
+      };
+      const harness = createPlaySessionHarness({
+        listeners: [throwingListener],
       });
       harness.session.subscribe({
         onRunStarted: (state) => {
@@ -1474,43 +1437,359 @@ describe('PlaySessionController', () => {
           survivingCalls.push(`gameOver:${state.score}`);
         },
       });
+      return { harness, survivingCalls };
+    }
+
+    it('dispatches lifecycle hooks in exact cross-boundary order with rendering, Game Over entry, and queued writes', async () => {
+      const realStorage = createGameStorage({ database: new MemoryDatabase() });
+      const saveGate = createDeferred();
+      const gameOverGate = createDeferred();
+      let saveDispatched = 0;
+      let gameOverDispatched = 0;
+      const gatingStorage: GameStorage = {
+        queryBus: realStorage.queryBus,
+        commandBus: {
+          async dispatch(command) {
+            if (command.type === CommandType.SAVE_GAME_STATE) {
+              saveDispatched += 1;
+              await saveGate.promise;
+            }
+            if (command.type === CommandType.RECORD_GAME_OVER) {
+              gameOverDispatched += 1;
+              await gameOverGate.promise;
+            }
+            return realStorage.commandBus.dispatch(command);
+          },
+        },
+        close: () => realStorage.close(),
+      };
+
+      const baseBoard = createMockBoard();
+      let trace: string[] = [];
+      const recordingBoard: BoardCanvas = {
+        render: (state) => {
+          trace.push('render');
+          baseBoard.board.render(state);
+        },
+        animateMove: (outcome) => {
+          trace.push('animateMove');
+          baseBoard.board.animateMove(outcome);
+        },
+        destroy: () => baseBoard.board.destroy(),
+      };
+
+      const harness = createPlaySessionHarness({
+        storageOverride: gatingStorage,
+        boardOverride: recordingBoard,
+      });
+      trace = harness.events;
+
+      const sources: MoveInputSource[] = [];
+      const pendingDrains: {
+        capture?: Promise<void>;
+        gameOver?: Promise<void>;
+      } = {};
+      let captureDrainSettled = false;
+      let gameOverDrainSettled = false;
+      harness.session.subscribe({
+        onRunStarted: (state) => {
+          trace.push(`started:${state.score}`);
+        },
+        onRunContinued: (state) => {
+          trace.push(`continued:${state.score}`);
+        },
+        onMoveResolved: (outcome, source) => {
+          trace.push(`move:${outcome.status}`);
+          sources.push(source);
+          if (outcome.status === MoveOutcomeStatus.MOVED) {
+            const pending = harness.session.drainPendingWrites();
+            if (outcome.becameGameOver) {
+              pendingDrains.gameOver = pending;
+              void pending.then(() => {
+                gameOverDrainSettled = true;
+              });
+            } else {
+              pendingDrains.capture = pending;
+              void pending.then(() => {
+                captureDrainSettled = true;
+              });
+            }
+          }
+        },
+        onGameOver: (state) => {
+          trace.push(`gameOver:${state.score}`);
+        },
+      });
 
       await harness.session.startFreshRun();
-      expect(harness.session.getActiveState()?.status).toBe(GameStatus.PLAYING);
-
-      // Capture move: state, board, sound/HUD, surviving listener, and CAS persist must all complete.
       harness.session.clear();
+      await realStorage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: APP_ONE_MOVE_FROM_CAPTURE,
+        runId: 'run-lifecycle-capture',
+      });
+      await harness.session.continueSavedRun();
+      harness.session.handleMove(Direction.RIGHT, MoveInputSource.TOUCH);
+      await flushAsyncWork();
+
+      expect(saveDispatched).toBe(1);
+      expect(pendingDrains.capture).toBeDefined();
+      expect(captureDrainSettled).toBe(false);
+      saveGate.resolve();
+      await pendingDrains.capture;
+      expect(captureDrainSettled).toBe(true);
+
+      harness.session.clear();
+      await realStorage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: APP_ONE_MOVE_FROM_GAME_OVER,
+        runId: 'run-lifecycle-go',
+      });
+      await harness.session.continueSavedRun();
+      harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH);
+      expect(saveDispatched).toBe(1);
+      harness.session.handleMove(
+        Direction.RIGHT,
+        MoveInputSource.KEYBOARD_OR_MOUSE,
+      );
+      // Ignored post-Game-Over move must not notify listeners.
+      harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH);
+      await flushAsyncWork();
+
+      expect(gameOverDispatched).toBe(1);
+      expect(pendingDrains.gameOver).toBeDefined();
+      expect(gameOverDrainSettled).toBe(false);
+      gameOverGate.resolve();
+      await pendingDrains.gameOver;
+      expect(gameOverDrainSettled).toBe(true);
+
+      expect(trace).toEqual([
+        'resetInput',
+        'enterPlaying',
+        'started:0',
+        'render',
+        'resetInput',
+        'enterPlaying',
+        'continued:40',
+        'render',
+        'animateMove',
+        `move:${MoveOutcomeStatus.MOVED}`,
+        'resetInput',
+        'enterPlaying',
+        'continued:66',
+        'render',
+        'animateMove',
+        `move:${MoveOutcomeStatus.BLOCKED}`,
+        'resetInput',
+        'animateMove',
+        'enterGameOver',
+        `move:${MoveOutcomeStatus.MOVED}`,
+        'gameOver:66',
+      ]);
+      expect(sources).toEqual([
+        MoveInputSource.TOUCH,
+        MoveInputSource.TOUCH,
+        MoveInputSource.KEYBOARD_OR_MOUSE,
+      ]);
+      expect(harness.errors).toEqual([]);
+    });
+
+    it('notifies onRunStarted and resets HUD even if board.render() throws', async () => {
+      const baseBoard = createMockBoard();
+      let shouldThrow = false;
+      const flakyBoard: BoardCanvas = {
+        render: (state) => {
+          if (shouldThrow) {
+            throw new Error('Canvas 2D failure');
+          }
+          baseBoard.board.render(state);
+        },
+        animateMove: (outcome) => baseBoard.board.animateMove(outcome),
+        destroy: () => baseBoard.board.destroy(),
+      };
+      const startedScores: number[] = [];
+      const harness = createPlaySessionHarness({
+        boardOverride: flakyBoard,
+        listeners: [
+          {
+            onRunStarted: (state) => {
+              startedScores.push(state.score);
+            },
+          },
+        ],
+      });
+      await harness.storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: APP_ONE_MOVE_FROM_CAPTURE,
+        runId: 'run-before-reload',
+      });
+      await harness.session.continueSavedRun();
+      harness.session.handleMove(Direction.RIGHT);
+      await harness.session.drainPendingWrites();
+
+      shouldThrow = true;
+      await expect(harness.session.startFreshRun()).rejects.toThrow(
+        'Canvas 2D failure',
+      );
+
+      expect(startedScores).toEqual([0]);
+      expect(harness.session.getActiveState()?.score).toBe(0);
+      expect(harness.hudScores).toEqual([40, 50, 0]);
+      expect(harness.hudStreaks).toEqual([0, 1, 0]);
+      expect(harness.captureNotices[harness.captureNotices.length - 1]).toBe(
+        null,
+      );
+    });
+
+    it('notifies onRunContinued and syncs HUD even if board.render() throws', async () => {
+      const continuedScores: number[] = [];
+      const throwingBoard: BoardCanvas = {
+        render: () => {
+          throw new Error('Resume render failed');
+        },
+        animateMove: () => {},
+        destroy: () => {},
+      };
+      const harness = createPlaySessionHarness({
+        boardOverride: throwingBoard,
+        listeners: [
+          {
+            onRunContinued: (state) => {
+              continuedScores.push(state.score);
+            },
+          },
+        ],
+      });
+      await harness.storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: { ...APP_ONE_MOVE_FROM_CAPTURE, captureStreak: 2 },
+        runId: 'run-resume-throw',
+      });
+
+      await expect(harness.session.continueSavedRun()).rejects.toThrow(
+        'Resume render failed',
+      );
+
+      expect(continuedScores).toEqual([40]);
+      expect(harness.hudScores).toEqual([40]);
+      expect(harness.hudStreaks).toEqual([2]);
+      expect(harness.captureNotices).toEqual([null]);
+    });
+
+    it('skips board.render() when a listener destroys the session during onRunStarted', async () => {
+      const harness = createPlaySessionHarness();
+      harness.session.subscribe({
+        onRunStarted: () => {
+          harness.session.destroy();
+        },
+      });
+
+      await harness.session.startFreshRun();
+
+      expect(harness.board.renders).toHaveLength(0);
+      expect(harness.session.getActiveState()).toBeNull();
+    });
+
+    it('isolates a throwing first onRunStarted listener without aborting HUD, board, or surviving listeners', async () => {
+      const startErr = new Error('start listener failed');
+      const { harness, survivingCalls } = createThrowingObserverHarness({
+        start: startErr,
+      });
+
+      await harness.session.startFreshRun();
+
+      expect(harness.session.getActiveState()?.status).toBe(GameStatus.PLAYING);
+      expect(harness.hudScores).toEqual([0]);
+      expect(harness.hudStreaks).toEqual([0]);
+      expect(harness.captureNotices).toEqual([null]);
+      expect(harness.board.renders).toHaveLength(1);
+      expect(survivingCalls).toEqual(['started:0']);
+      expect(harness.errors).toEqual([startErr]);
+    });
+
+    it('isolates throwing first continue and capture-move listeners without aborting state, HUD, sound, board, or CAS persistence', async () => {
+      const continueErr = new Error('continue listener failed');
+      const moveErr = new Error('move listener failed');
+      const { harness, survivingCalls } = createThrowingObserverHarness({
+        cont: continueErr,
+        moved: moveErr,
+      });
       await harness.storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
         state: APP_ONE_MOVE_FROM_CAPTURE,
         runId: 'run-iso-capture',
       });
-      expect(await harness.session.continueSavedRun()).toBe(true);
+
+      const resumed = await harness.session.continueSavedRun();
       harness.session.handleMove(Direction.RIGHT);
       await harness.session.drainPendingWrites();
 
       const savedCapture = await harness.storage.queryBus.execute({
         type: QueryType.GET_SAVED_RUN,
       });
+      expect(resumed).toBe(true);
       expect(harness.session.getActiveState()?.score).toBe(50);
+      expect(harness.hudScores).toEqual([40, 50]);
+      expect(harness.hudStreaks).toEqual([0, 1]);
+      expect(harness.captureNotices).toEqual([
+        null,
+        {
+          total: BASE_CAPTURE_SCORE,
+          base: BASE_CAPTURE_SCORE,
+          streakBonus: 0,
+          timeBonus: 0,
+          streak: 1,
+        },
+      ]);
+      expect(harness.board.renders).toHaveLength(1);
+      expect(harness.board.animatedOutcomes).toHaveLength(1);
+      expect(harness.sound.playedEvents).toEqual([
+        {
+          type: SoundEventType.CAPTURE,
+          addedWallCount: 1,
+          removedWallCount: 0,
+        },
+      ]);
       expect(savedCapture?.state.score).toBe(50);
       expect(savedCapture?.runId).not.toBe('run-iso-capture');
+      expect(survivingCalls).toEqual([
+        'continued:40',
+        `move:${MoveOutcomeStatus.MOVED}`,
+      ]);
+      expect(harness.errors).toEqual([continueErr, moveErr]);
+    });
 
-      // Blocked + lethal Game Over moves: RECORD_GAME_OVER and leaderboard still commit.
-      harness.session.clear();
+    it('isolates throwing first blocked, moved, and onGameOver listeners without aborting HUD, sound, or Game Over persistence', async () => {
+      const continueErr = new Error('continue listener failed');
+      const blockedErr = new Error('blocked listener failed');
+      const moveErr = new Error('move listener failed');
+      const gameOverErr = new Error('gameOver listener failed');
+      const { harness, survivingCalls } = createThrowingObserverHarness({
+        cont: continueErr,
+        blocked: blockedErr,
+        moved: moveErr,
+        gameOver: gameOverErr,
+      });
       await harness.storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
         state: APP_ONE_MOVE_FROM_GAME_OVER,
         runId: 'run-iso-go',
       });
-      expect(await harness.session.continueSavedRun()).toBe(true);
+
+      const resumed = await harness.session.continueSavedRun();
       harness.session.handleMove(Direction.DOWN);
       harness.session.handleMove(Direction.RIGHT);
       await harness.session.drainPendingWrites();
 
+      expect(resumed).toBe(true);
       expect(harness.session.getActiveState()?.status).toBe(
         GameStatus.GAME_OVER,
       );
+      expect(harness.hudScores).toEqual([66, 66]);
+      expect(harness.hudStreaks).toEqual([0, 0]);
+      expect(harness.captureNotices).toEqual([null, null]);
+      expect(harness.board.renders).toHaveLength(1);
+      expect(harness.board.animatedOutcomes).toHaveLength(2);
       expect(
         await harness.storage.queryBus.execute({
           type: QueryType.HAS_SAVED_GAME,
@@ -1522,33 +1801,109 @@ describe('PlaySessionController', () => {
       expect(leaderboard).toHaveLength(1);
       expect(leaderboard[0]?.score).toBe(66);
       expect(harness.sound.playedEvents).toEqual([
-        {
-          type: SoundEventType.CAPTURE,
-          addedWallCount: 1,
-          removedWallCount: 0,
-        },
         { type: SoundEventType.BLOCKED },
         { type: SoundEventType.STEP, wrapped: false },
         { type: SoundEventType.GAME_OVER },
       ]);
       expect(survivingCalls).toEqual([
-        'started:0',
-        'continued:40',
-        `move:${MoveOutcomeStatus.MOVED}`,
         'continued:66',
         `move:${MoveOutcomeStatus.BLOCKED}`,
         `move:${MoveOutcomeStatus.MOVED}`,
         'gameOver:66',
       ]);
       expect(harness.errors).toEqual([
-        startErr,
-        continueErr,
-        moveErr,
         continueErr,
         blockedErr,
         moveErr,
         gameOverErr,
       ]);
+    });
+
+    it('forwards rejected Promises from async listeners to onError without aborting state or persistence', async () => {
+      const asyncStartErr = new Error('async start rejected');
+      const asyncMoveErr = new Error('async move rejected');
+      const harness = createPlaySessionHarness({
+        listeners: [
+          {
+            onRunStarted: async () => {
+              await Promise.resolve();
+              throw asyncStartErr;
+            },
+            onMoveResolved: async () => {
+              await Promise.resolve();
+              throw asyncMoveErr;
+            },
+          },
+        ],
+      });
+
+      await harness.session.startFreshRun();
+      harness.session.clear();
+      await harness.storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: APP_ONE_MOVE_FROM_CAPTURE,
+        runId: 'run-async-iso',
+      });
+      await harness.session.continueSavedRun();
+      harness.session.handleMove(Direction.RIGHT);
+      await harness.session.drainPendingWrites();
+      await flushAsyncWork();
+
+      const saved = await harness.storage.queryBus.execute({
+        type: QueryType.GET_SAVED_RUN,
+      });
+      expect(harness.errors).toEqual([asyncStartErr, asyncMoveErr]);
+      expect(harness.session.getActiveState()?.score).toBe(50);
+      expect(harness.hudScores).toEqual([0, 40, 50]);
+      expect(harness.sound.playedEvents).toEqual([
+        {
+          type: SoundEventType.CAPTURE,
+          addedWallCount: 1,
+          removedWallCount: 0,
+        },
+      ]);
+      expect(saved?.state.score).toBe(50);
+      expect(saved?.runId).not.toBe('run-async-iso');
+    });
+
+    it('suppresses async listener rejections when destroyed before the promise settles', async () => {
+      const deferred = createDeferred();
+      const harness = createPlaySessionHarness({
+        listeners: [
+          {
+            onRunStarted: () => deferred.promise,
+          },
+        ],
+      });
+
+      await harness.session.startFreshRun();
+      harness.session.destroy();
+      deferred.reject(new Error('late async rejection'));
+      await flushAsyncWork();
+
+      expect(harness.errors).toEqual([]);
+    });
+
+    it('isolates a listener returning an object whose .then getter throws synchronously', async () => {
+      const getterErr = new Error('then getter threw');
+      const poisonedThenable = Object.defineProperty({}, 'then', {
+        get() {
+          throw getterErr;
+        },
+      });
+      const harness = createPlaySessionHarness({
+        listeners: [
+          {
+            onRunStarted: () => poisonedThenable,
+          },
+        ],
+      });
+
+      await harness.session.startFreshRun();
+
+      expect(harness.errors).toEqual([getterErr]);
+      expect(harness.hudScores).toEqual([0]);
+      expect(harness.board.renders).toHaveLength(1);
     });
 
     it('supports idempotent unsubscribe, duplicate registration safety, and mid-dispatch mutations', async () => {
@@ -1590,6 +1945,20 @@ describe('PlaySessionController', () => {
 
       expect(log).toEqual(['first', 'late']);
       expect(lateListener).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not let a stale unsubscribe handle detach a re-subscribed listener', async () => {
+      const harness = createPlaySessionHarness();
+      const onRunStarted = mock(() => {});
+      const listener: PlaySessionListener = { onRunStarted };
+      const unsubscribeFirst = harness.session.subscribe(listener);
+      unsubscribeFirst();
+      harness.session.subscribe(listener);
+
+      unsubscribeFirst();
+      await harness.session.startFreshRun();
+
+      expect(onRunStarted).toHaveBeenCalledTimes(1);
     });
 
     it('stops listener fan-out immediately when destroyed mid-dispatch and ignores post-destroy subscriptions', async () => {

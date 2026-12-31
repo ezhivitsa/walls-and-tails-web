@@ -6,13 +6,12 @@ import { describe, expect, it } from 'bun:test';
 
 import { SoundEventType } from '../audio';
 import {
+  type BlockedMoveOutcome,
   Direction,
-  MoveBlockReason,
   MoveOutcomeStatus,
   MoveTransitionKind,
   resolveMove,
   TimingProfile,
-  WallSide,
 } from '../game';
 import { MoveInputSource } from '../input';
 import type { CaptureNoticeInput, GameHudView } from '../ui';
@@ -50,21 +49,20 @@ function createRecordingHud() {
   return { hud, scores, streaks, notices };
 }
 
+/** Resolves a real engine-produced blocked move (tail blocks DOWN). */
+function createBlockedMoveOutcome(): BlockedMoveOutcome {
+  const blocked = resolveMove(APP_ONE_MOVE_FROM_GAME_OVER, Direction.DOWN);
+  if (blocked.status !== MoveOutcomeStatus.BLOCKED) {
+    throw new Error('Expected blocked move outcome from fixture');
+  }
+  return blocked;
+}
+
 describe('createPlaySoundListener', () => {
   it('forwards blocked and moved outcomes to SoundPlayer', () => {
     const sound = createMockSoundPlayer();
     const listener = createPlaySoundListener(sound.player);
-    const blocked = {
-      status: MoveOutcomeStatus.BLOCKED as const,
-      nextState: APP_ZERO_SCORE_STATE,
-      fromCell: { row: 2, col: 2 },
-      direction: Direction.UP,
-      wrapped: false,
-      blocker: {
-        kind: MoveBlockReason.WALL as const,
-        wall: { row: 2, col: 2, side: WallSide.TOP },
-      },
-    };
+    const blocked = createBlockedMoveOutcome();
     const lethal = resolveMove(APP_ONE_MOVE_FROM_GAME_OVER, Direction.RIGHT);
     if (lethal.status !== MoveOutcomeStatus.MOVED) {
       throw new Error('Expected lethal moved outcome');
@@ -97,21 +95,23 @@ describe('createPlayHudListener', () => {
     expect(notices).toEqual([null, null]);
   });
 
-  it('ignores blocked moves, emits capture notices, and clears notices on step/reset/Game Over', () => {
+  it('ignores blocked moves without mutating HUD state', () => {
+    const { hud, scores, streaks, notices } = createRecordingHud();
+    const listener = createPlayHudListener(hud);
+    const blocked = createBlockedMoveOutcome();
+
+    expect(listener.onMoveResolved).toBeDefined();
+    listener.onMoveResolved?.(blocked, MoveInputSource.TOUCH);
+
+    expect(scores).toEqual([]);
+    expect(streaks).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  it('emits capture notices and clears notices on step, reset, and lethal moves', () => {
     const { hud, scores, streaks, notices } = createRecordingHud();
     const listener = createPlayHudListener(hud);
 
-    const blocked = {
-      status: MoveOutcomeStatus.BLOCKED as const,
-      nextState: APP_ZERO_SCORE_STATE,
-      fromCell: { row: 2, col: 2 },
-      direction: Direction.UP,
-      wrapped: false,
-      blocker: {
-        kind: MoveBlockReason.WALL as const,
-        wall: { row: 2, col: 2, side: WallSide.TOP },
-      },
-    };
     const capture = resolveMove(APP_ONE_MOVE_FROM_CAPTURE, Direction.RIGHT, {
       roundTiming: { elapsedMs: 100, profile: TimingProfile.DESKTOP },
     });
@@ -126,15 +126,10 @@ describe('createPlayHudListener', () => {
       throw new Error('Expected moved outcomes from fixtures');
     }
 
-    listener.onMoveResolved?.(blocked, MoveInputSource.TOUCH);
-    expect(scores).toEqual([]);
-    expect(streaks).toEqual([]);
-    expect(notices).toEqual([]);
-
     listener.onMoveResolved?.(capture, MoveInputSource.KEYBOARD_OR_MOUSE);
     listener.onMoveResolved?.(reset, MoveInputSource.TOUCH);
     listener.onMoveResolved?.(lethal, MoveInputSource.KEYBOARD_OR_MOUSE);
-    // Defensive: even a hypothetical lethal capture clears the capture notice.
+    // Lethal captures (becameGameOver: true) must also clear the capture notice.
     listener.onMoveResolved?.(
       { ...capture, becameGameOver: true },
       MoveInputSource.KEYBOARD_OR_MOUSE,

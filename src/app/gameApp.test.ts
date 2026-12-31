@@ -2171,4 +2171,58 @@ describe('createGameApp', () => {
     expect(saved?.runId).not.toBe('run-sound-throw');
     app.destroy();
   });
+
+  it('isolates a throwing first HUD listener during live play without aborting audio, animation, or persistence', async () => {
+    const db = new MemoryDatabase();
+    const errors: unknown[] = [];
+    const hudError = new Error('HUD store dispatch failed');
+    const storage = createGameStorage({ database: db });
+    await storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-hud-throw',
+    });
+
+    const { app, board, sound, getUi, getInput } = mountTestAppWithOptions(db, {
+      storageOverride: storage,
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+
+    await app.init();
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    const hudScoreSpy = spyOn(
+      getUi().ui.hud,
+      'setScore',
+    ).mockImplementationOnce(() => {
+      throw hudError;
+    });
+    try {
+      getInput().triggerMove(Direction.RIGHT);
+      await flushAsyncWork();
+    } finally {
+      hudScoreSpy.mockRestore();
+    }
+
+    expect(errors).toEqual([hudError]);
+    expect(sound.playedEvents).toEqual([
+      {
+        type: SoundEventType.CAPTURE,
+        addedWallCount: 1,
+        removedWallCount: 0,
+      },
+    ]);
+    expect(board.animatedOutcomes).toHaveLength(1);
+    expect(board.animatedOutcomes[0]?.status).toBe(MoveOutcomeStatus.MOVED);
+    expect(app.getActiveState()?.score).toBe(50);
+    const saved = await storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    expect(saved?.state.score).toBe(50);
+    expect(saved?.runId).not.toBe('run-hud-throw');
+    app.destroy();
+  });
 });
