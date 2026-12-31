@@ -15,7 +15,7 @@ import {
 } from '../game';
 
 /** Maps an accepted `MovedMoveOutcome` into its primary transition SFX cue. */
-export function toTransitionSoundEvent(
+function toTransitionSoundEvent(
   outcome: MovedMoveOutcome<Target | null>,
 ): SoundEvent {
   switch (outcome.kind) {
@@ -69,3 +69,6 @@ export function playMoveOutcomeSounds(
     }
   }
 }
+
+/** Internal helpers exported solely for unit tests. */
+export const TEST_ONLY = { toTransitionSoundEvent };

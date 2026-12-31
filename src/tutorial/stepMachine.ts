@@ -130,7 +130,7 @@ function resolveTutorialCaptureWalls(
   board: GameState,
   target: Target,
   addedWall: WallEdge | null,
-): { readonly addedWall: WallEdge; readonly nextWalls: readonly WallEdge[] } {
+): readonly WallEdge[] {
   const effect = getTargetEffect(target.type);
   if (effect.wallDelta !== 1 || addedWall === null) {
     throw new RangeError(
@@ -140,7 +140,7 @@ function resolveTutorialCaptureWalls(
   if (!canPlaceWall(board.activeWalls, addedWall)) {
     throw new RangeError('Tutorial capture wall violates V4 wall invariants');
   }
-  return { addedWall, nextWalls: [...board.activeWalls, addedWall] };
+  return [...board.activeWalls, addedWall];
 }
 
 interface GuidedMoveContext {
@@ -162,7 +162,7 @@ function applyGuidedBoardStep(
         nextTarget: null,
       });
     case MoveKind.CAPTURE: {
-      const { addedWall, nextWalls } = resolveTutorialCaptureWalls(
+      const nextWalls = resolveTutorialCaptureWalls(
         gameState,
         classified.target,
         spec.captureAddedWall,
@@ -171,8 +171,6 @@ function applyGuidedBoardStep(
         direction,
         nextWalls,
         nextTarget: null,
-        addedWalls: [addedWall],
-        removedWalls: [],
       });
     }
     case MoveKind.NORMAL_STEP:

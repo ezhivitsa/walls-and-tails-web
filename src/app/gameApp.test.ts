@@ -1101,40 +1101,68 @@ describe('createGameApp', () => {
       runId: 'run-preserved',
     });
 
-    const { app, storage, getUi, getInput } = mountTestApp(db);
+    const { app, board, storage, getUi, getInput } = mountTestApp(db);
     await app.init();
     expect(getUi().state.canContinue).toBe(true);
 
-    // Full replay ending via Back to Menu preserves saved run and leaderboard.
+    // Full replay ending via Back to Menu settles board and preserves saved run.
     getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
     completeAllTutorialBoards(getInput(), getUi());
     expect(getUi().state.tutorialState?.proceedLabel).toBe('Back to Menu');
+    const rendersBeforeBack = board.renders.length;
+    const lastBoard3Outcome =
+      board.animatedOutcomes[board.animatedOutcomes.length - 1];
+    const lastBoard3Overlays =
+      board.animatedOverlays[board.animatedOverlays.length - 1];
 
     getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
+    expect(board.renders).toHaveLength(rendersBeforeBack + 1);
+    expect(board.renders[board.renders.length - 1]).toEqual({
+      activeWalls: lastBoard3Outcome?.nextState.activeWalls,
+      steps: lastBoard3Outcome?.nextState.steps,
+      target: lastBoard3Outcome?.nextState.target,
+      overlays: lastBoard3Overlays,
+    });
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
     ).toEqual({ state: APP_ONE_MOVE_FROM_CAPTURE, runId: 'run-preserved' });
 
-    // Skip on MENU_REPLAY also returns to Main Menu with Continue intact.
+    // Skip on MENU_REPLAY settles the active tutorial board and keeps Continue intact.
     getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
+    getInput().triggerMove(Direction.UP);
+    const rendersBeforeSkip = board.renders.length;
+    const lastSkipOutcome =
+      board.animatedOutcomes[board.animatedOutcomes.length - 1];
+    const lastSkipOverlays =
+      board.animatedOverlays[board.animatedOverlays.length - 1];
     getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
+    expect(board.renders).toHaveLength(rendersBeforeSkip + 1);
+    expect(board.renders[board.renders.length - 1]).toEqual({
+      activeWalls: lastSkipOutcome?.nextState.activeWalls,
+      steps: lastSkipOutcome?.nextState.steps,
+      target: lastSkipOutcome?.nextState.target,
+      overlays: lastSkipOverlays,
+    });
 
-    // Escape on MENU_REPLAY also returns to Main Menu with Continue intact.
+    // Escape on MENU_REPLAY settles the active tutorial board and keeps Continue intact.
     getUi().callbacks.onOpenTutorial();
     await flushAsyncWork();
+    getInput().triggerMove(Direction.UP);
+    const rendersBeforeEscape = board.renders.length;
     getInput().triggerEscape();
     await flushAsyncWork();
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.canContinue).toBe(true);
+    expect(board.renders).toHaveLength(rendersBeforeEscape + 1);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([]);
@@ -1207,32 +1235,58 @@ describe('createGameApp', () => {
     expect(tabB.app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
     expect(tabC.app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
 
-    // Tab B skips and starts playing first.
+    // Tab B skips and starts playing first (renders the new live board, no extra tutorial settle).
+    const tabBRendersBeforeSkip = tabB.board.renders.length;
     tabB.getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(tabB.app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(tabB.board.renders).toHaveLength(tabBRendersBeforeSkip + 1);
+    expect(tabB.board.renders[tabB.board.renders.length - 1]?.overlays).toBe(
+      undefined,
+    );
     const tabBSavedRun = await tabB.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
     expect(tabBSavedRun).not.toBeNull();
 
-    // Tab A later skips its stale tutorial: B's run survives and A returns to Main Menu.
+    // Tab A makes a tutorial move then skips: B's run survives and A settles its tutorial board to Main Menu.
+    tabA.getInput().triggerMove(Direction.UP);
+    const tabARendersBeforeSkip = tabA.board.renders.length;
     const focusBeforeA = tabA.getUi().state.menuFocusCount;
     tabA.getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabA.getUi().state.canContinue).toBe(true);
     expect(tabA.getUi().state.menuFocusCount).toBe(focusBeforeA + 1);
+    expect(tabA.board.renders).toHaveLength(tabARendersBeforeSkip + 1);
+    expect(tabA.board.renders[tabA.board.renders.length - 1]).toEqual({
+      activeWalls: tabA.board.animatedOutcomes[0]?.nextState.activeWalls,
+      steps: tabA.board.animatedOutcomes[0]?.nextState.steps,
+      target: tabA.board.animatedOutcomes[0]?.nextState.target,
+      overlays: tabA.board.animatedOverlays[0],
+    });
     expect(errorsA).toEqual([]);
 
-    // Tab C later finishes Board 3 and clicks Start Playing: B's run still survives.
+    // Tab C finishes Board 3 and clicks Start Playing: B's run survives and C settles Board 3 to Main Menu.
     completeAllTutorialBoards(tabC.getInput(), tabC.getUi());
+    const tabCRendersBeforeProceed = tabC.board.renders.length;
+    const tabCLastOutcome =
+      tabC.board.animatedOutcomes[tabC.board.animatedOutcomes.length - 1];
+    const tabCLastOverlays =
+      tabC.board.animatedOverlays[tabC.board.animatedOverlays.length - 1];
     const focusBeforeC = tabC.getUi().state.menuFocusCount;
     tabC.getUi().callbacks.onTutorialProceed();
     await flushAsyncWork();
     expect(tabC.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabC.getUi().state.canContinue).toBe(true);
     expect(tabC.getUi().state.menuFocusCount).toBe(focusBeforeC + 1);
+    expect(tabC.board.renders).toHaveLength(tabCRendersBeforeProceed + 1);
+    expect(tabC.board.renders[tabC.board.renders.length - 1]).toEqual({
+      activeWalls: tabCLastOutcome?.nextState.activeWalls,
+      steps: tabCLastOutcome?.nextState.steps,
+      target: tabCLastOutcome?.nextState.target,
+      overlays: tabCLastOverlays,
+    });
     expect(errorsC).toEqual([]);
 
     expect(

@@ -139,22 +139,24 @@ export interface ZeroResetMove {
 export type ClassifiedMove =
   BlockedMove | NormalStepMove | CaptureMove | ZeroResetMove;
 
-/** Inputs for building the deterministic post-capture board snapshot. */
-export interface CaptureOutcome<TTarget extends Target | null> {
+/** Inputs for building a full deterministic `CaptureMoveOutcome`. */
+export interface CaptureMoveResolution<TTarget extends Target | null> {
+  readonly direction: Direction;
   readonly nextWalls: readonly WallEdge[];
   readonly nextTarget: TTarget;
   /** Optional round timing for hidden par time-bonus scoring. */
   readonly roundTiming?: RoundTiming;
-}
-
-/** Inputs for building a full deterministic `CaptureMoveOutcome`. */
-export interface CaptureMoveResolution<
-  TTarget extends Target | null,
-> extends CaptureOutcome<TTarget> {
-  readonly direction: Direction;
-  /** Canonical wall edges newly added by this capture (default empty). */
+  /**
+   * Optional explicit wall additions in caller order; when omitted, derived as
+   * canonical deduplicated edges in `nextWalls` absent from `state.activeWalls`.
+   * When provided, must cover every added edge without duplicates.
+   */
   readonly addedWalls?: readonly WallEdge[];
-  /** Canonical wall edges removed by this capture (default empty). */
+  /**
+   * Optional explicit wall removals in caller draw order; when omitted, derived
+   * as canonical deduplicated edges in `state.activeWalls` absent from
+   * `nextWalls`. When provided, must cover every removed edge without duplicates.
+   */
   readonly removedWalls?: readonly WallEdge[];
 }
 
@@ -201,10 +203,11 @@ interface TargetCaptureResolution {
   readonly nextTarget: Target;
 }
 
-interface WallDeltaValidation {
-  readonly prevKeys: ReadonlySet<string>;
-  readonly nextKeys: ReadonlySet<string>;
-  readonly isAddition: boolean;
+interface ValidatedCapturePreparation {
+  readonly nextCell: CellCoord;
+  readonly scoreBreakdown: ScoreBreakdown;
+  readonly counters: NextRoundCounters;
+  readonly clearedTail: readonly TailStep[];
 }
 
 interface CaptureOutcomeBuildInput<TTarget extends Target | null> {
@@ -572,47 +575,21 @@ function assertValidCaptureMove(
   return nextCell;
 }
 
-/**
- * Builds the deterministic post-capture board state after stepping onto the
- * active target, updating `score`, `captures`, `captureStreak`, `bestStreak`,
- * `round`, `startSteps`, and `activeWalls`.
- *
- * Requires a `PLAYING` board and a legal `CaptureMove` produced by
- * `classifyMove(state, direction)`.
- */
-export function applyCaptureOutcome(
+/** Validates capture move, scoring, counters, & trail before state or RNG. */
+function prepareCapture(
   state: GameState,
   captureMove: CaptureMove,
-  outcome: CaptureOutcome<Target>,
-): GameState;
-export function applyCaptureOutcome(
-  state: GameState,
-  captureMove: CaptureMove,
-  outcome: CaptureOutcome<null>,
-): ResolvedBoardState<null>;
-export function applyCaptureOutcome(
-  state: GameState,
-  captureMove: CaptureMove,
-  outcome: CaptureOutcome<Target | null>,
-): ResolvedBoardState<Target | null>;
-export function applyCaptureOutcome(
-  state: GameState,
-  captureMove: CaptureMove,
-  outcome: CaptureOutcome<Target | null>,
-): ResolvedBoardState<Target | null> {
+  roundTiming?: RoundTiming,
+): ValidatedCapturePreparation {
   const nextCell = assertValidCaptureMove(state, captureMove);
-  const breakdown = computeCaptureScore({
+  const scoreBreakdown = computeCaptureScore({
     currentStreak: state.captureStreak,
     startSteps: state.startSteps,
-    roundTiming: outcome.roundTiming,
+    roundTiming,
   });
-  const counters = buildValidatedCaptureCounters(state, breakdown);
-  return buildNextRoundState({
-    ...counters,
-    headCell: nextCell,
-    activeWalls: outcome.nextWalls,
-    nextTarget: outcome.nextTarget,
-  });
+  const counters = buildValidatedCaptureCounters(state, scoreBreakdown);
+  const clearedTail = normalizeClearedTail(state.steps);
+  return { nextCell, scoreBreakdown, counters, clearedTail };
 }
 
 /**
@@ -681,28 +658,74 @@ function buildVerifiedStepContext(
   };
 }
 
-/** Canonicalizes wall delta entries, rejecting duplicates or state mismatches. */
-function normalizeWallDelta(
+/** Canonicalizes a wall edge (`[0..5]` coords) and returns it with its key. */
+function canonicalizeWall(wall: WallEdge): {
+  readonly wall: WallEdge;
+  readonly key: string;
+} {
+  const { row, col } = normalizeCoord(wall);
+  const entry: WallEdge = { row, col, side: wall.side };
+  return { wall: entry, key: wallKey(entry) };
+}
+
+/** Builds a deduplicated map of canonical wall keys to canonical wall edges. */
+function indexCanonicalWalls(
   walls: readonly WallEdge[],
-  validation: WallDeltaValidation,
+): ReadonlyMap<string, WallEdge> {
+  const index = new Map<string, WallEdge>();
+  for (const rawWall of walls) {
+    const { wall, key } = canonicalizeWall(rawWall);
+    if (!index.has(key)) {
+      index.set(key, wall);
+    }
+  }
+  return index;
+}
+
+/** Returns canonical walls in `source` whose keys are absent from `other`. */
+function diffWallMap(
+  source: ReadonlyMap<string, WallEdge>,
+  other: ReadonlyMap<string, WallEdge>,
+): ReadonlyMap<string, WallEdge> {
+  const diff = new Map<string, WallEdge>();
+  for (const [key, wall] of source) {
+    if (!other.has(key)) {
+      diff.set(key, wall);
+    }
+  }
+  return diff;
+}
+
+/**
+ * Resolves one wall-delta direction: derives canonical edges from `expected`
+ * when `supplied` is omitted, or validates uniqueness and exact 1:1 coverage
+ * of `expected` (preserving caller draw order) when provided.
+ */
+function resolveWallDeltaList(
+  supplied: readonly WallEdge[] | undefined,
+  expected: ReadonlyMap<string, WallEdge>,
 ): readonly WallEdge[] {
-  const { prevKeys, nextKeys, isAddition } = validation;
+  if (supplied === undefined) {
+    return [...expected.values()];
+  }
   const seen = new Set<string>();
-  return walls.map((wall) => {
-    const { row, col } = normalizeCoord(wall);
-    const entry: WallEdge = { row, col, side: wall.side };
-    const key = wallKey(entry);
+  const canonical = supplied.map((rawWall) => {
+    const { wall, key } = canonicalizeWall(rawWall);
     if (seen.has(key)) {
       throw new RangeError(`Duplicate wall delta entry: ${key}`);
     }
-    if (prevKeys.has(key) === isAddition || nextKeys.has(key) !== isAddition) {
+    if (!expected.has(key)) {
       throw new RangeError(
         `Wall delta ${key} is inconsistent with board wall transition`,
       );
     }
     seen.add(key);
-    return entry;
+    return wall;
   });
+  if (canonical.length !== expected.size) {
+    throw new RangeError('Wall deltas must cover every added and removed wall');
+  }
+  return canonical;
 }
 
 /** Maps a `MoveBlockReason` to the exact canonical wall or cell blocker. */
@@ -867,7 +890,7 @@ export function resolveNormalStepOutcome(
   return buildNormalStepOutcome(nextState, toCell, context);
 }
 
-/** Canonicalizes and validates capture wall additions and removals together. */
+/** Derives omitted wall deltas or validates explicit deltas for completeness. */
 function resolveValidatedWallDeltas(
   prevWalls: readonly WallEdge[],
   resolution: Pick<
@@ -878,19 +901,17 @@ function resolveValidatedWallDeltas(
   readonly addedWalls: readonly WallEdge[];
   readonly removedWalls: readonly WallEdge[];
 } {
-  const prevKeys = new Set(prevWalls.map((wall) => wallKey(wall)));
-  const nextKeys = new Set(resolution.nextWalls.map((wall) => wallKey(wall)));
+  const prevMap = indexCanonicalWalls(prevWalls);
+  const nextMap = indexCanonicalWalls(resolution.nextWalls);
   return {
-    addedWalls: normalizeWallDelta(resolution.addedWalls ?? [], {
-      prevKeys,
-      nextKeys,
-      isAddition: true,
-    }),
-    removedWalls: normalizeWallDelta(resolution.removedWalls ?? [], {
-      prevKeys,
-      nextKeys,
-      isAddition: false,
-    }),
+    addedWalls: resolveWallDeltaList(
+      resolution.addedWalls,
+      diffWallMap(nextMap, prevMap),
+    ),
+    removedWalls: resolveWallDeltaList(
+      resolution.removedWalls,
+      diffWallMap(prevMap, nextMap),
+    ),
   };
 }
 
@@ -918,20 +939,17 @@ export function resolveCaptureOutcome(
   captureMove: CaptureMove,
   resolution: CaptureMoveResolution<Target | null>,
 ): CaptureMoveOutcome<Target | null> {
-  const nextCell = assertValidCaptureMove(state, captureMove);
+  const { nextCell, scoreBreakdown, counters, clearedTail } = prepareCapture(
+    state,
+    captureMove,
+    resolution.roundTiming,
+  );
   const fromCell = normalizeCoord(getHeadStep(state).cell);
   const context = buildVerifiedStepContext(
     fromCell,
     resolution.direction,
     nextCell,
   );
-  const scoreBreakdown = computeCaptureScore({
-    currentStreak: state.captureStreak,
-    startSteps: state.startSteps,
-    roundTiming: resolution.roundTiming,
-  });
-  const counters = buildValidatedCaptureCounters(state, scoreBreakdown);
-  const clearedTail = normalizeClearedTail(state.steps);
   const { addedWalls, removedWalls } = resolveValidatedWallDeltas(
     state.activeWalls,
     resolution,
@@ -1066,15 +1084,12 @@ function resolveTargetCapture(
   captureMove: CaptureMove,
   context: MoveContext,
 ): CaptureMoveOutcome {
-  const nextCell = assertValidCaptureMove(state, captureMove);
-  // Compute scoreBreakdown and validate trail/bounds before RNG runs.
-  const scoreBreakdown = computeCaptureScore({
-    currentStreak: state.captureStreak,
-    startSteps: state.startSteps,
-    roundTiming: context.roundTiming,
-  });
-  const counters = buildValidatedCaptureCounters(state, scoreBreakdown);
-  const clearedTail = normalizeClearedTail(state.steps);
+  // Validate move, scoreBreakdown, bounds, and trail before RNG runs.
+  const { nextCell, scoreBreakdown, counters, clearedTail } = prepareCapture(
+    state,
+    captureMove,
+    context.roundTiming,
+  );
   const { effect, nextTarget } = computeTargetCapture(state, nextCell);
   const nextState = buildNextRoundState({
     ...counters,

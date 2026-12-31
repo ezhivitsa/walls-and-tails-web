@@ -958,7 +958,9 @@ describe('BoardAnimationTimeline', () => {
     const midReset = requireFrame(timeline, /* nowMs= */ 580);
     expect(midReset.headMotion?.kind).toBe(HeadMotionKind.GLIDE);
     expect(midReset.targetSpawn).toBeNull();
-    expect(midReset.clearedTails.length).toBeGreaterThanOrEqual(1);
+    expect(midReset.clearedTails.map((ghost) => ghost.steps)).toContainEqual(
+      tutorialReset.clearedTail,
+    );
   });
 
   it('evaluates easing and envelope boundaries deterministically', () => {

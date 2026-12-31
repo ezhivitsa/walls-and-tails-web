@@ -213,7 +213,7 @@ export class TutorialSessionController {
     const result = applyTutorialMove(this.session, direction);
     switch (result.outcome) {
       case TutorialMoveOutcome.ADVANCED:
-        this.applyAdvancedMove(result.session, result.moveOutcome);
+        this.applyAdvancedMove(result.session, this.origin, result.moveOutcome);
         return;
       case TutorialMoveOutcome.BLOCKED:
         // Render frame 0 before updating feedback/SFX so a throwing draw
@@ -291,18 +291,16 @@ export class TutorialSessionController {
   /** Animates, commits, focuses CTA if done, & plays SFX for a guided move. */
   private applyAdvancedMove(
     nextSession: TutorialSession,
+    origin: TutorialOrigin,
     moveOutcome: MovedMoveOutcome<Target | null>,
   ): void {
-    if (this.origin === null) {
-      return;
-    }
     // Render frame 0 before committing session/view/SFX so a throwing
     // synchronous draw leaves controller state and UI aligned with canvas.
     this.board.animateMove(moveOutcome, {
       overlays: toBoardOverlays(nextSession),
     });
     this.session = nextSession;
-    this.view.setState(toTutorialViewState(nextSession, this.origin));
+    this.view.setState(toTutorialViewState(nextSession, origin));
     if (nextSession.phase !== TutorialPhase.AWAITING_MOVE) {
       this.resetInput();
       this.view.focusProceed();

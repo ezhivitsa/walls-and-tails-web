@@ -102,6 +102,7 @@ const SOUND_SLASH_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.
 const INITIAL_SCORING_CLOCK_ISO = '2026-12-30T12:00:00.000Z';
 const FAST_CAPTURE_ELAPSED_MS = 500;
 const NOTICE_SETTLE_MS = 50;
+const REDUCED_HIGHLIGHT_SETTLE_MS = 350;
 const TOUCH_ONLY_PAR_ELAPSED_MS = 3250;
 const SLOW_CAPTURE_ELAPSED_MS = 4000;
 const FOUR_DIGIT_STREAK_HUD_STATE = {
@@ -1256,6 +1257,7 @@ test('keeps Board Guide legend free of horizontal overflow on 480x360 narrow lan
 test('auto-launches Tutorial on first New Game, shows feedback, skips to play, and remembers dismissal', async ({
   page,
 }) => {
+  await page.clock.install({ time: new Date(INITIAL_SCORING_CLOCK_ISO) });
   await page.goto(APP_URL);
   await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
 
@@ -1321,8 +1323,13 @@ test('auto-launches Tutorial on first New Game, shows feedback, skips to play, a
   // Measure stage, chrome, and button geometry before feedback mounts.
   const tutorialBaseline = await readTutorialStableMetrics(page);
 
+  // Freeze virtual clock around the blocked swipe so the 200ms reduced-motion
+  // blocker highlight deterministically settles before capturing the golden.
+  await pauseClockNow(page);
   // Real pointer drag right into locked 3 target shows blocked cue with zero board jump.
   await swipeStage(page, STAGE_SWIPE_DISTANCE_PX, 0);
+  await page.clock.runFor(REDUCED_HIGHLIGHT_SETTLE_MS);
+  await page.clock.resume();
   const feedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
   await expect(feedback).toBeVisible();
   await expect(feedback).toContainText('Blocked while your number is 3');

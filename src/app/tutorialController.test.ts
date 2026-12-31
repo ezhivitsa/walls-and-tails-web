@@ -361,12 +361,12 @@ describe('TutorialSessionController', () => {
       harness.board.animatedOverlays[0],
     );
 
+    const renderError = new Error('settle boom');
     harness.board.board.render = () => {
-      throw new Error('settle boom');
+      throw renderError;
     };
     harness.controller.settleBoard();
-    expect(errors).toHaveLength(1);
-    expect((errors[0] as Error).message).toBe('settle boom');
+    expect(errors).toEqual([renderError]);
 
     harness.controller.destroy();
     harness.controller.settleBoard();

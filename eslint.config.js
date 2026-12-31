@@ -939,19 +939,33 @@ const APP_BASE = [
 const APP_PROD = [...APP_BASE, NO_TESTING];
 const APP_RULES = [
   rule({
-    files: ['src/app/tutorialController.ts', 'src/app/moveSound.ts'],
+    files: ['src/app/tutorialController.ts'],
     patterns: [
       ...APP_PROD,
       {
         regex: '^(?:\\.{1,2}/|src/)storage' + EXT_SUFFIX,
         message:
-          'tutorialController and moveSound must stay storage-blind without src/storage.',
+          'tutorialController must stay storage-blind without src/storage.',
       },
       {
         regex:
           '^\\.(?:/(?:(?:playSession|gameApp|index)' + EXT_SUFFIX + ')?)?$',
-        message:
-          'tutorialController and moveSound cannot import storage-backed app modules.',
+        message: 'tutorialController cannot import storage-backed app modules.',
+      },
+    ],
+    globalsRule: PURE_GLOBALS,
+  }),
+  rule({
+    files: ['src/app/moveSound.ts'],
+    patterns: [
+      ...APP_PROD,
+      denyTargets({
+        allowed: ['game', 'audio'],
+        message: 'moveSound must depend only on src/game and src/audio.',
+      }),
+      {
+        regex: '^\\.(?:/|$)',
+        message: 'moveSound cannot import sibling app modules.',
       },
     ],
     globalsRule: PURE_GLOBALS,

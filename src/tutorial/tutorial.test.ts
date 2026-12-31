@@ -36,8 +36,10 @@ import {
 } from '../game';
 import {
   type ActiveTutorialSession,
+  type AdvancedTutorialMoveResult,
   advanceTutorialBoard,
   applyTutorialMove,
+  type BlockedTutorialMoveResult,
   BoardAnnotationKind,
   canAdvanceTutorialBoard,
   type CompletedTutorialSession,
@@ -157,6 +159,32 @@ function expectUnchangedMove(
     throw new Error(`Expected ${expectedOutcome}, got ADVANCED`);
   }
   return result.feedback;
+}
+
+/** Applies a guided move, asserts `ADVANCED`, and returns the narrowed result. */
+function expectAdvancedMove(
+  session: TutorialSession,
+  direction: Direction,
+): AdvancedTutorialMoveResult {
+  const result = applyTutorialMove(session, direction);
+  expect(result.outcome).toBe(TutorialMoveOutcome.ADVANCED);
+  if (result.outcome !== TutorialMoveOutcome.ADVANCED) {
+    throw new Error(`Expected ADVANCED outcome, got ${result.outcome}`);
+  }
+  return result;
+}
+
+/** Applies a move, asserts `BLOCKED`, and returns the narrowed result. */
+function expectBlockedMove(
+  session: TutorialSession,
+  direction: Direction,
+): BlockedTutorialMoveResult {
+  const result = applyTutorialMove(session, direction);
+  expect(result.outcome).toBe(TutorialMoveOutcome.BLOCKED);
+  if (result.outcome !== TutorialMoveOutcome.BLOCKED) {
+    throw new Error(`Expected BLOCKED outcome, got ${result.outcome}`);
+  }
+  return result;
 }
 
 /** Asserts every `CELL_FOCUS` annotation precedes every `PATH_ARROW`. */
@@ -891,11 +919,7 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
     const b1Start = createTutorialSession(TutorialBoardId.WRAP_AND_CAPTURE);
 
     // Locked 3-target wrap bump emits a BLOCKED MoveOutcome with wrapped: true.
-    const b1Locked = applyTutorialMove(b1Start, Direction.RIGHT);
-    expect(b1Locked.outcome).toBe(TutorialMoveOutcome.BLOCKED);
-    if (b1Locked.outcome !== TutorialMoveOutcome.BLOCKED) {
-      throw new Error('Expected BLOCKED outcome');
-    }
+    const b1Locked = expectBlockedMove(b1Start, Direction.RIGHT);
     expect(b1Locked.moveOutcome).toEqual({
       status: MoveOutcomeStatus.BLOCKED,
       nextState: b1Start.board,
@@ -914,11 +938,7 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
     expect(b1OffPath.moveOutcome).toBeNull();
 
     // Board 1: interior step -> wrapped step -> capture (+1 wall, null next target).
-    const b1Step1 = applyTutorialMove(b1Start, Direction.UP);
-    expect(b1Step1.outcome).toBe(TutorialMoveOutcome.ADVANCED);
-    if (b1Step1.outcome !== TutorialMoveOutcome.ADVANCED) {
-      throw new Error('Expected ADVANCED outcome on Board 1 step 1');
-    }
+    const b1Step1 = expectAdvancedMove(b1Start, Direction.UP);
     expect(b1Step1.moveOutcome).toMatchObject({
       status: MoveOutcomeStatus.MOVED,
       kind: MoveTransitionKind.STEP,
@@ -928,11 +948,7 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
       becameGameOver: false,
     });
 
-    const b1Step2 = applyTutorialMove(b1Step1.session, Direction.RIGHT);
-    expect(b1Step2.outcome).toBe(TutorialMoveOutcome.ADVANCED);
-    if (b1Step2.outcome !== TutorialMoveOutcome.ADVANCED) {
-      throw new Error('Expected ADVANCED outcome on Board 1 step 2');
-    }
+    const b1Step2 = expectAdvancedMove(b1Step1.session, Direction.RIGHT);
     expect(b1Step2.moveOutcome).toMatchObject({
       status: MoveOutcomeStatus.MOVED,
       kind: MoveTransitionKind.STEP,
@@ -943,22 +959,14 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
     });
 
     // Wrap-back LEFT into own tail at (1, 5) produces wrapped TAIL blocker.
-    const b1TailWrapBlock = applyTutorialMove(b1Step2.session, Direction.LEFT);
-    expect(b1TailWrapBlock.outcome).toBe(TutorialMoveOutcome.BLOCKED);
-    if (b1TailWrapBlock.outcome !== TutorialMoveOutcome.BLOCKED) {
-      throw new Error('Expected BLOCKED outcome on wrap-back tail');
-    }
+    const b1TailWrapBlock = expectBlockedMove(b1Step2.session, Direction.LEFT);
     expect(b1TailWrapBlock.moveOutcome).toMatchObject({
       status: MoveOutcomeStatus.BLOCKED,
       wrapped: true,
       blocker: { kind: MoveBlockReason.TAIL, cell: { row: 1, col: 5 } },
     });
 
-    const b1Capture = applyTutorialMove(b1Step2.session, Direction.DOWN);
-    expect(b1Capture.outcome).toBe(TutorialMoveOutcome.ADVANCED);
-    if (b1Capture.outcome !== TutorialMoveOutcome.ADVANCED) {
-      throw new Error('Expected ADVANCED capture outcome on Board 1 step 3');
-    }
+    const b1Capture = expectAdvancedMove(b1Step2.session, Direction.DOWN);
     expect(b1Capture.moveOutcome).toMatchObject({
       status: MoveOutcomeStatus.MOVED,
       kind: MoveTransitionKind.CAPTURE,
@@ -987,16 +995,8 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
 
     // Board 2: step -> wall block at 0 -> 0-step reset (null next target).
     const b2Start = createTutorialSession(TutorialBoardId.ZERO_STEP_RESET);
-    const b2Step1 = applyTutorialMove(b2Start, Direction.LEFT);
-    expect(b2Step1.outcome).toBe(TutorialMoveOutcome.ADVANCED);
-    if (b2Step1.outcome !== TutorialMoveOutcome.ADVANCED) {
-      throw new Error('Expected ADVANCED outcome on Board 2 step 1');
-    }
-    const b2WallBlock = applyTutorialMove(b2Step1.session, Direction.UP);
-    expect(b2WallBlock.outcome).toBe(TutorialMoveOutcome.BLOCKED);
-    if (b2WallBlock.outcome !== TutorialMoveOutcome.BLOCKED) {
-      throw new Error('Expected BLOCKED wall outcome on Board 2 at 0');
-    }
+    const b2Step1 = expectAdvancedMove(b2Start, Direction.LEFT);
+    const b2WallBlock = expectBlockedMove(b2Step1.session, Direction.UP);
     expect(b2WallBlock.moveOutcome).toMatchObject({
       status: MoveOutcomeStatus.BLOCKED,
       blocker: {
@@ -1004,11 +1004,7 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
         wall: { row: 3, col: 2, side: WallSide.TOP },
       },
     });
-    const b2Reset = applyTutorialMove(b2Step1.session, Direction.RIGHT);
-    expect(b2Reset.outcome).toBe(TutorialMoveOutcome.ADVANCED);
-    if (b2Reset.outcome !== TutorialMoveOutcome.ADVANCED) {
-      throw new Error('Expected ADVANCED reset outcome on Board 2 step 2');
-    }
+    const b2Reset = expectAdvancedMove(b2Step1.session, Direction.RIGHT);
     expect(b2Reset.moveOutcome).toMatchObject({
       status: MoveOutcomeStatus.MOVED,
       kind: MoveTransitionKind.ZERO_STEP_RESET,
@@ -1026,11 +1022,7 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
 
     // Board 3: lethal trapped step emits STEP with becameGameOver: true.
     const b3Start = createTutorialSession(TutorialBoardId.TRAPPED_GAME_OVER);
-    const b3Trapped = applyTutorialMove(b3Start, Direction.LEFT);
-    expect(b3Trapped.outcome).toBe(TutorialMoveOutcome.ADVANCED);
-    if (b3Trapped.outcome !== TutorialMoveOutcome.ADVANCED) {
-      throw new Error('Expected ADVANCED outcome on Board 3');
-    }
+    const b3Trapped = expectAdvancedMove(b3Start, Direction.LEFT);
     expect(b3Trapped.moveOutcome).toMatchObject({
       status: MoveOutcomeStatus.MOVED,
       kind: MoveTransitionKind.STEP,

@@ -65,6 +65,7 @@ const ARROW_DOWN_KEY = 'ArrowDown';
 const ARROW_LEFT_KEY = 'ArrowLeft';
 const ARROW_RIGHT_KEY = 'ArrowRight';
 const ARROW_UP_KEY = 'ArrowUp';
+const ENTER_KEY = 'Enter';
 const KEY_M = 'KeyM';
 const STAGE_SWIPE_DISTANCE_PX = 80;
 const INITIAL_CLOCK_ISO = '2026-12-27T12:00:00.000Z';
@@ -537,11 +538,7 @@ test('announces KeyM on Leaderboard, Tutorial, and Game Over without disturbing 
 async function expectAnimatedTutorialMove(
   page: Page,
   key: string,
-): Promise<{
-  readonly prePng: string;
-  readonly midPng: string;
-  readonly settledPng: string;
-}> {
+): Promise<void> {
   const prePng = await readCanvasDataUrl(page);
   await page.keyboard.press(key);
   await page.clock.runFor(MID_FLIGHT_MS);
@@ -553,7 +550,6 @@ async function expectAnimatedTutorialMove(
   expect(midPng).not.toBe(prePng);
   expect(midPng).not.toBe(settledPng);
   expect(settledPng).not.toBe(prePng);
-  return { prePng, midPng, settledPng };
 }
 
 /** Runs a paused-clock blocked move and verifies recoil returns byte-for-byte. */
@@ -608,7 +604,7 @@ test('animates tutorial blocked recoil, torus wrap, capture wall draw-in, 0-step
   const preCapturePng = await readCanvasDataUrl(page);
   await page.keyboard.press(ARROW_DOWN_KEY);
   await expect(nextBtn).toBeEnabled();
-  // At t=0ms WALL_SPOTLIGHT is already drawn while wall draw-in (delay 45ms) has not started.
+  // At t=0ms WALL_SPOTLIGHT is drawn, while wall draw-in waits for wallDrawInDelayMs.
   const [t0WallInk = 0] = await measureWallEdgesRedInk(page, [
     TUTORIAL_BOARD_1_CAPTURE_WALL,
   ]);
@@ -659,10 +655,42 @@ test('animates tutorial blocked recoil, torus wrap, capture wall draw-in, 0-step
 
   await expectAnimatedTutorialMove(page, ARROW_LEFT_KEY);
   await expect(nextBtn).toBeEnabled();
+  await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeHidden();
+
+  // Completed-board IGNORED input leaves the settled canvas byte-for-byte static.
+  const settledBoard3Png = await readCanvasDataUrl(page);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  expect(await readCanvasDataUrl(page)).toBe(settledBoard3Png);
+  await page.clock.runFor(MID_FLIGHT_MS);
+  expect(await readCanvasDataUrl(page)).toBe(settledBoard3Png);
+  await page.clock.runFor(SETTLE_REMAINDER_MS);
+  expect(await readCanvasDataUrl(page)).toBe(settledBoard3Png);
+
+  // Verify mid-animation Next cancels live Board 1 capture tracks cleanly.
+  await page.clock.resume();
+  await nextBtn.click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`).click();
+  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+  await waitForCanvasStageMatch(page);
+  await pauseClockNow(page);
+
+  await page.keyboard.press(ARROW_UP_KEY);
+  await page.clock.runFor(FULL_SETTLE_MS);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.clock.runFor(FULL_SETTLE_MS);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await page.clock.runFor(MID_FLIGHT_MS);
+  // Capture focuses #tutorial-next immediately; Enter advances mid-animation.
+  await page.keyboard.press(ENTER_KEY);
+  await expect(progress).toHaveText('2 / 3');
+  const board2ImmediatePng = await readCanvasDataUrl(page);
+  await page.clock.runFor(FULL_SETTLE_MS);
+  expect(await readCanvasDataUrl(page)).toBe(board2ImmediatePng);
 
   // Verify settled Board 1 completion matches synchronous reduced-motion resting frame byte-for-byte.
   await page.clock.resume();
-  await nextBtn.click();
+  await page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`).click();

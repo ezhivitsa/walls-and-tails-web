@@ -20,8 +20,10 @@ import {
   WallSide,
   type ZeroStepResetMoveOutcome,
 } from '../game';
-import { playMoveOutcomeSounds, toTransitionSoundEvent } from './moveSound';
+import { playMoveOutcomeSounds, TEST_ONLY } from './moveSound';
 import { createMockSoundPlayer } from './testing/testUtils';
+
+const { toTransitionSoundEvent } = TEST_ONLY;
 
 /** Builds a minimal valid `GameState` fixture for sound-mapping tests. */
 function makeState(overrides: Partial<GameState> = {}): GameState {

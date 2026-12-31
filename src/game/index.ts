@@ -7,7 +7,6 @@
  * internal graph or probability helpers.
  */
 export {
-  applyCaptureOutcome,
   applyNormalStep,
   applyZeroResetOutcome,
   type BlockedMove,
@@ -16,7 +15,6 @@ export {
   CAPTURE_SCORE_DELTA,
   type CaptureMove,
   type CaptureMoveResolution,
-  type CaptureOutcome,
   type ClassifiedMove,
   classifyMove,
   createInitialGameState,
