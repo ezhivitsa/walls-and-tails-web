@@ -3018,8 +3018,27 @@ describe('deterministic resolve*Outcome() primitives', () => {
       ],
       nextTarget: null,
     });
+    expect(wrappedAliasNoOp.nextState.activeWalls).toEqual([
+      existingWall,
+      secondWall,
+    ]);
     expect(wrappedAliasNoOp.addedWalls).toEqual([]);
     expect(wrappedAliasNoOp.removedWalls).toEqual([]);
+
+    // Mixed omitted/explicit deltas canonicalize & deduplicate wrapped walls.
+    const mixedWrapped = resolveCaptureOutcome(state, capture, {
+      direction: Direction.RIGHT,
+      nextWalls: [
+        secondWall,
+        { row: 10, col: -2, side: WallSide.RIGHT },
+        otherWall,
+      ],
+      nextTarget: null,
+      removedWalls: [{ row: 8, col: -4, side: WallSide.TOP }],
+    });
+    expect(mixedWrapped.nextState.activeWalls).toEqual([secondWall, otherWall]);
+    expect(mixedWrapped.addedWalls).toEqual([otherWall]);
+    expect(mixedWrapped.removedWalls).toEqual([existingWall]);
 
     // Explicit multi-wall removal preserves caller draw order.
     const orderedRemoval = resolveCaptureOutcome(state, capture, {
@@ -3098,6 +3117,14 @@ describe('deterministic resolve*Outcome() primitives', () => {
         nextWalls: [secondWall],
         nextTarget: null,
         removedWalls: [existingWall, existingWall],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      resolveCaptureOutcome(state, capture, {
+        direction: Direction.RIGHT,
+        nextWalls: [secondWall],
+        nextTarget: null,
+        removedWalls: [existingWall, { row: 8, col: -4, side: WallSide.TOP }],
       }),
     ).toThrow(RangeError);
   });

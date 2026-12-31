@@ -639,6 +639,7 @@ test('animates tutorial blocked recoil, torus wrap, capture wall draw-in, 0-step
   await expect(progress).toHaveText('2 / 3');
   await waitForCanvasStageMatch(page);
   await pauseClockNow(page);
+  const board2RestingPng = await readCanvasDataUrl(page);
 
   await expectAnimatedTutorialMove(page, ARROW_LEFT_KEY);
   await expectBlockedTutorialMove(page, ARROW_UP_KEY);
@@ -681,10 +682,12 @@ test('animates tutorial blocked recoil, torus wrap, capture wall draw-in, 0-step
   await page.clock.runFor(FULL_SETTLE_MS);
   await page.keyboard.press(ARROW_DOWN_KEY);
   await page.clock.runFor(MID_FLIGHT_MS);
-  // Capture focuses #tutorial-next immediately; Enter advances mid-animation.
+  // Wait for React's useEffect focus before pressing Enter mid-animation.
+  await expect(nextBtn).toBeFocused();
   await page.keyboard.press(ENTER_KEY);
   await expect(progress).toHaveText('2 / 3');
   const board2ImmediatePng = await readCanvasDataUrl(page);
+  expect(board2ImmediatePng).toBe(board2RestingPng);
   await page.clock.runFor(FULL_SETTLE_MS);
   expect(await readCanvasDataUrl(page)).toBe(board2ImmediatePng);
 

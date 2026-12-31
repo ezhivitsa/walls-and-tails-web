@@ -890,20 +890,22 @@ export function resolveNormalStepOutcome(
   return buildNormalStepOutcome(nextState, toCell, context);
 }
 
-/** Derives omitted wall deltas or validates explicit deltas for completeness. */
-function resolveValidatedWallDeltas(
+/** Canonicalizes capture walls and resolves or validates wall deltas. */
+function resolveCaptureWalls(
   prevWalls: readonly WallEdge[],
   resolution: Pick<
     CaptureMoveResolution<Target | null>,
     'nextWalls' | 'addedWalls' | 'removedWalls'
   >,
 ): {
+  readonly activeWalls: readonly WallEdge[];
   readonly addedWalls: readonly WallEdge[];
   readonly removedWalls: readonly WallEdge[];
 } {
   const prevMap = indexCanonicalWalls(prevWalls);
   const nextMap = indexCanonicalWalls(resolution.nextWalls);
   return {
+    activeWalls: [...nextMap.values()],
     addedWalls: resolveWallDeltaList(
       resolution.addedWalls,
       diffWallMap(nextMap, prevMap),
@@ -950,14 +952,14 @@ export function resolveCaptureOutcome(
     resolution.direction,
     nextCell,
   );
-  const { addedWalls, removedWalls } = resolveValidatedWallDeltas(
+  const { activeWalls, addedWalls, removedWalls } = resolveCaptureWalls(
     state.activeWalls,
     resolution,
   );
   const nextState = buildNextRoundState({
     ...counters,
     headCell: nextCell,
-    activeWalls: resolution.nextWalls,
+    activeWalls,
     nextTarget: resolution.nextTarget,
   });
   return buildCaptureMoveOutcome({
