@@ -30,33 +30,19 @@ import {
 } from '../ui';
 import { PlaySessionController } from './playSession';
 import {
+  createPlayHudListener,
+  createPlaySoundListener,
+} from './playSessionListeners';
+import {
+  createScreenHandlers,
+  type ScreenHandler,
+  type ScreenHandlerMap,
+} from './screenHandlers';
+import {
   TutorialOrigin,
   TutorialSessionController,
 } from './tutorialController';
 import type { AppLifecycle, GameApp, GameAppOptions, GameClock } from './types';
-
-/** Per-base-screen input capabilities and session retention policy. */
-interface BaseScreenPolicy {
-  readonly moveEnabled: boolean;
-  readonly onEscape: (() => void) | null;
-  readonly clearPlaySession: boolean;
-  readonly clearTutorialSession: boolean;
-}
-
-/** Safe default base-screen policy disabling moves and clearing sessions. */
-const DEFAULT_BASE_SCREEN_POLICY: BaseScreenPolicy = {
-  moveEnabled: false,
-  onEscape: null,
-  clearPlaySession: true,
-  clearTutorialSession: true,
-};
-
-/** Merges per-base-screen capability overrides onto defaults. */
-function createBaseScreenPolicy(
-  overrides: Partial<BaseScreenPolicy>,
-): BaseScreenPolicy {
-  return { ...DEFAULT_BASE_SCREEN_POLICY, ...overrides };
-}
 
 /** Coordinates top-level base screens, modals, transitions, and sessions. */
 class WallsAndTailsApp implements GameApp {
@@ -68,6 +54,7 @@ class WallsAndTailsApp implements GameApp {
   private readonly input: InputController;
   private readonly playSession: PlaySessionController;
   private readonly tutorial: TutorialSessionController;
+  private readonly screens: ScreenHandlerMap;
   private readonly lifecycle: AppLifecycle;
   private readonly onError?: (error: unknown) => void;
   private unsubscribeVisibilityHidden: (() => void) | null = null;
@@ -101,19 +88,20 @@ class WallsAndTailsApp implements GameApp {
     this.ui = options.createUi(this.createUiCallbacks());
     this.playSession = this.createPlaySession(options.clock);
     this.tutorial = this.createTutorialController();
+    this.screens = this.createScreens();
     this.input = options.createInput({
       isMoveEnabled: () =>
         this.activeModal === null &&
-        this.getBaseScreenPolicy(this.baseScreen).moveEnabled,
+        this.getActiveScreen().onMove !== undefined,
       isEscapeEnabled: () =>
         this.activeModal === null &&
-        this.getBaseScreenPolicy(this.baseScreen).onEscape !== null,
+        this.getActiveScreen().onEscape !== undefined,
       onMove: (direction, source) => {
         this.handleMove(direction, source);
       },
       onEscape: () => {
         if (this.activeModal === null) {
-          this.getBaseScreenPolicy(this.baseScreen).onEscape?.();
+          this.getActiveScreen().onEscape?.();
         }
       },
       onToggleSound: this.toggleSoundAction,
@@ -178,13 +166,11 @@ class WallsAndTailsApp implements GameApp {
     this.storage.close();
   }
 
-  /** Creates the live play session wired to router transitions and errors. */
+  /** Creates the live play session wired to router transitions and listeners. */
   private createPlaySession(clock: GameClock): PlaySessionController {
-    return new PlaySessionController({
+    const session = new PlaySessionController({
       board: this.board,
       storage: this.storage,
-      soundPlayer: this.soundPlayer,
-      hud: this.ui.hud,
       gameOver: this.ui.gameOver,
       clock,
       isHidden: () => this.lifecycle.isHidden(),
@@ -204,6 +190,32 @@ class WallsAndTailsApp implements GameApp {
         this.notifyError(error);
       },
     });
+    session.subscribe(createPlayHudListener(this.ui.hud));
+    session.subscribe(createPlaySoundListener(this.soundPlayer));
+    return session;
+  }
+
+  /** Builds the per-screen scene handler map wired to router and sessions. */
+  private createScreens(): ScreenHandlerMap {
+    return createScreenHandlers({
+      playSession: this.playSession,
+      tutorial: this.tutorial,
+      openMainMenu: this.openMainMenuAction,
+      startTutorialReplay: () => {
+        this.tutorial.start(TutorialOrigin.MENU_REPLAY);
+      },
+      openBoardGuide: () => {
+        this.openBoardGuide();
+      },
+      skipTutorial: (origin) => {
+        void this.exitTutorial(origin, /* completed= */ false);
+      },
+    });
+  }
+
+  /** Returns the scene handler for the currently active `BaseScreen`. */
+  private getActiveScreen(): ScreenHandler {
+    return this.screens[this.baseScreen];
   }
 
   /** Creates the storage-blind tutorial session wired to router transitions. */
@@ -246,13 +258,13 @@ class WallsAndTailsApp implements GameApp {
         void this.openTutorialReplay();
       },
       onTutorialProceed: () => {
-        this.handleTutorialProceed();
+        this.runActiveScreenAction((screen) => screen.onTutorialProceed?.());
       },
       onTutorialSkip: () => {
-        this.handleTutorialSkip();
+        this.runActiveScreenAction((screen) => screen.onTutorialSkip?.());
       },
       onOpenHint: () => {
-        this.openHint();
+        this.runActiveScreenAction((screen) => screen.onOpenHint?.());
       },
       onCloseHint: () => {
         this.closeHint();
@@ -265,56 +277,32 @@ class WallsAndTailsApp implements GameApp {
     };
   }
 
-  /** Returns exhaustive input-capability and session retention policy. */
-  private getBaseScreenPolicy(baseScreen: BaseScreen): BaseScreenPolicy {
-    const onEscape = this.openMainMenuAction;
-    switch (baseScreen) {
-      case BaseScreen.MAIN_MENU:
-        return DEFAULT_BASE_SCREEN_POLICY;
-      case BaseScreen.TUTORIAL:
-        return createBaseScreenPolicy({
-          moveEnabled: true,
-          onEscape,
-          clearTutorialSession: false,
-        });
-      case BaseScreen.PLAYING:
-        return createBaseScreenPolicy({
-          moveEnabled: true,
-          onEscape,
-          clearPlaySession: false,
-        });
-      case BaseScreen.LEADERBOARD:
-        return createBaseScreenPolicy({ onEscape });
-      default: {
-        const unexpected: never = baseScreen;
-        throw new RangeError(`Unexpected base screen: ${String(unexpected)}`);
-      }
-    }
+  /** Returns true when app is idle with no active modal blocking input. */
+  private canInteractWithCurrentScreen(): boolean {
+    return (
+      !this.destroyed && !this.transitionPending && this.activeModal === null
+    );
   }
 
-  /** Routes directional moves to the active tutorial or gameplay session. */
+  /** Runs an unobstructed screen-local action on the active scene handler. */
+  private runActiveScreenAction(action: (screen: ScreenHandler) => void): void {
+    if (!this.canInteractWithCurrentScreen()) {
+      return;
+    }
+    action(this.getActiveScreen());
+  }
+
+  /** Routes directional moves to the active scene handler. */
   private handleMove(direction: Direction, source: MoveInputSource): void {
-    if (
-      this.destroyed ||
-      this.transitionPending ||
-      this.activeModal !== null ||
-      !this.getBaseScreenPolicy(this.baseScreen).moveEnabled
-    ) {
-      return;
-    }
-    if (this.baseScreen === BaseScreen.TUTORIAL) {
-      this.tutorial.handleMove(direction);
-      return;
-    }
-    this.playSession.handleMove(direction, source);
+    this.runActiveScreenAction((screen) => screen.onMove?.(direction, source));
   }
 
-  /** Forfeits the active round's speed bonus when the browser tab hides. */
+  /** Notifies the active scene handler when the browser tab hides. */
   private handleVisibilityHidden(): void {
     if (this.destroyed) {
       return;
     }
-    this.playSession.forfeitRoundSpeedBonus();
+    this.getActiveScreen().onVisibilityHidden?.();
   }
 
   /** Toggles sound optimistically, persists synchronously, & unlocks on ON. */
@@ -362,39 +350,23 @@ class WallsAndTailsApp implements GameApp {
     }
   }
 
-  /** Returns true when transitioning from unobstructed play into a modal. */
-  private isOpeningPlayModal(
-    nextBase: BaseScreen,
-    nextModal: ActiveModal | null,
-  ): boolean {
-    return (
-      this.baseScreen === BaseScreen.PLAYING &&
-      this.activeModal === null &&
-      nextBase === BaseScreen.PLAYING &&
-      nextModal !== null
-    );
-  }
-
   /**
-   * Switches active `BaseScreen` and optional `ActiveModal`, clears inactive
-   * sessions, and updates UI atomically.
+   * Switches active `BaseScreen` and optional `ActiveModal`, runs scene exit
+   * or modal-open hooks, and updates UI atomically.
    *
-   * Transitions that clear `playSession` (`MAIN_MENU`, `LEADERBOARD`,
-   * `TUTORIAL`) must run inside `runTransition()` after draining writes
-   * (except initial startup before any move).
+   * Transitions leaving `PLAYING` must run inside `runTransition()` after
+   * draining writes (except initial startup before any move).
    */
   private setView(
     baseScreen: BaseScreen,
     activeModal: ActiveModal | null = null,
   ): void {
-    const policy = this.getBaseScreenPolicy(baseScreen);
-    if (policy.clearPlaySession) {
-      this.playSession.clear();
-    } else if (this.isOpeningPlayModal(baseScreen, activeModal)) {
-      this.playSession.forfeitRoundSpeedBonus();
-    }
-    if (policy.clearTutorialSession) {
-      this.tutorial.clear();
+    const previousBase = this.baseScreen;
+    const previousModal = this.activeModal;
+    if (baseScreen !== previousBase) {
+      this.screens[previousBase].onExit?.();
+    } else if (previousModal === null && activeModal !== null) {
+      this.screens[baseScreen].onOpenModal?.();
     }
     this.baseScreen = baseScreen;
     this.activeModal = activeModal;
@@ -459,8 +431,7 @@ class WallsAndTailsApp implements GameApp {
     if (this.destroyed) {
       return;
     }
-    this.playSession.settleBoard();
-    this.tutorial.settleBoard();
+    this.getActiveScreen().settleBoard?.();
     this.ui.menu.setCanContinue(canContinueSavedGame(saved));
     this.input.reset();
     this.setView(BaseScreen.MAIN_MENU);
@@ -505,44 +476,11 @@ class WallsAndTailsApp implements GameApp {
   /** Launches a storage-blind tutorial replay from Main Menu `How to Play`. */
   private async openTutorialReplay(): Promise<void> {
     await this.runTransition(async () => {
-      if (
-        this.destroyed ||
-        this.baseScreen !== BaseScreen.MAIN_MENU ||
-        this.activeModal !== null
-      ) {
+      if (this.destroyed || this.activeModal !== null) {
         return;
       }
-      this.tutorial.start(TutorialOrigin.MENU_REPLAY);
+      this.getActiveScreen().onOpenTutorialReplay?.();
     });
-  }
-
-  /** Returns true when app is idle on `screen` with no active modal open. */
-  private canInteractWithBase(screen: BaseScreen): boolean {
-    return (
-      !this.destroyed &&
-      !this.transitionPending &&
-      this.baseScreen === screen &&
-      this.activeModal === null
-    );
-  }
-
-  /** Advances the active tutorial board or completes Board 3. */
-  private handleTutorialProceed(): void {
-    if (!this.canInteractWithBase(BaseScreen.TUTORIAL)) {
-      return;
-    }
-    this.tutorial.proceed();
-  }
-
-  /** Exits an active tutorial early via its recorded `TutorialOrigin`. */
-  private handleTutorialSkip(): void {
-    if (!this.canInteractWithBase(BaseScreen.TUTORIAL)) {
-      return;
-    }
-    const origin = this.tutorial.getOrigin();
-    if (origin !== null) {
-      void this.exitTutorial(origin, /* completed= */ false);
-    }
   }
 
   /** Starts the first live run, returning to menu if another tab saved one. */
@@ -624,10 +562,7 @@ class WallsAndTailsApp implements GameApp {
   }
 
   /** Lazily projects the active board and opens the Board Guide modal. */
-  private openHint(): void {
-    if (!this.canInteractWithBase(BaseScreen.PLAYING)) {
-      return;
-    }
+  private openBoardGuide(): void {
     const context = this.playSession.getBoardHintContext();
     if (context === null) {
       return;

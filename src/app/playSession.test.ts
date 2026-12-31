@@ -2,7 +2,7 @@
  * Unit tests for the live gameplay session controller
  * (`src/app/playSession.ts`).
  */
-import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { type SoundEvent, SoundEventType } from '../audio';
 import {
@@ -34,7 +34,11 @@ import {
   type StorageQuery,
 } from '../storage';
 import type { CaptureNoticeInput, GameOverStats } from '../ui';
-import { PlaySessionController } from './playSession';
+import { PlaySessionController, type PlaySessionListener } from './playSession';
+import {
+  createPlayHudListener,
+  createPlaySoundListener,
+} from './playSessionListeners';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
   APP_ONE_MOVE_FROM_GAME_OVER,
@@ -161,6 +165,7 @@ interface PlaySessionHarnessOptions {
   readonly clock?: GameClock;
   readonly isHidden?: () => boolean;
   readonly onRunConflict?: (session: PlaySessionController) => void;
+  readonly listeners?: readonly PlaySessionListener[];
 }
 
 /** Creates an isolated `PlaySessionController` with recording mocks. */
@@ -195,23 +200,8 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
   const session = new PlaySessionController({
     board,
     storage,
-    soundPlayer: sound.player,
     clock: options.clock ?? createFakeClock().clock,
     isHidden: options.isHidden ?? (() => false),
-    hud: {
-      setScore: (score) => {
-        hudScores.push(score);
-      },
-      setStreak: (streak) => {
-        hudStreaks.push(streak);
-      },
-      setCaptureNotice: (notice) => {
-        captureNotices.push(notice);
-      },
-      clearCaptureNotice: () => {
-        captureNotices.push(null);
-      },
-    },
     gameOver: {
       setFinalScore: (score) => {
         gameOverScores.push(score);
@@ -240,6 +230,26 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
       errors.push(error);
     },
   });
+
+  const hud = {
+    setScore: (score: number) => {
+      hudScores.push(score);
+    },
+    setStreak: (streak: number) => {
+      hudStreaks.push(streak);
+    },
+    setCaptureNotice: (notice: CaptureNoticeInput) => {
+      captureNotices.push(notice);
+    },
+    clearCaptureNotice: () => {
+      captureNotices.push(null);
+    },
+  };
+  session.subscribe(createPlayHudListener(hud));
+  session.subscribe(createPlaySoundListener(sound.player));
+  for (const listener of options.listeners ?? []) {
+    session.subscribe(listener);
+  }
 
   return {
     storage,
@@ -1368,5 +1378,255 @@ describe('PlaySessionController', () => {
     expect(
       harness.captureNotices[harness.captureNotices.length - 1],
     ).toMatchObject({ total: 13, streakBonus: 1, timeBonus: 2, streak: 2 });
+  });
+
+  describe('typed synchronous lifecycle listener fan-out', () => {
+    it('dispatches onRunStarted, onRunContinued, onMoveResolved (with source), and onGameOver in order', async () => {
+      const trace: string[] = [];
+      const sources: MoveInputSource[] = [];
+      const harness = createPlaySessionHarness({
+        listeners: [
+          {
+            onRunStarted: (state) => {
+              trace.push(`started:${state.score}`);
+            },
+            onRunContinued: (state) => {
+              trace.push(`continued:${state.score}`);
+            },
+            onMoveResolved: (outcome, source) => {
+              trace.push(`move:${outcome.status}`);
+              sources.push(source);
+            },
+            onGameOver: (state) => {
+              trace.push(`gameOver:${state.score}`);
+            },
+          },
+        ],
+      });
+
+      await harness.session.startFreshRun();
+      harness.session.clear();
+      await harness.storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: APP_ONE_MOVE_FROM_GAME_OVER,
+        runId: 'run-lifecycle',
+      });
+      await harness.session.continueSavedRun();
+      harness.session.handleMove(Direction.DOWN, MoveInputSource.TOUCH);
+      harness.session.handleMove(
+        Direction.RIGHT,
+        MoveInputSource.KEYBOARD_OR_MOUSE,
+      );
+      // Ignored post-Game-Over move must not notify listeners.
+      harness.session.handleMove(Direction.UP, MoveInputSource.TOUCH);
+      await harness.session.drainPendingWrites();
+
+      expect(trace).toEqual([
+        'started:0',
+        'continued:66',
+        `move:${MoveOutcomeStatus.BLOCKED}`,
+        `move:${MoveOutcomeStatus.MOVED}`,
+        'gameOver:66',
+      ]);
+      expect(sources).toEqual([
+        MoveInputSource.TOUCH,
+        MoveInputSource.KEYBOARD_OR_MOUSE,
+      ]);
+      expect(harness.errors).toEqual([]);
+    });
+
+    it('isolates throwing listeners on start, continue, blocked, moved, and Game Over without aborting state or persistence', async () => {
+      const startErr = new Error('start listener failed');
+      const continueErr = new Error('continue listener failed');
+      const blockedErr = new Error('blocked listener failed');
+      const moveErr = new Error('move listener failed');
+      const gameOverErr = new Error('gameOver listener failed');
+      const survivingCalls: string[] = [];
+
+      const harness = createPlaySessionHarness();
+      harness.session.subscribe({
+        onRunStarted: () => {
+          throw startErr;
+        },
+        onRunContinued: () => {
+          throw continueErr;
+        },
+        onMoveResolved: (outcome) => {
+          throw outcome.status === MoveOutcomeStatus.BLOCKED
+            ? blockedErr
+            : moveErr;
+        },
+        onGameOver: () => {
+          throw gameOverErr;
+        },
+      });
+      harness.session.subscribe({
+        onRunStarted: (state) => {
+          survivingCalls.push(`started:${state.score}`);
+        },
+        onRunContinued: (state) => {
+          survivingCalls.push(`continued:${state.score}`);
+        },
+        onMoveResolved: (outcome) => {
+          survivingCalls.push(`move:${outcome.status}`);
+        },
+        onGameOver: (state) => {
+          survivingCalls.push(`gameOver:${state.score}`);
+        },
+      });
+
+      await harness.session.startFreshRun();
+      expect(harness.session.getActiveState()?.status).toBe(GameStatus.PLAYING);
+
+      // Capture move: state, board, sound/HUD, surviving listener, and CAS persist must all complete.
+      harness.session.clear();
+      await harness.storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: APP_ONE_MOVE_FROM_CAPTURE,
+        runId: 'run-iso-capture',
+      });
+      expect(await harness.session.continueSavedRun()).toBe(true);
+      harness.session.handleMove(Direction.RIGHT);
+      await harness.session.drainPendingWrites();
+
+      const savedCapture = await harness.storage.queryBus.execute({
+        type: QueryType.GET_SAVED_RUN,
+      });
+      expect(harness.session.getActiveState()?.score).toBe(50);
+      expect(savedCapture?.state.score).toBe(50);
+      expect(savedCapture?.runId).not.toBe('run-iso-capture');
+
+      // Blocked + lethal Game Over moves: RECORD_GAME_OVER and leaderboard still commit.
+      harness.session.clear();
+      await harness.storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: APP_ONE_MOVE_FROM_GAME_OVER,
+        runId: 'run-iso-go',
+      });
+      expect(await harness.session.continueSavedRun()).toBe(true);
+      harness.session.handleMove(Direction.DOWN);
+      harness.session.handleMove(Direction.RIGHT);
+      await harness.session.drainPendingWrites();
+
+      expect(harness.session.getActiveState()?.status).toBe(
+        GameStatus.GAME_OVER,
+      );
+      expect(
+        await harness.storage.queryBus.execute({
+          type: QueryType.HAS_SAVED_GAME,
+        }),
+      ).toBe(false);
+      const leaderboard = await harness.storage.queryBus.execute({
+        type: QueryType.GET_LEADERBOARD,
+      });
+      expect(leaderboard).toHaveLength(1);
+      expect(leaderboard[0]?.score).toBe(66);
+      expect(harness.sound.playedEvents).toEqual([
+        {
+          type: SoundEventType.CAPTURE,
+          addedWallCount: 1,
+          removedWallCount: 0,
+        },
+        { type: SoundEventType.BLOCKED },
+        { type: SoundEventType.STEP, wrapped: false },
+        { type: SoundEventType.GAME_OVER },
+      ]);
+      expect(survivingCalls).toEqual([
+        'started:0',
+        'continued:40',
+        `move:${MoveOutcomeStatus.MOVED}`,
+        'continued:66',
+        `move:${MoveOutcomeStatus.BLOCKED}`,
+        `move:${MoveOutcomeStatus.MOVED}`,
+        'gameOver:66',
+      ]);
+      expect(harness.errors).toEqual([
+        startErr,
+        continueErr,
+        moveErr,
+        continueErr,
+        blockedErr,
+        moveErr,
+        gameOverErr,
+      ]);
+    });
+
+    it('supports idempotent unsubscribe, duplicate registration safety, and mid-dispatch mutations', async () => {
+      const harness = createPlaySessionHarness();
+      const log: string[] = [];
+      const lateListener = mock(() => {
+        log.push('late');
+      });
+      const removedListener = mock(() => {
+        log.push('removed');
+      });
+      let unsubRemoved: () => void = () => {};
+
+      const sharedListener: PlaySessionListener = {
+        onRunStarted: () => {
+          log.push('first');
+          unsubRemoved();
+          harness.session.subscribe({ onRunStarted: lateListener });
+        },
+      };
+      const unsubFirst = harness.session.subscribe(sharedListener);
+      const unsubDup = harness.session.subscribe(sharedListener);
+      unsubRemoved = harness.session.subscribe({
+        onRunStarted: removedListener,
+      });
+
+      // Calling the duplicate no-op handle must not detach the active subscription.
+      unsubDup();
+      await harness.session.startFreshRun();
+
+      expect(log).toEqual(['first']);
+      expect(removedListener).not.toHaveBeenCalled();
+      expect(lateListener).not.toHaveBeenCalled();
+
+      // Idempotent unsubscribe stops future events; newly added listener fires on next event.
+      unsubFirst();
+      unsubFirst();
+      await harness.session.startFreshRun();
+
+      expect(log).toEqual(['first', 'late']);
+      expect(lateListener).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops listener fan-out immediately when destroyed mid-dispatch and ignores post-destroy subscriptions', async () => {
+      const harness = createPlaySessionHarness();
+      await harness.storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: APP_ONE_MOVE_FROM_GAME_OVER,
+        runId: 'run-destroy-mid',
+      });
+      await harness.session.continueSavedRun();
+
+      const afterDestroyMove = mock(() => {});
+      const afterDestroyGameOver = mock(() => {});
+      harness.session.subscribe({
+        onMoveResolved: () => {
+          harness.session.destroy();
+        },
+        onGameOver: afterDestroyGameOver,
+      });
+      harness.session.subscribe({
+        onMoveResolved: afterDestroyMove,
+        onGameOver: afterDestroyGameOver,
+      });
+
+      harness.session.handleMove(Direction.RIGHT);
+
+      expect(afterDestroyMove).not.toHaveBeenCalled();
+      expect(afterDestroyGameOver).not.toHaveBeenCalled();
+
+      // Subscribing after destroy returns a harmless no-op handle.
+      const postDestroyListener = mock(() => {});
+      const unsub = harness.session.subscribe({
+        onRunStarted: postDestroyListener,
+      });
+      unsub();
+      await harness.session.startFreshRun();
+      expect(postDestroyListener).not.toHaveBeenCalled();
+    });
   });
 });

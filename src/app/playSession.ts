@@ -2,11 +2,12 @@
  * Live gameplay session controller (`src/app/playSession.ts`).
  *
  * Owns the active `GameState`, per-write CAS `runId` token, FIFO persistence
- * queue, `RunConflictError` recovery signal, and synchronous live move
- * handling so `gameApp.ts` stays a thin screen and transition router.
+ * queue, `RunConflictError` recovery signal, ephemeral round par timer, and
+ * error-isolated synchronous `PlaySessionListener` fan-out so `gameApp.ts`
+ * stays a thin screen and transition router.
  */
-import type { SoundPlayer } from '../audio';
 import {
+  type BlockedMoveOutcome,
   canContinueSavedGame,
   countUniqueWalls,
   createInitialGameState,
@@ -29,8 +30,7 @@ import {
   QueryType,
   RunConflictError,
 } from '../storage';
-import type { BoardHintContext, GameHudView, GameOverOverlayView } from '../ui';
-import { playMoveOutcomeSounds } from './moveSound';
+import type { BoardHintContext, GameOverOverlayView } from '../ui';
 import type { GameClock } from './types';
 
 let fallbackRunCounter = 0;
@@ -59,6 +59,31 @@ function toBoardRenderState(state: GameState): BoardRenderState {
   };
 }
 
+/** Non-ignored move outcome emitted synchronously to session listeners. */
+export type ResolvedPlayMoveOutcome = BlockedMoveOutcome | MovedMoveOutcome;
+
+/**
+ * Synchronous observer hook notified on live gameplay lifecycle events.
+ *
+ * Every callback executes inside an error-isolated boundary forwarding thrown
+ * errors to `PlaySessionOptions.onError`, so a failing side-effect subscriber
+ * (SFX, HUD projection, analytics, or replay recorder) never aborts core state
+ * updates, board rendering, remaining listeners, or FIFO `persistChain` writes.
+ */
+export interface PlaySessionListener {
+  /** Fired after a fresh run persists and renders on the board. */
+  readonly onRunStarted?: (state: GameState) => void;
+  /** Fired after a saved run resumes and renders on the board. */
+  readonly onRunContinued?: (state: GameState) => void;
+  /** Fired after a non-ignored move animates, updates state, & queues writes. */
+  readonly onMoveResolved?: (
+    outcome: ResolvedPlayMoveOutcome,
+    source: MoveInputSource,
+  ) => void;
+  /** Fired immediately after `onMoveResolved` when a move triggers Game Over. */
+  readonly onGameOver?: (state: GameState) => void;
+}
+
 /** Options controlling `PlaySessionController.startFreshRun()`. */
 export interface StartFreshRunOptions {
   /** Reject with `RunConflictError` if another tab already saved a run. */
@@ -69,8 +94,6 @@ export interface StartFreshRunOptions {
 export interface PlaySessionOptions {
   readonly board: BoardCanvas;
   readonly storage: GameStorage;
-  readonly soundPlayer: SoundPlayer;
-  readonly hud: GameHudView;
   readonly gameOver: GameOverOverlayView;
   /** Monotonic millisecond clock for ephemeral round par timing. */
   readonly clock: GameClock;
@@ -88,19 +111,18 @@ export interface PlaySessionOptions {
    */
   readonly onRunConflict: () => void;
   /**
-   * Optional sink receiving unexpected errors from queued `handleMove()` writes
-   * (excluding `RunConflictError`). `startFreshRun()` and `continueSavedRun()`
-   * reject directly to their callers instead.
+   * Optional sink receiving unexpected errors from queued `handleMove()`
+   * writes (excluding `RunConflictError`), best-effort `settleBoard()` renders,
+   * and error-isolated `PlaySessionListener` callbacks. `startFreshRun()` and
+   * `continueSavedRun()` storage failures still reject directly to callers.
    */
   readonly onError?: (error: unknown) => void;
 }
 
-/** Owns live game state, CAS persistence writes, and board/HUD rendering. */
+/** Owns live game state, CAS persistence writes, board renders, & hooks. */
 export class PlaySessionController {
   private readonly board: BoardCanvas;
   private readonly storage: GameStorage;
-  private readonly soundPlayer: SoundPlayer;
-  private readonly hud: GameHudView;
   private readonly gameOver: GameOverOverlayView;
   private readonly clock: GameClock;
   private readonly isHidden: () => boolean;
@@ -109,6 +131,7 @@ export class PlaySessionController {
   private readonly onEnterGameOver: () => void;
   private readonly onRunConflict: () => void;
   private readonly onError?: (error: unknown) => void;
+  private readonly listeners = new Set<PlaySessionListener>();
   private activeState: GameState | null = null;
   private activeRunId: string | null = null;
   /** Round start timestamp in ms, or `null` when speed bonus is ineligible. */
@@ -117,12 +140,10 @@ export class PlaySessionController {
   private persistChain: Promise<void> = Promise.resolve();
   private destroyed = false;
 
-  /** Constructs a live play session bound to shared views, audio, & storage. */
+  /** Constructs a live play session bound to shared board, storage, & router. */
   constructor(options: PlaySessionOptions) {
     this.board = options.board;
     this.storage = options.storage;
-    this.soundPlayer = options.soundPlayer;
-    this.hud = options.hud;
     this.gameOver = options.gameOver;
     this.clock = options.clock;
     this.isHidden = options.isHidden;
@@ -131,6 +152,27 @@ export class PlaySessionController {
     this.onEnterGameOver = options.onEnterGameOver;
     this.onRunConflict = options.onRunConflict;
     this.onError = options.onError;
+  }
+
+  /**
+   * Registers a synchronous lifecycle listener, returning an idempotent
+   * unsubscribe handle. Listeners persist across `clear()` and are released on
+   * `destroy()`; subscribing after `destroy()` or duplicating an active
+   * reference returns a no-op handle.
+   */
+  subscribe(listener: PlaySessionListener): () => void {
+    if (this.destroyed || this.listeners.has(listener)) {
+      return () => {};
+    }
+    this.listeners.add(listener);
+    let active = true;
+    return () => {
+      if (!active) {
+        return;
+      }
+      active = false;
+      this.listeners.delete(listener);
+    };
   }
 
   /** Returns the active `GameState` during play/Game Over, or `null`. */
@@ -182,12 +224,13 @@ export class PlaySessionController {
   }
 
   /**
-   * Marks the controller destroyed and clears active run references without
-   * destroying `board` or `soundPlayer`, or closing `storage` (all remain
-   * caller-owned).
+   * Marks the controller destroyed, releases lifecycle listeners, and clears
+   * active run references without destroying `board` or closing `storage`
+   * (both remain caller-owned).
    */
   destroy(): void {
     this.destroyed = true;
+    this.listeners.clear();
     this.clear();
   }
 
@@ -230,6 +273,7 @@ export class PlaySessionController {
     });
     if (!this.destroyed) {
       this.presentPlayingState(nextState, runId, /* speedEligible= */ true);
+      this.notifyListeners((listener) => listener.onRunStarted?.(nextState));
     }
   }
 
@@ -259,10 +303,13 @@ export class PlaySessionController {
       savedRun.runId,
       /* speedEligible= */ false,
     );
+    this.notifyListeners((listener) =>
+      listener.onRunContinued?.(savedRun.state),
+    );
     return true;
   }
 
-  /** Resolves one directional move synchronously, fanning out visuals & SFX. */
+  /** Resolves one directional move synchronously and fans out hooks. */
   handleMove(
     direction: Direction,
     source: MoveInputSource = MoveInputSource.KEYBOARD_OR_MOUSE,
@@ -279,10 +326,12 @@ export class PlaySessionController {
     if (outcome.status === MoveOutcomeStatus.BLOCKED) {
       this.board.animateMove(outcome);
       this.roundTimingProfile = nextProfile;
-      playMoveOutcomeSounds(this.soundPlayer, outcome);
+      this.notifyListeners((listener) =>
+        listener.onMoveResolved?.(outcome, source),
+      );
       return;
     }
-    this.commitMovedOutcome(outcome, nextProfile);
+    this.commitMovedOutcome(outcome, nextProfile, source);
   }
 
   /** Starts a fresh speed-eligible round anchored at `clock.now()` in TOUCH. */
@@ -325,38 +374,26 @@ export class PlaySessionController {
     return { elapsedMs, profile };
   }
 
-  /** Updates round timer and HUD score/streak/notice after a non-lethal move. */
-  private applyPostMoveTimingAndHud(
+  /** Updates ephemeral round timer eligibility and profile after a move. */
+  private updatePostMoveTiming(
     outcome: MovedMoveOutcome,
     nextProfile: TimingProfile,
   ): void {
-    this.hud.setScore(outcome.nextState.score);
-    this.hud.setStreak(outcome.nextState.captureStreak);
-    if (outcome.kind === MoveTransitionKind.CAPTURE) {
-      const { total, base, streakBonus, timeBonus, nextStreak } =
-        outcome.scoreBreakdown;
+    if (
+      outcome.kind === MoveTransitionKind.CAPTURE ||
+      outcome.kind === MoveTransitionKind.ZERO_STEP_RESET
+    ) {
       this.startEligibleRound();
-      this.hud.setCaptureNotice({
-        total,
-        base,
-        streakBonus,
-        timeBonus,
-        streak: nextStreak,
-      });
       return;
     }
-    if (outcome.kind === MoveTransitionKind.ZERO_STEP_RESET) {
-      this.startEligibleRound();
-    } else {
-      this.roundTimingProfile = nextProfile;
-    }
-    this.hud.clearCaptureNotice();
+    this.roundTimingProfile = nextProfile;
   }
 
-  /** Commits an accepted move, animates the board, persists CAS, & plays SFX. */
+  /** Commits an accepted move, animates board, persists CAS, & notifies hooks. */
   private commitMovedOutcome(
     outcome: MovedMoveOutcome,
     nextProfile: TimingProfile,
+    source: MoveInputSource,
   ): void {
     const expectedRunId = this.activeRunId;
     if (outcome.becameGameOver) {
@@ -368,16 +405,21 @@ export class PlaySessionController {
           expectedRunId,
         }),
       );
-      playMoveOutcomeSounds(this.soundPlayer, outcome);
+      this.notifyListeners((listener) =>
+        listener.onMoveResolved?.(outcome, source),
+      );
+      this.notifyListeners((listener) =>
+        listener.onGameOver?.(outcome.nextState),
+      );
       return;
     }
     const nextRunId = createRunId();
-    // Render frame 0 before committing state/runId/HUD/storage so a throwing
+    // Render frame 0 before committing state/runId/timing/storage so a throwing
     // synchronous draw leaves memory, UI, and CAS runId aligned with canvas.
     this.board.animateMove(outcome);
     this.activeState = outcome.nextState;
     this.activeRunId = nextRunId;
-    this.applyPostMoveTimingAndHud(outcome, nextProfile);
+    this.updatePostMoveTiming(outcome, nextProfile);
     this.enqueuePersist(() =>
       this.storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
@@ -386,7 +428,9 @@ export class PlaySessionController {
         expectedRunId,
       }),
     );
-    playMoveOutcomeSounds(this.soundPlayer, outcome);
+    this.notifyListeners((listener) =>
+      listener.onMoveResolved?.(outcome, source),
+    );
   }
 
   /** Updates active state/runId, resets input, transitions screen, renders. */
@@ -404,9 +448,6 @@ export class PlaySessionController {
     }
     this.resetInput();
     this.onEnterPlaying();
-    this.hud.setScore(state.score);
-    this.hud.setStreak(state.captureStreak);
-    this.hud.clearCaptureNotice();
     this.board.render(toBoardRenderState(state));
   }
 
@@ -418,15 +459,36 @@ export class PlaySessionController {
     this.activeState = nextState;
     this.activeRunId = null;
     this.resetRoundTiming();
-    this.hud.setScore(nextState.score);
-    this.hud.setStreak(nextState.captureStreak);
-    this.hud.clearCaptureNotice();
     this.gameOver.setFinalScore(nextState.score);
     this.gameOver.setStats({
       captures: nextState.captures,
       bestStreak: nextState.bestStreak,
     });
     this.onEnterGameOver();
+  }
+
+  /** Dispatches a lifecycle callback to all live listeners with error isolation. */
+  private notifyListeners(
+    invoke: (listener: PlaySessionListener) => void,
+  ): void {
+    if (this.destroyed) {
+      return;
+    }
+    for (const listener of [...this.listeners]) {
+      if (this.destroyed) {
+        return;
+      }
+      if (!this.listeners.has(listener)) {
+        continue;
+      }
+      try {
+        invoke(listener);
+      } catch (error) {
+        if (!this.destroyed) {
+          this.onError?.(error);
+        }
+      }
+    }
   }
 
   /** Serializes async move writes FIFO and recovers cleanly on tab conflict. */

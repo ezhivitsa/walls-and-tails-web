@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
-import { type SoundEvent, SoundEventType } from '../audio';
+import { type SoundEvent, SoundEventType, type SoundPlayer } from '../audio';
 import {
   computeParDurationMs,
   Direction,
@@ -108,6 +108,7 @@ afterEach(() => {
 
 interface MountTestAppOptions {
   readonly storageOverride?: GameStorage;
+  readonly soundPlayerOverride?: SoundPlayer;
   readonly onError?: (error: unknown) => void;
   readonly initialSoundEnabled?: boolean;
   readonly soundPlayerInitialEnabled?: boolean;
@@ -142,7 +143,7 @@ function mountTestAppWithOptions(
   const app = createGameApp({
     board: board.board,
     storage,
-    soundPlayer: sound.player,
+    soundPlayer: options.soundPlayerOverride ?? sound.player,
     soundPreference: soundPreference.store,
     clock: options.clock ?? createFakeClock().clock,
     lifecycle: options.lifecycle ?? createFakeLifecycle().lifecycle,
@@ -2123,5 +2124,51 @@ describe('createGameApp', () => {
       streak: 1,
     });
     visibleCase.mounted.app.destroy();
+  });
+
+  it('isolates a throwing SoundPlayer during live play without aborting state, HUD, or persistence', async () => {
+    const db = new MemoryDatabase();
+    const errors: unknown[] = [];
+    const soundError = new Error('AudioContext disconnected');
+    const storage = createGameStorage({ database: db });
+    await storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-sound-throw',
+    });
+
+    const baseSound = createMockSoundPlayer();
+    const { app, getUi, getInput } = mountTestAppWithOptions(db, {
+      storageOverride: storage,
+      soundPlayerOverride: {
+        ...baseSound.player,
+        play: () => {
+          throw soundError;
+        },
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+
+    await app.init();
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+
+    expect(errors).toEqual([soundError]);
+    expect(app.getActiveState()?.score).toBe(50);
+    expect(getUi().state.hudScore).toBe(50);
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 10,
+      streak: 1,
+    });
+    const saved = await storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    expect(saved?.state.score).toBe(50);
+    expect(saved?.runId).not.toBe('run-sound-throw');
+    app.destroy();
   });
 });
