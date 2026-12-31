@@ -172,8 +172,8 @@ describe('tutorialCopy', () => {
     expect(() =>
       formatTutorialPrompt({
         key: TutorialPromptKey.RESET_COMPLETE,
-        fromStartSteps: 4,
-        toStartSteps: 2,
+        fromStartSteps: 5,
+        toStartSteps: 4,
       }),
     ).toThrow(RangeError);
   });
@@ -489,10 +489,20 @@ describe('tutorialCopy', () => {
       } as TutorialPrompt),
     ).toThrow(RangeError);
     expect(() =>
+      formatTutorialPrompt({
+        key: 'unknown' as TutorialPromptKey.WRAP_CROSS_EDGE,
+      } as TutorialPrompt),
+    ).toThrow(/"key":"unknown"/);
+    expect(() =>
       formatTutorialFeedback({
         code: 'unknown' as TutorialFeedbackCode.BLOCKED_BY_TAIL,
       } as TutorialFeedback),
     ).toThrow(RangeError);
+    expect(() =>
+      formatTutorialFeedback({
+        code: 'unknown' as TutorialFeedbackCode.BLOCKED_BY_TAIL,
+      } as TutorialFeedback),
+    ).toThrow(/"code":"unknown"/);
     expect(() =>
       formatTutorialFeedback({
         code: TutorialFeedbackCode.OFF_PATH,

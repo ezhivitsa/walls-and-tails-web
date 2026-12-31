@@ -571,7 +571,7 @@ const TUTORIAL_SEMANTIC_IMPORTS_ONLY = {
   ],
   message:
     'src/ui production code may only import semantic types and enums from ' +
-    'src/tutorial, not step-machine transition functions.',
+    'src/tutorial, not step-machine transition functions or other exports.',
 };
 const UI_ROOT_PROD = [
   DEEP_RELATIVE,
