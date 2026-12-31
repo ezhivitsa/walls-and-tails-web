@@ -59,16 +59,6 @@ function toBoardRenderState(state: GameState): BoardRenderState {
   };
 }
 
-/** Reports whether `value` exposes a callable `.then` method. */
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  return (
-    (typeof value === 'object' || typeof value === 'function') &&
-    value !== null &&
-    'then' in value &&
-    typeof value.then === 'function'
-  );
-}
-
 /** Non-ignored move outcome emitted synchronously to session listeners. */
 export type ResolvedPlayMoveOutcome = BlockedMoveOutcome | MovedMoveOutcome;
 
@@ -293,11 +283,7 @@ export class PlaySessionController {
         nextState,
         runId,
         /* speedEligible= */ true,
-        () => {
-          this.notifyListeners((listener) =>
-            listener.onRunStarted?.(nextState),
-          );
-        },
+        (listener) => listener.onRunStarted?.(nextState),
       );
     }
   }
@@ -327,13 +313,9 @@ export class PlaySessionController {
       savedRun.state,
       savedRun.runId,
       /* speedEligible= */ false,
-      () => {
-        this.notifyListeners((listener) =>
-          listener.onRunContinued?.(savedRun.state),
-        );
-      },
+      (listener) => listener.onRunContinued?.(savedRun.state),
     );
-    return true;
+    return !this.destroyed;
   }
 
   /** Resolves one directional move synchronously and fans out hooks. */
@@ -465,7 +447,7 @@ export class PlaySessionController {
     state: GameState,
     runId: string | null,
     speedEligible: boolean,
-    onPresented: () => void,
+    notifyHook: (listener: PlaySessionListener) => unknown,
   ): void {
     this.activeState = state;
     this.activeRunId = runId;
@@ -476,8 +458,9 @@ export class PlaySessionController {
     }
     this.resetInput();
     this.onEnterPlaying();
-    onPresented();
-    if (!this.destroyed) {
+    this.notifyListeners(notifyHook);
+    // Skip if a listener destroyed, cleared, or advanced this run.
+    if (this.activeState === state) {
       this.board.render(toBoardRenderState(state));
     }
   }
@@ -505,8 +488,8 @@ export class PlaySessionController {
   ): void {
     try {
       const result = invoke(listener);
-      if (isPromiseLike(result)) {
-        void result.then(undefined, (error: unknown) => {
+      if (result !== undefined) {
+        void Promise.resolve(result).catch((error: unknown) => {
           if (!this.destroyed) {
             this.onError?.(error);
           }

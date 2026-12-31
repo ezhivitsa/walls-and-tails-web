@@ -351,11 +351,11 @@ class WallsAndTailsApp implements GameApp {
    * Switches active `BaseScreen` and optional `ActiveModal`, runs scene exit
    * or modal-open hooks, and updates UI atomically.
    *
-   * Relies on the single-owner invariant that `playSession` and `tutorial`
-   * hold live state only while their owning `BaseScreen` is active, so leaving
-   * `previousBase` clears the outgoing session cleanly. Transitions leaving
-   * `PLAYING` must run inside `runTransition()` after draining writes (except
-   * initial startup before any move).
+   * After a successful screen change, only the active screen owns live state.
+   * The incoming session initializes before this call, so setup adapters must
+   * not throw before entry: only the outgoing screen gets an exit hook.
+   * Transitions leaving `PLAYING` must run inside `runTransition()` after
+   * draining writes (except initial startup before any move).
    */
   private setView(
     baseScreen: BaseScreen,

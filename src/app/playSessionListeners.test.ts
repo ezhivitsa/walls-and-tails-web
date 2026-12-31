@@ -115,11 +115,15 @@ describe('createPlayHudListener', () => {
     const capture = resolveMove(APP_ONE_MOVE_FROM_CAPTURE, Direction.RIGHT, {
       roundTiming: { elapsedMs: 100, profile: TimingProfile.DESKTOP },
     });
+    const step = resolveMove(APP_ZERO_SCORE_STATE, Direction.UP);
     const reset = resolveMove(APP_ONE_MOVE_FROM_ZERO_RESET, Direction.RIGHT);
     const lethal = resolveMove(APP_ONE_MOVE_FROM_GAME_OVER, Direction.RIGHT);
     if (
       capture.status !== MoveOutcomeStatus.MOVED ||
       capture.kind !== MoveTransitionKind.CAPTURE ||
+      step.status !== MoveOutcomeStatus.MOVED ||
+      step.kind !== MoveTransitionKind.STEP ||
+      step.becameGameOver ||
       reset.status !== MoveOutcomeStatus.MOVED ||
       lethal.status !== MoveOutcomeStatus.MOVED
     ) {
@@ -127,6 +131,7 @@ describe('createPlayHudListener', () => {
     }
 
     listener.onMoveResolved?.(capture, MoveInputSource.KEYBOARD_OR_MOUSE);
+    listener.onMoveResolved?.(step, MoveInputSource.TOUCH);
     listener.onMoveResolved?.(reset, MoveInputSource.TOUCH);
     listener.onMoveResolved?.(lethal, MoveInputSource.KEYBOARD_OR_MOUSE);
     // Lethal captures (becameGameOver: true) must also clear the capture notice.
@@ -135,8 +140,8 @@ describe('createPlayHudListener', () => {
       MoveInputSource.KEYBOARD_OR_MOUSE,
     );
 
-    expect(scores).toEqual([52, 30, 66, 52]);
-    expect(streaks).toEqual([1, 0, 0, 1]);
+    expect(scores).toEqual([52, 0, 30, 66, 52]);
+    expect(streaks).toEqual([1, 0, 0, 0, 1]);
     expect(notices).toEqual([
       {
         total: 12,
@@ -145,6 +150,7 @@ describe('createPlayHudListener', () => {
         timeBonus: 2,
         streak: 1,
       },
+      null,
       null,
       null,
       null,
