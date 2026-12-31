@@ -8,6 +8,7 @@ import { Direction, TargetType, wallKey, WallSide } from '../game';
 import {
   BlockerHighlightKind,
   type BoardAnimationFrame,
+  EMPTY_ANIMATION_FRAME,
   HeadMotionKind,
 } from './animation';
 import { BackdropCache } from './backdropCache';
@@ -438,6 +439,45 @@ describe('BoardRenderer', () => {
   });
 
   describe('keyed board animation rendering', () => {
+    it('freezes EMPTY_ANIMATION_FRAME deeply', () => {
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME)).toBe(true);
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME.wallDrawIns)).toBe(true);
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME.wallFadeOuts)).toBe(true);
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME.capturedTargets)).toBe(true);
+      expect(Object.isFrozen(EMPTY_ANIMATION_FRAME.clearedTails)).toBe(true);
+    });
+
+    for (const { label, state } of [
+      { label: 'midgame', state: MIDGAME_BOARD_STATE },
+      { label: 'locked-target', state: LOCKED_TARGET_BOARD_STATE },
+      { label: 'overlay', state: OVERLAY_BOARD_STATE },
+    ]) {
+      it(`renders ${label} resting state without alpha or clip scopes and matches explicit EMPTY_ANIMATION_FRAME`, () => {
+        const omittedPen = new RecordingSketchPen();
+        const explicitEmptyPen = new RecordingSketchPen();
+
+        new BoardRenderer(omittedPen).render(TEST_LAYOUT, state);
+        new BoardRenderer(explicitEmptyPen).render(
+          TEST_LAYOUT,
+          state,
+          EMPTY_ANIMATION_FRAME,
+        );
+
+        expect(omittedPen.clipRectCalls).toEqual([]);
+        expect(omittedPen.alphaCalls).toEqual([]);
+        expect(explicitEmptyPen.drawOrder).toEqual(omittedPen.drawOrder);
+        expect(explicitEmptyPen.lineCalls).toEqual(omittedPen.lineCalls);
+        expect(explicitEmptyPen.circleCalls).toEqual(omittedPen.circleCalls);
+        expect(explicitEmptyPen.dashedCircleCalls).toEqual(
+          omittedPen.dashedCircleCalls,
+        );
+        expect(explicitEmptyPen.tintCalls).toEqual(omittedPen.tintCalls);
+        expect(explicitEmptyPen.textCalls).toEqual(omittedPen.textCalls);
+        expect(explicitEmptyPen.clipRectCalls).toEqual([]);
+        expect(explicitEmptyPen.alphaCalls).toEqual([]);
+      });
+    }
+
     it('clips torus wrap-glide dual ghosts strictly inside fieldRect without bleeding into paper margin', () => {
       const pen = new RecordingSketchPen();
       const animation: BoardAnimationFrame = {
@@ -547,6 +587,20 @@ describe('BoardRenderer', () => {
       // Spawned target draws through progressive reveal primitives rather than resting circle.
       expect(pen.dashedCircleRevealCalls).toHaveLength(1);
       expect(pen.lineRevealCalls.length).toBeGreaterThan(0);
+      // Canonical z-order: clearedTails -> walls -> target -> tail.
+      expect(pen.drawOrder.slice(1 + INTERIOR_GRID_LINES)).toEqual([
+        DrawCallKind.CIRCLE,
+        DrawCallKind.TEXT,
+        DrawCallKind.LINE,
+        DrawCallKind.LINE,
+        DrawCallKind.CIRCLE,
+        DrawCallKind.LINE,
+        DrawCallKind.DASHED_CIRCLE_REVEAL,
+        DrawCallKind.LINE_REVEAL,
+        DrawCallKind.TINT,
+        DrawCallKind.CIRCLE,
+        DrawCallKind.TEXT,
+      ]);
     });
 
     it('highlights contacted wrap-wall border at 100% and mirrored twin at 45%', () => {

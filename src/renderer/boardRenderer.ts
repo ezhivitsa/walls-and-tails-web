@@ -1,14 +1,19 @@
 /**
  * Thin full-board composition orchestrator.
  *
- * Paints layers in fixed back-to-front z-order on every frame:
+ * Paints layers in one canonical back-to-front z-order on every frame
+ * (resting frames default `animation` to `EMPTY_ANIMATION_FRAME`):
  * 1. Notebook paper grain and 6x6 blue interior grid (`entities/grid`)
  * 2. Optional translucent overlay underlays — wall halos & cell focus washes
  *    (`entities/overlay`)
- * 3. Active red walls with torus wrap mirroring (`entities/wall`)
- * 4. Green target circle and interior glyph (`entities/target`)
- * 5. Numbered tail circles and emphasized active head (`entities/tail`)
- * 6. Optional foreground static overlays — wall rays, focus rings, & arrows
+ * 3. Fading prior-round cleared tail ghosts (`entities/tail`)
+ * 4. Red walls — removed fades, blocker halo, resting/wiped walls, & accent
+ *    (`entities/wall`)
+ * 5. Green target — capture pops, blocker halo, resting/spawning target, &
+ *    accent (`entities/target`)
+ * 6. Numbered tail circles, active/gliding head, & blocker cues
+ *    (`entities/tail`)
+ * 7. Optional foreground static overlays — wall rays, focus rings, & arrows
  *    (`entities/overlay`)
  */
 import {
@@ -25,7 +30,9 @@ import {
 import {
   BlockerHighlightKind,
   type BoardAnimationFrame,
+  EMPTY_ANIMATION_FRAME,
   HeadMotionKind,
+  type WallDrawInSample,
 } from './animation';
 import type { BackdropCache } from './backdropCache';
 import { drawPaperAndGrid } from './entities/grid';
@@ -35,9 +42,9 @@ import {
   drawOverlayUnderlays,
 } from './entities/overlay';
 import {
-  drawAnimatedTail,
   drawTail,
   drawTailGhostLayer,
+  type HeadNumeralHighlight,
   type TailCellPosition,
 } from './entities/tail';
 import {
@@ -102,6 +109,18 @@ function resolveTargetVisualState(
 /** Returns true when two targets occupy the same cell and have the same type. */
 function isSameTarget(a: Target, b: Target): boolean {
   return a.type === b.type && cellsEqual(a.cell, b.cell);
+}
+
+/** Excludes walls currently drawing in so they are not double-painted at rest. */
+function excludeDrawInWalls(
+  activeWalls: readonly WallEdge[],
+  wallDrawIns: readonly WallDrawInSample[],
+): readonly WallEdge[] {
+  if (wallDrawIns.length === 0) {
+    return activeWalls;
+  }
+  const drawInKeys = new Set(wallDrawIns.map((item) => item.key));
+  return activeWalls.filter((wall) => !drawInKeys.has(wallKey(wall)));
 }
 
 /** Returns all occupied step cells whose fading ghost numerals should hide. */
@@ -195,6 +214,21 @@ function resolveTargetRevealProgress(
   return animation.targetSpawn.progress;
 }
 
+/** Resolves locked-target head numeral highlight when the head still stands on `headCell`. */
+function resolveHeadNumeralHighlight(
+  steps: readonly TailStep[],
+  blocker: BoardAnimationFrame['blockerHighlight'],
+): HeadNumeralHighlight | undefined {
+  if (blocker?.kind !== BlockerHighlightKind.LOCKED_TARGET) {
+    return undefined;
+  }
+  const head = steps[steps.length - 1];
+  if (head === undefined || !cellsEqual(head.cell, blocker.headCell)) {
+    return undefined;
+  }
+  return { intensity: blocker.intensity, reducedMotion: blocker.reducedMotion };
+}
+
 /** Orchestrates z-ordered rendering of the 6x6 board onto a SketchPen. */
 export class BoardRenderer {
   private readonly pen: SketchPen;
@@ -210,15 +244,15 @@ export class BoardRenderer {
   }
 
   /**
-   * Renders paper grain, the 6x6 grid, and any provided board entities.
-   * When `animation` is omitted, paints the exact resting frame directly;
-   * otherwise composites keyed animation ghosts, clip wipes, sweeps, glides,
-   * and blocker highlights in deterministic back-to-front z-order.
+   * Renders paper grain, the 6x6 grid, and any provided board entities in one
+   * canonical back-to-front z-ordered pass (`backdrop -> overlayUnderlays ->
+   * clearedTails -> walls -> target -> tail -> overlays`). Omitting `animation`
+   * defaults to `EMPTY_ANIMATION_FRAME` to paint the exact resting frame.
    */
   render(
     layout: ViewportLayout,
     state?: BoardRenderState,
-    animation?: BoardAnimationFrame,
+    animation: BoardAnimationFrame = EMPTY_ANIMATION_FRAME,
   ): void {
     // Prepare the cached backdrop before clearing the visible canvas so a
     // throwing offscreen rebuild preserves the previous rendered frame.
@@ -233,11 +267,10 @@ export class BoardRenderer {
       if (hasOverlays) {
         drawOverlayUnderlays(this.pen, layout, state.overlays);
       }
-      if (animation) {
-        this.drawAnimatedEntities(layout, state, animation);
-      } else {
-        this.drawRestingEntities(layout, state);
-      }
+      this.drawClearedTailsLayer(layout, state.steps, animation);
+      this.drawWallsLayer(layout, state.activeWalls, animation);
+      this.drawTargetLayer(layout, state, animation);
+      this.drawTailLayer(layout, state.steps, animation);
       if (hasOverlays) {
         drawOverlays(this.pen, layout, state.overlays);
       }
@@ -249,44 +282,26 @@ export class BoardRenderer {
     this.backdropCache?.destroy();
   }
 
-  /** Paints the resting walls, target, and tail layers without animation. */
-  private drawRestingEntities(
+  /** Paints fading prior-round cleared tail ghosts behind walls and entities. */
+  private drawClearedTailsLayer(
     layout: ViewportLayout,
-    state: BoardRenderState,
-  ): void {
-    drawWalls(this.pen, layout, state.activeWalls);
-    if (state.target) {
-      drawTarget(this.pen, layout, {
-        target: state.target,
-        visualState: resolveTargetVisualState(state.steps),
-      });
-    }
-    drawTail(this.pen, layout, state.steps);
-  }
-
-  /** Paints animated ghost layers, walls, targets, tail, and highlights. */
-  private drawAnimatedEntities(
-    layout: ViewportLayout,
-    state: BoardRenderState,
+    steps: readonly TailStep[],
     animation: BoardAnimationFrame,
   ): void {
-    const suppressNumeralCells = resolveSuppressedGhostCells(
-      state.steps,
-      animation,
-    );
+    if (animation.clearedTails.length === 0) {
+      return;
+    }
+    const suppressNumeralCells = resolveSuppressedGhostCells(steps, animation);
     for (const ghost of animation.clearedTails) {
       drawTailGhostLayer(this.pen, layout, {
         ...ghost,
         suppressNumeralCells,
       });
     }
-    this.drawAnimatedWallsLayer(layout, state.activeWalls, animation);
-    this.drawAnimatedTargetLayer(layout, state, animation);
-    this.drawAnimatedTailLayer(layout, state.steps, animation);
   }
 
   /** Paints removed-wall fades, wall halos, resting/wiped walls, and accent. */
-  private drawAnimatedWallsLayer(
+  private drawWallsLayer(
     layout: ViewportLayout,
     activeWalls: readonly WallEdge[],
     animation: BoardAnimationFrame,
@@ -305,12 +320,11 @@ export class BoardRenderer {
     if (wallHighlight) {
       drawWallBlockerHalo(this.pen, layout, wallHighlight);
     }
-    const drawInKeys = new Set(animation.wallDrawIns.map((item) => item.key));
-    const restingWalls =
-      drawInKeys.size > 0
-        ? activeWalls.filter((wall) => !drawInKeys.has(wallKey(wall)))
-        : activeWalls;
-    drawWalls(this.pen, layout, restingWalls);
+    drawWalls(
+      this.pen,
+      layout,
+      excludeDrawInWalls(activeWalls, animation.wallDrawIns),
+    );
     for (const drawIn of animation.wallDrawIns) {
       drawClippedWall(this.pen, layout, drawIn);
     }
@@ -320,7 +334,7 @@ export class BoardRenderer {
   }
 
   /** Paints captured target pops, resting/spawning target, and target cue. */
-  private drawAnimatedTargetLayer(
+  private drawTargetLayer(
     layout: ViewportLayout,
     state: BoardRenderState,
     animation: BoardAnimationFrame,
@@ -353,12 +367,16 @@ export class BoardRenderer {
     }
   }
 
-  /** Paints resting tail, animated active head, and tail/numeral highlights. */
-  private drawAnimatedTailLayer(
+  /** Paints resting tail, active/gliding head, and tail/numeral highlights. */
+  private drawTailLayer(
     layout: ViewportLayout,
     steps: readonly TailStep[],
     animation: BoardAnimationFrame,
   ): void {
+    if (animation.headMotion === null && animation.blockerHighlight === null) {
+      drawTail(this.pen, layout, steps);
+      return;
+    }
     const { headPositions, clipHeadToField, headNumeralAlpha } =
       resolveHeadRenderOverride(animation);
     const blocker = animation.blockerHighlight;
@@ -366,20 +384,12 @@ export class BoardRenderer {
       blocker?.kind === BlockerHighlightKind.TAIL
         ? { cell: blocker.cell, intensity: blocker.intensity }
         : undefined;
-    const head = steps[steps.length - 1];
-    const headNumeralHighlight =
-      blocker?.kind === BlockerHighlightKind.LOCKED_TARGET &&
-      head !== undefined &&
-      cellsEqual(head.cell, blocker.headCell)
-        ? { intensity: blocker.intensity, reducedMotion: blocker.reducedMotion }
-        : undefined;
-    drawAnimatedTail(this.pen, layout, {
-      steps,
+    drawTail(this.pen, layout, steps, {
       headPositions,
       clipHeadToField,
       headNumeralAlpha,
       tailHighlight,
-      headNumeralHighlight,
+      headNumeralHighlight: resolveHeadNumeralHighlight(steps, blocker),
     });
   }
 
