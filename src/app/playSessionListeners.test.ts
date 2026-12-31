@@ -7,7 +7,9 @@ import { describe, expect, it } from 'bun:test';
 import { SoundEventType } from '../audio';
 import {
   type BlockedMoveOutcome,
+  type CaptureMoveOutcome,
   Direction,
+  type MovedMoveOutcome,
   MoveOutcomeStatus,
   MoveTransitionKind,
   resolveMove,
@@ -58,15 +60,35 @@ function createBlockedMoveOutcome(): BlockedMoveOutcome {
   return blocked;
 }
 
+/** Narrows a resolved outcome to `MOVED`, throwing if a fixture drifts. */
+function expectMovedOutcome(
+  outcome: ReturnType<typeof resolveMove>,
+): MovedMoveOutcome {
+  if (outcome.status !== MoveOutcomeStatus.MOVED) {
+    throw new Error('Expected moved outcome from fixture');
+  }
+  return outcome;
+}
+
+/** Narrows a resolved outcome to `CAPTURE`, throwing if a fixture drifts. */
+function expectCaptureOutcome(
+  outcome: ReturnType<typeof resolveMove>,
+): CaptureMoveOutcome {
+  const moved = expectMovedOutcome(outcome);
+  if (moved.kind !== MoveTransitionKind.CAPTURE) {
+    throw new Error('Expected capture move outcome from fixture');
+  }
+  return moved;
+}
+
 describe('createPlaySoundListener', () => {
   it('forwards blocked and moved outcomes to SoundPlayer', () => {
     const sound = createMockSoundPlayer();
     const listener = createPlaySoundListener(sound.player);
     const blocked = createBlockedMoveOutcome();
-    const lethal = resolveMove(APP_ONE_MOVE_FROM_GAME_OVER, Direction.RIGHT);
-    if (lethal.status !== MoveOutcomeStatus.MOVED) {
-      throw new Error('Expected lethal moved outcome');
-    }
+    const lethal = expectMovedOutcome(
+      resolveMove(APP_ONE_MOVE_FROM_GAME_OVER, Direction.RIGHT),
+    );
 
     listener.onMoveResolved?.(blocked, MoveInputSource.TOUCH);
     listener.onMoveResolved?.(lethal, MoveInputSource.KEYBOARD_OR_MOUSE);
@@ -112,23 +134,22 @@ describe('createPlayHudListener', () => {
     const { hud, scores, streaks, notices } = createRecordingHud();
     const listener = createPlayHudListener(hud);
 
-    const capture = resolveMove(APP_ONE_MOVE_FROM_CAPTURE, Direction.RIGHT, {
-      roundTiming: { elapsedMs: 100, profile: TimingProfile.DESKTOP },
-    });
-    const step = resolveMove(APP_ZERO_SCORE_STATE, Direction.UP);
-    const reset = resolveMove(APP_ONE_MOVE_FROM_ZERO_RESET, Direction.RIGHT);
-    const lethal = resolveMove(APP_ONE_MOVE_FROM_GAME_OVER, Direction.RIGHT);
-    if (
-      capture.status !== MoveOutcomeStatus.MOVED ||
-      capture.kind !== MoveTransitionKind.CAPTURE ||
-      step.status !== MoveOutcomeStatus.MOVED ||
-      step.kind !== MoveTransitionKind.STEP ||
-      step.becameGameOver ||
-      reset.status !== MoveOutcomeStatus.MOVED ||
-      lethal.status !== MoveOutcomeStatus.MOVED
-    ) {
-      throw new Error('Expected moved outcomes from fixtures');
-    }
+    const capture = expectCaptureOutcome(
+      resolveMove(APP_ONE_MOVE_FROM_CAPTURE, Direction.RIGHT, {
+        roundTiming: { elapsedMs: 100, profile: TimingProfile.DESKTOP },
+      }),
+    );
+    const step = expectMovedOutcome(
+      resolveMove(APP_ZERO_SCORE_STATE, Direction.UP),
+    );
+    const reset = expectMovedOutcome(
+      resolveMove(APP_ONE_MOVE_FROM_ZERO_RESET, Direction.RIGHT),
+    );
+    const lethal = expectMovedOutcome(
+      resolveMove(APP_ONE_MOVE_FROM_GAME_OVER, Direction.RIGHT),
+    );
+    expect(step.kind).toBe(MoveTransitionKind.STEP);
+    expect(step.becameGameOver).toBe(false);
 
     listener.onMoveResolved?.(capture, MoveInputSource.KEYBOARD_OR_MOUSE);
     listener.onMoveResolved?.(step, MoveInputSource.TOUCH);
