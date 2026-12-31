@@ -7,7 +7,7 @@
  * `src/tutorial/`, L2 `src/app/tutorialController.ts`, and Redux `uiSlice`
  * remain free of hardcoded English strings ahead of multi-language i18n (#62).
  */
-import { CAPTURE_SCORE_DELTA, MAX_SEIZABLE_STEP } from 'src/game';
+import { MIN_VALID_START_STEPS } from 'src/game';
 import {
   TutorialBoardId,
   type TutorialFeedback,
@@ -23,6 +23,11 @@ import {
   TutorialProceedAction,
   type TutorialViewState,
 } from '../types';
+import {
+  assertMinInteger,
+  formatCapturableRange,
+  pluralizePoints,
+} from './copyFormat';
 
 /** Resolved presentation strings and tone rendered by `TutorialChrome`. */
 export interface TutorialCopyViewModel {
@@ -33,71 +38,18 @@ export interface TutorialCopyViewModel {
   readonly proceedLabel: string;
 }
 
-type StaticTutorialPrompt = Extract<
-  TutorialPrompt,
-  {
-    readonly key:
-      | TutorialPromptKey.WRAP_CROSS_EDGE
-      | TutorialPromptKey.WRAP_CAPTURE
-      | TutorialPromptKey.RESET_ENTER_CORNER
-      | TutorialPromptKey.RESET_EXIT_THROUGH_TAIL
-      | TutorialPromptKey.TRAP_COMPLETE;
-  }
->;
-
-const STATIC_PROMPT_TEXT: ReadonlyMap<string, string> = new Map(
-  Object.entries({
-    [TutorialPromptKey.WRAP_CROSS_EDGE]:
-      'Outer edges wrap around to the opposite side. Move right across the ' +
-      'edge.',
-    [TutorialPromptKey.WRAP_CAPTURE]:
-      'Your number is 1 — the green target is open! Move down to capture it.',
-    [TutorialPromptKey.RESET_ENTER_CORNER]:
-      'Move left into the walled corner to reach 0.',
-    [TutorialPromptKey.RESET_EXIT_THROUGH_TAIL]:
-      'At 0, you can move through your own tail to reset! Move right or down.',
-    [TutorialPromptKey.TRAP_COMPLETE]:
-      'Trapped at 1 — Game Over! Unlike 0, numbers 1 and higher cannot pass ' +
-      'through your own tail. You are ready to play.',
-  } satisfies Record<StaticTutorialPrompt['key'], string>),
-);
-
 const TAIL_BLOCK_TEXT =
   'Your own tail blocks you while your number is 1 or higher — follow the ' +
   'arrow.';
 
-/** Validates an integer parameter against an inclusive minimum bound. */
-function assertMinInteger(value: number, min: number, name: string): void {
-  if (!Number.isInteger(value) || value < min) {
-    throw new RangeError(`Expected integer ${name} >= ${min}, got ${value}`);
-  }
-}
-
 /** Formats singular/plural capture score delta (`+1 point`, `+10 points`). */
-export function formatCapturePoints(
-  points: number = CAPTURE_SCORE_DELTA,
-): string {
+function formatCapturePoints(points: number): string {
   assertMinInteger(points, /* min= */ 1, 'points');
-  const unit = points === 1 ? 'point' : 'points';
-  return `+${points} ${unit}`;
-}
-
-/** Formats the positive capturable countdown window (`1`, `2 or 1`, `1 to N`). */
-export function formatCapturableRange(
-  maxStep: number = MAX_SEIZABLE_STEP,
-): string {
-  assertMinInteger(maxStep, /* min= */ 1, 'maxStep');
-  if (maxStep === 1) {
-    return '1';
-  }
-  if (maxStep === 2) {
-    return '2 or 1';
-  }
-  return `1 to ${maxStep}`;
+  return `+${points} ${pluralizePoints(points)}`;
 }
 
 /** Resolves the concise lesson title for a tutorial board identifier. */
-export function formatTutorialTitle(boardId: TutorialBoardId): string {
+function formatTutorialTitle(boardId: TutorialBoardId): string {
   switch (boardId) {
     case TutorialBoardId.WRAP_AND_CAPTURE:
       return 'Wrap edges & capture';
@@ -115,40 +67,61 @@ export function formatTutorialTitle(boardId: TutorialBoardId): string {
 }
 
 /** Resolves a typed `TutorialPrompt` descriptor into plain-English copy. */
-export function formatTutorialPrompt(prompt: TutorialPrompt): string {
+function formatTutorialPrompt(prompt: TutorialPrompt): string {
+  const rawKey: string = prompt.key;
   switch (prompt.key) {
     case TutorialPromptKey.WRAP_COUNTDOWN:
       return (
         `Count down to ${formatCapturableRange(prompt.maxSeizableStep)} ` +
         'before capturing the green target. Move up first.'
       );
+    case TutorialPromptKey.WRAP_CROSS_EDGE:
+      return (
+        'Outer edges wrap around to the opposite side. Move right across the ' +
+        'edge.'
+      );
+    case TutorialPromptKey.WRAP_CAPTURE:
+      return 'Your number is 1 — the green target is open! Move down to capture it.';
     case TutorialPromptKey.WRAP_COMPLETE:
       return (
         `Captured for ${formatCapturePoints(prompt.points)}! Your tail ` +
         'cleared and the red + inside the green target added a new red wall.'
       );
+    case TutorialPromptKey.RESET_ENTER_CORNER:
+      return 'Move left into the walled corner to reach 0.';
+    case TutorialPromptKey.RESET_EXIT_THROUGH_TAIL:
+      return 'At 0, you can move through your own tail to reset! Move right or down.';
     case TutorialPromptKey.RESET_COMPLETE:
-      assertMinInteger(prompt.fromStartSteps, /* min= */ 1, 'fromStartSteps');
-      assertMinInteger(prompt.toStartSteps, /* min= */ 1, 'toStartSteps');
+      assertMinInteger(
+        prompt.fromStartSteps,
+        MIN_VALID_START_STEPS,
+        'fromStartSteps',
+      );
+      assertMinInteger(
+        prompt.toStartSteps,
+        MIN_VALID_START_STEPS,
+        'toStartSteps',
+      );
       return (
         'Reset! Moving from 0 cleared your tail for 0 points and raised your ' +
         `starting number from ${prompt.fromStartSteps} to ` +
         `${prompt.toStartSteps}.`
       );
     case TutorialPromptKey.TRAP_ENTER_CORNER:
-      assertMinInteger(prompt.startSteps, /* min= */ 1, 'startSteps');
+      assertMinInteger(prompt.startSteps, MIN_VALID_START_STEPS, 'startSteps');
       return (
         `Same corner, but your starting number is ${prompt.startSteps}. ` +
         'Move left to see what happens at 1.'
       );
+    case TutorialPromptKey.TRAP_COMPLETE:
+      return (
+        'Trapped at 1 — Game Over! Unlike 0, numbers 1 and higher cannot pass ' +
+        'through your own tail. You are ready to play.'
+      );
     default: {
-      const staticPrompt: StaticTutorialPrompt = prompt;
-      const text = STATIC_PROMPT_TEXT.get(staticPrompt.key);
-      if (text !== undefined) {
-        return text;
-      }
+      const unexpected: never = prompt;
       throw new RangeError(
-        `Unexpected tutorial prompt key: ${String(staticPrompt.key)}`,
+        `Unexpected tutorial prompt key: ${rawKey} (${String(unexpected)})`,
       );
     }
   }
@@ -195,14 +168,20 @@ function formatCompletedPhaseFeedback(
 }
 
 /** Resolves a typed `TutorialFeedback` descriptor into plain-English text. */
-export function formatTutorialFeedback(feedback: TutorialFeedback): string {
+function formatTutorialFeedback(feedback: TutorialFeedback): string {
   switch (feedback.code) {
-    case TutorialFeedbackCode.LOCKED_TARGET:
-      assertMinInteger(feedback.headNumber, /* min= */ 0, 'headNumber');
+    case TutorialFeedbackCode.LOCKED_TARGET: {
+      const range = formatCapturableRange(feedback.maxSeizableStep);
+      assertMinInteger(
+        feedback.headNumber,
+        feedback.maxSeizableStep + 1,
+        'headNumber',
+      );
       return (
         `Blocked while your number is ${feedback.headNumber} — count down to ` +
-        `${formatCapturableRange(feedback.maxSeizableStep)} first.`
+        `${range} first.`
       );
+    }
     case TutorialFeedbackCode.BLOCKED_BY_WALL:
       assertMinInteger(feedback.headNumber, /* min= */ 0, 'headNumber');
       return feedback.headNumber === 0
@@ -224,7 +203,7 @@ export function formatTutorialFeedback(feedback: TutorialFeedback): string {
 }
 
 /** Maps a semantic `TutorialFeedbackCode` to its UI presentation tone. */
-export function resolveTutorialFeedbackTone(
+function resolveTutorialFeedbackTone(
   code: TutorialFeedbackCode,
 ): TutorialFeedbackTone {
   switch (code) {
@@ -245,9 +224,7 @@ export function resolveTutorialFeedbackTone(
 }
 
 /** Resolves the primary CTA label for a semantic `TutorialProceedAction`. */
-export function formatTutorialProceedLabel(
-  action: TutorialProceedAction,
-): string {
+function formatTutorialProceedLabel(action: TutorialProceedAction): string {
   switch (action) {
     case TutorialProceedAction.NEXT_BOARD:
       return 'Next';
@@ -280,3 +257,13 @@ export function projectTutorialCopy(
     proceedLabel: formatTutorialProceedLabel(state.proceedAction),
   };
 }
+
+/** Internal formatters exposed solely for unit tests. */
+export const TEST_ONLY = {
+  formatCapturePoints,
+  formatTutorialFeedback,
+  formatTutorialProceedLabel,
+  formatTutorialPrompt,
+  formatTutorialTitle,
+  resolveTutorialFeedbackTone,
+};

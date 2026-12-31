@@ -33,16 +33,16 @@ import {
   UI_TUTORIAL_OFF_PATH_STATE,
 } from '../testing/testData';
 import { TutorialFeedbackTone, TutorialProceedAction } from '../types';
-import {
-  formatCapturableRange,
+import { projectTutorialCopy, TEST_ONLY } from './tutorialCopy';
+
+const {
   formatCapturePoints,
   formatTutorialFeedback,
   formatTutorialProceedLabel,
   formatTutorialPrompt,
   formatTutorialTitle,
-  projectTutorialCopy,
   resolveTutorialFeedbackTone,
-} from './tutorialCopy';
+} = TEST_ONLY;
 
 const FORBIDDEN_COPY_PATTERNS = [
   /\btorus\b/i,
@@ -85,21 +85,21 @@ function collectReachableTutorialCopy(
 }
 
 describe('tutorialCopy', () => {
-  it('formats capture range and score delta for valid inputs and defaults', () => {
-    expect(formatCapturableRange(/* maxStep= */ 1)).toBe('1');
-    expect(formatCapturableRange(/* maxStep= */ 2)).toBe('2 or 1');
-    expect(formatCapturableRange(/* maxStep= */ 4)).toBe('1 to 4');
-    expect(formatCapturableRange()).toBe('2 or 1');
-
+  it('formats singular and plural capture score deltas', () => {
     expect(formatCapturePoints(/* points= */ 1)).toBe('+1 point');
     expect(formatCapturePoints(/* points= */ 2)).toBe('+2 points');
-    expect(formatCapturePoints()).toBe('+10 points');
+    expect(formatCapturePoints(CAPTURE_SCORE_DELTA)).toBe('+10 points');
   });
 
   for (const badValue of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
     it(`rejects invalid numeric formatter input ${badValue} with RangeError`, () => {
-      expect(() => formatCapturableRange(badValue)).toThrow(RangeError);
       expect(() => formatCapturePoints(badValue)).toThrow(RangeError);
+      expect(() =>
+        formatTutorialPrompt({
+          key: TutorialPromptKey.WRAP_COUNTDOWN,
+          maxSeizableStep: badValue,
+        }),
+      ).toThrow(RangeError);
       expect(() =>
         formatTutorialPrompt({
           key: TutorialPromptKey.RESET_COMPLETE,
@@ -120,22 +120,42 @@ describe('tutorialCopy', () => {
           startSteps: badValue,
         }),
       ).toThrow(RangeError);
+      expect(() =>
+        formatTutorialFeedback({
+          code: TutorialFeedbackCode.LOCKED_TARGET,
+          headNumber: 3,
+          maxSeizableStep: badValue,
+        }),
+      ).toThrow(RangeError);
     });
   }
 
   for (const badHead of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-    it(`rejects invalid feedback headNumber ${badHead} with RangeError`, () => {
-      expect(() =>
-        formatTutorialFeedback({
-          code: TutorialFeedbackCode.LOCKED_TARGET,
-          headNumber: badHead,
-          maxSeizableStep: MAX_SEIZABLE_STEP,
-        }),
-      ).toThrow(RangeError);
+    it(`rejects invalid wall feedback headNumber ${badHead} with RangeError`, () => {
       expect(() =>
         formatTutorialFeedback({
           code: TutorialFeedbackCode.BLOCKED_BY_WALL,
           headNumber: badHead,
+        }),
+      ).toThrow(RangeError);
+    });
+  }
+
+  for (const badLockedHead of [
+    -1,
+    0,
+    1,
+    2,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+  ]) {
+    it(`rejects non-locked LOCKED_TARGET headNumber ${badLockedHead} with RangeError`, () => {
+      expect(() =>
+        formatTutorialFeedback({
+          code: TutorialFeedbackCode.LOCKED_TARGET,
+          headNumber: badLockedHead,
+          maxSeizableStep: 2,
         }),
       ).toThrow(RangeError);
     });
@@ -219,6 +239,69 @@ describe('tutorialCopy', () => {
     expect(formatTutorialPrompt({ key: TutorialPromptKey.TRAP_COMPLETE })).toBe(
       'Trapped at 1 — Game Over! Unlike 0, numbers 1 and higher cannot pass ' +
         'through your own tail. You are ready to play.',
+    );
+  });
+
+  it('threads non-default numeric descriptor parameters through projectTutorialCopy', () => {
+    expect(
+      projectTutorialCopy({
+        ...UI_TUTORIAL_AWAITING_STATE,
+        prompt: {
+          key: TutorialPromptKey.WRAP_COUNTDOWN,
+          maxSeizableStep: 4,
+        },
+        feedback: {
+          code: TutorialFeedbackCode.LOCKED_TARGET,
+          headNumber: 3,
+          maxSeizableStep: 1,
+        },
+      }),
+    ).toMatchObject({
+      prompt:
+        'Count down to 1 to 4 before capturing the green target. Move up first.',
+      feedbackMessage:
+        'Blocked while your number is 3 — count down to 1 first.',
+      feedbackTone: TutorialFeedbackTone.BLOCKED,
+    });
+
+    expect(
+      projectTutorialCopy({
+        ...UI_TUTORIAL_AWAITING_STATE,
+        prompt: {
+          key: TutorialPromptKey.WRAP_COMPLETE,
+          points: 1,
+        },
+      }).prompt,
+    ).toBe(
+      'Captured for +1 point! Your tail cleared and the red + inside the ' +
+        'green target added a new red wall.',
+    );
+
+    expect(
+      projectTutorialCopy({
+        ...UI_TUTORIAL_AWAITING_STATE,
+        prompt: {
+          key: TutorialPromptKey.RESET_COMPLETE,
+          fromStartSteps: 4,
+          toStartSteps: 5,
+        },
+      }).prompt,
+    ).toBe(
+      'Reset! Moving from 0 cleared your tail for 0 points and raised your ' +
+        'starting number from 4 to 5.',
+    );
+
+    expect(
+      projectTutorialCopy({
+        ...UI_TUTORIAL_AWAITING_STATE,
+        prompt: {
+          key: TutorialPromptKey.TRAP_ENTER_CORNER,
+          startSteps: 5,
+        },
+      }).prompt,
+    ).toBe(
+      'Same corner, but your starting number is 5. Move left to see what ' +
+        'happens at 1.',
     );
   });
 

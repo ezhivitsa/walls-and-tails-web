@@ -27,13 +27,6 @@ export {
 } from './scoreNotice';
 export { formatSoundAnnouncement } from './soundAnnouncement';
 export {
-  formatCapturableRange,
-  formatCapturePoints,
-  formatTutorialFeedback,
-  formatTutorialProceedLabel,
-  formatTutorialPrompt,
-  formatTutorialTitle,
   projectTutorialCopy,
-  resolveTutorialFeedbackTone,
   type TutorialCopyViewModel,
 } from './tutorialCopy';

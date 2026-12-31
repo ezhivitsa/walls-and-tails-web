@@ -770,6 +770,46 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
     );
     await expectRuleClean(
+      'src/ui/components/shell/GameUiShell.tsx',
+      "import { TutorialChrome } from '../tutorial/TutorialChrome';\nexport const Comp = TutorialChrome;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/components/shell/GameUiShell.tsx',
+      "import { createTutorialSession } from 'src/tutorial';\nexport const fn = createTutorialSession;\n",
+      'no-restricted-imports',
+      'src/tutorial metadata is limited',
+    );
+    await expectRuleError(
+      'src/ui/components/shell/GameUiShell.tsx',
+      "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
+      'no-restricted-imports',
+      'src/tutorial metadata is limited',
+    );
+    await expectRuleError(
+      'src/ui/state/uiSlice.ts',
+      "import { createTutorialSession } from 'src/tutorial';\nexport const fn = createTutorialSession;\n",
+      'no-restricted-imports',
+      'src/tutorial metadata is limited',
+    );
+    await expectRuleClean(
+      'src/ui/types.ts',
+      "import type { TutorialBoardId } from 'src/tutorial';\nexport type Id = TutorialBoardId;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/types.ts',
+      "import { getTutorialBoardSpec } from '../tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
+      'no-restricted-imports',
+      'src/tutorial barrel',
+    );
+    await expectRuleError(
+      'src/ui/types.ts',
+      "import { applyTutorialMove } from '../tutorial';\nexport const fn = applyTutorialMove;\n",
+      'no-restricted-imports',
+      'step-machine transition functions',
+    );
+    await expectRuleClean(
       'src/ui/utils/tutorialCopy.ts',
       "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
       'no-restricted-imports',
@@ -781,7 +821,23 @@ describe('eslint.config.js architectural invariants', () => {
       'src/tutorial barrel',
     );
     await expectRuleError(
-      'src/ui/components/shell/GameUiShell.tsx',
+      'src/ui/utils/tutorialCopy.ts',
+      "import { applyTutorialMove } from 'src/tutorial';\nexport const fn = applyTutorialMove;\n",
+      'no-restricted-imports',
+      'step-machine transition functions',
+    );
+    await expectRuleClean(
+      'src/ui/utils/tutorialCopy.test.ts',
+      "import { applyTutorialMove } from 'src/tutorial';\nexport const fn = applyTutorialMove;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleClean(
+      'src/ui/components/tutorial/TutorialChrome.test.tsx',
+      "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/components/tutorial/TutorialChrome.test.tsx',
       "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
       'no-restricted-imports',
       'src/tutorial barrel',

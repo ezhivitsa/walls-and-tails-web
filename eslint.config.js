@@ -533,28 +533,60 @@ const SLICE_RULES = [
 // L1 UI Slice (`src/ui/` — React/Redux boundary & leaf component isolation)
 // ---------------------------------------------------------------------------
 const UI_FORBIDDEN_MSG =
-  'src/ui may only import src/game, src/tutorial, src/domIds, and its own ' +
-  'internals (zero src/storage or sibling slice imports).';
+  'src/ui may only import src/game, src/domIds, and its own internals ' +
+  '(src/tutorial metadata is limited to src/ui/types.ts, src/ui/utils/, and ' +
+  'UI tests; zero src/storage or sibling slice imports).';
 const UI_FORBIDDEN_ROOT = denyTargets({
+  allowed: ['game', 'ui', 'domIds'],
+  message: UI_FORBIDDEN_MSG,
+});
+const UI_FORBIDDEN_ROOT_WITH_TUTORIAL = denyTargets({
   allowed: ['game', 'tutorial', 'ui', 'domIds'],
   message: UI_FORBIDDEN_MSG,
 });
 // `src/ui/components/tutorial/` shares a folder name with L0 `src/tutorial/`.
 // Using `prefix: 'src/'` lets `../tutorial` and `./tutorial` work while
-// `deepSlice('tutorial', 'src/')` blocks deep `src/tutorial/*` imports and
-// `DEEP_RELATIVE` prevents `../../tutorial` escapes.
+// blocking `src/tutorial` in prod components and deep `src/tutorial/*` in
+// component tests, and `DEEP_RELATIVE` prevents `../../tutorial` escapes.
 const UI_FORBIDDEN_NESTED = denyTargets({
+  allowed: ['game', 'ui', 'domIds'],
+  prefix: 'src/',
+  message: UI_FORBIDDEN_MSG,
+});
+const UI_FORBIDDEN_NESTED_TEST = denyTargets({
   allowed: ['game', 'tutorial', 'ui', 'domIds'],
   prefix: 'src/',
   message: UI_FORBIDDEN_MSG,
 });
+const NO_TUTORIAL_TRANSITIONS = {
+  regex: '^(?:\\.{1,2}/|src/)tutorial(?:/index)?(?:\\.[cm]?[jt]sx?)?$',
+  importNames: [
+    'advanceTutorialBoard',
+    'applyTutorialMove',
+    'canAdvanceTutorialBoard',
+    'createTutorialSession',
+    'resetTutorialBoard',
+    'resetTutorialSession',
+  ],
+  message:
+    'src/ui production code may only import semantic types and enums from ' +
+    'src/tutorial, not step-machine transition functions.',
+};
 const UI_ROOT_PROD = [
   DEEP_RELATIVE,
   NO_DEV_SLICE,
   NO_TESTING,
   deepSlice('game'),
-  deepSlice('tutorial'),
   UI_FORBIDDEN_ROOT,
+];
+const UI_TUTORIAL_META_PROD = [
+  DEEP_RELATIVE,
+  NO_DEV_SLICE,
+  NO_TESTING,
+  deepSlice('game'),
+  deepSlice('tutorial'),
+  NO_TUTORIAL_TRANSITIONS,
+  UI_FORBIDDEN_ROOT_WITH_TUTORIAL,
 ];
 const UI_ROOT_TEST = [
   DEEP_RELATIVE,
@@ -562,14 +594,13 @@ const UI_ROOT_TEST = [
   denyExternalTesting('ui'),
   deepSlice('game'),
   deepSlice('tutorial'),
-  UI_FORBIDDEN_ROOT,
+  UI_FORBIDDEN_ROOT_WITH_TUTORIAL,
 ];
 const UI_COMP_PROD = [
   DEEP_RELATIVE,
   NO_DEV_SLICE,
   NO_TESTING,
   deepSlice('game'),
-  deepSlice('tutorial', 'src/'),
   UI_FORBIDDEN_NESTED,
 ];
 const UI_COMP_TEST = [
@@ -578,7 +609,7 @@ const UI_COMP_TEST = [
   denyExternalTesting('ui'),
   deepSlice('game'),
   deepSlice('tutorial', 'src/'),
-  UI_FORBIDDEN_NESTED,
+  UI_FORBIDDEN_NESTED_TEST,
 ];
 const UI_CONNECTED_GLOBS = UI_CONNECTED_COMPONENTS.map(
   (name) => `src/ui/components/${name}/**/*.{ts,tsx}`,
@@ -597,6 +628,10 @@ const UI_RULES = [
     globalsRule: PURE_GLOBALS,
   }),
   rule({
+    files: ['src/ui/types.ts'],
+    patterns: UI_TUTORIAL_META_PROD,
+  }),
+  rule({
     files: ['src/ui/**/*.test.{ts,tsx}', 'src/ui/testing/**/*.{ts,tsx}'],
     patterns: UI_ROOT_TEST,
     globalsRule: null,
@@ -604,6 +639,7 @@ const UI_RULES = [
   ...[
     {
       dir: 'utils',
+      baseProd: UI_TUTORIAL_META_PROD,
       prod: [NO_REACT],
       test: [NO_REACT],
       cross: [
@@ -643,11 +679,11 @@ const UI_RULES = [
       ],
       pureTest: false,
     },
-  ].flatMap(({ dir, prod, test, cross, pureTest }) => [
+  ].flatMap(({ dir, baseProd = UI_ROOT_PROD, prod, test, cross, pureTest }) => [
     rule({
       files: [`src/ui/${dir}/**/*.{ts,tsx}`],
       ignores: [TEST_GLOB],
-      patterns: [...UI_ROOT_PROD, ...prod, ...cross, NO_DOM_IDS],
+      patterns: [...baseProd, ...prod, ...cross, NO_DOM_IDS],
     }),
     rule({
       files: [`src/ui/${dir}/**/*.test.{ts,tsx}`],

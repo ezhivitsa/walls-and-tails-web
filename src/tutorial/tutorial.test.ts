@@ -287,6 +287,14 @@ describe('tutorial scenarios and V4 invariants', () => {
         ],
       },
     };
+    const b2AtZero = applyExpectedActiveMove(
+      createTutorialSession(TutorialBoardId.ZERO_STEP_RESET),
+      Direction.LEFT,
+    );
+    const unwalledCornerSession: ActiveTutorialSession = {
+      ...b2AtZero,
+      board: { ...b2AtZero.board, activeWalls: [] },
+    };
 
     expect(() => createTutorialSession('unknown' as TutorialBoardId)).toThrow(
       RangeError,
@@ -313,6 +321,12 @@ describe('tutorial scenarios and V4 invariants', () => {
     expect(() => applyTutorialMove(midStepTrapSession, Direction.UP)).toThrow(
       RangeError,
     );
+    expect(() =>
+      applyTutorialMove(unwalledCornerSession, Direction.UP),
+    ).toThrow(RangeError);
+    expect(() =>
+      applyTutorialMove(unwalledCornerSession, Direction.UP),
+    ).toThrow(/Missing off-path hint key/);
   });
 
   it('fails fast on unsupported, missing, or duplicate capture wall mutations', () => {
@@ -362,6 +376,10 @@ describe('complete 6-move tutorial walkthrough', () => {
     expect(b1Step0.boardId).toBe(TutorialBoardId.WRAP_AND_CAPTURE);
     expect(b1Step0.boardIndex).toBe(0);
     expect(b1Step0.totalBoards).toBe(3);
+    expect(b1Step0.prompt).toEqual({
+      key: TutorialPromptKey.WRAP_COUNTDOWN,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+    });
     expect(getHeadStep(b1Step0.board)).toEqual({
       cell: { row: 2, col: 5 },
       number: INITIAL_START_STEPS,
@@ -380,6 +398,7 @@ describe('complete 6-move tutorial walkthrough', () => {
     ]);
 
     const b1Step1 = applyExpectedActiveMove(b1Step0, Direction.UP);
+    expect(b1Step1.prompt).toEqual({ key: TutorialPromptKey.WRAP_CROSS_EDGE });
     expect(getHeadStep(b1Step1.board)).toEqual({
       cell: { row: 1, col: 5 },
       number: 2,
@@ -394,6 +413,7 @@ describe('complete 6-move tutorial walkthrough', () => {
     ]);
 
     const b1Step2 = applyExpectedActiveMove(b1Step1, Direction.RIGHT);
+    expect(b1Step2.prompt).toEqual({ key: TutorialPromptKey.WRAP_CAPTURE });
     expect(getHeadStep(b1Step2.board)).toEqual({
       cell: { row: 1, col: 0 },
       number: 1,
@@ -441,7 +461,13 @@ describe('complete 6-move tutorial walkthrough', () => {
 
   it('completes Board 2 0-step reset via RIGHT and advances to Board 3', () => {
     const b2Step0 = createTutorialSession(TutorialBoardId.ZERO_STEP_RESET);
+    expect(b2Step0.prompt).toEqual({
+      key: TutorialPromptKey.RESET_ENTER_CORNER,
+    });
     const b2Step1 = applyExpectedActiveMove(b2Step0, Direction.LEFT);
+    expect(b2Step1.prompt).toEqual({
+      key: TutorialPromptKey.RESET_EXIT_THROUGH_TAIL,
+    });
 
     expect(getHeadStep(b2Step1.board)).toEqual({
       cell: { row: 3, col: 2 },
@@ -508,10 +534,15 @@ describe('complete 6-move tutorial walkthrough', () => {
 
   it('completes Board 3 trapped Game Over as the final tutorial board', () => {
     const b3Step0 = createTutorialSession(TutorialBoardId.TRAPPED_GAME_OVER);
+    expect(b3Step0.prompt).toEqual({
+      key: TutorialPromptKey.TRAP_ENTER_CORNER,
+      startSteps: 4,
+    });
 
     const b3Done = applyExpectedCompletedMove(b3Step0, Direction.LEFT);
 
     expect(b3Done.phase).toBe(TutorialPhase.TUTORIAL_COMPLETE);
+    expect(b3Done.prompt).toEqual({ key: TutorialPromptKey.TRAP_COMPLETE });
     expect(canAdvanceTutorialBoard(b3Done)).toBe(false);
     expect(b3Done.board.status).toBe(GameStatus.GAME_OVER);
     expect(getHeadStep(b3Done.board)).toEqual({
@@ -582,7 +613,7 @@ interface DirectionCase {
   readonly buildSession: () => ActiveTutorialSession;
   readonly direction: Direction;
   readonly outcome: TutorialMoveOutcome.BLOCKED | TutorialMoveOutcome.OFF_PATH;
-  readonly code: TutorialFeedbackCode;
+  readonly feedback: TutorialFeedback;
   readonly resumeDirection: Direction;
 }
 
@@ -592,7 +623,11 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
     buildSession: () => createTutorialSession(TutorialBoardId.WRAP_AND_CAPTURE),
     direction: Direction.RIGHT,
     outcome: TutorialMoveOutcome.BLOCKED,
-    code: TutorialFeedbackCode.LOCKED_TARGET,
+    feedback: {
+      code: TutorialFeedbackCode.LOCKED_TARGET,
+      headNumber: 3,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+    },
     resumeDirection: Direction.UP,
   },
   {
@@ -600,7 +635,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
     buildSession: () => createTutorialSession(TutorialBoardId.WRAP_AND_CAPTURE),
     direction: Direction.DOWN,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.WRAP_COUNTDOWN,
+    },
     resumeDirection: Direction.UP,
   },
   {
@@ -608,7 +646,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
     buildSession: () => createTutorialSession(TutorialBoardId.WRAP_AND_CAPTURE),
     direction: Direction.LEFT,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.WRAP_COUNTDOWN,
+    },
     resumeDirection: Direction.UP,
   },
   {
@@ -620,7 +661,7 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       ),
     direction: Direction.DOWN,
     outcome: TutorialMoveOutcome.BLOCKED,
-    code: TutorialFeedbackCode.BLOCKED_BY_TAIL,
+    feedback: { code: TutorialFeedbackCode.BLOCKED_BY_TAIL },
     resumeDirection: Direction.RIGHT,
   },
   {
@@ -632,7 +673,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       ),
     direction: Direction.UP,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.WRAP_CROSS_EDGE,
+    },
     resumeDirection: Direction.RIGHT,
   },
   {
@@ -644,7 +688,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       ),
     direction: Direction.LEFT,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.WRAP_CROSS_EDGE,
+    },
     resumeDirection: Direction.RIGHT,
   },
   {
@@ -659,7 +706,7 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       ),
     direction: Direction.LEFT,
     outcome: TutorialMoveOutcome.BLOCKED,
-    code: TutorialFeedbackCode.BLOCKED_BY_TAIL,
+    feedback: { code: TutorialFeedbackCode.BLOCKED_BY_TAIL },
     resumeDirection: Direction.DOWN,
   },
   {
@@ -674,7 +721,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       ),
     direction: Direction.UP,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.WRAP_CAPTURE,
+    },
     resumeDirection: Direction.DOWN,
   },
   {
@@ -689,7 +739,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       ),
     direction: Direction.RIGHT,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.WRAP_CAPTURE,
+    },
     resumeDirection: Direction.DOWN,
   },
   {
@@ -697,7 +750,7 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
     buildSession: () => createTutorialSession(TutorialBoardId.ZERO_STEP_RESET),
     direction: Direction.DOWN,
     outcome: TutorialMoveOutcome.BLOCKED,
-    code: TutorialFeedbackCode.BLOCKED_BY_TAIL,
+    feedback: { code: TutorialFeedbackCode.BLOCKED_BY_TAIL },
     resumeDirection: Direction.LEFT,
   },
   {
@@ -705,7 +758,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
     buildSession: () => createTutorialSession(TutorialBoardId.ZERO_STEP_RESET),
     direction: Direction.UP,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.RESET_ENTER_CORNER,
+    },
     resumeDirection: Direction.LEFT,
   },
   {
@@ -713,7 +769,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
     buildSession: () => createTutorialSession(TutorialBoardId.ZERO_STEP_RESET),
     direction: Direction.RIGHT,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.RESET_ENTER_CORNER,
+    },
     resumeDirection: Direction.LEFT,
   },
   {
@@ -725,7 +784,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       ),
     direction: Direction.UP,
     outcome: TutorialMoveOutcome.BLOCKED,
-    code: TutorialFeedbackCode.BLOCKED_BY_WALL,
+    feedback: {
+      code: TutorialFeedbackCode.BLOCKED_BY_WALL,
+      headNumber: 0,
+    },
     resumeDirection: Direction.RIGHT,
   },
   {
@@ -737,7 +799,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       ),
     direction: Direction.LEFT,
     outcome: TutorialMoveOutcome.BLOCKED,
-    code: TutorialFeedbackCode.BLOCKED_BY_WALL,
+    feedback: {
+      code: TutorialFeedbackCode.BLOCKED_BY_WALL,
+      headNumber: 0,
+    },
     resumeDirection: Direction.DOWN,
   },
   {
@@ -746,7 +811,7 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       createTutorialSession(TutorialBoardId.TRAPPED_GAME_OVER),
     direction: Direction.DOWN,
     outcome: TutorialMoveOutcome.BLOCKED,
-    code: TutorialFeedbackCode.BLOCKED_BY_TAIL,
+    feedback: { code: TutorialFeedbackCode.BLOCKED_BY_TAIL },
     resumeDirection: Direction.LEFT,
   },
   {
@@ -755,7 +820,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       createTutorialSession(TutorialBoardId.TRAPPED_GAME_OVER),
     direction: Direction.UP,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.TRAP_ENTER_CORNER,
+    },
     resumeDirection: Direction.LEFT,
   },
   {
@@ -764,7 +832,10 @@ const NON_ADVANCING_DIRECTION_CASES: readonly DirectionCase[] = [
       createTutorialSession(TutorialBoardId.TRAPPED_GAME_OVER),
     direction: Direction.RIGHT,
     outcome: TutorialMoveOutcome.OFF_PATH,
-    code: TutorialFeedbackCode.OFF_PATH,
+    feedback: {
+      code: TutorialFeedbackCode.OFF_PATH,
+      hintKey: TutorialOffPathKey.TRAP_ENTER_CORNER,
+    },
     resumeDirection: Direction.LEFT,
   },
 ];
@@ -780,7 +851,7 @@ describe('rule-blocked cues, off-path non-softlock, and deterministic reset', ()
         testCase.outcome,
       );
 
-      expect(feedback.code).toBe(testCase.code);
+      expect(feedback).toEqual(testCase.feedback);
 
       // The guided move still succeeds right after any blocked/off-path input.
       const resumed = applyExpectedMove(session, testCase.resumeDirection);

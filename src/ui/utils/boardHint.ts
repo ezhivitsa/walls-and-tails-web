@@ -25,6 +25,11 @@ import {
 } from 'src/game';
 
 import type { BoardHintContext } from '../types';
+import {
+  assertMinInteger,
+  formatCapturableRange,
+  pluralizePoints,
+} from './copyFormat';
 
 /** Plain-English rule guidance for the active head number. */
 export interface StepPhaseHint {
@@ -63,13 +68,6 @@ export interface BoardHintViewModel {
   readonly legend: readonly TargetLegendEntry[];
 }
 
-/** Validates an integer count against a minimum bound. */
-function assertMinInteger(value: number, min: number, name: string): void {
-  if (!Number.isInteger(value) || value < min) {
-    throw new RangeError(`Expected integer ${name} >= ${min}, got ${value}`);
-  }
-}
-
 /** Validates numeric fields of `BoardHintContext`. */
 function assertValidContext(context: BoardHintContext): void {
   assertMinInteger(context.headNumber, /* min= */ 0, 'headNumber');
@@ -80,11 +78,6 @@ function assertValidContext(context: BoardHintContext): void {
 /** Formats singular or plural wall nouns (`1 wall`, `2 walls`). */
 function pluralizeWalls(count: number): string {
   return count === 1 ? 'wall' : 'walls';
-}
-
-/** Formats singular or plural point nouns (`1 point`, `2 points`). */
-function pluralizePoints(count: number): string {
-  return count === 1 ? 'point' : 'points';
 }
 
 /** Formats a signed delta (`+1`, `-2`) for compact chips. */
@@ -99,17 +92,6 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
     return `a ${color}wall`;
   }
   return `${count} ${color}${pluralizeWalls(count)}`;
-}
-
-/** Formats the positive capturable head-number window from `maxStep`. */
-function formatCapturableRange(maxStep: number): string {
-  if (maxStep <= 1) {
-    return '1';
-  }
-  if (maxStep === 2) {
-    return '2 or 1';
-  }
-  return `1 to ${maxStep}`;
 }
 
 /** Builds a nominal compact effect summary directly from `TargetEffect`. */

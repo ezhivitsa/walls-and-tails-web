@@ -111,7 +111,7 @@ export enum TutorialFeedbackCode {
   BOARD_ALREADY_COMPLETE = 'board_already_complete',
 }
 
-/** Language-agnostic guidance cue returned when a swipe does not advance. */
+/** Language-agnostic guidance cue returned when a move does not advance. */
 export type TutorialFeedback =
   | {
       readonly code: TutorialFeedbackCode.LOCKED_TARGET;
