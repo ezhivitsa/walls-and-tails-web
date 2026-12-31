@@ -128,9 +128,12 @@ describe('tailCircleSeed and drawTail', () => {
 
   it('clips the resting head when clipHeadToField is set without headPositions', () => {
     const pen = new RecordingSketchPen();
-    const steps = [{ cell: { row: 2, col: 2 }, number: 1 }];
+    const restingPen = new RecordingSketchPen();
+    const canonicalSteps = [{ cell: { row: 2, col: 2 }, number: 1 }];
+    const aliasedSteps = [{ cell: { row: 8, col: -4 }, number: 1 }];
+    drawTail(restingPen, TEST_LAYOUT, canonicalSteps);
 
-    drawTail(pen, TEST_LAYOUT, steps, { clipHeadToField: true });
+    drawTail(pen, TEST_LAYOUT, aliasedSteps, { clipHeadToField: true });
 
     expect(pen.clipRectCalls).toEqual([
       {
@@ -140,8 +143,8 @@ describe('tailCircleSeed and drawTail', () => {
         height: TEST_LAYOUT.fieldSize,
       },
     ]);
-    expect(pen.circleCalls).toHaveLength(1);
-    expect(pen.textCalls.map((call) => call.text)).toEqual(['1']);
+    expect(pen.circleCalls).toEqual(restingPen.circleCalls);
+    expect(pen.textCalls).toEqual(restingPen.textCalls);
   });
 
   it('suppresses cleared-tail ghost numerals at occupied cells while keeping other numerals', () => {

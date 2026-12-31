@@ -218,9 +218,10 @@ describe('KeyedTrackMap', () => {
       const map = new KeyedTrackMap<string>();
       map.set('a', 'a', { startMs: 0, durationMs: 100 });
       map.set('b', 'b', { startMs: 0, durationMs: 100 });
-
       const predicate = mock(() => true);
+
       map.evictOldest(cap, predicate);
+
       expect(predicate).not.toHaveBeenCalled();
       expect(
         collectAliveEntries(map, /* nowMs= */ 0).map((entry) => entry.key),
