@@ -102,6 +102,8 @@ visible from either side.
 | `src/game/scoring/`                  | Pure `+10` base, streak (`+0..+3`), and affine step-scaled par scoring. |
 | `src/game/engine/`                   | Pure move primitives, `canContinueSavedGame`, `resolveMove`, & `move`.  |
 | `src/tutorial/`                      | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
+| `src/i18n/index.ts`                  | Public barrel for typed `en`/`ru` catalogs, `Intl` plurals, & storage.  |
+| `src/i18n/locales/`                  | Static compile-time-checked English (`en`) and Russian (`ru`) catalogs. |
 | `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade, animations, & layout. |
 | `src/renderer/animation/`            | Keyed animation timeline, generic track pools, and easing curves.       |
 | `src/renderer/animationDriver.ts`    | On-demand `rAF`, `prefers-reduced-motion`, and visibility clock driver. |

@@ -1,0 +1,292 @@
+/**
+ * Pure domain types, enums, storage ports, and compile-time-checked
+ * `MessageCatalog` contract for multi-language support (`src/i18n/`).
+ *
+ * Kept strictly DOM-, React-, and `src/storage`-free so `src/i18n/` stays an
+ * L0 pure slice depending only on the `src/game` barrel.
+ */
+import type {
+  StepPhase,
+  TargetEffect,
+  TargetStartStepsDelta,
+  TargetType,
+  TargetWallDelta,
+} from 'src/game';
+
+/** Supported application locales keyed by canonical lowercase language codes. */
+export enum Locale {
+  EN = 'en',
+  RU = 'ru',
+}
+
+/** CLDR plural categories returned by `Intl.PluralRules.prototype.select`. */
+export enum PluralCategory {
+  ZERO = 'zero',
+  ONE = 'one',
+  TWO = 'two',
+  FEW = 'few',
+  MANY = 'many',
+  OTHER = 'other',
+}
+
+/**
+ * Localized plural-form lookup table with a mandatory `other` fallback so
+ * selection stays total under `noUncheckedIndexedAccess: true`.
+ */
+export interface PluralForms {
+  readonly [PluralCategory.ZERO]?: string;
+  readonly [PluralCategory.ONE]?: string;
+  readonly [PluralCategory.TWO]?: string;
+  readonly [PluralCategory.FEW]?: string;
+  readonly [PluralCategory.MANY]?: string;
+  readonly [PluralCategory.OTHER]: string;
+}
+
+/** Minimal synchronous string storage port (structurally matches `Storage`). */
+export interface KeyValueStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** Synchronous locale preference persistence contract. */
+export interface LocalePreferenceStore {
+  /** Returns the persisted valid `Locale`, or `null` when absent or corrupt. */
+  load(): Locale | null;
+  /** Persists `locale` (or retains it in memory if storage writes throw). */
+  save(locale: Locale): void;
+}
+
+/** Inputs used to determine the initial locale synchronously at startup. */
+export interface InitialLocaleOptions {
+  /** Previously saved locale value (from `LocalePreferenceStore.load()`). */
+  readonly savedLocale?: Locale | string | null;
+  /** Ordered BCP-47 language tags (e.g. `navigator.languages`). */
+  readonly navigatorLanguages?: readonly string[] | null;
+}
+
+/** Reusable title + body prose pair for localized callout sections. */
+export interface LocalizedTitleDescription {
+  readonly title: string;
+  readonly description: string;
+}
+
+/** Inputs for localized polite screen-reader capture announcements. */
+export interface CaptureAnnouncementParams {
+  /** Total points awarded for the capture (`>= 0`). */
+  readonly total: number;
+  /** Visible streak count when streak bonus applies, or `null` if omitted. */
+  readonly streak: number | null;
+  /** Whether the capture earned the fast-capture time bonus. */
+  readonly hasTimeBonus: boolean;
+}
+
+/** Inputs for localized Board Guide step-phase rule callouts. */
+export type StepPhaseMessageParams =
+  | {
+      readonly phase: StepPhase.RESET;
+      readonly nextStart: number;
+      readonly hasTarget: boolean;
+    }
+  | {
+      readonly phase: StepPhase.CAPTURE;
+      readonly headNumber: number;
+      readonly basePoints: number;
+      readonly maxSeizableStep: number;
+      readonly hasTarget: boolean;
+    }
+  | {
+      readonly phase: StepPhase.COUNTDOWN;
+      readonly headNumber: number;
+      readonly maxSeizableStep: number;
+      readonly hasTarget: boolean;
+    };
+
+/** Inputs for board-adjusted active target summary chips. */
+export interface EffectiveTargetSummaryParams {
+  readonly wallDelta: TargetWallDelta;
+  readonly startStepsDelta: TargetStartStepsDelta;
+  readonly activeWallCount: number;
+  readonly maxActiveWalls: number;
+  readonly startSteps: number;
+  readonly nextStart: number;
+}
+
+/** Inputs for complete locale-aware active target prose sentences. */
+export interface ActiveTargetDescriptionParams extends EffectiveTargetSummaryParams {
+  readonly minStartSteps: number;
+}
+
+/** Inputs for tutorial Board 2 post-reset completion prose. */
+export interface TutorialResetCompleteParams {
+  readonly fromStartSteps: number;
+  readonly toStartSteps: number;
+}
+
+/** Inputs for tutorial locked-target blocked feedback prose. */
+export interface TutorialLockedTargetParams {
+  readonly headNumber: number;
+  readonly maxSeizableStep: number;
+}
+
+/** Localized HTML document metadata messages. */
+export interface DocumentMessages {
+  readonly title: string;
+}
+
+/** Localized Canvas2D stage accessibility messages. */
+export interface CanvasMessages {
+  readonly ariaLabel: string;
+}
+
+/** Localized sound toggle labels and polite live-region announcements. */
+export interface SoundMessages {
+  readonly toggleLabel: string;
+  readonly announcementOn: string;
+  readonly announcementOff: string;
+}
+
+/** Localized Main Menu labels, navigation ARIA, and switcher announcements. */
+export interface MenuMessages {
+  readonly brandTitle: string;
+  readonly subtitle: string;
+  readonly sectionAriaLabel: string;
+  readonly actionsAriaLabel: string;
+  readonly newGame: string;
+  readonly continueGame: string;
+  readonly leaderboard: string;
+  readonly howToPlay: string;
+  formatLanguageButtonAriaLabel(
+    currentLocale: Locale,
+    nextLocale: Locale,
+  ): string;
+}
+
+/** Localized Game HUD labels, icon button tooltips, and streak ARIA. */
+export interface HudMessages {
+  readonly scoreLabel: string;
+  readonly openBoardGuideLabel: string;
+  readonly boardGuideTitle: string;
+  readonly openMainMenuLabel: string;
+  readonly restartGameLabel: string;
+  formatStreakAriaLabel(streak: number): string;
+}
+
+/** Localized turn-driven Stage-Overlay capture score notice messages. */
+export interface ScoreNoticeMessages {
+  readonly fastLabel: string;
+  formatCaptureAnnouncement(params: CaptureAnnouncementParams): string;
+}
+
+/** Localized Game Over modal dialog strings. */
+export interface GameOverMessages {
+  readonly title: string;
+  readonly finalScoreLabel: string;
+  readonly targetsLabel: string;
+  readonly bestStreakLabel: string;
+  readonly tryAgain: string;
+  readonly goToMenu: string;
+}
+
+/** Localized Top-10 Leaderboard screen strings and date placeholder. */
+export interface LeaderboardMessages {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly listAriaLabel: string;
+  readonly backToMenu: string;
+  readonly datePlaceholder: string;
+}
+
+/** Localized Board Guide dialog chrome and complete rule sentence builders. */
+export interface BoardGuideMessages {
+  readonly title: string;
+  readonly bodyAriaLabel: string;
+  readonly currentStepEyebrow: string;
+  readonly activeTargetEyebrow: string;
+  readonly boardEdgesEyebrow: string;
+  readonly targetGlyphsEyebrow: string;
+  readonly closeButton: string;
+  formatStepPhase(params: StepPhaseMessageParams): LocalizedTitleDescription;
+  formatTargetLabel(targetType: TargetType, wallCount: number): string;
+  formatNominalTargetSummary(effect: TargetEffect): string;
+  formatEffectiveTargetSummary(params: EffectiveTargetSummaryParams): string;
+  formatActiveTargetDescription(params: ActiveTargetDescriptionParams): string;
+  formatWrapReminder(hasWrapWalls: boolean): LocalizedTitleDescription;
+}
+
+/** Localized Interactive Tutorial chrome labels and progress ARIA. */
+export interface TutorialChromeMessages {
+  readonly regionAriaLabel: string;
+  readonly instructionsAriaLabel: string;
+  readonly skipButton: string;
+  formatProgressAriaLabel(boardNumber: number, totalBoards: number): string;
+}
+
+/** Localized lesson titles for the three curated tutorial boards. */
+export interface TutorialTitleMessages {
+  readonly wrapAndCapture: string;
+  readonly zeroStepReset: string;
+  readonly trappedGameOver: string;
+}
+
+/** Localized proceed CTA button labels for the interactive tutorial. */
+export interface TutorialProceedLabelMessages {
+  readonly nextBoard: string;
+  readonly startPlaying: string;
+  readonly backToMenu: string;
+}
+
+/** Localized step prompts and completion messages for the tutorial boards. */
+export interface TutorialPromptMessages {
+  wrapCountdown(maxSeizableStep: number): string;
+  readonly wrapCrossEdge: string;
+  readonly wrapCapture: string;
+  wrapComplete(points: number): string;
+  readonly resetEnterCorner: string;
+  readonly resetExitThroughTail: string;
+  resetComplete(params: TutorialResetCompleteParams): string;
+  trapEnterCorner(startSteps: number): string;
+  readonly trapComplete: string;
+}
+
+/** Localized directional off-path hints for guided tutorial steps. */
+export interface TutorialOffPathMessages {
+  readonly wrapCountdown: string;
+  readonly wrapCrossEdge: string;
+  readonly wrapCapture: string;
+  readonly resetEnterCorner: string;
+  readonly trapEnterCorner: string;
+}
+
+/** Localized inline blocked and hint feedback cues for the tutorial. */
+export interface TutorialFeedbackMessages {
+  lockedTarget(params: TutorialLockedTargetParams): string;
+  readonly blockedByWallAtZero: string;
+  readonly blockedByWall: string;
+  readonly blockedByTail: string;
+  readonly offPath: TutorialOffPathMessages;
+  readonly boardComplete: string;
+  readonly tutorialComplete: string;
+}
+
+/** Complete localized message group for the interactive tutorial. */
+export interface TutorialMessages {
+  readonly chrome: TutorialChromeMessages;
+  readonly titles: TutorialTitleMessages;
+  readonly proceedLabels: TutorialProceedLabelMessages;
+  readonly prompts: TutorialPromptMessages;
+  readonly feedback: TutorialFeedbackMessages;
+}
+
+/** Complete compile-time-verified message catalog for one supported locale. */
+export interface MessageCatalog {
+  readonly document: DocumentMessages;
+  readonly canvas: CanvasMessages;
+  readonly sound: SoundMessages;
+  readonly menu: MenuMessages;
+  readonly hud: HudMessages;
+  readonly scoreNotice: ScoreNoticeMessages;
+  readonly gameOver: GameOverMessages;
+  readonly leaderboard: LeaderboardMessages;
+  readonly boardGuide: BoardGuideMessages;
+  readonly tutorial: TutorialMessages;
+}

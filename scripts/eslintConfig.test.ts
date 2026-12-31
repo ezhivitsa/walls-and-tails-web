@@ -173,6 +173,8 @@ const DEV_IMPORT_SNIPPET =
 const DEV_BLOCKED_PATHS = [
   'src/game/types.ts',
   'src/tutorial/stepMachine.ts',
+  'src/i18n/catalog.ts',
+  'src/i18n/locales/en.ts',
   'src/renderer/boardRenderer.ts',
   'src/renderer/animationDriver.ts',
   'src/input/inputController.ts',
@@ -228,6 +230,128 @@ describe('eslint.config.js architectural invariants', () => {
       'export const hasWin = Boolean(window);\n',
       'no-restricted-globals',
     );
+  });
+
+  it('enforces bidirectional src/i18n/ purity, circular-import guards, and barrel boundaries', async () => {
+    await expectRuleClean(
+      'src/i18n/locales/en.ts',
+      "import { StepPhase } from 'src/game';\nimport { selectPluralForm } from '../plural';\nexport const pair = [StepPhase, selectPluralForm];\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/i18n/locales/en.ts',
+      "import { StepPhase } from 'src/game/types';\nexport const p = StepPhase;\n",
+      'no-restricted-imports',
+      'src/game barrel',
+    );
+    await expectRuleError(
+      'src/i18n/locales/en.ts',
+      "import { getMessages } from '../catalog';\nexport const fn = getMessages;\n",
+      'no-restricted-imports',
+      'circular dependencies',
+    );
+    await expectRuleError(
+      'src/i18n/locales/en.ts',
+      "import { getMessages } from '..';\nexport const fn = getMessages;\n",
+      'no-restricted-imports',
+      'circular dependencies',
+    );
+    await expectRuleError(
+      'src/i18n/locales/en.ts',
+      "import { getMessages } from '../index';\nexport const fn = getMessages;\n",
+      'no-restricted-imports',
+      'circular dependencies',
+    );
+    await expectRuleError(
+      'src/i18n/locales/en.ts',
+      "import { getMessages } from 'src/i18n';\nexport const fn = getMessages;\n",
+      'no-restricted-imports',
+      'circular dependencies',
+    );
+    await expectRuleError(
+      'src/i18n/plural.ts',
+      "import { getMessages } from './index';\nexport const fn = getMessages;\n",
+      'no-restricted-imports',
+      'src/i18n barrel',
+    );
+    await expectRuleError(
+      'src/i18n/plural.ts',
+      "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/i18n/plural.ts',
+      "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/i18n/plural.ts',
+      "import { createElement } from 'react';\nexport const el = createElement;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/i18n/localePreference.ts',
+      'export const val = localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/i18n/localeResolution.ts',
+      'export const langs = navigator.languages;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/i18n/localePreference.test.ts',
+      'export const val = localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+
+    const i18nBarrelImport =
+      "import { Locale } from 'src/i18n';\nexport const l = Locale;\n";
+    const i18nDeepImport =
+      "import { EN_MESSAGES } from 'src/i18n/locales/en';\nexport const m = EN_MESSAGES;\n";
+
+    for (const blockedConsumer of [
+      'src/game/types.ts',
+      'src/tutorial/stepMachine.ts',
+      'src/renderer/boardRenderer.ts',
+      'src/input/inputController.ts',
+      'src/storage/gameStorage.ts',
+      'src/audio/soundPreference.ts',
+      'src/pwa/serviceWorkerSource.ts',
+      'src/dev/appTestHook.ts',
+      'src/app/moveSound.ts',
+    ]) {
+      await expectRuleError(
+        blockedConsumer,
+        i18nBarrelImport,
+        'no-restricted-imports',
+      );
+    }
+
+    for (const allowedConsumer of [
+      'src/ui/utils/formatDate.ts',
+      'src/ui/utils/boardHint.ts',
+      'src/ui/state/uiSlice.ts',
+      'src/ui/components/menu/MainMenu.tsx',
+      'src/ui/components/button/SketchButton.tsx',
+      'src/ui/components/menu/MainMenu.test.tsx',
+      'src/app/gameApp.ts',
+      'src/app/gameApp.test.ts',
+      'src/main.ts',
+      'e2e/ui-screens.spec.ts',
+    ]) {
+      await expectRuleClean(
+        allowedConsumer,
+        i18nBarrelImport,
+        'no-restricted-imports',
+      );
+      await expectRuleError(
+        allowedConsumer,
+        i18nDeepImport,
+        'no-restricted-imports',
+        'src/i18n barrel',
+      );
+    }
   });
 
   it('keeps PURE_GLOBALS on all constructor-injected DB engines and scopes STORAGE_COORDINATOR_GLOBALS', async () => {
