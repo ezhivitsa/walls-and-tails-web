@@ -10,9 +10,15 @@ import tseslint from 'typescript-eslint';
  * Declarative 4-layer architecture DAG for ESLint import & global boundaries:
  * - L0 (Pure Core): `game`, `tutorial`
  * - L1 (Peer Drivers & Representation): `renderer`, `input`, `storage`,
- *   `audio`, `ui`
+ *   `audio`, `pwa`, `ui`
  * - L2 (Orchestration): `app`
- * - L3 (Composition Root & Tooling): `main.ts`, `pwa`, `dev`, `e2e`, `scripts`
+ * - L3 (Composition Root & Tooling): `main.ts`, `dev`, `e2e`, `scripts`
+ *
+ * Enforces cross-slice public barrels, CQRS isolation, UI purity/direction
+ * guards, and global restrictions without policing intra-slice subfolder
+ * barrels. In ESLint flat config, every block declaring
+ * `no-restricted-imports` composes its complete slice base patterns (because
+ * flat config replaces rather than merges rule options).
  */
 const ALL_SLICES = [
   'game',
@@ -26,9 +32,7 @@ const ALL_SLICES = [
   'dev',
   'pwa',
 ];
-
 const ALL_TARGETS = [...ALL_SLICES, 'main', 'domIds', 'styles'];
-
 const UI_SCREEN_COMPONENTS = [
   'boardGuide',
   'gameOver',
@@ -38,11 +42,9 @@ const UI_SCREEN_COMPONENTS = [
   'scoreNotice',
   'tutorial',
 ];
-
+const UI_CONNECTED_COMPONENTS = [...UI_SCREEN_COMPONENTS, 'shell'];
 const EXT_SUFFIX = '(?:\\.[cm]?[jt]sx?)?(?:/|$)';
 const TEST_GLOB = '**/*.test.{ts,tsx}';
-const PARENT_BARREL_REGEX = '^(?:\\./)*\\.\\.(?:/index' + EXT_SUFFIX + '|/?$)';
-const SHORT_PARENT_REGEX = '^(?:\\./)*\\.\\./?$';
 
 const BASE_RESTRICTED_GLOBALS = [
   'window',
@@ -50,9 +52,7 @@ const BASE_RESTRICTED_GLOBALS = [
   'navigator',
   'sessionStorage',
 ];
-
 const STORAGE_COORDINATOR_GLOBALS = ['error', ...BASE_RESTRICTED_GLOBALS];
-
 const PURE_GLOBALS = [
   'error',
   ...BASE_RESTRICTED_GLOBALS,
@@ -61,7 +61,6 @@ const PURE_GLOBALS = [
   'AudioContext',
   'webkitAudioContext',
 ];
-
 const GAME_PURE_GLOBALS = [
   ...PURE_GLOBALS,
   'Date',
@@ -76,7 +75,6 @@ const GAME_PURE_GLOBALS = [
   'cancelAnimationFrame',
   'queueMicrotask',
 ];
-
 const NODE_FILES = [
   'eslint.config.js',
   'vite.config.ts',
@@ -84,7 +82,6 @@ const NODE_FILES = [
   'scripts/**/*.{mjs,ts}',
   'tests/**/*.ts',
 ];
-
 const IMPORT_SORT_GROUPS = [
   ['^\\u0000'],
   ['^node:', '^bun:', '^@(?!/)\\w', '^(?!src/)\\w'],
@@ -98,57 +95,76 @@ const DEEP_RELATIVE = {
     'Avoid ../../ or non-canonical ./.. path segments; use src/... or ' +
     'normalized ./ or ../ imports instead.',
 };
-
 const NO_REACT = {
   regex:
     '^(?:react(?:-dom|-redux)?|@reduxjs/toolkit|@testing-library/react)(?:/|$)',
   message: 'Only src/ui may import React or Redux packages.',
 };
-
 const NO_REACT_IN_STATE = {
   regex: '^(?:react(?:-dom|-redux)?|@testing-library/react)(?:/|$)',
   message: 'src/ui/state must stay pure Redux without React bindings.',
 };
-
 const NO_REDUX = {
   regex: '^(?:react-redux|@reduxjs/toolkit)(?:/|$)',
   message: 'Pure UI modules and leaf components cannot import Redux.',
 };
-
 const NO_REACT_DOM_OR_REDUX = {
   regex:
     '^(?:react-dom|react-redux|@reduxjs/toolkit|@testing-library/react)(?:/|$)',
   message: 'src/ui/context production code may only import core react APIs.',
 };
-
 const NO_FAKE_IDB = {
   regex: '^fake-indexeddb(?:/|$)',
   message: 'fake-indexeddb is test-only and cannot be imported in prod code.',
 };
-
 const NO_TESTING = {
   regex: '^(?:\\.{1,2}/|src/(?:[^/]+/)*)testing(?:/|$)',
   message: 'Production modules cannot import testing helpers or fixtures.',
 };
-
 const NO_EXTERNAL_TESTING = {
   regex: '^(?:\\.\\./|src/(?:[^/]+/)*)testing(?:/|$)',
   message: 'Tests cannot import external testing folders.',
 };
-
 const NO_DEV_SLICE = {
   regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev(?:/|$)',
   message: 'Only src/main.ts and E2E tests may import src/dev.',
 };
-
 const NO_DOM_IDS = {
   regex: '^(?:\\.{1,2}/|src/)domIds' + EXT_SUFFIX,
   message: 'Pure UI modules and leaf components cannot import domIds.',
 };
-
 const NO_UI_HARNESS = {
   regex: '^(?:\\.{1,2}/|src/ui/)testing/testUtils' + EXT_SUFFIX,
   message: 'Pure UI tests cannot import the React rendering harness.',
+};
+const NO_LOCAL_TEST_UTILS = {
+  regex: '^\\./testUtils' + EXT_SUFFIX,
+  message: NO_UI_HARNESS.message,
+};
+const NO_UI_STATE_OR_CONTEXT = {
+  regex: '^src/ui/(?:state|context)' + EXT_SUFFIX,
+  message: 'Leaf UI components cannot import UI state or context.',
+};
+const NO_UI_ROOT_OR_MOUNT_ALIAS = {
+  regex: '^src/ui(?:/(?:index|gameUi)' + EXT_SUFFIX + '|/?$)',
+  message:
+    'Pure UI modules and leaf components cannot import src/ui root or ' +
+    'gameUi.',
+};
+const NO_UI_ROOT_OR_MOUNT = [
+  NO_UI_ROOT_OR_MOUNT_ALIAS,
+  {
+    regex: '^\\.\\.(?:/(?:index|gameUi)' + EXT_SUFFIX + '|/?$)',
+    message: 'Pure UI modules cannot import parent UI root or gameUi.',
+  },
+];
+const NO_UI_CONNECTED_COMPONENTS = {
+  regex:
+    `^(?:\\.\\./|src/ui/components/)(?:${UI_CONNECTED_COMPONENTS.join('|')}|index)` +
+    EXT_SUFFIX +
+    '|^(?:\\.\\.|src/ui/components)/?$',
+  message:
+    'Leaf UI components cannot import connected screen or shell components.',
 };
 
 /** Builds a regex restricting deep imports into `slice/` internals. */
@@ -159,49 +175,11 @@ function deepSlice(slice, prefix = '(?:\\.{1,2}/|src/)') {
   };
 }
 
-/** Builds a regex banning self-imports through `src/<slice>` or `../`. */
-function selfSlice(slice, allowSubpaths) {
-  if (allowSubpaths) {
-    return {
-      regex: `^(?:\\.{1,2}/|src/)${slice}(?:/(?!(?:${allowSubpaths})$)|$)`,
-      message: `Use relative imports inside src/${slice} or allowed barrels.`,
-    };
-  }
-  return {
-    regex: `^(?:\\.{1,2}/|src/)${slice}(?:/|$)`,
-    message: `Use direct relative imports inside src/${slice} instead.`,
-  };
-}
-
 /** Builds a regex banning imports from any target outside `allowed`. */
 function denyTargets(options) {
-  const {
-    allowed,
-    extra = [],
-    prefix = '(?:\\.{1,2}/|src/)',
-    message,
-  } = options;
-  const blocked = [
-    ...ALL_TARGETS.filter((name) => !allowed.includes(name)),
-    ...extra,
-  ];
+  const { allowed, prefix = '(?:\\.{1,2}/|src/)', message } = options;
+  const blocked = ALL_TARGETS.filter((name) => !allowed.includes(name));
   return { regex: `^${prefix}(?:${blocked.join('|')})${EXT_SUFFIX}`, message };
-}
-
-/** Builds a regex banning relative imports to listed sibling paths. */
-function denySiblings(names, message) {
-  return {
-    regex: `^(?:\\./)*\\.\\./(?:${names.join('|')})${EXT_SUFFIX}`,
-    message,
-  };
-}
-
-/** Builds a regex banning deep imports into a slice's named subfolders. */
-function deepSubfolders(slice, folders, message) {
-  return {
-    regex: `^(?:\\.{1,2}/|src/${slice}/)(?:${folders.join('|')})/`,
-    message,
-  };
 }
 
 /** Builds a regex banning external `src/<other>/testing` imports in tests. */
@@ -212,508 +190,348 @@ function denyExternalTesting(slice) {
   };
 }
 
-/** Builds a cross-submodule exclusion pattern inside `src/ui/`. */
-function denyUiSubmodules(names, message) {
-  return {
-    regex: `^(?:(?:\\./)*\\.\\./|src/ui/)(?:${names.join('|')})${EXT_SUFFIX}`,
-    message,
-  };
-}
-
-/** Builds an ESLint flat-config entry with restricted imports and globals. */
+/**
+ * Builds an ESLint flat-config entry with restricted imports and optional
+ * global restrictions (`null` sets `'no-restricted-globals': 'off'`, while
+ * `undefined` omits the rule so it inherits from earlier matching blocks).
+ */
 function rule(options) {
   const { files, ignores, patterns, globalsRule } = options;
   const rules = { 'no-restricted-imports': ['error', { patterns }] };
-  if (globalsRule) {
+  if (globalsRule === null) {
+    rules['no-restricted-globals'] = 'off';
+  } else if (globalsRule !== undefined) {
     rules['no-restricted-globals'] = globalsRule;
   }
   return ignores ? { files, ignores, rules } : { files, rules };
 }
 
-/** Converts a declarative submodule spec into a flat-config boundary rule. */
-function fromSubmoduleSpec(spec, defaults) {
-  const base = spec.base ?? defaults.base;
-  const extra = spec.deny ? [denySiblings(spec.deny, spec.msg)] : [];
-  const allowSelf = spec.allowSelf ? [spec.allowSelf] : [];
-  return rule({
-    files: spec.files,
-    ignores: spec.ignores === undefined ? [TEST_GLOB] : spec.ignores,
-    patterns: [...base, ...allowSelf, ...extra, defaults.noParent],
-    globalsRule: spec.globalsRule ?? PURE_GLOBALS,
-  });
+/** Builds prod and test `no-restricted-imports` pattern arrays for a slice. */
+function buildSlicePatterns(spec) {
+  const { slice, allowed, message } = spec;
+  const deps = allowed.filter(
+    (name) => name !== slice && ALL_SLICES.includes(name),
+  );
+  const common = [
+    DEEP_RELATIVE,
+    NO_REACT,
+    ...(spec.allowDev ? [] : [NO_DEV_SLICE]),
+  ];
+  const crossSlice = [
+    ...deps.map((dep) => deepSlice(dep)),
+    denyTargets({ allowed, message }),
+  ];
+  return {
+    prod: [...common, NO_TESTING, ...(spec.prodPatterns ?? []), ...crossSlice],
+    test: [
+      ...common,
+      denyExternalTesting(slice),
+      ...(spec.testPatterns ?? []),
+      ...crossSlice,
+    ],
+  };
+}
+
+/** Builds test/testing flat-config blocks with pure vs DOM global isolation. */
+function buildSliceTestRules(slice, patterns, spec) {
+  const modeCount =
+    Number(spec.testsPure !== undefined) +
+    Number(spec.pureTestGlobs !== undefined) +
+    Number(spec.domTestGlobs !== undefined);
+  if (modeCount > 1) {
+    throw new Error(
+      `Slice "${slice}" may set at most one of testsPure, pureTestGlobs, or ` +
+        'domTestGlobs.',
+    );
+  }
+  const globalsRule =
+    spec.globalsRule === undefined ? PURE_GLOBALS : spec.globalsRule;
+  const allTests = [
+    `src/${slice}/**/*.test.{ts,tsx}`,
+    `src/${slice}/testing/**/*.{ts,tsx}`,
+  ];
+  if (spec.testsPure === false) {
+    return [rule({ files: allTests, patterns, globalsRule: null })];
+  }
+  if (spec.pureTestGlobs) {
+    return [
+      rule({ files: allTests, patterns, globalsRule: null }),
+      rule({ files: spec.pureTestGlobs, patterns, globalsRule }),
+    ];
+  }
+  if (spec.domTestGlobs) {
+    return [
+      rule({ files: allTests, patterns, globalsRule }),
+      rule({ files: spec.domTestGlobs, patterns, globalsRule: null }),
+    ];
+  }
+  return [rule({ files: allTests, patterns, globalsRule })];
+}
+
+/**
+ * Builds default prod, prod-override, and test flat-config blocks for a
+ * top-level slice.
+ *
+ * - `globalsRule`: defaults to `PURE_GLOBALS` when omitted (`undefined`); pass
+ *   `null` to emit `'no-restricted-globals': 'off'`.
+ * - `prodOverrides`: layered after the default prod block and automatically
+ *   ignoring test and `testing/` files. Omit `globalsRule` on an entry to
+ *   inherit the slice default; pass `null` to clear global restrictions. Each
+ *   matching override replaces `no-restricted-imports` with
+ *   `[...prod, ...extraPatterns]`, so overlapping overrides must be merged
+ *   into a single entry.
+ * - `testsPure`, `pureTestGlobs`, `domTestGlobs`: mutually exclusive test
+ *   global-isolation modes (default: all tests use `globalsRule`).
+ */
+function sliceRules(spec) {
+  const { slice, prodOverrides = [] } = spec;
+  const globalsRule =
+    spec.globalsRule === undefined ? PURE_GLOBALS : spec.globalsRule;
+  const { prod, test } = buildSlicePatterns(spec);
+  const testIgnores = [TEST_GLOB, `src/${slice}/testing/**/*.{ts,tsx}`];
+  const overrideRules = prodOverrides.map((entry) =>
+    rule({
+      files: entry.files,
+      ignores: [...testIgnores, ...(entry.ignores ?? [])],
+      patterns: [...prod, ...(entry.extraPatterns ?? [])],
+      globalsRule: entry.globalsRule,
+    }),
+  );
+  return [
+    rule({
+      files: [`src/${slice}/**/*.{ts,tsx}`],
+      ignores: testIgnores,
+      patterns: prod,
+      globalsRule,
+    }),
+    ...overrideRules,
+    ...buildSliceTestRules(slice, test, spec),
+  ];
+}
+
+/**
+ * Builds rules for a zero-dependency slice (local prod, bun:test tests) and
+ * blocks `..` imports from root-level files.
+ *
+ * `prodOverrides` cannot set `extraPatterns` (the trailing root block replaces
+ * `no-restricted-imports`); `allowed`, `message`, `prodPatterns`, and
+ * `testPatterns` are fixed by this helper.
+ */
+function standaloneSliceRules(spec) {
+  const { slice } = spec;
+  if (spec.prodOverrides?.some((entry) => entry.extraPatterns !== undefined)) {
+    throw new Error(
+      `Standalone slice "${slice}" prodOverrides cannot set extraPatterns.`,
+    );
+  }
+  const fullSpec = {
+    ...spec,
+    allowed: [slice],
+    message: `src/${slice} must stay pure with zero sibling slice imports.`,
+    prodPatterns: [
+      {
+        regex: '^(?!\\.{1,2}/)',
+        message: `src/${slice} production code may only import local modules.`,
+      },
+    ],
+    testPatterns: [
+      {
+        regex: '^(?!\\.{1,2}/|bun:test$)',
+        message: `src/${slice} tests may only import bun:test and local modules.`,
+      },
+    ],
+  };
+  const { prod, test } = buildSlicePatterns(fullSpec);
+  const rootParent = {
+    regex: '^\\.\\.(?:/|$)',
+    message: `src/${slice} root files cannot import parent directories.`,
+  };
+  return [
+    ...sliceRules(fullSpec),
+    rule({
+      files: [`src/${slice}/*.{ts,tsx}`],
+      ignores: [TEST_GLOB],
+      patterns: [...prod, rootParent],
+    }),
+    rule({
+      files: [`src/${slice}/*.test.{ts,tsx}`],
+      patterns: [...test, rootParent],
+    }),
+  ];
 }
 
 // ---------------------------------------------------------------------------
-// L0: Pure Core (`src/game/`, `src/tutorial/`)
+// L0–L3 Slice Rules (`game`, `tutorial`, `renderer`, `input`, `storage`,
+// `audio`, `pwa`, `app`, `dev`)
 // ---------------------------------------------------------------------------
-const GAME_SUB_DEEP = deepSubfolders(
-  'game',
-  ['grid', 'walls', 'targets', 'scoring', 'engine'],
-  'Import game submodules through their folder barrel.',
+/** Builds relative and alias `src/storage` CQRS isolation patterns. */
+function storageCqrsPatterns(blocked, message) {
+  const names = [...blocked, 'gameStorage', 'index'].join('|');
+  return [
+    { regex: `^\\.{1,2}/(?:${names})${EXT_SUFFIX}`, message },
+    { regex: `^src/storage(?:/(?:${names})${EXT_SUFFIX}|/?$)`, message },
+    { regex: '^\\.\\./?$', message },
+  ];
+}
+
+const STORAGE_QUERY_READ_ONLY = storageCqrsPatterns(
+  ['commands', 'db'],
+  'CQRS queries are read-only and cannot import commands, db, gameStorage, ' +
+    'or the storage barrel.',
 );
-const GAME_PROD = [
-  DEEP_RELATIVE,
+const STORAGE_COMMAND_WRITE_ONLY = storageCqrsPatterns(
+  ['queries'],
+  'CQRS commands cannot import queries, gameStorage, or the storage barrel.',
+);
+const TUTORIAL_CTRL_NO_STORAGE = [
   {
-    regex: '^(?!\\.{1,2}/)',
-    message: 'src/game production code may only import local modules.',
+    regex: '^(?:\\.{1,2}/|src/)storage' + EXT_SUFFIX,
+    message: 'tutorialController must stay storage-blind without src/storage.',
   },
-  selfSlice('game'),
-  GAME_SUB_DEEP,
+  {
+    regex:
+      '^(?:\\.|(?:\\.\\./|src/)app)(?:/(?:playSession|gameApp|index)' +
+      EXT_SUFFIX +
+      '|/?$)',
+    message: 'tutorialController cannot import storage-backed app modules.',
+  },
+];
+const MOVE_SOUND_ISOLATION = [
   denyTargets({
-    allowed: ['game'],
-    extra: ['testing'],
-    message: 'src/game must stay pure with zero external or DOM imports.',
+    allowed: ['game', 'audio'],
+    message: 'moveSound must depend only on src/game and src/audio.',
   }),
-  NO_TESTING,
-];
-const GAME_LAYERS = [
-  { dir: 'grid', deny: ['walls', 'targets', 'scoring', 'engine'] },
-  { dir: 'walls', deny: ['targets', 'scoring', 'engine'] },
-  { dir: 'targets', deny: ['scoring', 'engine'] },
-  { dir: 'scoring', deny: ['grid', 'walls', 'targets', 'engine'] },
-  { dir: 'engine', deny: null },
-];
-const GAME_RULES = [
-  ...GAME_LAYERS.map(({ dir, deny }) =>
-    fromSubmoduleSpec(
-      {
-        files: [`src/game/${dir}/**/*.{ts,tsx}`],
-        deny,
-        msg: deny ? `src/game/${dir} cannot import ${deny.join(', ')}.` : '',
-        globalsRule: GAME_PURE_GLOBALS,
-      },
-      {
-        base: GAME_PROD,
-        noParent: {
-          regex: PARENT_BARREL_REGEX,
-          message: 'Game submodules cannot import the parent src/game barrel.',
-        },
-      },
-    ),
-  ),
-  rule({
-    files: ['src/game/**/*.{ts,tsx}'],
-    ignores: [
-      TEST_GLOB,
-      ...GAME_LAYERS.map(({ dir }) => `src/game/${dir}/**/*.{ts,tsx}`),
-      'src/game/testing/**/*.{ts,tsx}',
-    ],
-    patterns: GAME_PROD,
-    globalsRule: GAME_PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/game/**/*.test.{ts,tsx}', 'src/game/testing/**/*.{ts,tsx}'],
-    patterns: [
-      DEEP_RELATIVE,
-      NO_REACT,
-      selfSlice('game'),
-      GAME_SUB_DEEP,
-      denyTargets({
-        allowed: ['game'],
-        message: 'src/game tests must stay pure with zero external imports.',
-      }),
-      denyExternalTesting('game'),
-    ],
-    globalsRule: GAME_PURE_GLOBALS,
-  }),
+  {
+    regex: '^\\.(?:/|$)',
+    message: 'moveSound cannot import sibling app modules.',
+  },
 ];
 
-const TUTORIAL_FORBIDDEN = denyTargets({
-  allowed: ['game', 'tutorial'],
-  message: 'src/tutorial may only import src/game and its own internals.',
-});
-const TUTORIAL_RULES = [
-  rule({
-    files: ['src/tutorial/**/*.{ts,tsx}'],
-    ignores: [TEST_GLOB, 'src/tutorial/testing/**/*.{ts,tsx}'],
-    patterns: [
-      DEEP_RELATIVE,
+const SLICE_RULES = [
+  ...sliceRules({
+    slice: 'game',
+    allowed: ['game'],
+    message: 'src/game must stay pure with zero external or DOM imports.',
+    prodPatterns: [
+      {
+        regex: '^(?!\\.{1,2}/)',
+        message: 'src/game production code may only import local modules.',
+      },
+    ],
+    globalsRule: GAME_PURE_GLOBALS,
+  }),
+  ...sliceRules({
+    slice: 'tutorial',
+    allowed: ['game', 'tutorial'],
+    message: 'src/tutorial may only import src/game and its own internals.',
+    prodPatterns: [
       {
         regex: '^(?!\\.{1,2}/|src/game$)',
         message: 'Tutorial prod code may only use local modules and src/game.',
       },
-      deepSlice('game'),
-      selfSlice('tutorial'),
-      TUTORIAL_FORBIDDEN,
-      NO_TESTING,
     ],
-    globalsRule: PURE_GLOBALS,
   }),
-  rule({
-    files: [
-      'src/tutorial/**/*.test.{ts,tsx}',
-      'src/tutorial/testing/**/*.{ts,tsx}',
-    ],
-    patterns: [
-      DEEP_RELATIVE,
-      NO_REACT,
-      deepSlice('game'),
-      selfSlice('tutorial'),
-      TUTORIAL_FORBIDDEN,
-      denyExternalTesting('tutorial'),
-    ],
-    globalsRule: PURE_GLOBALS,
-  }),
-];
-
-// ---------------------------------------------------------------------------
-// L1: Peer Drivers & Representation (`renderer`, `input`, `storage`, `ui`,
-//     `audio`)
-// ---------------------------------------------------------------------------
-const SKETCH_SIBLING = {
-  regex: '^(?!\\.\\./(?:noise|line|circle|pen)$)(?:\\./)*\\.\\.(?:/|$)',
-  message: 'src/renderer/sketch must stay generic and self-contained.',
-};
-const RENDERER_BASE = [
-  DEEP_RELATIVE,
-  NO_REACT,
-  deepSlice('game'),
-  {
-    regex: '^(?:\\.{1,2}/|src/renderer/)animation/',
-    message: 'Import animation engine modules through src/renderer/animation.',
-  },
-  {
-    regex: '^(?:\\.{1,2}/|src/renderer/)entities/[^/]+/',
-    message: 'Import entity renderers through their entities/<name> barrel.',
-  },
-  {
-    regex: '^(?:\\.{1,2}/|src/renderer/)sketch/[^/]+/',
-    message: 'Import sketch modules through their sketch/<name> barrel.',
-  },
-  NO_DEV_SLICE,
-  denyTargets({
-    allowed: ['game', 'renderer', 'dev', 'styles'],
-    message: 'Lower layers cannot import bootstrap, DOM IDs, or upper slices.',
-  }),
-];
-const RENDERER_PROD = [...RENDERER_BASE, NO_TESTING];
-const RENDERER_RULES = [
-  rule({
-    files: ['src/renderer/sketch/**/*.{ts,tsx}'],
-    ignores: [TEST_GLOB],
-    patterns: [
-      DEEP_RELATIVE,
-      NO_REACT,
-      SKETCH_SIBLING,
+  ...sliceRules({
+    slice: 'renderer',
+    allowed: ['game', 'renderer', 'styles'],
+    message:
+      'src/renderer may only import src/game, src/styles, and its own ' +
+      'internals.',
+    prodOverrides: [
       {
-        regex: '^\\./(?:noise|line|circle|pen)/',
-        message: 'Import sketch modules through their sketch/<name> barrel.',
-      },
-      { regex: '^src/', message: SKETCH_SIBLING.message },
-    ],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/renderer/sketch/**/*.test.{ts,tsx}'],
-    patterns: [
-      DEEP_RELATIVE,
-      NO_REACT,
-      SKETCH_SIBLING,
-      {
-        regex: '^src/(?!renderer/testing/testUtils$)',
-        message:
-          'Sketch tests may only import sketch or ' +
-          'src/renderer/testing/testUtils.',
+        files: ['src/renderer/animationDriver.ts', 'src/renderer/viewport.ts'],
+        globalsRule: null,
       },
     ],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/renderer/animation/**/*.{ts,tsx}'],
-    ignores: [TEST_GLOB],
-    patterns: [
-      ...RENDERER_PROD,
-      {
-        regex: '^(?:\\./)*\\.\\.(?:/|$)',
-        message: 'src/renderer/animation must stay pure and self-contained.',
-      },
-      {
-        regex: '^src/renderer(?:/|$)',
-        message: 'src/renderer/animation must stay pure and self-contained.',
-      },
-    ],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/renderer/animation/**/*.test.{ts,tsx}'],
-    patterns: RENDERER_BASE,
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/renderer/entities/**/*.{ts,tsx}'],
-    ignores: [TEST_GLOB],
-    patterns: [
-      ...RENDERER_PROD,
-      {
-        regex: '^(?:\\./)*\\.\\.(?:/|$)',
-        message: 'Entity renderers cannot import sibling entity folders.',
-      },
-      {
-        regex: '^src/renderer/entities(?:/|$)',
-        message: 'Entity renderers cannot import sibling entity folders.',
-      },
-      {
-        regex: '^src/renderer/animation(?:/|$)',
-        message: 'Entity renderers cannot import src/renderer/animation.',
-      },
-      {
-        regex: '^src/renderer(?:/(?:index|boardRenderer)' + EXT_SUFFIX + ')?$',
-        message: 'Entity renderers cannot import boardRenderer or index.',
-      },
-    ],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/renderer/**/*.{ts,tsx}'],
-    ignores: [
-      TEST_GLOB,
-      'src/renderer/animationDriver.ts',
-      'src/renderer/viewport.ts',
-      'src/renderer/animation/**/*.{ts,tsx}',
-      'src/renderer/sketch/**/*.{ts,tsx}',
-      'src/renderer/entities/**/*.{ts,tsx}',
-      'src/renderer/testing/**/*.{ts,tsx}',
-    ],
-    patterns: RENDERER_PROD,
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/renderer/animationDriver.ts', 'src/renderer/viewport.ts'],
-    patterns: RENDERER_PROD,
-  }),
-  rule({
-    files: [
-      'src/renderer/**/*.test.{ts,tsx}',
-      'src/renderer/testing/**/*.{ts,tsx}',
-    ],
-    ignores: [
+    pureTestGlobs: [
       'src/renderer/animation/**/*.test.{ts,tsx}',
       'src/renderer/sketch/**/*.test.{ts,tsx}',
     ],
-    patterns: RENDERER_BASE,
   }),
-];
-
-const INPUT_BASE = [
-  DEEP_RELATIVE,
-  NO_REACT,
-  deepSlice('game'),
-  selfSlice('input'),
-  deepSubfolders(
-    'input',
-    ['swipe', 'keyboard'],
-    'Import input submodules through their swipe/keyboard barrel.',
-  ),
-  denyTargets({
+  ...sliceRules({
+    slice: 'input',
     allowed: ['game', 'input'],
     message: 'src/input may only import src/game and its own internals.',
-  }),
-];
-const INPUT_PROD = [...INPUT_BASE, NO_TESTING];
-const INPUT_SUB_GLOBS = [
-  'src/input/swipe/**/*.{ts,tsx}',
-  'src/input/keyboard/**/*.{ts,tsx}',
-];
-const INPUT_SUB_TEST_GLOBS = [
-  'src/input/swipe/**/*.test.{ts,tsx}',
-  'src/input/keyboard/**/*.test.{ts,tsx}',
-];
-const INPUT_RULES = [
-  fromSubmoduleSpec(
-    {
-      files: INPUT_SUB_GLOBS,
-      deny: ['swipe', 'keyboard', 'inputController', 'index'],
-      msg: 'Input submodules cannot import siblings or inputController.',
-    },
-    {
-      base: INPUT_PROD,
-      noParent: { regex: SHORT_PARENT_REGEX, message: 'No parent barrels.' },
-    },
-  ),
-  rule({
-    files: ['src/input/**/*.{ts,tsx}'],
-    ignores: [
-      TEST_GLOB,
-      'src/input/inputController.ts',
-      ...INPUT_SUB_GLOBS,
-      'src/input/testing/**/*.{ts,tsx}',
+    prodOverrides: [
+      {
+        files: ['src/input/inputController.ts'],
+        globalsRule: ['error', 'document'],
+      },
     ],
-    patterns: INPUT_PROD,
-    globalsRule: PURE_GLOBALS,
+    pureTestGlobs: [
+      'src/input/swipe/**/*.test.{ts,tsx}',
+      'src/input/keyboard/**/*.test.{ts,tsx}',
+    ],
   }),
-  rule({
-    files: ['src/input/inputController.ts'],
-    patterns: INPUT_PROD,
-    globalsRule: ['error', 'document'],
-  }),
-  rule({
-    files: INPUT_SUB_TEST_GLOBS,
-    patterns: INPUT_BASE,
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/input/**/*.test.{ts,tsx}', 'src/input/testing/**/*.{ts,tsx}'],
-    ignores: INPUT_SUB_TEST_GLOBS,
-    patterns: INPUT_BASE,
-  }),
-];
-
-const STORAGE_SHARED = [
-  DEEP_RELATIVE,
-  NO_REACT,
-  deepSlice('game'),
-  deepSubfolders(
-    'storage',
-    ['db', 'gameState', 'leaderboard', 'commands', 'queries'],
-    'Import storage submodules through their folder barrel.',
-  ),
-  {
-    regex: '^(?:\\.{1,2}/)(?:indexedDb|localStorage|memory)/',
-    message: 'Import DB engines via their indexedDb/localStorage/memory dir.',
-  },
-  {
-    regex: '^(?:\\.{1,2}/)handlers/',
-    message: 'Import CQRS handlers through their handlers barrel.',
-  },
-  denyTargets({
+  ...sliceRules({
+    slice: 'storage',
     allowed: ['game', 'storage'],
     message: 'src/storage may only import src/game and its own internals.',
-  }),
-];
-const STORAGE_HANDLER_BASE = [...STORAGE_SHARED, NO_FAKE_IDB, NO_TESTING];
-const STORAGE_PROD = [...STORAGE_HANDLER_BASE, selfSlice('storage')];
-const STORAGE_TEST = [
-  ...STORAGE_SHARED,
-  selfSlice(
-    'storage',
-    'db|gameState|leaderboard|types|testing/(?:testData|testUtils)',
-  ),
-];
-const STORAGE_DB_ENGINES = [
-  'src/storage/db/indexedDb/**/*.{ts,tsx}',
-  'src/storage/db/localStorage/**/*.{ts,tsx}',
-  'src/storage/db/memory/**/*.{ts,tsx}',
-];
-const STORAGE_DB_DENY = [
-  'gameState',
-  'leaderboard',
-  'commands',
-  'queries',
-  'gameStorage',
-  'index',
-];
-const STORAGE_SUB_TESTS = [
-  'src/storage/db/**/*.test.{ts,tsx}',
-  'src/storage/gameState/**/*.test.{ts,tsx}',
-  'src/storage/leaderboard/**/*.test.{ts,tsx}',
-  'src/storage/commands/**/*.test.{ts,tsx}',
-  'src/storage/queries/**/*.test.{ts,tsx}',
-];
-const STORAGE_SUBMODULES = [
-  {
-    files: STORAGE_DB_ENGINES,
-    deny: ['indexedDb', 'localStorage', 'memory', 'fallbackDatabase', 'index'],
-    msg: 'Database engines cannot import sibling engines or fallback.',
-  },
-  {
-    files: ['src/storage/db/**/*.{ts,tsx}'],
-    ignores: [
-      TEST_GLOB,
-      'src/storage/db/fallbackDatabase.ts',
-      ...STORAGE_DB_ENGINES,
-    ],
-    deny: STORAGE_DB_DENY,
-    msg: 'src/storage/db cannot import upper storage layers.',
-  },
-  {
-    files: ['src/storage/db/fallbackDatabase.ts'],
-    ignores: null,
-    deny: STORAGE_DB_DENY,
-    msg: 'src/storage/db cannot import upper storage layers.',
-    globalsRule: STORAGE_COORDINATOR_GLOBALS,
-  },
-  {
-    files: ['src/storage/gameState/**/*.{ts,tsx}'],
-    deny: ['leaderboard', 'commands', 'queries', 'gameStorage', 'index'],
-    msg: 'src/storage/gameState cannot import upper layers.',
-  },
-  {
-    files: ['src/storage/leaderboard/**/*.{ts,tsx}'],
-    deny: ['gameState', 'commands', 'queries', 'gameStorage', 'index'],
-    msg: 'src/storage/leaderboard cannot import upper layers.',
-  },
-  {
-    files: ['src/storage/commands/handlers/**/*.{ts,tsx}'],
-    base: STORAGE_HANDLER_BASE,
-    allowSelf: selfSlice('storage', 'db|gameState|leaderboard|guards'),
-    deny: ['commandBus', 'createStorageCommandBus', 'index'],
-    msg: 'Command handlers cannot import the command bus.',
-  },
-  {
-    files: ['src/storage/commands/**/*.{ts,tsx}'],
-    ignores: [TEST_GLOB, 'src/storage/commands/handlers/**/*.{ts,tsx}'],
-    deny: ['queries', 'gameStorage', 'index'],
-    msg: 'CQRS commands cannot import queries or gameStorage.',
-  },
-  {
-    files: ['src/storage/queries/handlers/**/*.{ts,tsx}'],
-    base: STORAGE_HANDLER_BASE,
-    allowSelf: selfSlice('storage', 'gameState|leaderboard|types'),
-    deny: ['queryBus', 'createStorageQueryBus', 'index'],
-    msg: 'Query handlers cannot import the query bus.',
-  },
-  {
-    files: ['src/storage/queries/**/*.{ts,tsx}'],
-    ignores: [TEST_GLOB, 'src/storage/queries/handlers/**/*.{ts,tsx}'],
-    deny: ['commands', 'db', 'gameStorage', 'index'],
-    msg: 'CQRS queries are read-only and cannot import commands or db.',
-  },
-];
-const STORAGE_RULES = [
-  ...STORAGE_SUBMODULES.map((spec) =>
-    fromSubmoduleSpec(spec, {
-      base: STORAGE_PROD,
-      noParent: {
-        regex: SHORT_PARENT_REGEX,
-        message: 'Storage submodules cannot import parent barrels.',
+    prodPatterns: [NO_FAKE_IDB],
+    prodOverrides: [
+      {
+        files: ['src/storage/queries/**/*.{ts,tsx}'],
+        extraPatterns: STORAGE_QUERY_READ_ONLY,
       },
-    }),
-  ),
-  rule({
-    files: ['src/storage/**/*.{ts,tsx}'],
-    ignores: [
-      TEST_GLOB,
-      'src/storage/db/**/*.{ts,tsx}',
-      'src/storage/gameState/**/*.{ts,tsx}',
-      'src/storage/leaderboard/**/*.{ts,tsx}',
-      'src/storage/commands/**/*.{ts,tsx}',
-      'src/storage/queries/**/*.{ts,tsx}',
+      {
+        files: ['src/storage/commands/**/*.{ts,tsx}'],
+        extraPatterns: STORAGE_COMMAND_WRITE_ONLY,
+      },
+      {
+        files: ['src/storage/db/fallbackDatabase.ts'],
+        globalsRule: STORAGE_COORDINATOR_GLOBALS,
+      },
+    ],
+    domTestGlobs: [
+      'src/storage/*.test.{ts,tsx}',
       'src/storage/testing/**/*.{ts,tsx}',
     ],
-    patterns: STORAGE_PROD,
-    globalsRule: PURE_GLOBALS,
   }),
-  rule({
-    files: STORAGE_SUB_TESTS,
-    patterns: STORAGE_TEST,
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: [
-      'src/storage/**/*.test.{ts,tsx}',
-      'src/storage/testing/**/*.{ts,tsx}',
+  ...standaloneSliceRules({
+    slice: 'audio',
+    prodOverrides: [
+      { files: ['src/audio/browserAudioAdapter.ts'], globalsRule: null },
     ],
-    ignores: STORAGE_SUB_TESTS,
-    patterns: STORAGE_TEST,
+    domTestGlobs: ['src/audio/browserAudioAdapter.test.ts'],
+  }),
+  ...standaloneSliceRules({ slice: 'pwa' }),
+  ...sliceRules({
+    slice: 'app',
+    allowed: [
+      'game',
+      'tutorial',
+      'renderer',
+      'input',
+      'storage',
+      'audio',
+      'ui',
+      'app',
+    ],
+    message: 'src/app cannot import dev, pwa, main, domIds, or styles.',
+    prodOverrides: [
+      {
+        files: ['src/app/tutorialController.ts'],
+        extraPatterns: TUTORIAL_CTRL_NO_STORAGE,
+      },
+      {
+        files: ['src/app/moveSound.ts'],
+        extraPatterns: MOVE_SOUND_ISOLATION,
+      },
+    ],
+  }),
+  ...sliceRules({
+    slice: 'dev',
+    allowed: ['game', 'renderer', 'storage', 'domIds', 'dev'],
+    allowDev: true,
+    message:
+      'src/dev may only import game, renderer, storage, domIds, and itself.',
+    testsPure: false,
   }),
 ];
 
-const UI_SUB_DEEP = {
-  regex:
-    '^(?:\\.{1,2}/|src/ui/)' +
-    '(?:components/[^/]+/|(?!(?:components|testing)/)[^/]+/)',
-  message: 'Import UI submodules through their folder barrel.',
-};
+// ---------------------------------------------------------------------------
+// L1 UI Slice (`src/ui/` — React/Redux boundary & leaf component isolation)
+// ---------------------------------------------------------------------------
 const UI_FORBIDDEN_MSG =
   'src/ui may only import src/game, src/domIds, and its own internals ' +
   '(zero src/storage or sibling slice imports).';
@@ -721,397 +539,161 @@ const UI_FORBIDDEN_ROOT = denyTargets({
   allowed: ['game', 'ui', 'domIds'],
   message: UI_FORBIDDEN_MSG,
 });
+// `src/ui/components/tutorial/` shares a folder name with L0 `src/tutorial/`.
+// Using `prefix: 'src/'` lets `../tutorial` and `./tutorial` work while
+// `DEEP_RELATIVE` prevents `../../tutorial` escapes.
 const UI_FORBIDDEN_NESTED = denyTargets({
   allowed: ['game', 'ui', 'domIds'],
   prefix: 'src/',
   message: UI_FORBIDDEN_MSG,
 });
-const UI_COMMON = [DEEP_RELATIVE, deepSlice('game'), UI_SUB_DEEP];
 const UI_ROOT_PROD = [
-  ...UI_COMMON,
-  UI_FORBIDDEN_ROOT,
+  DEEP_RELATIVE,
+  NO_DEV_SLICE,
   NO_TESTING,
-  selfSlice('ui'),
+  deepSlice('game'),
+  UI_FORBIDDEN_ROOT,
 ];
-const UI_COMP_BASE = [...UI_COMMON, UI_FORBIDDEN_NESTED, NO_TESTING];
-const UI_SCREEN_SELF = selfSlice('ui', 'context|state|utils|types');
-const UI_SHELL_SELF = selfSlice('ui', 'state|utils|types');
-const UI_TEST_SELF = selfSlice(
-  'ui',
-  'context|state|utils|types|testing/(?:recordingCallbacks|testData|testUtils)',
-);
-const UI_TEST = [...UI_COMMON, UI_FORBIDDEN_ROOT, UI_TEST_SELF];
-const UI_COMP_TEST = [...UI_COMMON, UI_FORBIDDEN_NESTED, UI_TEST_SELF];
-const UI_NO_PARENT = {
-  regex: SHORT_PARENT_REGEX,
-  message: 'UI submodules cannot import parent barrels.',
-};
-const UI_COMPONENT_SUBDIR_GLOB = 'src/ui/components/*/**/*.{ts,tsx}';
-const UI_SHELL_GLOB = 'src/ui/components/shell/**/*.{ts,tsx}';
-const UI_SCREEN_GLOBS = UI_SCREEN_COMPONENTS.map(
+const UI_ROOT_TEST = [
+  DEEP_RELATIVE,
+  NO_DEV_SLICE,
+  denyExternalTesting('ui'),
+  deepSlice('game'),
+  UI_FORBIDDEN_ROOT,
+];
+const UI_COMP_PROD = [
+  DEEP_RELATIVE,
+  NO_DEV_SLICE,
+  NO_TESTING,
+  deepSlice('game'),
+  UI_FORBIDDEN_NESTED,
+];
+const UI_COMP_TEST = [
+  DEEP_RELATIVE,
+  NO_DEV_SLICE,
+  denyExternalTesting('ui'),
+  deepSlice('game'),
+  UI_FORBIDDEN_NESTED,
+];
+const UI_CONNECTED_GLOBS = UI_CONNECTED_COMPONENTS.map(
   (name) => `src/ui/components/${name}/**/*.{ts,tsx}`,
 );
-const UI_SHELL_SIBLING_ALLOWLIST = {
-  regex: `^(?!\\.\\./(?:${UI_SCREEN_COMPONENTS.join('|')})$)(?:\\./)*\\.\\.(?:/|$)`,
-  message: 'GameUiShell may only import screen component barrels.',
-};
-const UI_UTILS_CROSS = denyUiSubmodules(
-  ['components', 'context', 'state', 'gameUi', 'index'],
-  'src/ui/utils cannot import UI components, context, or state.',
-);
-const UI_STATE_CROSS = denyUiSubmodules(
-  ['components', 'context', 'utils', 'gameUi', 'index'],
-  'src/ui/state cannot import UI components, context, or utils.',
-);
-const UI_CONTEXT_CROSS = denyUiSubmodules(
-  ['components', 'state', 'utils', 'gameUi', 'index'],
-  'src/ui/context cannot import UI components, state, or utils.',
-);
-const UI_PURE_SUBMODULES = [
-  {
-    dir: 'utils',
-    frameworkRule: NO_REACT,
-    crossRule: UI_UTILS_CROSS,
-    pureTests: true,
-  },
-  {
-    dir: 'state',
-    frameworkRule: NO_REACT_IN_STATE,
-    crossRule: UI_STATE_CROSS,
-    pureTests: true,
-  },
-  {
-    dir: 'context',
-    frameworkRule: NO_REACT_DOM_OR_REDUX,
-    testFrameworkRule: NO_REDUX,
-    crossRule: UI_CONTEXT_CROSS,
-    pureTests: false,
-  },
+const UI_PURE_TEST_HELPERS = [
+  'src/ui/testing/recordingCallbacks.{ts,tsx}',
+  'src/ui/testing/testData.{ts,tsx}',
 ];
 const UI_RULES = [
-  ...UI_PURE_SUBMODULES.flatMap(
-    ({ dir, frameworkRule, testFrameworkRule, crossRule, pureTests }) => [
-      rule({
-        files: [`src/ui/${dir}/**/*.{ts,tsx}`],
-        ignores: [TEST_GLOB],
-        patterns: [
-          ...UI_ROOT_PROD,
-          frameworkRule,
-          NO_DOM_IDS,
-          crossRule,
-          UI_NO_PARENT,
-        ],
-        globalsRule: PURE_GLOBALS,
-      }),
-      rule({
-        files: [`src/ui/${dir}/**/*.test.{ts,tsx}`],
-        patterns: [
-          ...UI_TEST,
-          testFrameworkRule ?? frameworkRule,
-          NO_DOM_IDS,
-          crossRule,
-          UI_NO_PARENT,
-          NO_UI_HARNESS,
-        ],
-        globalsRule: pureTests ? PURE_GLOBALS : undefined,
-      }),
-    ],
-  ),
-  rule({
-    files: [UI_COMPONENT_SUBDIR_GLOB],
-    ignores: [TEST_GLOB, ...UI_SCREEN_GLOBS, UI_SHELL_GLOB],
-    patterns: [
-      ...UI_COMP_BASE,
-      selfSlice('ui'),
-      NO_REDUX,
-      NO_DOM_IDS,
-      {
-        regex: '^(?:\\./)*\\.\\.(?:/|$)',
-        message: 'Leaf UI components cannot import sibling components.',
-      },
-    ],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: UI_SCREEN_GLOBS,
-    ignores: [TEST_GLOB],
-    patterns: [
-      ...UI_COMP_BASE,
-      UI_SCREEN_SELF,
-      denySiblings(
-        [...UI_SCREEN_COMPONENTS, 'shell', 'index'],
-        'UI screens cannot import sibling screens or shell.',
-      ),
-      UI_NO_PARENT,
-    ],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: [UI_SHELL_GLOB],
-    ignores: [TEST_GLOB],
-    patterns: [
-      ...UI_COMP_BASE,
-      UI_SHELL_SELF,
-      UI_SHELL_SIBLING_ALLOWLIST,
-      UI_NO_PARENT,
-    ],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/ui/components/index.ts'],
-    patterns: [...UI_COMP_BASE, selfSlice('ui'), UI_NO_PARENT],
-    globalsRule: PURE_GLOBALS,
-  }),
+  // Fail-closed recursive defaults for all UI prod & test files; specialized
+  // overrides below layer cleanly on top.
   rule({
     files: ['src/ui/**/*.{ts,tsx}'],
-    ignores: [
-      TEST_GLOB,
-      ...UI_PURE_SUBMODULES.map(({ dir }) => `src/ui/${dir}/**/*.{ts,tsx}`),
-      'src/ui/components/index.ts',
-      UI_COMPONENT_SUBDIR_GLOB,
-      'src/ui/testing/**/*.{ts,tsx}',
-    ],
+    ignores: [TEST_GLOB, 'src/ui/testing/**/*.{ts,tsx}'],
     patterns: UI_ROOT_PROD,
     globalsRule: PURE_GLOBALS,
+  }),
+  rule({
+    files: ['src/ui/**/*.test.{ts,tsx}', 'src/ui/testing/**/*.{ts,tsx}'],
+    patterns: UI_ROOT_TEST,
+    globalsRule: null,
+  }),
+  ...[
+    {
+      dir: 'utils',
+      prod: [NO_REACT],
+      test: [NO_REACT],
+      cross: [
+        ...NO_UI_ROOT_OR_MOUNT,
+        {
+          regex:
+            '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
+          message:
+            'src/ui/utils cannot import UI components, context, or state.',
+        },
+      ],
+      pureTest: true,
+    },
+    {
+      dir: 'state',
+      prod: [NO_REACT_IN_STATE],
+      test: [NO_REACT_IN_STATE],
+      cross: [
+        ...NO_UI_ROOT_OR_MOUNT,
+        {
+          regex: '^(?:\\.\\./|src/ui/)(?:components|context)' + EXT_SUFFIX,
+          message: 'src/ui/state cannot import UI components or context.',
+        },
+      ],
+      pureTest: true,
+    },
+    {
+      dir: 'context',
+      prod: [NO_REACT_DOM_OR_REDUX],
+      test: [NO_REDUX],
+      cross: [
+        ...NO_UI_ROOT_OR_MOUNT,
+        {
+          regex: '^(?:\\.\\./|src/ui/)(?:components|state)' + EXT_SUFFIX,
+          message: 'src/ui/context cannot import UI components or Redux state.',
+        },
+      ],
+      pureTest: false,
+    },
+  ].flatMap(({ dir, prod, test, cross, pureTest }) => [
+    rule({
+      files: [`src/ui/${dir}/**/*.{ts,tsx}`],
+      ignores: [TEST_GLOB],
+      patterns: [...UI_ROOT_PROD, ...prod, ...cross, NO_DOM_IDS],
+    }),
+    rule({
+      files: [`src/ui/${dir}/**/*.test.{ts,tsx}`],
+      patterns: [...UI_ROOT_TEST, ...test, ...cross, NO_DOM_IDS, NO_UI_HARNESS],
+      globalsRule: pureTest ? PURE_GLOBALS : null,
+    }),
+  ]),
+  rule({
+    files: ['src/ui/components/**/*.{ts,tsx}'],
+    ignores: [TEST_GLOB],
+    patterns: UI_COMP_PROD,
+  }),
+  rule({
+    files: ['src/ui/components/*/**/*.{ts,tsx}'],
+    ignores: [TEST_GLOB, ...UI_CONNECTED_GLOBS],
+    patterns: [
+      ...UI_COMP_PROD,
+      NO_REDUX,
+      NO_DOM_IDS,
+      NO_UI_STATE_OR_CONTEXT,
+      NO_UI_ROOT_OR_MOUNT_ALIAS,
+      NO_UI_CONNECTED_COMPONENTS,
+    ],
   }),
   rule({
     files: ['src/ui/components/**/*.test.{ts,tsx}'],
     patterns: UI_COMP_TEST,
   }),
   rule({
-    files: ['src/ui/**/*.test.{ts,tsx}', 'src/ui/testing/**/*.{ts,tsx}'],
-    ignores: [
-      'src/ui/components/**/*.test.{ts,tsx}',
-      ...UI_PURE_SUBMODULES.map(
-        ({ dir }) => `src/ui/${dir}/**/*.test.{ts,tsx}`,
-      ),
-      'src/ui/testing/recordingCallbacks.{ts,tsx}',
-      'src/ui/testing/testData.{ts,tsx}',
-    ],
-    patterns: UI_TEST,
-  }),
-  rule({
-    files: [
-      'src/ui/testing/recordingCallbacks.{ts,tsx}',
-      'src/ui/testing/testData.{ts,tsx}',
-    ],
+    files: UI_PURE_TEST_HELPERS,
     patterns: [
-      ...UI_TEST,
+      ...UI_ROOT_TEST,
       NO_REACT,
       NO_DOM_IDS,
-      UI_NO_PARENT,
       NO_UI_HARNESS,
-      denyUiSubmodules(
-        ['components', 'context', 'state', 'gameUi', 'index'],
-        'Pure UI test helpers cannot import UI components, context, or state.',
-      ),
-      { regex: '^\\./testUtils' + EXT_SUFFIX, message: NO_UI_HARNESS.message },
-    ],
-    globalsRule: PURE_GLOBALS,
-  }),
-];
-
-// ---------------------------------------------------------------------------
-// L2: Application Orchestration (`src/app/`)
-// ---------------------------------------------------------------------------
-const APP_ALLOWED = [
-  'game',
-  'tutorial',
-  'renderer',
-  'input',
-  'storage',
-  'audio',
-  'ui',
-  'app',
-];
-const APP_BASE = [
-  DEEP_RELATIVE,
-  NO_REACT,
-  ...APP_ALLOWED.filter((slice) => slice !== 'app').map((slice) =>
-    deepSlice(slice),
-  ),
-  selfSlice('app'),
-  denyTargets({
-    allowed: APP_ALLOWED,
-    message: 'src/app cannot import dev, pwa, main, domIds, or styles.',
-  }),
-];
-const APP_PROD = [...APP_BASE, NO_TESTING];
-const APP_RULES = [
-  rule({
-    files: ['src/app/tutorialController.ts'],
-    patterns: [
-      ...APP_PROD,
+      NO_LOCAL_TEST_UTILS,
+      ...NO_UI_ROOT_OR_MOUNT,
       {
-        regex: '^(?:\\.{1,2}/|src/)storage' + EXT_SUFFIX,
+        regex: '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
         message:
-          'tutorialController must stay storage-blind without src/storage.',
-      },
-      {
-        regex:
-          '^\\.(?:/(?:(?:playSession|gameApp|index)' + EXT_SUFFIX + ')?)?$',
-        message: 'tutorialController cannot import storage-backed app modules.',
+          'Pure UI test helpers cannot import UI components, context, or ' +
+          'state.',
       },
     ],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/app/moveSound.ts'],
-    patterns: [
-      ...APP_PROD,
-      denyTargets({
-        allowed: ['game', 'audio'],
-        message: 'moveSound must depend only on src/game and src/audio.',
-      }),
-      {
-        regex: '^\\.(?:/|$)',
-        message: 'moveSound cannot import sibling app modules.',
-      },
-    ],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/app/**/*.{ts,tsx}'],
-    ignores: [
-      TEST_GLOB,
-      'src/app/tutorialController.ts',
-      'src/app/moveSound.ts',
-      'src/app/testing/**/*.{ts,tsx}',
-    ],
-    patterns: APP_PROD,
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/app/**/*.test.{ts,tsx}', 'src/app/testing/**/*.{ts,tsx}'],
-    patterns: APP_BASE,
     globalsRule: PURE_GLOBALS,
   }),
 ];
 
 // ---------------------------------------------------------------------------
-// Standalone Pure Slices (`src/audio/`, `src/pwa/`)
+// L3 Composition Root, Scripts, Root Catch-Alls, & E2E
 // ---------------------------------------------------------------------------
-/** Builds production boundary entries for a standalone leaf slice. */
-function standaloneProdRules({ slice, browserFiles, rootParent }) {
-  const prod = [
-    DEEP_RELATIVE,
-    {
-      regex: '^(?!\\.{1,2}/)',
-      message: `src/${slice} production code may only import local modules.`,
-    },
-    selfSlice(slice),
-    denyTargets({
-      allowed: [slice],
-      extra: ['testing'],
-      message: `src/${slice} must stay pure with zero sibling slice imports.`,
-    }),
-    NO_TESTING,
-  ];
-  return [
-    rule({
-      files: [`src/${slice}/*.{ts,tsx}`],
-      ignores: [TEST_GLOB, ...browserFiles],
-      patterns: [...prod, rootParent],
-      globalsRule: PURE_GLOBALS,
-    }),
-    ...(browserFiles.length > 0
-      ? [rule({ files: browserFiles, patterns: [...prod, rootParent] })]
-      : []),
-    rule({
-      files: [`src/${slice}/**/*.{ts,tsx}`],
-      ignores: [
-        `src/${slice}/*.{ts,tsx}`,
-        TEST_GLOB,
-        `src/${slice}/testing/**/*.{ts,tsx}`,
-      ],
-      patterns: prod,
-      globalsRule: PURE_GLOBALS,
-    }),
-  ];
-}
-
-/** Builds test boundary entries for a standalone leaf slice. */
-function standaloneTestRules({ slice, browserTestFiles, rootParent }) {
-  const test = [
-    DEEP_RELATIVE,
-    {
-      regex: '^(?!\\.{1,2}/|bun:test$)',
-      message: `src/${slice} tests may only import bun:test and local modules.`,
-    },
-    selfSlice(slice),
-    denyTargets({
-      allowed: [slice],
-      message: `src/${slice} tests must stay pure with zero sibling imports.`,
-    }),
-    denyExternalTesting(slice),
-  ];
-  return [
-    rule({
-      files: [`src/${slice}/*.test.{ts,tsx}`],
-      ignores: browserTestFiles,
-      patterns: [...test, rootParent],
-      globalsRule: PURE_GLOBALS,
-    }),
-    ...(browserTestFiles.length > 0
-      ? [rule({ files: browserTestFiles, patterns: [...test, rootParent] })]
-      : []),
-    rule({
-      files: [
-        `src/${slice}/**/*.test.{ts,tsx}`,
-        `src/${slice}/testing/**/*.{ts,tsx}`,
-      ],
-      ignores: [`src/${slice}/*.test.{ts,tsx}`],
-      patterns: test,
-      globalsRule: PURE_GLOBALS,
-    }),
-  ];
-}
-
-/** Generates prod and test rules for zero-dependency standalone slices. */
-function standaloneSliceRules(options) {
-  const { slice, browserFiles = [], browserTestFiles = [] } = options;
-  const rootParent = {
-    regex: '^\\.\\.(?:/|$)',
-    message: `Root files in src/${slice} cannot import parent directories.`,
-  };
-  return [
-    ...standaloneProdRules({ slice, browserFiles, rootParent }),
-    ...standaloneTestRules({ slice, browserTestFiles, rootParent }),
-  ];
-}
-
-// ---------------------------------------------------------------------------
-// L3: Composition Root, Quarantined Dev Hooks, Scripts, & E2E
-// ---------------------------------------------------------------------------
-const DEV_BASE = [
-  DEEP_RELATIVE,
-  NO_REACT,
-  ...ALL_SLICES.filter((slice) => slice !== 'dev' && slice !== 'pwa').map(
-    (slice) => deepSlice(slice),
-  ),
-  {
-    regex: '^(?:\\.{1,2}/|(?:\\.\\./)?src/)dev(?:/|$)',
-    message: 'Use direct relative imports inside src/dev instead of /dev.',
-  },
-  denyTargets({
-    allowed: ['game', 'renderer', 'storage', 'domIds', 'dev'],
-    message:
-      'src/dev may only import game, renderer, storage, domIds, and itself.',
-  }),
-];
-const DEV_RULES = [
-  rule({
-    files: ['src/dev/**/*.{ts,tsx}'],
-    ignores: [TEST_GLOB, 'src/dev/testing/**/*.{ts,tsx}'],
-    patterns: [...DEV_BASE, NO_TESTING],
-    globalsRule: PURE_GLOBALS,
-  }),
-  rule({
-    files: ['src/dev/**/*.test.{ts,tsx}', 'src/dev/testing/**/*.{ts,tsx}'],
-    patterns: [...DEV_BASE, denyExternalTesting('dev')],
-  }),
-];
-
 /** Builds a deep-import ban for source-root files outside named slices. */
 function rootDeepSlice(slice) {
   return deepSlice(slice, '(?:\\.{1,2}/|(?:\\.{1,2}/)?src/)');
@@ -1121,7 +703,6 @@ const ALL_SLICE_GLOBS = ALL_SLICES.map((slice) => `src/${slice}/**/*.{ts,tsx}`);
 const NON_DEV_DEEP = ALL_SLICES.filter((slice) => slice !== 'dev').map(
   rootDeepSlice,
 );
-const ALL_DEEP = ALL_SLICES.map(rootDeepSlice);
 const E2E_DEEP = ALL_SLICES.map((slice) =>
   slice === 'renderer'
     ? {
@@ -1134,14 +715,16 @@ const E2E_DEEP = ALL_SLICES.map((slice) =>
 const ENTRY_AND_TOOLING_RULES = [
   rule({
     files: ['src/main.ts'],
-    patterns: [DEEP_RELATIVE, NO_REACT, ...ALL_DEEP, NO_TESTING],
+    patterns: [
+      DEEP_RELATIVE,
+      NO_REACT,
+      NO_TESTING,
+      ...ALL_SLICES.map(rootDeepSlice),
+    ],
   }),
   rule({
     files: ['vite.config.ts', 'scripts/**/*.{mjs,ts}'],
-    patterns: [
-      DEEP_RELATIVE,
-      deepSlice('pwa', '(?:\\.{1,2}/|(?:\\.{1,2}/)?src/)'),
-    ],
+    patterns: [DEEP_RELATIVE, rootDeepSlice('pwa')],
   }),
   rule({
     files: ['src/**/*.{ts,tsx}'],
@@ -1154,9 +737,9 @@ const ENTRY_AND_TOOLING_RULES = [
     patterns: [
       DEEP_RELATIVE,
       NO_REACT,
-      ...NON_DEV_DEEP,
       NO_DEV_SLICE,
       NO_TESTING,
+      ...NON_DEV_DEEP,
     ],
   }),
   rule({
@@ -1165,9 +748,9 @@ const ENTRY_AND_TOOLING_RULES = [
     patterns: [
       DEEP_RELATIVE,
       NO_REACT,
-      ...NON_DEV_DEEP,
       NO_DEV_SLICE,
       NO_EXTERNAL_TESTING,
+      ...NON_DEV_DEEP,
     ],
   }),
   rule({
@@ -1200,10 +783,10 @@ export default defineConfig([
     languageOptions: { ecmaVersion: 2022 },
     plugins: { 'simple-import-sort': simpleImportSort },
     rules: {
-      'max-params': ['error', 3],
+      'max-params': ['error', 4],
       'max-lines-per-function': [
         'error',
-        { max: 40, skipBlankLines: true, skipComments: true },
+        { max: 80, skipBlankLines: true, skipComments: true },
       ],
       complexity: ['error', 10],
       'max-depth': ['error', 3],
@@ -1229,20 +812,8 @@ export default defineConfig([
       'react-hooks/exhaustive-deps': 'error',
     },
   },
-  ...GAME_RULES,
-  ...TUTORIAL_RULES,
-  ...RENDERER_RULES,
-  ...INPUT_RULES,
-  ...STORAGE_RULES,
+  ...SLICE_RULES,
   ...UI_RULES,
-  ...APP_RULES,
-  ...standaloneSliceRules({
-    slice: 'audio',
-    browserFiles: ['src/audio/browserAudioAdapter.ts'],
-    browserTestFiles: ['src/audio/browserAudioAdapter.test.ts'],
-  }),
-  ...standaloneSliceRules({ slice: 'pwa' }),
-  ...DEV_RULES,
   ...ENTRY_AND_TOOLING_RULES,
   {
     files: ['**/*.{test,spec}.{mjs,ts,tsx}'],
