@@ -1662,7 +1662,13 @@ describe('PlaySessionController', () => {
       });
       await harness.storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
-        state: { ...APP_ONE_MOVE_FROM_CAPTURE, captureStreak: 2 },
+        state: {
+          ...APP_ONE_MOVE_FROM_CAPTURE,
+          score: 21,
+          captures: 2,
+          captureStreak: 2,
+          bestStreak: 2,
+        },
         runId: 'run-resume-throw',
       });
 
@@ -1670,8 +1676,8 @@ describe('PlaySessionController', () => {
         'Resume render failed',
       );
 
-      expect(continuedScores).toEqual([40]);
-      expect(harness.hudScores).toEqual([40]);
+      expect(continuedScores).toEqual([21]);
+      expect(harness.hudScores).toEqual([21]);
       expect(harness.hudStreaks).toEqual([2]);
       expect(harness.captureNotices).toEqual([null]);
     });
