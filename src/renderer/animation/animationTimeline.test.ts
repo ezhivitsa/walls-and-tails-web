@@ -968,6 +968,9 @@ describe('BoardAnimationTimeline', () => {
     expect(
       computeTrackProgress({ nowMs: 100, startMs: 100, durationMs: 0 }),
     ).toBe(1);
+    expect(
+      computeTrackProgress({ nowMs: 50, startMs: 100, durationMs: 0 }),
+    ).toBe(1);
     expect(recoilEnvelope(0)).toBe(0);
     expect(recoilEnvelope(1)).toBe(0);
     expect(highlightEnvelope(0, { reducedMotion: true })).toBe(0);

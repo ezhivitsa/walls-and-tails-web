@@ -39,17 +39,21 @@ function clamp01(value: number): number {
   return value;
 }
 
-/** Computes clamped `[0, 1]` track progress at `nowMs`. */
+/**
+ * Computes clamped `[0, 1]` track progress at `nowMs` (non-finite bounds or
+ * non-positive durations settle to `1`).
+ */
 export function computeTrackProgress({
   nowMs,
   startMs,
   durationMs,
 }: TrackProgressSpec): number {
-  if (!Number.isFinite(nowMs) || !Number.isFinite(durationMs)) {
+  if (
+    !Number.isFinite(nowMs) ||
+    !Number.isFinite(durationMs) ||
+    durationMs <= 0
+  ) {
     return 1;
-  }
-  if (durationMs <= 0) {
-    return nowMs >= startMs ? 1 : 0;
   }
   return clamp01((nowMs - startMs) / durationMs);
 }

@@ -126,6 +126,24 @@ describe('tailCircleSeed and drawTail', () => {
     expect(pen.alphaCalls).toEqual([]);
   });
 
+  it('clips the resting head when clipHeadToField is set without headPositions', () => {
+    const pen = new RecordingSketchPen();
+    const steps = [{ cell: { row: 2, col: 2 }, number: 1 }];
+
+    drawTail(pen, TEST_LAYOUT, steps, { clipHeadToField: true });
+
+    expect(pen.clipRectCalls).toEqual([
+      {
+        x: TEST_LAYOUT.fieldX,
+        y: TEST_LAYOUT.fieldY,
+        width: TEST_LAYOUT.fieldSize,
+        height: TEST_LAYOUT.fieldSize,
+      },
+    ]);
+    expect(pen.circleCalls).toHaveLength(1);
+    expect(pen.textCalls.map((call) => call.text)).toEqual(['1']);
+  });
+
   it('suppresses cleared-tail ghost numerals at occupied cells while keeping other numerals', () => {
     const pen = new RecordingSketchPen();
 

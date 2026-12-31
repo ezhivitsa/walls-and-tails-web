@@ -272,6 +272,22 @@ function drawRestingTailPrefix(
   }
 }
 
+/** Draws the active head circle at one logical cell position. */
+function drawHeadAt(
+  context: TailDrawContext,
+  headStep: TailStep,
+  position: TailCellPosition,
+  options: TailRenderOptions,
+): void {
+  drawSingleStep(context, {
+    step: headStep,
+    position,
+    isHead: true,
+    numeralHighlight: options.headNumeralHighlight,
+    numeralAlpha: options.headNumeralAlpha,
+  });
+}
+
 /** Draws active head circle(s), optionally clipped strictly to the 6x6 board. */
 function drawHeadStep(
   context: TailDrawContext,
@@ -282,37 +298,26 @@ function drawHeadStep(
     options.headPositions && options.headPositions.length > 0
       ? options.headPositions
       : null;
-  if (!options.clipHeadToField && customPositions === null) {
-    drawSingleStep(context, {
-      step: headStep,
-      position: normalizeCoord(headStep.cell),
-      isHead: true,
-      numeralHighlight: options.headNumeralHighlight,
-      numeralAlpha: options.headNumeralAlpha,
-    });
+  if (!options.clipHeadToField) {
+    if (customPositions === null) {
+      drawHeadAt(context, headStep, normalizeCoord(headStep.cell), options);
+      return;
+    }
+    for (const position of customPositions) {
+      drawHeadAt(context, headStep, position, options);
+    }
     return;
   }
   const positions = customPositions ?? [normalizeCoord(headStep.cell)];
-  const paintHeads = (): void => {
-    for (const position of positions) {
-      drawSingleStep(context, {
-        step: headStep,
-        position,
-        isHead: true,
-        numeralHighlight: options.headNumeralHighlight,
-        numeralAlpha: options.headNumeralAlpha,
-      });
-    }
-  };
-  if (options.clipHeadToField) {
-    const { fieldX, fieldY, fieldSize } = context.layout;
-    context.pen.withClipRect(
-      { x: fieldX, y: fieldY, width: fieldSize, height: fieldSize },
-      paintHeads,
-    );
-    return;
-  }
-  paintHeads();
+  const { fieldX, fieldY, fieldSize } = context.layout;
+  context.pen.withClipRect(
+    { x: fieldX, y: fieldY, width: fieldSize, height: fieldSize },
+    () => {
+      for (const position of positions) {
+        drawHeadAt(context, headStep, position, options);
+      }
+    },
+  );
 }
 
 /**

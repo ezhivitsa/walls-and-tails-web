@@ -3,7 +3,7 @@
  * `KeyedTrackMap`, `CappedTrackList`, `sampleTrackProgress`, and
  * `isTimedTrackAlive` in `src/renderer/animation/trackPool.ts`).
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, mock } from 'bun:test';
 
 import { easeOutCubic } from './easing';
 import {
@@ -96,9 +96,9 @@ describe('isTimedTrackAlive and sampleTrackProgress', () => {
       sampleTrackProgress(
         { startMs: Number.MAX_VALUE, durationMs: Number.MAX_VALUE },
         /* nowMs= */ 0,
-        easeOutCubic,
+        (progress) => progress * 0.5,
       ),
-    ).toBe(1);
+    ).toBe(0.5);
   });
 });
 
@@ -213,18 +213,30 @@ describe('KeyedTrackMap', () => {
     });
   }
 
-  it('short-circuits eviction below cap and evicts all matching entries when maxCount is 0', () => {
+  for (const cap of [2, 3]) {
+    it(`short-circuits eviction without calling predicate when size <= maxCount (${cap})`, () => {
+      const map = new KeyedTrackMap<string>();
+      map.set('a', 'a', { startMs: 0, durationMs: 100 });
+      map.set('b', 'b', { startMs: 0, durationMs: 100 });
+
+      const predicate = mock(() => true);
+      map.evictOldest(cap, predicate);
+      expect(predicate).not.toHaveBeenCalled();
+      expect(
+        collectAliveEntries(map, /* nowMs= */ 0).map((entry) => entry.key),
+      ).toEqual(['a', 'b']);
+    });
+  }
+
+  it('evicts matching or all entries when maxCount is 0', () => {
     const map = new KeyedTrackMap<string>();
     map.set('a', 'a', { startMs: 0, durationMs: 100 });
     map.set('b', 'b', { startMs: 0, durationMs: 100 });
 
-    let predicateCalls = 0;
-    map.evictOldest(/* maxCount= */ 2, () => {
-      predicateCalls += 1;
-      return true;
-    });
-    expect(predicateCalls).toBe(0);
-    expect(collectAliveEntries(map, /* nowMs= */ 0)).toHaveLength(2);
+    map.evictOldest(/* maxCount= */ 0, (value) => value === 'a');
+    expect(
+      collectAliveEntries(map, /* nowMs= */ 0).map((entry) => entry.key),
+    ).toEqual(['b']);
 
     map.evictOldest(/* maxCount= */ 0);
     expect(collectAliveEntries(map, /* nowMs= */ 0)).toEqual([]);

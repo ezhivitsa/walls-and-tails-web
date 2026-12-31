@@ -44,6 +44,7 @@ import {
 import {
   drawTail,
   drawTailGhostLayer,
+  type HeadNumeralHighlight,
   type TailCellPosition,
 } from './entities/tail';
 import {
@@ -217,7 +218,7 @@ function resolveTargetRevealProgress(
 function resolveHeadNumeralHighlight(
   steps: readonly TailStep[],
   blocker: BoardAnimationFrame['blockerHighlight'],
-): { readonly intensity: number; readonly reducedMotion: boolean } | undefined {
+): HeadNumeralHighlight | undefined {
   if (blocker?.kind !== BlockerHighlightKind.LOCKED_TARGET) {
     return undefined;
   }
