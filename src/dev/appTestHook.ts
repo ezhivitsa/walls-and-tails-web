@@ -2,7 +2,7 @@
  * Quarantined E2E bridge for deterministic UI screenshot tests (`src/dev/`).
  *
  * Mounted ONLY when `VITE_ENABLE_TEST_HOOK === 'true'` and verified completely
- * tree-shaken from production bundles by `scripts/verify-prod-bundle.mjs`.
+ * tree-shaken from production bundles by `scripts/verifyProdBundle.mjs`.
  */
 import type { GameState } from '../game';
 import {

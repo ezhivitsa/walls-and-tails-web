@@ -185,7 +185,7 @@ const DEV_BLOCKED_PATHS = [
   'src/audio/browserAudioAdapter.ts',
   'src/pwa/serviceWorkerSource.ts',
   'src/ui/gameUi.tsx',
-  'src/ui/components/Shared.tsx',
+  'src/ui/components/shared.tsx',
   'src/ui/hooks/useFoo.ts',
   'src/app/gameApp.ts',
   'src/app/tutorialController.ts',
@@ -375,13 +375,13 @@ describe('eslint.config.js architectural invariants', () => {
     'src/ui/utils/boardHint.ts',
     'src/ui/utils/tutorialCopy.ts',
     'src/ui/state/uiSlice.ts',
-    'src/ui/components/menu/MainMenu.tsx',
-    'src/ui/components/button/SketchButton.tsx',
-    'src/ui/components/menu/MainMenu.test.tsx',
+    'src/ui/components/menu/mainMenu.tsx',
+    'src/ui/components/button/sketchButton.tsx',
+    'src/ui/components/menu/mainMenu.test.tsx',
     'src/app/gameApp.ts',
     'src/app/gameApp.test.ts',
     'src/main.ts',
-    'e2e/ui-screens.spec.ts',
+    'e2e/uiScreens.spec.ts',
   ]) {
     it(`allows src/i18n barrel and blocks deep internals in ${allowedConsumer}`, async () => {
       await expectRuleClean(
@@ -522,18 +522,18 @@ describe('eslint.config.js architectural invariants', () => {
       'src/ui/state cannot import',
     );
     await expectRuleClean(
-      'src/ui/context/UiCallbacksContext.tsx',
+      'src/ui/context/uiCallbacksContext.tsx',
       reactImport,
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/context/UiCallbacksContext.tsx',
+      'src/ui/context/uiCallbacksContext.tsx',
       "import { createRoot } from 'react-dom/client';\nexport const fn = createRoot;\n",
       'no-restricted-imports',
       'core react APIs',
     );
     await expectRuleError(
-      'src/ui/context/UiCallbacksContext.tsx',
+      'src/ui/context/uiCallbacksContext.tsx',
       "import { createGameUiStore } from '../state';\nexport const s = createGameUiStore;\n",
       'no-restricted-imports',
       'src/ui/context cannot import',
@@ -553,7 +553,7 @@ describe('eslint.config.js architectural invariants', () => {
   });
 
   it('isolates leaf UI components from Redux, domIds, state/context, screens, and gameUi while allowing local ./state', async () => {
-    const leafPath = 'src/ui/components/button/SketchButton.tsx';
+    const leafPath = 'src/ui/components/button/sketchButton.tsx';
     await expectRuleError(
       leafPath,
       "import { useSelector } from 'react-redux';\nexport const hook = useSelector;\n",
@@ -610,12 +610,12 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('fails closed on flat UI component files, new UI folders, and pure UI test helpers', async () => {
     await expectRuleError(
-      'src/ui/components/Shared.tsx',
+      'src/ui/components/shared.tsx',
       "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/components/Shared.tsx',
+      'src/ui/components/shared.tsx',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
@@ -933,23 +933,23 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/ui/components/shell/GameUiShell.tsx',
+      'src/ui/components/shell/gameUiShell.tsx',
       "import { TutorialChrome } from '../tutorial';\nexport const Comp = TutorialChrome;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/ui/components/shell/GameUiShell.tsx',
-      "import { TutorialChrome } from '../tutorial/TutorialChrome';\nexport const Comp = TutorialChrome;\n",
+      'src/ui/components/shell/gameUiShell.tsx',
+      "import { TutorialChrome } from '../tutorial/tutorialChrome';\nexport const Comp = TutorialChrome;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/components/shell/GameUiShell.tsx',
+      'src/ui/components/shell/gameUiShell.tsx',
       "import { createTutorialSession } from 'src/tutorial';\nexport const fn = createTutorialSession;\n",
       'no-restricted-imports',
       'src/tutorial metadata is limited',
     );
     await expectRuleError(
-      'src/ui/components/shell/GameUiShell.tsx',
+      'src/ui/components/shell/gameUiShell.tsx',
       "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
       'no-restricted-imports',
       'src/tutorial metadata is limited',
@@ -1006,23 +1006,23 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/ui/components/tutorial/TutorialChrome.test.tsx',
+      'src/ui/components/tutorial/tutorialChrome.test.tsx',
       "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/components/tutorial/TutorialChrome.test.tsx',
+      'src/ui/components/tutorial/tutorialChrome.test.tsx',
       "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
       'no-restricted-imports',
       'src/tutorial barrel',
     );
     await expectRuleError(
-      'src/ui/components/shell/GameUiShell.tsx',
+      'src/ui/components/shell/gameUiShell.tsx',
       "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/ui/context/UiCallbacksContext.test.tsx',
+      'src/ui/context/uiCallbacksContext.test.tsx',
       "import { render } from '@testing-library/react';\nexport const fn = render;\n",
       'no-restricted-imports',
     );
@@ -1069,7 +1069,7 @@ describe('eslint.config.js architectural invariants', () => {
       'simple-import-sort/imports',
     );
     await expectRuleError(
-      'src/ui/components/button/SketchButton.tsx',
+      'src/ui/components/button/sketchButton.tsx',
       "import { useState } from 'react';\nexport function Bad(flag: boolean): number {\n  if (flag) {\n    return useState(0)[0];\n  }\n  return 0;\n}\n",
       'react-hooks/rules-of-hooks',
     );

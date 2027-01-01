@@ -9,7 +9,7 @@
     "css:types": "vite-css-modules",
     "build:bundle": "vite build",
     "build": "bun run typecheck && bun run build:bundle",
-    "verify:prod-bundle": "bun scripts/verify-prod-bundle.mjs",
+    "verify:prod-bundle": "bun scripts/verifyProdBundle.mjs",
     "preview": "vite preview",
     "typecheck": "bun run css:types && tsc --noEmit",
     "lint": "eslint .",

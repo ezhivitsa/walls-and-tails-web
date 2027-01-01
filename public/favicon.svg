@@ -6,8 +6,8 @@
   fill="none"
 >
   <!--
-    Paths mirror src/ui/components/menuEmblem/MenuEmblem.tsx; hex palette
-    matches src/styles/main.css. Regenerate PNGs via scripts/generate-pwa-icons.sh.
+    Paths mirror src/ui/components/menuEmblem/menuEmblem.tsx; hex palette
+    matches src/styles/main.css. Regenerate PNGs via scripts/generatePwaIcons.sh.
   -->
   <rect
     x="2"

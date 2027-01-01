@@ -6,4 +6,4 @@ export {
   SketchButton,
   type SketchButtonProps,
   SketchButtonVariant,
-} from './SketchButton';
+} from './sketchButton';

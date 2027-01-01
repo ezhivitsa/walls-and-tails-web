@@ -278,7 +278,7 @@ function buildTargetCircle(cell: CellRect): Circle {
  * from `circle.radius` so glyphs stay safely inside the green outer ring.
  * Returned array order determines both paint order and `targetGlyphSeed` index.
  * Keep visual layouts and ink tones synced with
- * `src/ui/components/targetGlyphIcon/TargetGlyphIcon.tsx`.
+ * `src/ui/components/targetGlyphIcon/targetGlyphIcon.tsx`.
  */
 function buildTargetGlyphStrokes(
   circle: Circle,
