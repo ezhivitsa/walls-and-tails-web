@@ -146,15 +146,16 @@ visible from either side.
 | `src/ui/components/boardGuide/`      | Contextual Board Guide modal `<dialog>` (`?`) and scoped CSS Module.    |
 | `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
 | `src/ui/components/dialog/`          | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
-| `src/ui/components/hud/`             | React Game HUD (`Score`, `×N` streak, Sound, `?`, Menu, & Reload).      |
-| `src/ui/components/menu/`            | React Main Menu (game, `Leaderboard`, `How to Play`, Sound, Language).  |
+| `src/ui/components/hud/`             | React Game HUD (`Score`, `×N` streak, Settings, `?`, Menu, & Reload).   |
+| `src/ui/components/menu/`            | React Main Menu (game, `Leaderboard`, `How to Play`, & Settings).       |
 | `src/ui/components/menuEmblem/`      | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
 | `src/ui/components/gameOver/`        | React modal `<dialog>` Game Over overlay (`Targets` & `Best streak`).   |
 | `src/ui/components/leaderboard/`     | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
 | `src/ui/components/scoreNotice/`     | Out-of-flow turn-driven capture breakdown pill & polite live region.    |
+| `src/ui/components/settings/`        | Full-screen `SettingsScreen` & modal `SettingsDialog` (Sound/Language). |
 | `src/ui/components/tutorial/`        | Slot-substituted `TutorialChrome` banner/sidebar and scoped CSS Module. |
 | `src/ui/components/shell/`           | Root `GameUiShell`, polite status region, & CSS Module around canvas.   |
-| `src/ui/components/icons/`           | `BackArrowIcon`, `HintIcon`, `MenuIcon`, `ReloadIcon`, & `SoundIcon`.   |
+| `src/ui/components/icons/`           | Hand-drawn SVGs (Back, Hint, Menu, Reload, Settings, & Sound icons).    |
 | `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
 | `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
 | `src/ui/utils/`                      | Pure date, leaderboard, score, sound, tutorial, & Board Guide helpers.  |
@@ -201,8 +202,11 @@ screens without unmounting Canvas2D or losing an active run:
   saved preference > browser `navigator.languages` > `Locale.EN`), syncs
   `document.documentElement.lang` and `document.title`, and preloads Redux
   (`mountReactGameUi(..., { initialLocale })`) to prevent frame-1 English flash.
-- **Live switching & persistence:** The compact `44×44px` language cycle button
-  (`#menu-language`) in Main Menu's utility row calls `onChangeLocale(next)`.
+- **Live switching & persistence:** Both the Main Menu Settings screen
+  (`BaseScreen.SETTINGS`, opened via `#menu-settings`) and the in-game Settings
+  modal dialog (`ActiveModal.SETTINGS`, opened via `#hud-settings`) share one
+  instant-apply Settings view (Sound toggle + Language `<select>` dropdown
+  populated from `SUPPORTED_LOCALES` / `LOCALE_AUTONYMS`) with no Save button.
   `GameApp` updates Redux (`ui.setLocale`) and `document` metadata
   optimistically without triggering `busy`, resetting input, or tearing down
   `#game-canvas`, and persists `CommandType.SET_LOCALE` asynchronously through
@@ -280,16 +284,20 @@ synchronous resting `board.render(state)`:
   `navigator.audioSession.type = 'ambient'` where supported, recovers iOS
   `'interrupted'`/`'suspended'` states, and suspends audio when hidden
   (resuming opportunistically when returning to foreground).
-- **Sound controls, `KeyM`, & accessible feedback:** The shared hand-drawn
-  `SoundIcon` toggle appears in the Main Menu utility row and the Game HUD
-  (distinguishing ON waves vs. OFF bold slash by geometry with `aria-pressed`).
-  Clicking either Sound button or pressing the physical `M` key
-  (`event.code === 'KeyM'`, layout-independent and ignored inside editable
-  fields or with modifiers) toggles sound optimistically across every screen
-  and modal without locking transitions or interrupting swipes, and updates a
-  visually-hidden polite `role="status"` live region in `GameUiShell` or inside
-  the open top-layer `<dialog>` (deferred until `busy` clears during async
-  transitions, and suppressed on initial mount).
+- **Settings controls, `KeyM`, & accessible feedback:** A single hand-drawn
+  gear icon (`SettingsIcon`) sits in the Main Menu utility row (`#menu-settings`,
+  opening the full-viewport `SettingsScreen`) and the Game HUD (`#hud-settings`,
+  opening the top-layer `SettingsDialog` modal while forfeiting only that
+  round's hidden speed bonus). Inside Settings, the `SoundIcon` switch
+  (`role="switch"`, distinguishing ON waves vs. OFF bold slash by geometry plus
+  `On`/`Off` text) and Language dropdown apply immediately without a Save button.
+  Pressing the physical `M` key (`event.code === 'KeyM'`, layout-independent and
+  ignored inside editable fields including `<select>` or with modifiers) still
+  toggles sound optimistically across every screen and modal without locking
+  transitions or interrupting swipes, updating a visually-hidden polite
+  `role="status"` live region in `GameUiShell` or inside the open top-layer
+  `<dialog>` (deferred until `busy` clears during async transitions, and
+  suppressed on initial mount).
 - **Deterministic Playwright E2E (`e2e/`):** Static visual and offline specs
   (`e2e/uiScreens.spec.ts`, `e2e/boardEntities.spec.ts`,
   `e2e/pwaOffline.spec.ts`) run with `test.use({ reducedMotion: 'reduce' })`

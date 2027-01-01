@@ -1,8 +1,8 @@
 /**
  * Root React UI shell rendering all non-game screens (`GameHud`,
- * `TutorialChrome`, `ScoreNotice`, `MainMenu`, `BoardGuideDialog`,
- * `GameOverDialog`, `LeaderboardScreen`) around the stable Canvas2D stage
- * (`src/ui/components/shell/`).
+ * `TutorialChrome`, `ScoreNotice`, `MainMenu`, `SettingsScreen`,
+ * `SettingsDialog`, `BoardGuideDialog`, `GameOverDialog`, `LeaderboardScreen`)
+ * around the stable Canvas2D stage (`src/ui/components/shell/`).
  */
 import { memo, type RefObject, useRef } from 'react';
 import { useSelector } from 'react-redux';
@@ -29,6 +29,7 @@ import { GameHud } from '../hud';
 import { LeaderboardScreen } from '../leaderboard';
 import { MainMenu } from '../menu';
 import { ScoreNotice } from '../scoreNotice';
+import { SettingsDialog, SettingsScreen } from '../settings';
 import { TutorialChrome } from '../tutorial';
 import styles from './gameUiShell.module.css';
 
@@ -98,6 +99,7 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
   const stageCovered = useSelector(selectStageCovered);
   const locale = useSelector(selectLocale);
   const { canvas } = getMessages(locale);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const hintButtonRef = useRef<HTMLButtonElement>(null);
   const rootClass = playingLayout
     ? `${styles.game} ${styles['game--playing']}`
@@ -109,7 +111,10 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
       className={rootClass}
       aria-busy={busy || undefined}
     >
-      <GameHud hintButtonRef={hintButtonRef} />
+      <GameHud
+        settingsButtonRef={settingsButtonRef}
+        hintButtonRef={hintButtonRef}
+      />
       <TutorialChrome />
       <div className={styles['game__stage-slot']}>
         <GameCanvasStage
@@ -121,6 +126,8 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
         <ScoreNotice />
       </div>
       <MainMenu />
+      <SettingsScreen />
+      <SettingsDialog returnFocusRef={settingsButtonRef} />
       <BoardGuideDialog returnFocusRef={hintButtonRef} />
       <GameOverDialog />
       <LeaderboardScreen />

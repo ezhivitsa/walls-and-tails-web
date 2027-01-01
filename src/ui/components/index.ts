@@ -15,6 +15,7 @@ export {
   HintIcon,
   MenuIcon,
   ReloadIcon,
+  SettingsIcon,
   SOUND_GEOMETRY_ATTRIBUTE,
   SoundIcon,
   SoundIconGeometry,
@@ -24,6 +25,11 @@ export { LeaderboardScreen } from './leaderboard';
 export { MainMenu } from './menu';
 export { MenuEmblem } from './menuEmblem';
 export { ScoreNotice } from './scoreNotice';
+export {
+  SettingsDialog,
+  type SettingsDialogProps,
+  SettingsScreen,
+} from './settings';
 export { GameUiShell, type GameUiShellProps } from './shell';
 export { TargetGlyphIcon, type TargetGlyphIconProps } from './targetGlyphIcon';
 export { TutorialChrome } from './tutorial';

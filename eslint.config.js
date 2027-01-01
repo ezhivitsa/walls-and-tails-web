@@ -41,6 +41,7 @@ const UI_SCREEN_COMPONENTS = [
   'leaderboard',
   'menu',
   'scoreNotice',
+  'settings',
   'tutorial',
 ];
 const UI_CONNECTED_COMPONENTS = [...UI_SCREEN_COMPONENTS, 'shell'];

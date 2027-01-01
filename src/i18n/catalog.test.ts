@@ -239,10 +239,23 @@ describe('English catalog parity with baseline UI copy', () => {
       announcementOff: 'Sound effects off',
     });
     expect(en.menu.subtitle).toBe('6×6 Torus Puzzle');
+    expect(en.menu.settings).toBe('Settings');
     expect(en.menu.formatLanguageButtonAriaLabel(Locale.EN, Locale.RU)).toBe(
       'Language: English. Switch to Русский',
     );
     expect(en.hud.scoreLabel).toBe('Score:');
+    expect(en.hud.openSettingsLabel).toBe('Open settings');
+    expect(en.hud.settingsTitle).toBe('Settings');
+    expect(en.settings).toEqual({
+      title: 'Settings',
+      subtitle: 'Audio & Language',
+      soundLabel: 'Sound effects',
+      soundOn: 'On',
+      soundOff: 'Off',
+      languageLabel: 'Language',
+      backToMenu: 'Main Menu',
+      closeButton: 'Close',
+    });
     expect(en.hud.formatStreakAriaLabel(/* streak= */ 2)).toBe(
       '2 target streak',
     );
@@ -966,6 +979,19 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
 
   it('uses DD.MM.YYYY placeholder, Russian switcher copy, and Game Over button labels', () => {
     expect(ru.leaderboard.datePlaceholder).toBe('--.--.----');
+    expect(ru.menu.settings).toBe('Настройки');
+    expect(ru.hud.openSettingsLabel).toBe('Открыть настройки');
+    expect(ru.hud.settingsTitle).toBe('Настройки');
+    expect(ru.settings).toEqual({
+      title: 'Настройки',
+      subtitle: 'Звук и язык',
+      soundLabel: 'Звуковые эффекты',
+      soundOn: 'Вкл.',
+      soundOff: 'Выкл.',
+      languageLabel: 'Язык',
+      backToMenu: 'Главное меню',
+      closeButton: 'Закрыть',
+    });
     expect(ru.menu.formatLanguageButtonAriaLabel(Locale.RU, Locale.EN)).toBe(
       'Язык: Русский. Переключить на English',
     );

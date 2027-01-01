@@ -48,6 +48,12 @@ import {
   selectMenuVisible,
   selectPlayingLayout,
   selectScoreNoticeVisible,
+  selectSettingsDialogSoundAnnouncement,
+  selectSettingsDialogVisible,
+  selectSettingsFocusToken,
+  selectSettingsScreenCovered,
+  selectSettingsScreenInert,
+  selectSettingsScreenVisible,
   selectShellSoundAnnouncement,
   selectSoundEnabled,
   selectStageCovered,
@@ -76,6 +82,9 @@ interface ViewSelectorExpectation {
   readonly gameOverVisible: boolean;
   readonly leaderboardVisible: boolean;
   readonly leaderboardCovered: boolean;
+  readonly settingsScreenVisible?: boolean;
+  readonly settingsScreenCovered?: boolean;
+  readonly settingsDialogVisible?: boolean;
   readonly hintVisible: boolean;
   readonly tutorialVisible: boolean;
   readonly tutorialCoveredWhenLoaded: boolean;
@@ -253,6 +262,50 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     tutorialVisible: false,
     tutorialCoveredWhenLoaded: false,
   },
+  {
+    label: 'SETTINGS (no modal)',
+    baseScreen: BaseScreen.SETTINGS,
+    activeModal: null,
+    hasActiveModal: false,
+    playingLayout: false,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: false,
+    menuCovered: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    leaderboardCovered: false,
+    settingsScreenVisible: true,
+    settingsScreenCovered: false,
+    settingsDialogVisible: false,
+    hintVisible: false,
+    tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
+  },
+  {
+    label: 'PLAYING + SETTINGS modal',
+    baseScreen: BaseScreen.PLAYING,
+    activeModal: ActiveModal.SETTINGS,
+    hasActiveModal: true,
+    playingLayout: true,
+    hudVisible: true,
+    hudCovered: true,
+    hudInertWhenIdle: true,
+    stageCovered: true,
+    menuVisible: false,
+    menuCovered: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    leaderboardCovered: false,
+    settingsScreenVisible: false,
+    settingsScreenCovered: false,
+    settingsDialogVisible: true,
+    hintVisible: false,
+    tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
+  },
 ];
 
 describe('Redux Toolkit UI store', () => {
@@ -418,6 +471,17 @@ describe('Redux Toolkit UI store', () => {
     );
     ui.setView(BaseScreen.MAIN_MENU);
     expect(selectGameOverSoundAnnouncement(store.getState())).toBeNull();
+
+    // Toggling while Settings dialog is open routes strictly into Settings.
+    ui.setView(BaseScreen.PLAYING, ActiveModal.SETTINGS);
+    expect(selectSettingsDialogSoundAnnouncement(store.getState())).toBeNull();
+    ui.setSoundEnabled(false);
+    expect(selectShellSoundAnnouncement(store.getState())).toBeNull();
+    expect(selectSettingsDialogSoundAnnouncement(store.getState())).toBe(
+      SoundAnnouncementKind.OFF,
+    );
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectSettingsDialogSoundAnnouncement(store.getState())).toBeNull();
   });
 
   it('defers busy-time sound announcements to the destination non-busy view without re-announcing old toggles', () => {
@@ -499,6 +563,18 @@ describe('Redux Toolkit UI store', () => {
       expect(selectLeaderboardInert(idleState)).toBe(
         expected.leaderboardCovered,
       );
+      expect(selectSettingsScreenVisible(idleState)).toBe(
+        expected.settingsScreenVisible ?? false,
+      );
+      expect(selectSettingsScreenCovered(idleState)).toBe(
+        expected.settingsScreenCovered ?? false,
+      );
+      expect(selectSettingsScreenInert(idleState)).toBe(
+        expected.settingsScreenCovered ?? false,
+      );
+      expect(selectSettingsDialogVisible(idleState)).toBe(
+        expected.settingsDialogVisible ?? false,
+      );
       expect(selectHintVisible(idleState)).toBe(expected.hintVisible);
       expect(selectTutorialVisible(idleState)).toBe(expected.tutorialVisible);
       // Absent tutorialState never reports covered even with an active modal.
@@ -568,6 +644,14 @@ describe('Redux Toolkit UI store', () => {
     );
     expect(() => selectLeaderboardInert(store.getState())).toThrow(RangeError);
 
+    ui.setView(BaseScreen.SETTINGS, 'unknown' as ActiveModal);
+    expect(() => selectSettingsScreenCovered(store.getState())).toThrow(
+      RangeError,
+    );
+    expect(() => selectSettingsScreenInert(store.getState())).toThrow(
+      RangeError,
+    );
+
     ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
     ui.setView(BaseScreen.TUTORIAL, 'unknown' as ActiveModal);
     expect(() => selectTutorialCovered(store.getState())).toThrow(RangeError);
@@ -590,6 +674,7 @@ describe('Redux Toolkit UI store', () => {
     ui.gameOver.setFinalScore(24);
     ui.leaderboard.setEntries(UI_LEADERBOARD_ENTRIES);
     ui.leaderboard.focusBack();
+    ui.settings.focusPrimary();
 
     const state = store.getState();
     expect(selectBusy(state)).toBe(true);
@@ -602,6 +687,7 @@ describe('Redux Toolkit UI store', () => {
     expect(selectLeaderboardEntries(state)).toEqual(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardEntries(state)).not.toBe(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardFocusToken(state)).toBe(1);
+    expect(selectSettingsFocusToken(state)).toBe(1);
 
     // Leaving BOARD_GUIDE clears stale hintContext automatically.
     ui.setView(BaseScreen.PLAYING);

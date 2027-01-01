@@ -243,6 +243,12 @@ class WallsAndTailsApp implements GameApp {
       openBoardGuide: () => {
         this.openBoardGuide();
       },
+      openSettingsScreen: () => {
+        void this.openSettingsScreen();
+      },
+      openSettingsDialog: () => {
+        this.openSettingsDialog();
+      },
       skipTutorial: (origin) => {
         void this.exitTutorial(origin, /* completed= */ false);
       },
@@ -289,6 +295,12 @@ class WallsAndTailsApp implements GameApp {
       },
       onOpenLeaderboard: () => {
         void this.openLeaderboard();
+      },
+      onOpenSettings: () => {
+        this.runActiveScreenAction((screen) => screen.onOpenSettings?.());
+      },
+      onCloseSettings: () => {
+        this.closeSettingsDialog();
       },
       onOpenTutorial: () => {
         void this.openTutorialReplay();
@@ -643,6 +655,41 @@ class WallsAndTailsApp implements GameApp {
       this.destroyed ||
       this.transitionPending ||
       this.activeModal !== ActiveModal.BOARD_GUIDE
+    ) {
+      return;
+    }
+    this.input.reset();
+    this.setView(this.baseScreen);
+  }
+
+  /** Opens the full-viewport Settings screen from Main Menu in a transition. */
+  private async openSettingsScreen(): Promise<void> {
+    await this.runTransition(async () => {
+      if (
+        this.destroyed ||
+        this.baseScreen !== BaseScreen.MAIN_MENU ||
+        this.activeModal !== null
+      ) {
+        return;
+      }
+      this.input.reset();
+      this.setView(BaseScreen.SETTINGS);
+      return () => this.ui.settings.focusPrimary();
+    });
+  }
+
+  /** Opens the Settings modal dialog over active gameplay. */
+  private openSettingsDialog(): void {
+    this.input.reset();
+    this.setView(BaseScreen.PLAYING, ActiveModal.SETTINGS);
+  }
+
+  /** Closes the Settings modal dialog back to active play without dropping run. */
+  private closeSettingsDialog(): void {
+    if (
+      this.destroyed ||
+      this.transitionPending ||
+      this.activeModal !== ActiveModal.SETTINGS
     ) {
       return;
     }

@@ -10,6 +10,7 @@ import { HintIcon } from './hintIcon';
 import styles from './icons.module.css';
 import { MenuIcon } from './menuIcon';
 import { ReloadIcon } from './reloadIcon';
+import { SettingsIcon } from './settingsIcon';
 import {
   SOUND_GEOMETRY_ATTRIBUTE,
   SoundIcon,
@@ -85,6 +86,16 @@ describe('chrome SVG icons', () => {
     expectChromeIcon(container, {
       small: false,
       pathCount: 3,
+      viewBox: '0 0 32 32',
+    });
+  });
+
+  it('renders SettingsIcon as a standard-sized decorative aria-hidden SVG', () => {
+    const { container } = render(<SettingsIcon />);
+
+    expectChromeIcon(container, {
+      small: false,
+      pathCount: 2,
       viewBox: '0 0 32 32',
     });
   });

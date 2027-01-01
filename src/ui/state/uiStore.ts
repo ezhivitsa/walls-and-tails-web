@@ -13,6 +13,7 @@ import type {
   GameUi,
   LeaderboardView,
   MainMenuView,
+  SettingsView,
   TutorialView,
 } from '../types';
 import { INITIAL_GAME_UI_STATE, uiActions, uiReducer } from './uiSlice';
@@ -60,6 +61,7 @@ interface SecondaryControllers {
   readonly tutorial: TutorialView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
+  readonly settings: SettingsView;
 }
 
 /** Builds HUD and Main Menu `GameUi` controllers dispatching Redux actions. */
@@ -122,6 +124,11 @@ function createSecondaryControllers(
       },
       focusBack: () => {
         dispatch(uiActions.requestLeaderboardFocus());
+      },
+    },
+    settings: {
+      focusPrimary: () => {
+        dispatch(uiActions.requestSettingsFocus());
       },
     },
   };

@@ -57,6 +57,8 @@ export interface ScreenHandler {
   readonly onVisibilityHidden?: () => void;
   /** Opens the contextual Board Guide when idle on Playing with no modal. */
   readonly onOpenHint?: () => void;
+  /** Opens Settings (full screen on Main Menu; modal dialog on Playing). */
+  readonly onOpenSettings?: () => void;
   /** Advances or completes the active tutorial board when idle on Tutorial. */
   readonly onTutorialProceed?: () => void;
   /** Skips the active tutorial when idle on Tutorial with no modal. */
@@ -72,6 +74,8 @@ export interface ScreenHandlerDeps {
   readonly tutorial: TutorialSceneSession;
   readonly openMainMenu: () => void;
   readonly openBoardGuide: () => void;
+  readonly openSettingsScreen: () => void;
+  readonly openSettingsDialog: () => void;
   readonly skipTutorial: (origin: TutorialOrigin) => void;
 }
 
@@ -79,11 +83,20 @@ export interface ScreenHandlerDeps {
 export function createScreenHandlers(
   deps: ScreenHandlerDeps,
 ): ScreenHandlerMap {
-  const { playSession, tutorial, openMainMenu, openBoardGuide, skipTutorial } =
-    deps;
+  const {
+    playSession,
+    tutorial,
+    openMainMenu,
+    openBoardGuide,
+    openSettingsScreen,
+    openSettingsDialog,
+    skipTutorial,
+  } = deps;
 
   return {
-    [BaseScreen.MAIN_MENU]: {},
+    [BaseScreen.MAIN_MENU]: {
+      onOpenSettings: openSettingsScreen,
+    },
     [BaseScreen.PLAYING]: {
       onMove: (direction, source) => {
         playSession.handleMove(direction, source);
@@ -102,6 +115,7 @@ export function createScreenHandlers(
         playSession.forfeitRoundSpeedBonus();
       },
       onOpenHint: openBoardGuide,
+      onOpenSettings: openSettingsDialog,
     },
     [BaseScreen.TUTORIAL]: {
       onMove: (direction) => {
@@ -125,6 +139,9 @@ export function createScreenHandlers(
       },
     },
     [BaseScreen.LEADERBOARD]: {
+      onEscape: openMainMenu,
+    },
+    [BaseScreen.SETTINGS]: {
       onEscape: openMainMenu,
     },
   };

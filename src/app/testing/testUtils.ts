@@ -67,6 +67,7 @@ export interface MockUiHarness {
     gameOverStats: GameOverStats;
     leaderboardEntries: readonly LeaderboardEntryDto[];
     leaderboardFocusCount: number;
+    settingsFocusCount: number;
     destroyed: boolean;
   };
 }
@@ -196,6 +197,7 @@ function createInitialMockUiState(
     gameOverStats: { captures: 0, bestStreak: 0 },
     leaderboardEntries: [],
     leaderboardFocusCount: 0,
+    settingsFocusCount: 0,
     destroyed: false,
   };
 }
@@ -271,10 +273,10 @@ function createMockGuideViews(
   };
 }
 
-/** Builds mock Game Over and Leaderboard views wired to `state`. */
+/** Builds mock Game Over, Leaderboard, and Settings views wired to `state`. */
 function createMockOutcomeViews(
   state: MockUiHarness['state'],
-): Pick<GameUi, 'gameOver' | 'leaderboard'> {
+): Pick<GameUi, 'gameOver' | 'leaderboard' | 'settings'> {
   return {
     gameOver: {
       setFinalScore: (score) => {
@@ -298,6 +300,13 @@ function createMockOutcomeViews(
       focusBack: () => {
         if (!state.busy) {
           state.leaderboardFocusCount += 1;
+        }
+      },
+    },
+    settings: {
+      focusPrimary: () => {
+        if (!state.busy) {
+          state.settingsFocusCount += 1;
         }
       },
     },

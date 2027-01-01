@@ -23,7 +23,7 @@ import {
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
-  HUD_SOUND_BUTTON_ID,
+  HUD_SETTINGS_BUTTON_ID,
   HUD_STREAK_ELEMENT_ID,
   LEADERBOARD_BACK_BUTTON_ID,
   LEADERBOARD_DATE_TEST_ID,
@@ -34,12 +34,19 @@ import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
-  MENU_LANGUAGE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
-  MENU_SOUND_BUTTON_ID,
+  MENU_SETTINGS_BUTTON_ID,
   SCORE_NOTICE_ELEMENT_ID,
   SCORE_NOTICE_STATUS_ELEMENT_ID,
+  SETTINGS_BACK_BUTTON_ID,
+  SETTINGS_CLOSE_BUTTON_ID,
+  SETTINGS_DIALOG_ELEMENT_ID,
+  SETTINGS_DIALOG_HEADING_ID,
+  SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
+  SETTINGS_SCREEN_ELEMENT_ID,
+  SETTINGS_SCREEN_HEADING_ID,
+  SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
   STAGE_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_COPY_ELEMENT_ID,
@@ -233,7 +240,7 @@ async function waitForPersistedLocale(
     .toBe(expectedLocale);
 }
 
-/** Installs a pre-mount MutationObserver recording `#menu-language` & `#menu-new-game` texts. */
+/** Installs a pre-mount MutationObserver recording `#settings-screen-language` & `#menu-new-game`. */
 async function installLocaleFlashObserver(page: Page): Promise<void> {
   await page.addInitScript(
     ({ languageId, newGameId }) => {
@@ -245,9 +252,10 @@ async function installLocaleFlashObserver(page: Page): Promise<void> {
         }
       };
       const record = (): void => {
+        const selectEl = document.getElementById(languageId);
         pushUnique(
           history.language,
-          document.getElementById(languageId)?.textContent,
+          selectEl instanceof HTMLSelectElement ? selectEl.value : null,
         );
         pushUnique(
           history.newGame,
@@ -266,10 +274,21 @@ async function installLocaleFlashObserver(page: Page): Promise<void> {
       record();
     },
     {
-      languageId: MENU_LANGUAGE_BUTTON_ID,
+      languageId: SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
       newGameId: MENU_NEW_GAME_BUTTON_ID,
     },
   );
+}
+
+/** Switches locale from Main Menu through SettingsScreen without reloading. */
+async function switchLocaleFromMenu(page: Page, locale: Locale): Promise<void> {
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`)).toBeVisible();
+  await page
+    .locator(`#${SETTINGS_SCREEN_LANGUAGE_SELECT_ID}`)
+    .selectOption(locale);
+  await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 }
 
 /** Reads the pre-mount label history captured by `installLocaleFlashObserver`. */
@@ -290,7 +309,7 @@ async function assertRussianHudLayoutClean(
   const hudBox = await readElementBox(page, HUD_ELEMENT_ID);
   const scoreBox = await readElementBox(page, HUD_SCORE_ELEMENT_ID);
   const buttonIds = [
-    HUD_SOUND_BUTTON_ID,
+    HUD_SETTINGS_BUTTON_ID,
     HUD_HINT_BUTTON_ID,
     HUD_MENU_BUTTON_ID,
     HUD_RELOAD_BUTTON_ID,
@@ -428,16 +447,26 @@ test('switches EN -> RU live without page reload across all screens and persists
   // Stamp no-reload sentinel and track exact <canvas> node after initial setup.
   await stampNoReloadSentinel(page);
 
-  const languageBtn = page.locator(`#${MENU_LANGUAGE_BUTTON_ID}`);
-  await expect(languageBtn).toHaveText('EN');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page).toHaveTitle('Walls and Tails');
 
-  // Switch EN -> RU live without navigation or canvas remount.
-  await languageBtn.click();
+  // Switch EN -> RU live via SettingsScreen dropdown without any Save button.
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`)).toBeVisible();
+  const screenSelect = page.locator(`#${SETTINGS_SCREEN_LANGUAGE_SELECT_ID}`);
+  await expect(screenSelect).toHaveValue(Locale.EN);
+  await screenSelect.selectOption(Locale.RU);
+
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page).toHaveTitle('Walls and Tails — Головоломка 6×6');
-  await expect(languageBtn).toHaveText('RU');
+  await expect(page.locator(`#${SETTINGS_SCREEN_HEADING_ID}`)).toHaveText(
+    'Настройки',
+  );
+  await expect(page.locator(`#${SETTINGS_BACK_BUTTON_ID}`)).toHaveText(
+    'Главное меню',
+  );
+  await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toHaveText(
     'Новая игра',
   );
@@ -450,6 +479,10 @@ test('switches EN -> RU live without page reload across all screens and persists
   await expect(page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`)).toHaveText(
     'Как играть',
   );
+  await expect(page.locator(`#${MENU_SETTINGS_BUTTON_ID}`)).toHaveAttribute(
+    'aria-label',
+    'Настройки',
+  );
   await expect(page.locator(`#${GAME_CANVAS_ELEMENT_ID}`)).toHaveAttribute(
     'aria-label',
     'Игровое поле Walls and Tails',
@@ -460,6 +493,10 @@ test('switches EN -> RU live without page reload across all screens and persists
   await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('80');
+  await expect(page.locator(`#${HUD_SETTINGS_BUTTON_ID}`)).toHaveAttribute(
+    'aria-label',
+    'Открыть настройки',
+  );
   await expect(page.locator(`#${HUD_HINT_BUTTON_ID}`)).toHaveAttribute(
     'aria-label',
     'Открыть справку по полю',
@@ -472,6 +509,28 @@ test('switches EN -> RU live without page reload across all screens and persists
     'aria-label',
     'Начать заново',
   );
+  await expectNoReloadSentinelIntact(page);
+
+  // In-game Settings dialog switches RU -> EN -> RU live without dropping run.
+  await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
+  const settingsDialog = page.locator(`#${SETTINGS_DIALOG_ELEMENT_ID}`);
+  const dialogSelect = page.locator(`#${SETTINGS_DIALOG_LANGUAGE_SELECT_ID}`);
+  await expect(settingsDialog).toBeVisible();
+  await expect(page.locator(`#${SETTINGS_DIALOG_HEADING_ID}`)).toHaveText(
+    'Настройки',
+  );
+  await expect(dialogSelect).toHaveValue(Locale.RU);
+  await dialogSelect.selectOption(Locale.EN);
+  await expect(page.locator(`#${SETTINGS_DIALOG_HEADING_ID}`)).toHaveText(
+    'Settings',
+  );
+  await dialogSelect.selectOption(Locale.RU);
+  await expect(page.locator(`#${SETTINGS_DIALOG_HEADING_ID}`)).toHaveText(
+    'Настройки',
+  );
+  await page.locator(`#${SETTINGS_CLOSE_BUTTON_ID}`).click();
+  await expect(settingsDialog).toBeHidden();
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('80');
   await expectNoReloadSentinelIntact(page);
 
   // Board Guide opens in Russian and closes cleanly back to active play.
@@ -538,12 +597,11 @@ test('switches EN -> RU live without page reload across all screens and persists
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page).toHaveTitle('Walls and Tails — Головоломка 6×6');
-  await expect(languageBtn).toHaveText('RU');
   await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toHaveText(
     'Новая игра',
   );
   expect(await readLocaleFlashHistory(page)).toEqual({
-    language: ['RU'],
+    language: [Locale.RU],
     newGame: ['Новая игра'],
   });
   expect(appErrors).toEqual([]);
@@ -559,7 +617,7 @@ test('renders Russian Leaderboard dates as DD.MM.YYYY and placeholders as --.--.
     entries: E2E_LEADERBOARD_ENTRIES,
   });
   await page.reload();
-  await page.locator(`#${MENU_LANGUAGE_BUTTON_ID}`).click();
+  await switchLocaleFromMenu(page, Locale.RU);
   await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
   await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
 
@@ -613,7 +671,7 @@ test('renders Russian Leaderboard dates as DD.MM.YYYY and placeholders as --.--.
   expect(appErrors).toEqual([]);
 });
 
-test('keeps Russian Main Menu, HUD (incl. 360x640), Board Guide, and 3-board Tutorial free of overflow', async ({
+test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3-board Tutorial free of overflow', async ({
   page,
 }) => {
   const appErrors = attachAppErrorCollector(page);
@@ -623,30 +681,42 @@ test('keeps Russian Main Menu, HUD (incl. 360x640), Board Guide, and 3-board Tut
     state: E2E_MIDGAME_STATE,
   });
   await page.reload();
-  await page.locator(`#${MENU_LANGUAGE_BUTTON_ID}`).click();
+
+  // Switch to Russian in SettingsScreen and verify zero SettingsScreen overflow.
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`)).toBeVisible();
+  await page
+    .locator(`#${SETTINGS_SCREEN_LANGUAGE_SELECT_ID}`)
+    .selectOption(Locale.RU);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+  await assertNoOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
+  await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
 
   // Main Menu: utility row fits cleanly on one row without overflow.
   await assertNoOverflowBothAxes(page, MAIN_MENU_ELEMENT_ID);
   const howToPlayBox = await readElementBox(page, MENU_HOW_TO_PLAY_BUTTON_ID);
-  const soundBox = await readElementBox(page, MENU_SOUND_BUTTON_ID);
-  const languageBox = await readElementBox(page, MENU_LANGUAGE_BUTTON_ID);
-  expect(languageBox.width).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
-  expect(languageBox.height).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  const settingsBox = await readElementBox(page, MENU_SETTINGS_BUTTON_ID);
+  expect(settingsBox.width).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  expect(settingsBox.height).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
   expect(howToPlayBox.x + howToPlayBox.width).toBeLessThanOrEqual(
-    soundBox.x + 1,
+    settingsBox.x + 1,
   );
-  expect(soundBox.x + soundBox.width).toBeLessThanOrEqual(languageBox.x + 1);
-  expect(Math.abs(howToPlayBox.y - soundBox.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(soundBox.y - languageBox.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(howToPlayBox.y - settingsBox.y)).toBeLessThanOrEqual(1);
 
   // Tutorial: complete all 3 boards verifying no overflow and no Skip jump.
   await verifyRussianTutorialFlow(page);
 
-  // Game HUD & Board Guide at the project's default viewport.
+  // Game HUD, in-game Settings dialog, and Board Guide at default viewport.
   await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await assertRussianHudLayoutClean(page, 'default viewport');
+
+  await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
+  const settingsDialog = page.locator(`#${SETTINGS_DIALOG_ELEMENT_ID}`);
+  await expect(settingsDialog).toBeVisible();
+  await assertNoHorizontalOverflow(page, SETTINGS_DIALOG_ELEMENT_ID);
+  await page.locator(`#${SETTINGS_CLOSE_BUTTON_ID}`).click();
+  await expect(settingsDialog).toBeHidden();
 
   await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
   const guideDialog = page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`);
@@ -682,11 +752,9 @@ test.describe('Russian browser locale auto-detection', () => {
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
     await expect(page).toHaveTitle('Walls and Tails — Головоломка 6×6');
-    const languageBtn = page.locator(`#${MENU_LANGUAGE_BUTTON_ID}`);
-    await expect(languageBtn).toHaveText('RU');
-    await expect(languageBtn).toHaveAttribute(
+    await expect(page.locator(`#${MENU_SETTINGS_BUTTON_ID}`)).toHaveAttribute(
       'aria-label',
-      'Язык: Русский. Переключить на English',
+      'Настройки',
     );
     await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toHaveText(
       'Новая игра',
@@ -696,16 +764,17 @@ test.describe('Russian browser locale auto-detection', () => {
       'Игровое поле Walls and Tails',
     );
 
-    // Explicit switch to EN persists and overrides ru-RU navigator locale.
-    await languageBtn.click();
+    // Explicit switch to EN via Settings persists and overrides ru-RU locale.
+    await switchLocaleFromMenu(page, Locale.EN);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page).toHaveTitle('Walls and Tails');
-    await expect(languageBtn).toHaveText('EN');
+    await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toHaveText(
+      'New Game',
+    );
     await waitForPersistedLocale(page, Locale.EN);
 
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(languageBtn).toHaveText('EN');
     await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toHaveText(
       'New Game',
     );
@@ -809,7 +878,7 @@ test.describe('Russian browser locale auto-detection', () => {
       assertBoxesDisjoint(pillBox, fieldBox, `${label} avoids board cells`);
 
       for (const hudControlId of [
-        HUD_SOUND_BUTTON_ID,
+        HUD_SETTINGS_BUTTON_ID,
         HUD_HINT_BUTTON_ID,
         HUD_MENU_BUTTON_ID,
         HUD_RELOAD_BUTTON_ID,

@@ -377,6 +377,7 @@ describe('eslint.config.js architectural invariants', () => {
     'src/ui/utils/tutorialCopy.ts',
     'src/ui/state/uiSlice.ts',
     'src/ui/components/menu/mainMenu.tsx',
+    'src/ui/components/settings/settingsScreen.tsx',
     'src/ui/components/button/sketchButton.tsx',
     'src/ui/components/menu/mainMenu.test.tsx',
     'src/app/gameApp.ts',

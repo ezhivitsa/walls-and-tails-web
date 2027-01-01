@@ -35,6 +35,7 @@ export {
   PluralCategory,
   type PluralForms,
   type ScoreNoticeMessages,
+  type SettingsMessages,
   type SoundMessages,
   type StepPhaseMessageParams,
   type TutorialChromeMessages,

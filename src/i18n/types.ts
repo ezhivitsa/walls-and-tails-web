@@ -156,6 +156,7 @@ export interface MenuMessages {
   readonly continueGame: string;
   readonly leaderboard: string;
   readonly howToPlay: string;
+  readonly settings: string;
   formatLanguageButtonAriaLabel(
     currentLocale: Locale,
     nextLocale: Locale,
@@ -165,11 +166,25 @@ export interface MenuMessages {
 /** Localized Game HUD labels, icon button tooltips, and streak ARIA. */
 export interface HudMessages {
   readonly scoreLabel: string;
+  readonly openSettingsLabel: string;
+  readonly settingsTitle: string;
   readonly openBoardGuideLabel: string;
   readonly boardGuideTitle: string;
   readonly openMainMenuLabel: string;
   readonly restartGameLabel: string;
   formatStreakAriaLabel(streak: number): string;
+}
+
+/** Localized Settings screen and modal dialog labels. */
+export interface SettingsMessages {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly soundLabel: string;
+  readonly soundOn: string;
+  readonly soundOff: string;
+  readonly languageLabel: string;
+  readonly backToMenu: string;
+  readonly closeButton: string;
 }
 
 /** Localized turn-driven Stage-Overlay capture score notice messages. */
@@ -288,6 +303,7 @@ export interface MessageCatalog {
   readonly scoreNotice: ScoreNoticeMessages;
   readonly gameOver: GameOverMessages;
   readonly leaderboard: LeaderboardMessages;
+  readonly settings: SettingsMessages;
   readonly boardGuide: BoardGuideMessages;
   readonly tutorial: TutorialMessages;
 }

@@ -30,6 +30,8 @@ export function createRecordingCallbacks(
     onNewGame: bind('new', overrides.onNewGame),
     onContinueGame: bind('continue', overrides.onContinueGame),
     onOpenLeaderboard: bind('leaderboard', overrides.onOpenLeaderboard),
+    onOpenSettings: bind('open-settings', overrides.onOpenSettings),
+    onCloseSettings: bind('close-settings', overrides.onCloseSettings),
     onOpenTutorial: bind('open-tutorial', overrides.onOpenTutorial),
     onTutorialProceed: bind('tutorial-proceed', overrides.onTutorialProceed),
     onTutorialSkip: bind('tutorial-skip', overrides.onTutorialSkip),
