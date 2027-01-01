@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { patchCssModules } from 'vite-css-modules';
 
+import { inlineCssPlugin } from './scripts/inlineCssPlugin';
 import { pwaPrecachePlugin } from './scripts/pwaPrecachePlugin';
 
 export default defineConfig({
@@ -14,6 +15,7 @@ export default defineConfig({
       exportMode: 'default',
       declarationMap: true,
     }),
+    inlineCssPlugin(),
     pwaPrecachePlugin(),
   ],
   resolve: {

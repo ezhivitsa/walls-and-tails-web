@@ -23,9 +23,202 @@
       href="./icons/apple-touch-icon.png"
     />
     <title>Walls and Tails</title>
+    <style>
+      html,
+      body,
+      .app-root {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      html,
+      body {
+        overflow: hidden;
+        background-color: #faf9f5;
+      }
+
+      .app-loader {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(
+          circle,
+          rgb(250 249 245 / 92%) 30%,
+          rgb(236 232 220 / 96%)
+        );
+        opacity: 0;
+        animation: app-loader-reveal 180ms ease-out 200ms forwards;
+      }
+
+      .app-loader__mark {
+        width: 4.5rem;
+        height: 4.5rem;
+      }
+
+      .app-loader__wall {
+        stroke-dasharray: 26;
+        stroke-dashoffset: 26;
+        animation: app-loader-draw 1.4s ease-in-out 200ms infinite alternate;
+      }
+
+      .app-loader__target-ring {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: app-loader-pulse 1.4s ease-in-out 200ms infinite alternate;
+      }
+
+      @keyframes app-loader-reveal {
+        from {
+          opacity: 0;
+        }
+
+        to {
+          opacity: 1;
+        }
+      }
+
+      @keyframes app-loader-draw {
+        from {
+          stroke-dashoffset: 26;
+        }
+
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+
+      @keyframes app-loader-pulse {
+        from {
+          transform: scale(0.94);
+        }
+
+        to {
+          transform: scale(1.06);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .app-loader {
+          animation: app-loader-reveal 0ms step-end 200ms forwards;
+        }
+
+        .app-loader__wall {
+          stroke-dasharray: none;
+          stroke-dashoffset: 0;
+          animation: none;
+        }
+
+        .app-loader__target-ring {
+          animation: none;
+          transform: none;
+        }
+      }
+    </style>
+    <noscript>
+      <style>
+        .app-loader {
+          display: none;
+        }
+      </style>
+    </noscript>
   </head>
   <body>
-    <div id="app-root" class="app-root"></div>
+    <div id="app-root" class="app-root">
+      <div
+        id="app-loader"
+        class="app-loader"
+        role="status"
+        aria-label="Loading"
+      >
+        <svg
+          class="app-loader__mark"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 72 72"
+          width="72"
+          height="72"
+          fill="none"
+          aria-hidden="true"
+        >
+          <rect
+            x="2"
+            y="2"
+            width="68"
+            height="68"
+            rx="14"
+            fill="#faf9f5"
+            stroke="#7d88be"
+            stroke-opacity="0.45"
+            stroke-width="2"
+          />
+          <path
+            d="M35.6 8C36.3 28 35.2 46 36.1 64"
+            fill="none"
+            stroke="#7d88be"
+            stroke-opacity="1"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <path
+            d="M8 36.2C26 35.4 46 36.7 64 35.8"
+            fill="none"
+            stroke="#7d88be"
+            stroke-opacity="1"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <path
+            class="app-loader__wall"
+            d="M35.8 11C36.4 18 35.4 27 36.2 34.8"
+            fill="none"
+            stroke="#c93b3b"
+            stroke-opacity="1"
+            stroke-width="3.6"
+            stroke-linecap="round"
+          />
+          <circle
+            cx="21.5"
+            cy="22"
+            r="9.5"
+            stroke="#232730"
+            stroke-opacity="1"
+            stroke-width="2.2"
+            fill="#2f323b"
+            fill-opacity="0.08"
+          />
+          <path
+            d="M18.6 19.8C18.7 17.9 20.0 17.2 21.6 17.2C23.3 17.2 24.4 18.2 24.4 19.6C24.4 20.8 23.6 21.7 22.0 23.0L18.5 26.0H24.6"
+            fill="none"
+            stroke="#232730"
+            stroke-opacity="1"
+            stroke-width="2.1"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <circle
+            class="app-loader__target-ring"
+            cx="50.5"
+            cy="50"
+            r="9.5"
+            fill="none"
+            stroke="#2d8a56"
+            stroke-opacity="1"
+            stroke-width="2.2"
+          />
+          <path
+            d="M50.5 45.8V54.2M46.3 50H54.7"
+            fill="none"
+            stroke="#c93b3b"
+            stroke-opacity="1"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

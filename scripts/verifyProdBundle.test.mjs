@@ -15,7 +15,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'bun:test';
 
+import { APP_LOADER_ELEMENT_ID as DOM_LOADER_ID } from '../src/domIds';
 import {
+  APP_LOADER_ELEMENT_ID,
   parsePngMetadata,
   verifyProdBundle,
   verifyPwaAssets,
@@ -49,6 +51,9 @@ afterEach(() => {
   }
 });
 
+const INLINED_APP_CSS_TAG =
+  '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}</style>';
+
 /** Creates a temporary `<root>/dist` fixture populated from `public/`. */
 function createFixture(options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'verify-prod-bundle-'));
@@ -61,7 +66,11 @@ function createFixture(options = {}) {
     'utf8',
   );
   cpSync(PUBLIC_DIR, distDir, { recursive: true });
-  cpSync(ROOT_INDEX_HTML, join(distDir, 'index.html'));
+  const sourceIndexHtml = readFileSync(ROOT_INDEX_HTML, 'utf8');
+  const distIndexHtml = options.omitInlinedAppCss
+    ? sourceIndexHtml
+    : sourceIndexHtml.replace('</head>', `  ${INLINED_APP_CSS_TAG}\n  </head>`);
+  writeFileSync(join(distDir, 'index.html'), distIndexHtml, 'utf8');
   const jsBody = options.instrumented
     ? `export const markers = ${JSON.stringify(E2E_MARKERS)};\n`
     : 'export const app = "walls-and-tails";\n';
@@ -109,6 +118,7 @@ function editManifest(distDir, mutate) {
 describe('verifyProdBundle', () => {
   it('passes valid production and instrumented bundles', () => {
     const prod = createFixture();
+    expect(APP_LOADER_ELEMENT_ID).toBe(DOM_LOADER_ID);
     expect(() => verifyProdBundle(prod.distDir)).not.toThrow();
     expect(() => verifyPwaAssets(prod.distDir)).not.toThrow();
 
@@ -567,6 +577,71 @@ describe('verifyProdBundle', () => {
         ],
         pattern: /missing required <link rel="manifest">/,
       },
+      {
+        replace: [
+          '<link rel="manifest" href="./manifest.webmanifest" />',
+          '<link rel="manifest" href="./manifest.webmanifest" /><link rel="stylesheet" href="./assets/index.css" />',
+        ],
+        pattern: /must not contain external <link rel="stylesheet">/,
+      },
+      {
+        replace: [INLINED_APP_CSS_TAG, '<style>body{color:#232730}</style>'],
+        pattern: /missing inlined app stylesheet tokens/,
+      },
+      {
+        replace: [
+          'background-color: #faf9f5;',
+          '--color-paper: #faf9f5; background-color: #faf9f5;',
+        ],
+        pattern: /boot-loader <style> must not declare CSS custom props/,
+      },
+      {
+        replace: [
+          '<noscript>\n      <style>\n        .app-loader {\n          display: none;\n        }\n      </style>\n    </noscript>',
+          '',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        replace: ['role="status"', 'role="presentation"'],
+        pattern: /must declare role="status"/,
+      },
+      {
+        replace: ['aria-label="Loading"', 'aria-label="   "'],
+        pattern: /must declare a non-empty aria-label/,
+      },
+      {
+        replace: ['</svg>', '</svg>Loading...'],
+        pattern: /must not contain visible text/,
+      },
+      {
+        replace: ['fill="#faf9f5"', 'fill="var(--color-paper)"'],
+        pattern: /forbidden non-standalone token "var\("/,
+      },
+      {
+        replace: ['fill="#faf9f5"', 'fill="url(#grad)"'],
+        pattern: /forbidden non-standalone token "url\("/,
+      },
+      {
+        replace: ['<rect', '<image href="./icons/icon-192.png" /><rect'],
+        pattern: /unsupported SVG element <image>/,
+      },
+      {
+        replace: ['<rect', '<use href="#x" /><rect'],
+        pattern: /unsupported SVG element <use>/,
+      },
+      {
+        replace: ['rx="14"', 'rx="14" href="https://example.com/x"'],
+        pattern: /forbidden reference attribute "href"/,
+      },
+      {
+        replace: ['rx="14"', 'rx="14" xlink:href="#x"'],
+        pattern: /forbidden reference attribute "xlink:href"/,
+      },
+      {
+        replace: ['rx="14"', 'rx="14" src="./a.png"'],
+        pattern: /forbidden reference attribute "src"/,
+      },
     ];
 
     for (const { replace, pattern } of htmlCases) {
@@ -578,6 +653,47 @@ describe('verifyProdBundle', () => {
       writeFileSync(htmlPath, mutated, 'utf8');
       expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
     }
+  });
+
+  it('rejects missing inlined CSS, misordered noscript, misplaced loader, and stray CSS files', () => {
+    const uninlined = createFixture({ omitInlinedAppCss: true });
+    expect(() => verifyPwaAssets(uninlined.distDir)).toThrow(
+      /at least 2 <style> blocks/,
+    );
+
+    const strayCss = createFixture();
+    writeFileSync(
+      join(strayCss.distDir, 'assets', 'stray.css'),
+      'body{}',
+      'utf8',
+    );
+    expect(() => verifyProdBundle(strayCss.distDir)).toThrow(
+      /unexpected external CSS file\(s\)/,
+    );
+
+    const misordered = createFixture();
+    const misorderedPath = join(misordered.distDir, 'index.html');
+    const html = readFileSync(misorderedPath, 'utf8');
+    const noscriptBlock =
+      '<noscript><style>.app-loader { display: none; }</style></noscript>';
+    const reordered = html
+      .replace(/<noscript>[\s\S]*?<\/noscript>/, '')
+      .replace('<style>', `${noscriptBlock}\n    <style>`);
+    writeFileSync(misorderedPath, reordered, 'utf8');
+    expect(() => verifyPwaAssets(misordered.distDir)).toThrow(
+      /must appear after boot-loader <style>/,
+    );
+
+    const outsideRoot = createFixture();
+    const outsidePath = join(outsideRoot.distDir, 'index.html');
+    const outsideHtml = readFileSync(outsidePath, 'utf8').replace(
+      /<div id="app-root" class="app-root">([\s\S]*?)<\/div>\s*<script/,
+      '<div id="app-root" class="app-root"></div>$1\n    <script',
+    );
+    writeFileSync(outsidePath, outsideHtml, 'utf8');
+    expect(() => verifyPwaAssets(outsideRoot.distDir)).toThrow(
+      /missing balanced <div id="app-loader">/,
+    );
   });
 
   it('exercises the CLI entrypoint as a subprocess for both modes', () => {

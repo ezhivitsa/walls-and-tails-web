@@ -9,6 +9,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const DIST_DIR = 'dist';
 const SERVICE_WORKER_FILE = 'sw.js';
+const APP_ROOT_ELEMENT_ID = 'app-root';
+export const APP_LOADER_ELEMENT_ID = 'app-loader';
 const EXPECT_PRESENT_FLAG = '--expect-present';
 const FORBIDDEN_MARKERS = [
   'board:render',
@@ -44,8 +46,10 @@ const APP_DESCRIPTION =
   'and walls reshape the board.';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const ALLOWED_SVG_TAGS = new Set(['svg', 'rect', 'path', 'circle']);
+const FORBIDDEN_SVG_REF_ATTRS = new Set(['src', 'href', 'xlink:href']);
 const HEX_OR_NONE_PAINT_RE = /^(?:none|#[0-9a-f]{3}|#[0-9a-f]{6})$/i;
 const FORBIDDEN_SVG_TOKENS = [
+  'url(',
   'var(',
   'rgb(',
   'rgba(',
@@ -53,6 +57,8 @@ const FORBIDDEN_SVG_TOKENS = [
   'hsla(',
   'oklch(',
 ];
+const CSS_CUSTOM_PROP_DECL_RE = /--[a-z0-9-]+\s*:/i;
+const REQUIRED_APP_CSS_TOKENS = ['--color-paper', '--board-max-width'];
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 const EXPECTED_PNG_ICONS = [
@@ -171,7 +177,9 @@ function collectOutputFiles(dir) {
     const fullPath = join(dir, entry.name);
     if (entry.isDirectory()) {
       files.push(...collectOutputFiles(fullPath));
-    } else if (SCANNED_EXTENSIONS.some((ext) => entry.name.endsWith(ext))) {
+    } else if (
+      SCANNED_EXTENSIONS.some((ext) => entry.name.toLowerCase().endsWith(ext))
+    ) {
       files.push(fullPath);
     }
   }
@@ -426,38 +434,38 @@ function verifyManifest(distDir) {
   verifyManifestIcons(distDir, manifestPath, manifest.icons);
 }
 
-/** Verifies one SVG element tag name and its paint/style attributes. */
-function verifySvgElement(svgPath, tagName, attrs) {
+/** Verifies one SVG element tag name and its paint/style/ref attributes. */
+function verifySvgElement(svgLabel, tagName, attrs) {
   if (!ALLOWED_SVG_TAGS.has(tagName)) {
-    fail(`${svgPath} contains unsupported SVG element <${tagName}>`);
+    fail(`${svgLabel} contains unsupported SVG element <${tagName}>`);
   }
-  if (attrs.has('style')) {
-    fail(`${svgPath} contains forbidden inline style attribute`);
+  for (const attrName of attrs.keys()) {
+    const lowerAttr = attrName.toLowerCase();
+    if (lowerAttr === 'style') {
+      fail(`${svgLabel} contains forbidden inline style attribute`);
+    }
+    if (FORBIDDEN_SVG_REF_ATTRS.has(lowerAttr)) {
+      fail(`${svgLabel} contains forbidden reference attribute "${attrName}"`);
+    }
   }
   for (const paintAttr of ['fill', 'stroke']) {
     const value = attrs.get(paintAttr);
     if (value !== undefined && !HEX_OR_NONE_PAINT_RE.test(value)) {
-      fail(`${svgPath} has non-standalone ${paintAttr} paint "${value}"`);
+      fail(`${svgLabel} has non-standalone ${paintAttr} paint "${value}"`);
     }
   }
 }
 
-/** Verifies `dist/favicon.svg` is standalone SVG 1.1 with hex/none paints. */
-function verifyFaviconSvg(distDir) {
-  const svgPath = join(distDir, 'favicon.svg');
-  if (!existsSync(svgPath)) {
-    fail(`missing ${svgPath}`);
-  }
-  const cleaned = readFileSync(svgPath, 'utf8')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .trim();
+/** Verifies standalone SVG 1.1 markup with safe tags and hex/none paints. */
+function verifyStandaloneSvg(svgLabel, rawSvg) {
+  const cleaned = rawSvg.replace(/<!--[\s\S]*?-->/g, '').trim();
   if (!/^<svg\b[^>]*>[\s\S]*<\/svg>$/.test(cleaned)) {
-    fail(`${svgPath} must be a standalone <svg> document`);
+    fail(`${svgLabel} must be a standalone <svg> document`);
   }
   const lowerSvg = cleaned.toLowerCase();
   for (const token of FORBIDDEN_SVG_TOKENS) {
     if (lowerSvg.includes(token)) {
-      fail(`${svgPath} contains forbidden non-standalone token "${token}"`);
+      fail(`${svgLabel} contains forbidden non-standalone token "${token}"`);
     }
   }
   const tagRe = /<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)\/?>/g;
@@ -467,11 +475,20 @@ function verifyFaviconSvg(distDir) {
   }));
   const svgTags = tags.filter((tag) => tag.name === 'svg');
   if (svgTags.length !== 1 || svgTags[0].attrs.get('xmlns') !== SVG_NAMESPACE) {
-    fail(`${svgPath} root <svg> must declare xmlns="${SVG_NAMESPACE}"`);
+    fail(`${svgLabel} root <svg> must declare xmlns="${SVG_NAMESPACE}"`);
   }
   for (const tag of tags) {
-    verifySvgElement(svgPath, tag.name, tag.attrs);
+    verifySvgElement(svgLabel, tag.name, tag.attrs);
   }
+}
+
+/** Verifies `dist/favicon.svg` is standalone SVG 1.1 with hex/none paints. */
+function verifyFaviconSvg(distDir) {
+  const svgPath = join(distDir, 'favicon.svg');
+  if (!existsSync(svgPath)) {
+    fail(`missing ${svgPath}`);
+  }
+  verifyStandaloneSvg(svgPath, readFileSync(svgPath, 'utf8'));
 }
 
 /** Verifies `viewport` (`viewport-fit=cover`) and unique `theme-color` metas. */
@@ -527,18 +544,176 @@ function assertRequiredLinkTags(htmlPath, links) {
   }
 }
 
-/** Verifies `dist/index.html` includes required PWA and iOS standalone tags. */
+/** Extracts the inner HTML of a unique container tag such as `head`/`body`. */
+function extractUniqueSection(htmlPath, cleanedHtml, tagName) {
+  const sectionRe = new RegExp(
+    `<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}>`,
+    'gi',
+  );
+  const matches = Array.from(cleanedHtml.matchAll(sectionRe));
+  if (matches.length !== 1) {
+    fail(`${htmlPath} must contain exactly one <${tagName}> section`);
+  }
+  return matches[0][1];
+}
+
+/** Extracts a balanced `<div>` element's attributes and inner HTML by `id`. */
+function extractDivById(htmlPath, source, targetId) {
+  const divTokenRe = /<div\b((?:"[^"]*"|'[^']*'|[^>"'])*)>|<\/div\s*>/gi;
+  let matchStart = -1;
+  let matchedAttrs = null;
+  let depth = 0;
+
+  for (const token of source.matchAll(divTokenRe)) {
+    const isClosing = token[0].startsWith('</');
+    if (depth === 0) {
+      if (isClosing) {
+        continue;
+      }
+      const attrs = parseTagAttributes(token[1]);
+      if (attrs.get('id') === targetId) {
+        matchedAttrs = attrs;
+        matchStart = token.index + token[0].length;
+        depth = 1;
+      }
+      continue;
+    }
+    depth += isClosing ? -1 : 1;
+    if (depth === 0) {
+      return {
+        attrs: matchedAttrs,
+        innerHtml: source.slice(matchStart, token.index),
+      };
+    }
+  }
+  fail(`${htmlPath} is missing balanced <div id="${targetId}"> element`);
+}
+
+/** Verifies `dist/index.html` contains zero external `<link rel="stylesheet">`. */
+function assertNoExternalStylesheetLinks(htmlPath, links) {
+  const hasStylesheet = links.some((attrs) =>
+    (attrs.get('rel') ?? '')
+      .toLowerCase()
+      .trim()
+      .split(/\s+/)
+      .includes('stylesheet'),
+  );
+  if (hasStylesheet) {
+    fail(`${htmlPath} must not contain external <link rel="stylesheet"> tags`);
+  }
+}
+
+/** Finds `<noscript>` blocks inside `<head>` that hide `.app-loader`. */
+function findLoaderNoscriptIndex(htmlPath, headHtml) {
+  const noscriptRe = /<noscript\b[^>]*>([\s\S]*?)<\/noscript>/gi;
+  const loaderHideRe =
+    /<style\b[^>]*>[\s\S]*?\.app-loader\b[\s\S]*?display\s*:\s*none[\s\S]*?<\/style>/i;
+  for (const match of headHtml.matchAll(noscriptRe)) {
+    if (loaderHideRe.test(match[1])) {
+      return match.index;
+    }
+  }
+  fail(`${htmlPath} <head> must contain <noscript><style> hiding .app-loader`);
+}
+
+/** Verifies `<head>` has boot-loader CSS, ordered `<noscript>`, & app CSS. */
+function assertHeadStylesAndNoscript(htmlPath, cleanedHtml) {
+  const headHtml = extractUniqueSection(htmlPath, cleanedHtml, 'head');
+  const noscriptStart = findLoaderNoscriptIndex(htmlPath, headHtml);
+  const headWithoutNoscript = headHtml.replace(
+    /<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi,
+    (match) => ' '.repeat(match.length),
+  );
+  const styles = Array.from(
+    headWithoutNoscript.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi),
+    (match) => ({
+      endIndex: match.index + match[0].length,
+      css: match[1],
+    }),
+  );
+  if (styles.length < 2) {
+    fail(
+      `${htmlPath} <head> must contain at least 2 <style> blocks ` +
+        '(boot-loader CSS and inlined app CSS)',
+    );
+  }
+  const loaderStyle = styles.find((entry) => /\.app-loader\b/.test(entry.css));
+  if (!loaderStyle) {
+    fail(`${htmlPath} <head> is missing boot-loader <style> for .app-loader`);
+  }
+  if (CSS_CUSTOM_PROP_DECL_RE.test(loaderStyle.css)) {
+    fail(`${htmlPath} boot-loader <style> must not declare CSS custom props`);
+  }
+  if (noscriptStart < loaderStyle.endIndex) {
+    fail(
+      `${htmlPath} <head> <noscript><style> must appear after boot-loader ` +
+        '<style>',
+    );
+  }
+  const hasInlinedAppCss = styles.some(
+    (entry) =>
+      entry !== loaderStyle &&
+      REQUIRED_APP_CSS_TOKENS.every((token) => entry.css.includes(token)),
+  );
+  if (!hasInlinedAppCss) {
+    fail(`${htmlPath} <head> is missing inlined app stylesheet tokens`);
+  }
+}
+
+/** Verifies `#app-loader` lives inside `#app-root` with a standalone `<svg>`. */
+function assertInlineBootLoader(htmlPath, cleanedHtml) {
+  const bodyHtml = extractUniqueSection(htmlPath, cleanedHtml, 'body');
+  const appRoot = extractDivById(htmlPath, bodyHtml, APP_ROOT_ELEMENT_ID);
+  const appLoader = extractDivById(
+    htmlPath,
+    appRoot.innerHtml,
+    APP_LOADER_ELEMENT_ID,
+  );
+  if (appLoader.attrs.get('role') !== 'status') {
+    fail(`${htmlPath} #${APP_LOADER_ELEMENT_ID} must declare role="status"`);
+  }
+  if ((appLoader.attrs.get('aria-label') ?? '').trim().length === 0) {
+    fail(
+      `${htmlPath} #${APP_LOADER_ELEMENT_ID} must declare a non-empty ` +
+        'aria-label',
+    );
+  }
+  const svgs = Array.from(
+    appLoader.innerHtml.matchAll(/<svg\b[\s\S]*?<\/svg>/gi),
+    (match) => match[0],
+  );
+  if (svgs.length !== 1) {
+    fail(
+      `${htmlPath} #${APP_LOADER_ELEMENT_ID} must contain exactly one inline ` +
+        '<svg>',
+    );
+  }
+  const outsideSvgText = appLoader.innerHtml
+    .replace(/<svg\b[\s\S]*?<\/svg>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .trim();
+  if (outsideSvgText.length > 0) {
+    fail(`${htmlPath} #${APP_LOADER_ELEMENT_ID} must not contain visible text`);
+  }
+  verifyStandaloneSvg(`${htmlPath} #${APP_LOADER_ELEMENT_ID} <svg>`, svgs[0]);
+}
+
+/** Verifies `dist/index.html` PWA tags, inlined CSS, and inline boot loader. */
 function verifyIndexHtml(distDir) {
   const htmlPath = join(distDir, 'index.html');
   if (!existsSync(htmlPath)) {
     fail(`missing ${htmlPath}`);
   }
   const html = readFileSync(htmlPath, 'utf8');
+  const cleanedHtml = html.replace(/<!--[\s\S]*?-->/g, '');
   const metas = collectTagAttributes(html, 'meta');
   const links = collectTagAttributes(html, 'link');
   assertViewportAndThemeMeta(htmlPath, metas);
   assertExactMetaTags(htmlPath, metas);
   assertRequiredLinkTags(htmlPath, links);
+  assertNoExternalStylesheetLinks(htmlPath, links);
+  assertHeadStylesAndNoscript(htmlPath, cleanedHtml);
+  assertInlineBootLoader(htmlPath, cleanedHtml);
 }
 
 /** Verifies all static PWA assets and HTML installability links in `distDir`. */
@@ -563,6 +738,15 @@ export function verifyProdBundle(
   const swPath = join(distDir, SERVICE_WORKER_FILE);
   if (!existsSync(swPath) || !statSync(swPath).isFile()) {
     fail(`missing ${swPath}`);
+  }
+  const strayCssFiles = outputs.filter((filePath) =>
+    filePath.toLowerCase().endsWith('.css'),
+  );
+  if (strayCssFiles.length > 0) {
+    fail(
+      `unexpected external CSS file(s) in ${distDir}/: ` +
+        strayCssFiles.join(', '),
+    );
   }
   const hasJsBundle = outputs.some(
     (filePath) =>
