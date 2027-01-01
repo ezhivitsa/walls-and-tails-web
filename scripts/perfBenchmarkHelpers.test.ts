@@ -74,7 +74,7 @@ describe('perfBenchmarkHelpers', () => {
       if (direction === undefined) {
         throw new Error(`Missing direction at step ${i}`);
       }
-      const outcome = resolveMove(current, direction, () => 0);
+      const outcome = resolveMove(current, direction);
       expect(outcome.status).toBe(MoveOutcomeStatus.MOVED);
       if (outcome.status !== MoveOutcomeStatus.MOVED) {
         throw new Error(`Expected MOVED at burst step ${i}`);
@@ -96,7 +96,6 @@ describe('perfBenchmarkHelpers', () => {
     const captureOutcome = resolveMove(
       scenario.captureState,
       scenario.captureDirection,
-      () => 0,
     );
     expect(captureOutcome.status).toBe(MoveOutcomeStatus.MOVED);
     if (captureOutcome.status === MoveOutcomeStatus.MOVED) {
@@ -330,8 +329,11 @@ describe('perfBenchmarkHelpers', () => {
 
   it('keeps scripts/perfBenchmark.ts strictly free of page.clock virtual-time distortion', () => {
     const source = readFileSync(BENCHMARK_SCRIPT_PATH, 'utf8');
-    expect(source).not.toMatch(/\bpage\.clock\b/);
-    expect(source).toContain('startTracing');
-    expect(source).toContain('performance.now()');
+    const codeOnly = source
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    expect(codeOnly).not.toMatch(/\bpage\.clock\b/);
+    expect(codeOnly).toContain('startTracing');
+    expect(codeOnly).toContain('performance.now()');
   });
 });

@@ -39,7 +39,7 @@ import {
   GameStateRecordKey,
   LocalStorageKey,
   ObjectStoreName,
-} from '../src/storage';
+} from '../src/storage/types';
 import {
   type BenchmarkCliOptions,
   type BenchmarkReport,
