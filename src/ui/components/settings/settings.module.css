@@ -128,6 +128,7 @@
 
 .settings__select {
   appearance: none;
+  flex: 1 1 auto;
   width: 100%;
   min-height: 2.75rem;
   padding: 0.45rem 2.15rem 0.45rem 0.85rem;

@@ -691,6 +691,7 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await assertNoOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
   await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 
   // Main Menu: utility row fits cleanly on one row without overflow.
   await assertNoOverflowBothAxes(page, MAIN_MENU_ELEMENT_ID);
