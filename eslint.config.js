@@ -366,10 +366,17 @@ function standaloneSliceRules(spec) {
 // `storage`, `audio`, `pwa`, `app`, `dev`)
 // ---------------------------------------------------------------------------
 const I18N_NO_SELF_BARREL = {
-  regex: '^(?:\\.\\./|src/)i18n(?:/|$)|^\\./index' + EXT_SUFFIX + '|^\\.\\./?$',
+  regex:
+    '^(?:\\.\\./|src/)i18n(?:/|$)|^\\./index' + EXT_SUFFIX + '|^\\.\\.?/?$',
   message:
     'src/i18n modules must use relative sibling imports rather than the ' +
     'src/i18n barrel.',
+};
+const I18N_ROOT_NO_PARENT = {
+  regex: '^\\.\\.(?:/(?!game(?:\\.[cm]?[jt]sx?)?$)|$)',
+  message:
+    'src/i18n root files cannot import parent directories other than the ' +
+    'src/game barrel.',
 };
 const I18N_LOCALE_NO_BARREL_OR_CATALOG = {
   regex: '^\\.\\.(?:/(?:index|catalog)' + EXT_SUFFIX + '|/?$)|^src/i18n(?:/|$)',
@@ -397,10 +404,16 @@ const STORAGE_COMMAND_WRITE_ONLY = storageCqrsPatterns(
   ['queries'],
   'CQRS commands cannot import queries, gameStorage, or the storage barrel.',
 );
-const TUTORIAL_CTRL_NO_STORAGE = [
+const TUTORIAL_CTRL_ISOLATION = [
   {
     regex: '^(?:\\.{1,2}/|src/)storage' + EXT_SUFFIX,
     message: 'tutorialController must stay storage-blind without src/storage.',
+  },
+  {
+    regex: '^(?:\\.{1,2}/|src/)i18n' + EXT_SUFFIX,
+    message:
+      'tutorialController stays language-agnostic; resolve copy in ' +
+      'src/ui/utils.',
   },
   {
     regex:
@@ -449,6 +462,7 @@ const SLICE_RULES = [
     slice: 'i18n',
     allowed: ['game', 'i18n'],
     message: 'src/i18n may only import src/game and its own internals.',
+    globalsRule: GAME_PURE_GLOBALS,
     prodPatterns: [
       {
         regex: '^(?!\\.{1,2}/|src/game$)',
@@ -459,6 +473,10 @@ const SLICE_RULES = [
       I18N_NO_SELF_BARREL,
     ],
     prodOverrides: [
+      {
+        files: ['src/i18n/*.{ts,tsx}'],
+        extraPatterns: [I18N_ROOT_NO_PARENT],
+      },
       {
         files: ['src/i18n/locales/**/*.{ts,tsx}'],
         extraPatterns: [I18N_LOCALE_NO_BARREL_OR_CATALOG],
@@ -546,7 +564,7 @@ const SLICE_RULES = [
     prodOverrides: [
       {
         files: ['src/app/tutorialController.ts'],
-        extraPatterns: TUTORIAL_CTRL_NO_STORAGE,
+        extraPatterns: TUTORIAL_CTRL_ISOLATION,
       },
       {
         files: ['src/app/moveSound.ts'],

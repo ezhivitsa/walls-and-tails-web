@@ -49,7 +49,9 @@ export {
   type TutorialMessages,
   type TutorialOffPathMessages,
   type TutorialProceedLabelMessages,
+  type TutorialProgressParams,
   type TutorialPromptMessages,
   type TutorialResetCompleteParams,
   type TutorialTitleMessages,
+  type WrapReminderParams,
 } from './types';

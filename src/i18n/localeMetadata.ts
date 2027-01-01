@@ -4,13 +4,27 @@
  */
 import { Locale } from './types';
 
-/** Ordered list of all supported application locales. */
-export const SUPPORTED_LOCALES: readonly Locale[] = [Locale.EN, Locale.RU];
+const ORDERED_LOCALES = [Locale.EN, Locale.RU] as const;
+type MissingLocale = Exclude<Locale, (typeof ORDERED_LOCALES)[number]>;
+type ExhaustiveLocaleList = [MissingLocale] extends [never]
+  ? readonly Locale[]
+  : never;
+
+/**
+ * Ordered list of all supported application locales, compile-time-verified
+ * against the `Locale` enum.
+ */
+export const SUPPORTED_LOCALES: readonly Locale[] =
+  ORDERED_LOCALES satisfies ExhaustiveLocaleList;
 
 /** Fallback locale used when no saved or browser preference matches. */
 export const DEFAULT_LOCALE: Locale = Locale.EN;
 
-/** Explicit BCP-47 tags passed to `Intl.DateTimeFormat` and `Intl.PluralRules`. */
+/**
+ * Explicit BCP-47 tags passed to `Intl.DateTimeFormat` and `Intl.PluralRules`.
+ * Pass `{ timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }`
+ * to `Intl.DateTimeFormat` when fixed-width UTC dates are required.
+ */
 export const LOCALE_INTL_TAGS: Readonly<Record<Locale, string>> = {
   [Locale.EN]: 'en-US',
   [Locale.RU]: 'ru-RU',
@@ -33,14 +47,7 @@ export const LOCALE_AUTONYMS: Readonly<Record<Locale, string>> = {
  * `null` for unsupported, uppercase, regional, or non-string values.
  */
 export function parseLocale(value: unknown): Locale | null {
-  switch (value) {
-    case Locale.EN:
-      return Locale.EN;
-    case Locale.RU:
-      return Locale.RU;
-    default:
-      return null;
-  }
+  return SUPPORTED_LOCALES.find((locale) => locale === value) ?? null;
 }
 
 /** Validates that `locale` is a supported `Locale`, throwing `RangeError` if not. */

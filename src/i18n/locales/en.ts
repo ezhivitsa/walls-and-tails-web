@@ -2,8 +2,9 @@
  * Complete English (`Locale.EN`) message catalog and locale-aware sentence
  * builders (`src/i18n/locales/en.ts`).
  *
- * Preserves 100% verbatim parity with existing English UI copy and passes all
- * jargon-free Board Guide and Interactive Tutorial invariants.
+ * Matches existing English UI copy (aside from singularizing `Plus 1 point`
+ * in `formatCaptureAnnouncement` vs. `src/ui/utils/scoreNotice.ts`) and passes
+ * all jargon-free Board Guide and Interactive Tutorial invariants.
  */
 import { StepPhase, type TargetEffect, TargetType } from 'src/game';
 
@@ -20,12 +21,15 @@ import {
   type PluralForms,
   type StepPhaseMessageParams,
   type TutorialLockedTargetParams,
+  type TutorialProgressParams,
   type TutorialResetCompleteParams,
+  type WrapReminderParams,
 } from '../types';
 import {
   assertInteger,
   assertMinInteger,
   assertNonZeroInteger,
+  assertValidTargetSummaryParams,
   formatSignedDelta,
 } from '../validation';
 
@@ -68,18 +72,6 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
     return `a ${color}wall`;
   }
   return `${count} ${color}${pluralizeWalls(count)}`;
-}
-
-/** Validates numeric fields shared by active target summary & prose builders. */
-function assertValidTargetSummaryParams(
-  params: EffectiveTargetSummaryParams,
-): void {
-  assertNonZeroInteger(params.wallDelta, 'wallDelta');
-  assertInteger(params.startStepsDelta, 'startStepsDelta');
-  assertMinInteger(params.activeWallCount, /* min= */ 0, 'activeWallCount');
-  assertMinInteger(params.maxActiveWalls, /* min= */ 1, 'maxActiveWalls');
-  assertMinInteger(params.startSteps, /* min= */ 1, 'startSteps');
-  assertMinInteger(params.nextStart, /* min= */ 1, 'nextStart');
 }
 
 /** Formats English accessible switcher copy announcing current and next locales. */
@@ -142,9 +134,9 @@ function formatCapturePhase(
 ): LocalizedTitleDescription {
   assertMinInteger(params.headNumber, /* min= */ 1, 'headNumber');
   assertMinInteger(params.basePoints, /* min= */ 1, 'basePoints');
+  const range = formatCapturableRange(params.maxSeizableStep);
   const pointsLabel = `+${params.basePoints} base ${pluralizePoints(params.basePoints)}`;
   if (!params.hasTarget) {
-    const range = formatCapturableRange(params.maxSeizableStep);
     return {
       title: `${params.headNumber} — Capture range`,
       description:
@@ -365,10 +357,12 @@ function formatActiveTargetDescription(
 }
 
 /** Builds the English outer-edge wrap-around reminder section. */
-function formatWrapReminder(hasWrapWalls: boolean): LocalizedTitleDescription {
+function formatWrapReminder(
+  params: WrapReminderParams,
+): LocalizedTitleDescription {
   return {
     title: 'Edges wrap around',
-    description: hasWrapWalls
+    description: params.hasWrapWalls
       ? 'Stepping past any outer edge wraps to the opposite side of the ' +
         'board. A red wall on an outer edge is drawn on both opposite ' +
         'borders and blocks wrapping across that one square.'
@@ -379,12 +373,11 @@ function formatWrapReminder(hasWrapWalls: boolean): LocalizedTitleDescription {
 
 /** Formats accessible English tutorial progress copy (`Board 1 of 3`). */
 function formatTutorialProgressAriaLabel(
-  boardNumber: number,
-  totalBoards: number,
+  params: TutorialProgressParams,
 ): string {
-  assertMinInteger(boardNumber, /* min= */ 1, 'boardNumber');
-  assertMinInteger(totalBoards, boardNumber, 'totalBoards');
-  return `Board ${boardNumber} of ${totalBoards}`;
+  assertMinInteger(params.boardNumber, /* min= */ 1, 'boardNumber');
+  assertMinInteger(params.totalBoards, params.boardNumber, 'totalBoards');
+  return `Board ${params.boardNumber} of ${params.totalBoards}`;
 }
 
 /** Formats English tutorial Board 1 initial countdown prompt. */

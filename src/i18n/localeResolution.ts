@@ -9,20 +9,38 @@
 import { DEFAULT_LOCALE, parseLocale } from './localeMetadata';
 import type { InitialLocaleOptions, Locale } from './types';
 
+// Matches a well-formed BCP-47/POSIX tag with optional `.codeset` and
+// `@modifier` suffixes using disjoint delimiters (linear-time, no backtracking).
+const POSIX_LOCALE_TAG_PATTERN =
+  /^([a-z]+(?:[-_][a-z0-9]+)*)(?:\.[a-z0-9_-]+)?(?:@[a-z0-9_-]+)?$/i;
+
+/** Reports whether `tag` is structurally valid BCP-47 syntax. */
+function isValidBcp47Tag(tag: string): boolean {
+  try {
+    Intl.getCanonicalLocales(tag);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Normalizes a BCP-47 or POSIX locale tag (`'ru-RU'`, `'ru_RU'`,
- * `'ru-Cyrl-RU'`, `'RU-ru'`, `'en-GB'`) and maps its primary language subtag
- * to a supported `Locale`, returning `null` for blank or unsupported tags.
+ * Normalizes a BCP-47 or POSIX locale tag (`'ru-RU'`, `'ru_RU'`, `'ru.UTF-8'`,
+ * `'ru-Cyrl-RU'`, `'RU-ru'`, `'en-GB'`, `'en@boldquot'`) and maps its primary
+ * language subtag to a supported `Locale`, returning `null` for blank,
+ * malformed, or unsupported tags.
  */
 export function matchLocaleTag(tag: string): Locale | null {
-  const primarySubtag = tag
-    .trim()
-    .toLowerCase()
-    .replaceAll('_', '-')
-    .split('-')[0];
-  if (!primarySubtag) {
+  const match = POSIX_LOCALE_TAG_PATTERN.exec(tag.trim());
+  const rawLocaleTag = match?.[1];
+  if (!rawLocaleTag) {
     return null;
   }
+  const bcp47Tag = rawLocaleTag.replaceAll('_', '-');
+  if (!isValidBcp47Tag(bcp47Tag)) {
+    return null;
+  }
+  const primarySubtag = bcp47Tag.split('-', /* limit= */ 1)[0]?.toLowerCase();
   return parseLocale(primarySubtag);
 }
 

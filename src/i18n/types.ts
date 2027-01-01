@@ -58,8 +58,12 @@ export interface LocalePreferenceStore {
 
 /** Inputs used to determine the initial locale synchronously at startup. */
 export interface InitialLocaleOptions {
-  /** Previously saved locale value (from `LocalePreferenceStore.load()`). */
-  readonly savedLocale?: Locale | string | null;
+  /**
+   * Previously saved locale (canonical `Locale` from
+   * `LocalePreferenceStore.load()`, or a raw BCP-47/POSIX tag matched via
+   * `matchLocaleTag`).
+   */
+  readonly savedLocale?: string | null;
   /** Ordered BCP-47 language tags (e.g. `navigator.languages`). */
   readonly navigatorLanguages?: readonly string[] | null;
 }
@@ -114,6 +118,17 @@ export interface EffectiveTargetSummaryParams {
 /** Inputs for complete locale-aware active target prose sentences. */
 export interface ActiveTargetDescriptionParams extends EffectiveTargetSummaryParams {
   readonly minStartSteps: number;
+}
+
+/** Inputs for the localized outer-edge wrap-around reminder section. */
+export interface WrapReminderParams {
+  readonly hasWrapWalls: boolean;
+}
+
+/** Inputs for accessible tutorial progress copy (`Board 1 of 3`). */
+export interface TutorialProgressParams {
+  readonly boardNumber: number;
+  readonly totalBoards: number;
 }
 
 /** Inputs for tutorial Board 2 post-reset completion prose. */
@@ -210,7 +225,7 @@ export interface BoardGuideMessages {
   formatNominalTargetSummary(effect: TargetEffect): string;
   formatEffectiveTargetSummary(params: EffectiveTargetSummaryParams): string;
   formatActiveTargetDescription(params: ActiveTargetDescriptionParams): string;
-  formatWrapReminder(hasWrapWalls: boolean): LocalizedTitleDescription;
+  formatWrapReminder(params: WrapReminderParams): LocalizedTitleDescription;
 }
 
 /** Localized Interactive Tutorial chrome labels and progress ARIA. */
@@ -218,7 +233,7 @@ export interface TutorialChromeMessages {
   readonly regionAriaLabel: string;
   readonly instructionsAriaLabel: string;
   readonly skipButton: string;
-  formatProgressAriaLabel(boardNumber: number, totalBoards: number): string;
+  formatProgressAriaLabel(params: TutorialProgressParams): string;
 }
 
 /** Localized lesson titles for the three curated tutorial boards. */

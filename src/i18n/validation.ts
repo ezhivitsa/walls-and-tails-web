@@ -2,6 +2,9 @@
  * Internal numeric validation and signed-delta formatting helpers shared by
  * localized message builders inside `src/i18n/locales/`.
  */
+import { MIN_VALID_START_STEPS } from 'src/game';
+
+import type { EffectiveTargetSummaryParams } from './types';
 
 /** Validates an integer parameter against an inclusive minimum bound. */
 export function assertMinInteger(
@@ -26,6 +29,18 @@ export function assertInteger(value: number, name: string): void {
   if (!Number.isInteger(value)) {
     throw new RangeError(`Expected integer ${name}, got ${value}`);
   }
+}
+
+/** Validates numeric fields shared by active target summary & prose builders. */
+export function assertValidTargetSummaryParams(
+  params: EffectiveTargetSummaryParams,
+): void {
+  assertNonZeroInteger(params.wallDelta, 'wallDelta');
+  assertInteger(params.startStepsDelta, 'startStepsDelta');
+  assertMinInteger(params.activeWallCount, /* min= */ 0, 'activeWallCount');
+  assertMinInteger(params.maxActiveWalls, /* min= */ 1, 'maxActiveWalls');
+  assertMinInteger(params.startSteps, MIN_VALID_START_STEPS, 'startSteps');
+  assertMinInteger(params.nextStart, MIN_VALID_START_STEPS, 'nextStart');
 }
 
 /** Formats a signed numeric delta (`+1`, `-2`, `0`) for compact chips. */

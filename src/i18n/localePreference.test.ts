@@ -42,8 +42,9 @@ describe('createLocalePreferenceStore', () => {
     const storage = new FakeKeyValueStorage();
     const store = createLocalePreferenceStore(storage);
 
+    expect(LOCALE_PREFERENCE_STORAGE_KEY).toBe('walls_and_tails:locale');
     store.save(Locale.RU);
-    expect(storage.getItem(LOCALE_PREFERENCE_STORAGE_KEY)).toBe('ru');
+    expect(storage.getItem('walls_and_tails:locale')).toBe('ru');
     expect(store.load()).toBe(Locale.RU);
 
     // A fresh store instance reads the persisted preference synchronously.
@@ -51,7 +52,7 @@ describe('createLocalePreferenceStore', () => {
     expect(reloaded.load()).toBe(Locale.RU);
 
     reloaded.save(Locale.EN);
-    expect(storage.getItem(LOCALE_PREFERENCE_STORAGE_KEY)).toBe('en');
+    expect(storage.getItem('walls_and_tails:locale')).toBe('en');
     expect(reloaded.load()).toBe(Locale.EN);
   });
 

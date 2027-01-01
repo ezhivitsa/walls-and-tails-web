@@ -109,25 +109,27 @@ describe('getPluralCategory & selectPluralForm', () => {
     );
   });
 
-  it('rejects non-finite counts and unsupported locales with RangeError', () => {
-    for (const badCount of [
-      Number.NaN,
-      Number.POSITIVE_INFINITY,
-      Number.NEGATIVE_INFINITY,
-    ]) {
+  for (const badCount of [
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ]) {
+    it(`rejects non-finite count ${badCount} with RangeError`, () => {
       expect(() => getPluralCategory(Locale.EN, badCount)).toThrow(RangeError);
       expect(() =>
         selectPluralForm(Locale.RU, badCount, RU_WALL_FORMS),
       ).toThrow(RangeError);
-    }
+    });
+  }
 
-    for (const badLocale of ['fr', 'toString', '']) {
-      expect(() => getPluralCategory(badLocale as Locale, 1)).toThrow(
-        RangeError,
-      );
+  for (const badLocale of ['fr', 'toString', '']) {
+    it(`rejects unsupported locale ${JSON.stringify(badLocale)} with RangeError`, () => {
       expect(() =>
-        selectPluralForm(badLocale as Locale, 1, EN_WALL_FORMS),
+        getPluralCategory(badLocale as Locale, /* count= */ 1),
       ).toThrow(RangeError);
-    }
-  });
+      expect(() =>
+        selectPluralForm(badLocale as Locale, /* count= */ 1, EN_WALL_FORMS),
+      ).toThrow(RangeError);
+    });
+  }
 });

@@ -22,83 +22,95 @@ import {
   type PluralForms,
   type StepPhaseMessageParams,
   type TutorialLockedTargetParams,
+  type TutorialProgressParams,
   type TutorialResetCompleteParams,
+  type WrapReminderParams,
 } from '../types';
 import {
   assertInteger,
   assertMinInteger,
   assertNonZeroInteger,
+  assertValidTargetSummaryParams,
   formatSignedDelta,
 } from '../validation';
 
-const RU_WALL_NOMINATIVE: PluralForms = {
+/** Strict Russian plural table requiring all three Slavic cardinal forms. */
+type RuPluralForms = PluralForms &
+  Required<
+    Pick<
+      PluralForms,
+      PluralCategory.ONE | PluralCategory.FEW | PluralCategory.MANY
+    >
+  >;
+
+const RU_WALL_NOMINATIVE: RuPluralForms = {
   [PluralCategory.ONE]: 'стена',
   [PluralCategory.FEW]: 'стены',
   [PluralCategory.MANY]: 'стен',
   [PluralCategory.OTHER]: 'стен',
 };
 
-const RU_WALL_ACCUSATIVE: PluralForms = {
+const RU_WALL_ACCUSATIVE: RuPluralForms = {
   [PluralCategory.ONE]: 'стену',
   [PluralCategory.FEW]: 'стены',
   [PluralCategory.MANY]: 'стен',
   [PluralCategory.OTHER]: 'стен',
 };
 
-const RU_RED_WALL_ACCUSATIVE: PluralForms = {
+const RU_RED_WALL_ACCUSATIVE: RuPluralForms = {
   [PluralCategory.ONE]: 'красную стену',
   [PluralCategory.FEW]: 'красные стены',
   [PluralCategory.MANY]: 'красных стен',
   [PluralCategory.OTHER]: 'красных стен',
 };
 
-const RU_POINT_FORMS: PluralForms = {
+const RU_POINT_FORMS: RuPluralForms = {
   [PluralCategory.ONE]: 'очко',
   [PluralCategory.FEW]: 'очка',
   [PluralCategory.MANY]: 'очков',
   [PluralCategory.OTHER]: 'очков',
 };
 
-const RU_BASE_POINT_FORMS: PluralForms = {
+const RU_BASE_POINT_FORMS: RuPluralForms = {
   [PluralCategory.ONE]: 'базовое очко',
   [PluralCategory.FEW]: 'базовых очка',
   [PluralCategory.MANY]: 'базовых очков',
   [PluralCategory.OTHER]: 'базовых очков',
 };
 
-const RU_TARGET_FORMS: PluralForms = {
+const RU_TARGET_FORMS: RuPluralForms = {
   [PluralCategory.ONE]: 'цель',
   [PluralCategory.FEW]: 'цели',
   [PluralCategory.MANY]: 'целей',
   [PluralCategory.OTHER]: 'целей',
 };
 
-/** Nominative wall noun for compact chips (`+1 стена`, `-2 стены`, `-5 стен`). */
+/** Returns Russian nominative wall noun for compact chips (`+1 стена`, `-2 стены`). */
 function pluralizeWallsNominative(count: number): string {
   return selectPluralForm(Locale.RU, count, RU_WALL_NOMINATIVE);
 }
 
-/** Accusative wall noun for verb phrases (`убрать 2 стены`, `убрать 5 стен`). */
+/** Returns Russian accusative wall noun for verb phrases (`убрать 2 стены`). */
 function pluralizeWallsAccusative(count: number): string {
   return selectPluralForm(Locale.RU, count, RU_WALL_ACCUSATIVE);
 }
 
-/** Accusative colored wall phrase (`1 красную стену`, `2 красные стены`). */
+/** Returns Russian accusative colored wall phrase (`1 красную стену`, `2 красные стены`). */
 function pluralizeRedWallsAccusative(count: number): string {
   return selectPluralForm(Locale.RU, count, RU_RED_WALL_ACCUSATIVE);
 }
 
-/** Point noun in Russian (`1 очко`, `2 очка`, `5 очков`). */
+/** Returns Russian point noun (`1 очко`, `2 очка`, `5 очков`). */
 function pluralizePoints(count: number): string {
   return selectPluralForm(Locale.RU, count, RU_POINT_FORMS);
 }
 
-/** Base-point phrase in Russian (`1 базовое очко`, `2 базовых очка`, `10 базовых очков`). */
+/** Returns Russian base-point phrase (`1 базовое очко`, `10 базовых очков`). */
 function pluralizeBasePoints(count: number): string {
   return selectPluralForm(Locale.RU, count, RU_BASE_POINT_FORMS);
 }
 
-/** Target noun in Russian (`1 цель`, `2 цели`, `5 целей`). */
+/** Returns Russian target noun (`1 цель`, `2 цели`, `5 целей`). */
 function pluralizeTargets(count: number): string {
   return selectPluralForm(Locale.RU, count, RU_TARGET_FORMS);
 }
@@ -113,18 +125,6 @@ function formatCapturableRange(maxStep: number): string {
     return '2 или 1';
   }
   return `1–${maxStep}`;
-}
-
-/** Validates numeric fields shared by active target summary & prose builders. */
-function assertValidTargetSummaryParams(
-  params: EffectiveTargetSummaryParams,
-): void {
-  assertNonZeroInteger(params.wallDelta, 'wallDelta');
-  assertInteger(params.startStepsDelta, 'startStepsDelta');
-  assertMinInteger(params.activeWallCount, /* min= */ 0, 'activeWallCount');
-  assertMinInteger(params.maxActiveWalls, /* min= */ 1, 'maxActiveWalls');
-  assertMinInteger(params.startSteps, /* min= */ 1, 'startSteps');
-  assertMinInteger(params.nextStart, /* min= */ 1, 'nextStart');
 }
 
 /** Formats Russian accessible switcher copy announcing current and next locales. */
@@ -186,23 +186,24 @@ function formatCapturePhase(
 ): LocalizedTitleDescription {
   assertMinInteger(params.headNumber, /* min= */ 1, 'headNumber');
   assertMinInteger(params.basePoints, /* min= */ 1, 'basePoints');
+  const range = formatCapturableRange(params.maxSeizableStep);
   const pointsLabel = `+${params.basePoints} ${pluralizeBasePoints(params.basePoints)}`;
   if (!params.hasTarget) {
-    const range = formatCapturableRange(params.maxSeizableStep);
     return {
       title: `${params.headNumber} — Зона захвата`,
       description:
         `Когда на поле есть зелёная цель, шаг на неё при числе ${range} ` +
-        `даёт ${pointsLabel} и бонус за серию (справка отключает бонус за ` +
-        'скорость в этом раунде). Это очищает хвост; стены и хвост блокируют.',
+        `даёт ${pointsLabel} и возможный бонус за серию (справка отключает ` +
+        'бонус за скорость в этом раунде). Это очищает хвост; стены и хвост ' +
+        'блокируют.',
     };
   }
   return {
     title: `${params.headNumber} — Цель открыта`,
     description:
-      `Наступите на цель, чтобы получить ${pointsLabel} и бонус за серию ` +
-      '(справка отключает бонус за скорость в этом раунде). Это очищает ' +
-      'хвост; стены и хвост блокируют.',
+      `Наступите на цель, чтобы получить ${pointsLabel} и возможный бонус ` +
+      'за серию (справка отключает бонус за скорость в этом раунде). Это ' +
+      'очищает хвост; стены и хвост блокируют.',
   };
 }
 
@@ -357,8 +358,8 @@ function describeRemoveWallMutation(
   const removed = Math.abs(wallDelta);
   if (activeWallCount === 0) {
     return (
-      `убирает ${removed} ${pluralizeRedWallsAccusative(removed)}, когда ` +
-      'они есть (пока ни одной нет)'
+      `убирает ${removed} ${pluralizeRedWallsAccusative(removed)} при ` +
+      'наличии (пока ни одной нет)'
     );
   }
   const actualRemoved = Math.min(removed, activeWallCount);
@@ -421,10 +422,12 @@ function formatActiveTargetDescription(
 }
 
 /** Builds the Russian outer-edge wrap-around reminder section. */
-function formatWrapReminder(hasWrapWalls: boolean): LocalizedTitleDescription {
+function formatWrapReminder(
+  params: WrapReminderParams,
+): LocalizedTitleDescription {
   return {
     title: 'Края соединены',
-    description: hasWrapWalls
+    description: params.hasWrapWalls
       ? 'Шаг за внешний край переносит на противоположную сторону поля. ' +
         'Красная стена на внешнем краю отображается на обеих ' +
         'противоположных границах и блокирует переход через эту клетку.'
@@ -435,12 +438,11 @@ function formatWrapReminder(hasWrapWalls: boolean): LocalizedTitleDescription {
 
 /** Formats accessible Russian tutorial progress copy (`Поле 1 из 3`). */
 function formatTutorialProgressAriaLabel(
-  boardNumber: number,
-  totalBoards: number,
+  params: TutorialProgressParams,
 ): string {
-  assertMinInteger(boardNumber, /* min= */ 1, 'boardNumber');
-  assertMinInteger(totalBoards, boardNumber, 'totalBoards');
-  return `Поле ${boardNumber} из ${totalBoards}`;
+  assertMinInteger(params.boardNumber, /* min= */ 1, 'boardNumber');
+  assertMinInteger(params.totalBoards, params.boardNumber, 'totalBoards');
+  return `Поле ${params.boardNumber} из ${params.totalBoards}`;
 }
 
 /** Formats Russian tutorial Board 1 initial countdown prompt. */

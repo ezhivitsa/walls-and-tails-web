@@ -28,6 +28,8 @@ import {
   SUPPORTED_LOCALES,
 } from './index';
 
+const ALL_ENUM_LOCALES: readonly Locale[] = Object.values(Locale);
+
 const FORBIDDEN_ENGLISH_JARGON = [
   /\btorus\b/i,
   /\bAddTail/i,
@@ -63,10 +65,79 @@ function expectAtMostThreeSentences(description: string): void {
   expect(sentences.length).toBeLessThanOrEqual(3);
 }
 
+/** Collects all dynamic English Board Guide strings for jargon scanning. */
+function collectEnglishBoardGuideDynamicSamples(): string[] {
+  const { boardGuide } = getMessages(Locale.EN);
+  const samples: string[] = [];
+
+  for (const hasTarget of [true, false]) {
+    const hints = [
+      boardGuide.formatStepPhase({
+        phase: StepPhase.RESET,
+        nextStart: 4,
+        hasTarget,
+      }),
+      boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget,
+      }),
+      boardGuide.formatStepPhase({
+        phase: StepPhase.COUNTDOWN,
+        headNumber: 3,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget,
+      }),
+    ];
+    for (const hint of hints) {
+      samples.push(hint.title, hint.description);
+    }
+  }
+
+  for (const hasWrapWalls of [true, false]) {
+    const wrap = boardGuide.formatWrapReminder({ hasWrapWalls });
+    samples.push(wrap.title, wrap.description);
+  }
+
+  for (const targetType of TARGET_TYPES) {
+    const effect = getTargetEffect(targetType);
+    samples.push(
+      boardGuide.formatTargetLabel(targetType, Math.abs(effect.wallDelta)),
+      boardGuide.formatNominalTargetSummary(effect),
+    );
+    for (const [activeWallCount, startSteps, nextStart] of [
+      [0, 2, 2],
+      [1, MIN_START_STEPS, MIN_START_STEPS],
+      [5, 4, 4 + effect.startStepsDelta],
+      [MAX_ACTIVE_WALLS, 4, 4 + effect.startStepsDelta],
+      [MAX_ACTIVE_WALLS + 4, 4, 4 + effect.startStepsDelta],
+    ] as const) {
+      const params = {
+        wallDelta: effect.wallDelta,
+        startStepsDelta: effect.startStepsDelta,
+        activeWallCount,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps,
+        nextStart,
+        minStartSteps: MIN_START_STEPS,
+      };
+      samples.push(
+        boardGuide.formatEffectiveTargetSummary(params),
+        boardGuide.formatActiveTargetDescription(params),
+      );
+    }
+  }
+  return samples;
+}
+
 describe('localeMetadata and catalog registry', () => {
-  it('defines complete metadata and rotation order for every supported locale', () => {
+  it('defines exhaustive unique metadata and rotation order for every Locale enum member', () => {
     expect(DEFAULT_LOCALE).toBe(Locale.EN);
     expect(SUPPORTED_LOCALES).toEqual([Locale.EN, Locale.RU]);
+    expect(new Set(SUPPORTED_LOCALES)).toEqual(new Set(ALL_ENUM_LOCALES));
+    expect(new Set(SUPPORTED_LOCALES).size).toBe(SUPPORTED_LOCALES.length);
     expect(LOCALE_INTL_TAGS).toEqual({
       [Locale.EN]: 'en-US',
       [Locale.RU]: 'ru-RU',
@@ -83,159 +154,71 @@ describe('localeMetadata and catalog registry', () => {
     expect(getNextLocale(Locale.RU)).toBe(Locale.EN);
   });
 
-  it('strictly parses canonical lowercase locale codes and rejects prototype keys', () => {
-    expect(parseLocale('en')).toBe(Locale.EN);
-    expect(parseLocale('ru')).toBe(Locale.RU);
-    for (const invalid of [
-      'EN',
-      'RU',
-      'en-US',
-      'ru-RU',
-      'fr',
-      '',
-      null,
-      undefined,
-      42,
-      'toString',
-      '__proto__',
-    ]) {
-      expect(parseLocale(invalid)).toBeNull();
-    }
-  });
+  for (const locale of ALL_ENUM_LOCALES) {
+    it(`round-trips enum member ${locale} through parseLocale, getNextLocale, and getMessages`, () => {
+      expect(parseLocale(locale)).toBe(locale);
+      expect(ALL_ENUM_LOCALES).toContain(getNextLocale(locale));
+      expect(getMessages(locale).menu.brandTitle).toBe('Walls and Tails');
+    });
 
-  it('rejects unknown or prototype-key locales in getMessages and getNextLocale', () => {
-    for (const invalid of ['fr', '', 'toString', 'constructor']) {
-      expect(() => getMessages(invalid as Locale)).toThrow(RangeError);
-      expect(() => getNextLocale(invalid as Locale)).toThrow(RangeError);
-    }
-  });
-
-  for (const locale of SUPPORTED_LOCALES) {
-    it(`provides non-empty strings across every catalog leaf for ${locale}`, () => {
+    it(`provides non-empty static leaves and <=3-sentence step hints for ${locale}`, () => {
       const catalog = getMessages(locale);
-      expect(catalog.menu.brandTitle).toBe('Walls and Tails');
-
       const staticEntries = collectStaticStrings(catalog, '');
       expect(staticEntries.length).toBeGreaterThan(40);
       const emptyEntries = staticEntries.filter(
         ([, text]) => text.trim().length === 0,
       );
       expect(emptyEntries).toEqual([]);
-    });
 
-    it(`produces non-empty Board Guide and tutorial builder outputs for ${locale}`, () => {
-      const { boardGuide, hud, menu, scoreNotice, tutorial } =
-        getMessages(locale);
-      const next = getNextLocale(locale);
-      expect(
-        menu.formatLanguageButtonAriaLabel(locale, next).trim().length,
-      ).toBeGreaterThan(0);
-      expect(
-        hud.formatStreakAriaLabel(/* streak= */ 3).trim().length,
-      ).toBeGreaterThan(0);
-      expect(
-        scoreNotice
-          .formatCaptureAnnouncement({
-            total: 15,
-            streak: 4,
-            hasTimeBonus: true,
-          })
-          .trim().length,
-      ).toBeGreaterThan(0);
-
-      for (const hasTarget of [true, false]) {
-        const reset = boardGuide.formatStepPhase({
+      expectAtMostThreeSentences(
+        catalog.boardGuide.formatStepPhase({
           phase: StepPhase.RESET,
           nextStart: 4,
-          hasTarget,
-        });
-        const capture = boardGuide.formatStepPhase({
+          hasTarget: true,
+        }).description,
+      );
+      expectAtMostThreeSentences(
+        catalog.boardGuide.formatStepPhase({
           phase: StepPhase.CAPTURE,
           headNumber: 1,
           basePoints: CAPTURE_SCORE_DELTA,
           maxSeizableStep: MAX_SEIZABLE_STEP,
-          hasTarget,
-        });
-        const countdown = boardGuide.formatStepPhase({
+          hasTarget: true,
+        }).description,
+      );
+      expectAtMostThreeSentences(
+        catalog.boardGuide.formatStepPhase({
           phase: StepPhase.COUNTDOWN,
           headNumber: 3,
           maxSeizableStep: MAX_SEIZABLE_STEP,
-          hasTarget,
-        });
-        for (const hint of [reset, capture, countdown]) {
-          expect(hint.title.trim().length).toBeGreaterThan(0);
-          expect(hint.description.trim().length).toBeGreaterThan(0);
-          expectAtMostThreeSentences(hint.description);
-        }
-      }
+          hasTarget: true,
+        }).description,
+      );
+    });
+  }
 
-      for (const targetType of TARGET_TYPES) {
-        const effect = getTargetEffect(targetType);
-        expect(
-          boardGuide
-            .formatTargetLabel(targetType, Math.abs(effect.wallDelta))
-            .trim().length,
-        ).toBeGreaterThan(0);
-        expect(
-          boardGuide.formatNominalTargetSummary(effect).trim().length,
-        ).toBeGreaterThan(0);
-        expect(
-          boardGuide
-            .formatEffectiveTargetSummary({
-              wallDelta: effect.wallDelta,
-              startStepsDelta: effect.startStepsDelta,
-              activeWallCount: 4,
-              maxActiveWalls: MAX_ACTIVE_WALLS,
-              startSteps: 4,
-              nextStart: 4 + effect.startStepsDelta,
-            })
-            .trim().length,
-        ).toBeGreaterThan(0);
-        expect(
-          boardGuide
-            .formatActiveTargetDescription({
-              wallDelta: effect.wallDelta,
-              startStepsDelta: effect.startStepsDelta,
-              activeWallCount: 4,
-              maxActiveWalls: MAX_ACTIVE_WALLS,
-              startSteps: 4,
-              nextStart: 4 + effect.startStepsDelta,
-              minStartSteps: MIN_START_STEPS,
-            })
-            .trim().length,
-        ).toBeGreaterThan(0);
-      }
+  for (const invalid of [
+    'EN',
+    'RU',
+    'en-US',
+    'ru-RU',
+    'fr',
+    '',
+    null,
+    undefined,
+    42,
+    'toString',
+    '__proto__',
+  ]) {
+    it(`rejects non-canonical value ${JSON.stringify(invalid)} in parseLocale`, () => {
+      expect(parseLocale(invalid)).toBeNull();
+    });
+  }
 
-      for (const hasWrapWalls of [true, false]) {
-        const wrap = boardGuide.formatWrapReminder(hasWrapWalls);
-        expect(wrap.title.trim().length).toBeGreaterThan(0);
-        expect(wrap.description.trim().length).toBeGreaterThan(0);
-      }
-
-      expect(
-        tutorial.chrome
-          .formatProgressAriaLabel(/* boardNumber= */ 1, /* totalBoards= */ 3)
-          .trim().length,
-      ).toBeGreaterThan(0);
-      expect(
-        tutorial.prompts.wrapCountdown(MAX_SEIZABLE_STEP).trim().length,
-      ).toBeGreaterThan(0);
-      expect(
-        tutorial.prompts.wrapComplete(CAPTURE_SCORE_DELTA).trim().length,
-      ).toBeGreaterThan(0);
-      expect(
-        tutorial.prompts
-          .resetComplete({ fromStartSteps: 3, toStartSteps: 4 })
-          .trim().length,
-      ).toBeGreaterThan(0);
-      expect(
-        tutorial.prompts.trapEnterCorner(/* startSteps= */ 4).trim().length,
-      ).toBeGreaterThan(0);
-      expect(
-        tutorial.feedback
-          .lockedTarget({ headNumber: 3, maxSeizableStep: MAX_SEIZABLE_STEP })
-          .trim().length,
-      ).toBeGreaterThan(0);
+  for (const invalid of ['fr', '', 'toString', 'constructor']) {
+    it(`rejects invalid locale ${JSON.stringify(invalid)} in getMessages and getNextLocale`, () => {
+      expect(() => getMessages(invalid as Locale)).toThrow(RangeError);
+      expect(() => getNextLocale(invalid as Locale)).toThrow(RangeError);
     });
   }
 });
@@ -286,7 +269,90 @@ describe('English catalog parity with baseline UI copy', () => {
     expect(en.leaderboard.datePlaceholder).toBe('--/--/----');
   });
 
-  it('matches Board Guide sentence builders and legend chips verbatim', () => {
+  it('distinguishes step-phase target-presence branches, capture ranges, and wrap reminders', () => {
+    expect(
+      en.boardGuide.formatStepPhase({
+        phase: StepPhase.RESET,
+        nextStart: 4,
+        hasTarget: true,
+      }),
+    ).toEqual({
+      title: '0 — Reset move',
+      description:
+        'Any unblocked move (even through your own tail or the green target) ' +
+        'clears your tail without capturing the current target and starts a ' +
+        'fresh round with a new target. Your next starting number rises to 4 ' +
+        '(a longer tail) for 0 points and resets your streak; red walls still ' +
+        'block.',
+    });
+    expect(
+      en.boardGuide.formatStepPhase({
+        phase: StepPhase.RESET,
+        nextStart: 4,
+        hasTarget: false,
+      }).description,
+    ).toContain('clears your tail and starts a fresh round.');
+
+    expect(
+      en.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: true,
+      }),
+    ).toEqual({
+      title: '1 — Target open',
+      description:
+        'Step onto the target for +10 base points plus any streak bonus ' +
+        "(guide skips this round's speed bonus). It clears your tail; walls " +
+        'and tail block.',
+    });
+    expect(
+      en.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: 1,
+        hasTarget: false,
+      }),
+    ).toEqual({
+      title: '1 — Capture range',
+      description:
+        'When a green target is on the board, stepping onto it at 1 scores ' +
+        "+10 base points plus any streak bonus (guide skips this round's " +
+        'speed bonus). It clears your tail; walls and tail block.',
+    });
+    expect(
+      en.boardGuide.formatStepPhase({
+        phase: StepPhase.COUNTDOWN,
+        headNumber: 4,
+        maxSeizableStep: 3,
+        hasTarget: true,
+      }).description,
+    ).toContain(
+      'The green target is blocked until your active number reaches 1 to 3.',
+    );
+    expect(
+      en.boardGuide.formatStepPhase({
+        phase: StepPhase.COUNTDOWN,
+        headNumber: 3,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: false,
+      }).description,
+    ).toContain(
+      'Green targets stay blocked until your active number reaches 2 or 1.',
+    );
+
+    expect(
+      en.boardGuide.formatWrapReminder({ hasWrapWalls: true }).description,
+    ).toContain('drawn on both opposite borders');
+    expect(
+      en.boardGuide.formatWrapReminder({ hasWrapWalls: false }).description,
+    ).toContain('unless a red wall blocks that border square.');
+  });
+
+  it('matches Board Guide target labels, effective chips, and boundary prose verbatim', () => {
     expect(
       en.boardGuide.formatNominalTargetSummary(
         getTargetEffect(TargetType.ADD_WALL),
@@ -302,10 +368,43 @@ describe('English catalog parity with baseline UI copy', () => {
     ).toBe('Add a red wall');
     expect(
       en.boardGuide.formatTargetLabel(
+        TargetType.REMOVE_WALL,
+        /* wallCount= */ 1,
+      ),
+    ).toBe('Remove a red wall');
+    expect(
+      en.boardGuide.formatTargetLabel(
         TargetType.ADD_TAIL_REMOVE_TWO_WALL,
         /* wallCount= */ 2,
       ),
     ).toBe('Longer tail, remove 2 walls');
+    expect(
+      en.boardGuide.formatTargetLabel(
+        TargetType.REMOVE_TAIL_ADD_WALL,
+        /* wallCount= */ 1,
+      ),
+    ).toBe('Shorter tail, add a wall');
+
+    expect(
+      en.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+      }),
+    ).toBe('0 walls removed');
+    expect(
+      en.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: -2,
+        startStepsDelta: 1,
+        activeWallCount: 1,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 4,
+        nextStart: 5,
+      }),
+    ).toBe('+1 start, -1 wall');
     expect(
       en.boardGuide.formatEffectiveTargetSummary({
         wallDelta: 1,
@@ -316,6 +415,17 @@ describe('English catalog parity with baseline UI copy', () => {
         nextStart: MIN_START_STEPS,
       }),
     ).toBe('same start, no new wall');
+    expect(
+      en.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: 1,
+        startStepsDelta: -1,
+        activeWallCount: 4,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 4,
+        nextStart: 3,
+      }),
+    ).toBe('-1 start, +1 wall');
+
     expect(
       en.boardGuide.formatActiveTargetDescription({
         wallDelta: 1,
@@ -333,6 +443,50 @@ describe('English catalog parity with baseline UI copy', () => {
     );
     expect(
       en.boardGuide.formatActiveTargetDescription({
+        wallDelta: 1,
+        startStepsDelta: -1,
+        activeWallCount: MAX_ACTIVE_WALLS,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 4,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toBe(
+      `Capturing this target keeps red walls at the ${MAX_ACTIVE_WALLS}-wall ` +
+        'limit (no new wall added) and lowers your next starting number from ' +
+        `4 to 3 (minimum ${MIN_START_STEPS}).`,
+    );
+    expect(
+      en.boardGuide.formatActiveTargetDescription({
+        wallDelta: 1,
+        startStepsDelta: -1,
+        activeWallCount: MAX_ACTIVE_WALLS + 2,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 2,
+        nextStart: 2,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toBe(
+      `Capturing this target keeps all ${MAX_ACTIVE_WALLS + 2} red walls ` +
+        `(above the ${MAX_ACTIVE_WALLS}-wall limit; no new wall added) and ` +
+        `keeps your starting number at 2 (reductions stop at ${MIN_START_STEPS}).`,
+    );
+    expect(
+      en.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toBe(
+      'Capturing this target removes 1 red wall when available (none active ' +
+        'yet) and keeps your starting number at 3.',
+    );
+    expect(
+      en.boardGuide.formatActiveTargetDescription({
         wallDelta: -2,
         startStepsDelta: 1,
         activeWallCount: 1,
@@ -345,32 +499,62 @@ describe('English catalog parity with baseline UI copy', () => {
       'Capturing this target removes 1 red wall (only 1 active; normally 2) ' +
         'and raises your next starting number from 4 to 5.',
     );
+    expect(
+      en.boardGuide.formatActiveTargetDescription({
+        wallDelta: 1,
+        startStepsDelta: -1,
+        activeWallCount: 5,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: MIN_START_STEPS,
+        nextStart: MIN_START_STEPS,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain(
+      `keeps your starting number at ${MIN_START_STEPS} (minimum ${MIN_START_STEPS}).`,
+    );
   });
 
-  it('keeps English Board Guide and tutorial prose free of internal jargon', () => {
+  it('matches English tutorial builder outputs verbatim', () => {
+    expect(
+      en.tutorial.chrome.formatProgressAriaLabel({
+        boardNumber: 1,
+        totalBoards: 3,
+      }),
+    ).toBe('Board 1 of 3');
+    expect(en.tutorial.prompts.wrapCountdown(MAX_SEIZABLE_STEP)).toBe(
+      'Count down to 2 or 1 before capturing the green target. Move up first.',
+    );
+    expect(en.tutorial.prompts.wrapComplete(CAPTURE_SCORE_DELTA)).toBe(
+      'Captured for +10 points! Your tail cleared and the red + inside the ' +
+        'green target added a new red wall.',
+    );
+    expect(
+      en.tutorial.prompts.resetComplete({ fromStartSteps: 3, toStartSteps: 4 }),
+    ).toBe(
+      'Reset! Moving from 0 cleared your tail for 0 points and raised your ' +
+        'starting number from 3 to 4.',
+    );
+    expect(en.tutorial.prompts.trapEnterCorner(/* startSteps= */ 4)).toBe(
+      'Same corner, but your starting number is 4. Move left to see what ' +
+        'happens at 1.',
+    );
+    expect(
+      en.tutorial.feedback.lockedTarget({
+        headNumber: 3,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+      }),
+    ).toBe('Blocked while your number is 3 — count down to 2 or 1 first.');
+  });
+
+  it('keeps all English Board Guide and tutorial prose free of internal jargon', () => {
     const samples: string[] = [
       ...collectStaticStrings(en.boardGuide, 'boardGuide').map(([, s]) => s),
       ...collectStaticStrings(en.tutorial, 'tutorial').map(([, s]) => s),
-      en.boardGuide.formatStepPhase({
-        phase: StepPhase.RESET,
-        nextStart: 4,
-        hasTarget: true,
-      }).description,
-      en.boardGuide.formatStepPhase({
-        phase: StepPhase.CAPTURE,
-        headNumber: 1,
-        basePoints: CAPTURE_SCORE_DELTA,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: true,
-      }).description,
-      en.boardGuide.formatStepPhase({
-        phase: StepPhase.COUNTDOWN,
-        headNumber: 3,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: true,
-      }).description,
-      en.boardGuide.formatWrapReminder(/* hasWrapWalls= */ true).description,
-      en.boardGuide.formatWrapReminder(/* hasWrapWalls= */ false).description,
+      ...collectEnglishBoardGuideDynamicSamples(),
+      en.tutorial.chrome.formatProgressAriaLabel({
+        boardNumber: 1,
+        totalBoards: 3,
+      }),
       en.tutorial.prompts.wrapCountdown(MAX_SEIZABLE_STEP),
       en.tutorial.prompts.wrapComplete(CAPTURE_SCORE_DELTA),
       en.tutorial.prompts.resetComplete({ fromStartSteps: 3, toStartSteps: 4 }),
@@ -391,7 +575,7 @@ describe('English catalog parity with baseline UI copy', () => {
 describe('Russian catalog grammatical case and Slavic pluralization', () => {
   const ru = getMessages(Locale.RU);
 
-  it('uses nominative wall chips and accusative prose in Board Guide', () => {
+  it('uses nominative chips, accusative labels, and case-agreeing Board Guide prose', () => {
     expect(
       ru.boardGuide.formatNominalTargetSummary(
         getTargetEffect(TargetType.ADD_WALL),
@@ -414,6 +598,69 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
     ).toBe('-1 старт, +1 стена');
 
     expect(
+      ru.boardGuide.formatTargetLabel(TargetType.ADD_WALL, /* wallCount= */ 1),
+    ).toBe('Добавить красную стену');
+    expect(
+      ru.boardGuide.formatTargetLabel(
+        TargetType.REMOVE_WALL,
+        /* wallCount= */ 1,
+      ),
+    ).toBe('Убрать красную стену');
+    expect(
+      ru.boardGuide.formatTargetLabel(
+        TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+        /* wallCount= */ 2,
+      ),
+    ).toBe('Длиннее хвост, убрать 2 стены');
+    expect(
+      ru.boardGuide.formatTargetLabel(
+        TargetType.REMOVE_TAIL_ADD_WALL,
+        /* wallCount= */ 1,
+      ),
+    ).toBe('Короче хвост, добавить стену');
+
+    expect(
+      ru.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+      }),
+    ).toBe('0 стен убрано');
+    expect(
+      ru.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: -2,
+        startStepsDelta: 1,
+        activeWallCount: 1,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 4,
+        nextStart: 5,
+      }),
+    ).toBe('+1 старт, -1 стена');
+    expect(
+      ru.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: 1,
+        startStepsDelta: -1,
+        activeWallCount: MAX_ACTIVE_WALLS,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: MIN_START_STEPS,
+        nextStart: MIN_START_STEPS,
+      }),
+    ).toBe('тот же старт, без новой стены');
+    expect(
+      ru.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: 1,
+        startStepsDelta: -1,
+        activeWallCount: 4,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 4,
+        nextStart: 3,
+      }),
+    ).toBe('-1 старт, +1 стена');
+
+    expect(
       ru.boardGuide.formatActiveTargetDescription({
         wallDelta: 1,
         startStepsDelta: 0,
@@ -423,8 +670,54 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
         nextStart: INITIAL_START_STEPS,
         minStartSteps: MIN_START_STEPS,
       }),
-    ).toContain('добавляет 1 красную стену');
-
+    ).toBe(
+      'Захват этой цели добавляет 1 красную стену при наличии места ' +
+        `(сейчас 5 из ${MAX_ACTIVE_WALLS}) и оставляет стартовое число ` +
+        `равным ${INITIAL_START_STEPS}.`,
+    );
+    expect(
+      ru.boardGuide.formatActiveTargetDescription({
+        wallDelta: 1,
+        startStepsDelta: -1,
+        activeWallCount: MAX_ACTIVE_WALLS,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 4,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toBe(
+      `Захват этой цели удерживает красные стены на лимите в ` +
+        `${MAX_ACTIVE_WALLS} (новая стена не добавляется) и уменьшает ` +
+        `следующее стартовое число с 4 до 3 (минимум ${MIN_START_STEPS}).`,
+    );
+    expect(
+      ru.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toBe(
+      'Захват этой цели убирает 1 красную стену при наличии (пока ни одной ' +
+        'нет) и оставляет стартовое число равным 3.',
+    );
+    expect(
+      ru.boardGuide.formatActiveTargetDescription({
+        wallDelta: -2,
+        startStepsDelta: 1,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 4,
+        nextStart: 5,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toBe(
+      'Захват этой цели убирает 2 красные стены при наличии (пока ни одной ' +
+        'нет) и увеличивает следующее стартовое число с 4 до 5.',
+    );
     expect(
       ru.boardGuide.formatActiveTargetDescription({
         wallDelta: -2,
@@ -435,32 +728,38 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
         nextStart: 5,
         minStartSteps: MIN_START_STEPS,
       }),
-    ).toContain('убирает 2 красные стены');
-
+    ).toContain('убирает 2 красные стены (сейчас на поле 8)');
     expect(
       ru.boardGuide.formatActiveTargetDescription({
         wallDelta: 1,
-        startStepsDelta: 0,
+        startStepsDelta: -1,
         activeWallCount: 31,
         maxActiveWalls: MAX_ACTIVE_WALLS,
-        startSteps: 3,
-        nextStart: 3,
+        startSteps: 2,
+        nextStart: 2,
         minStartSteps: MIN_START_STEPS,
       }),
-    ).toContain('сохраняет 31 красную стену');
-
+    ).toBe(
+      'Захват этой цели сохраняет 31 красную стену (сверх лимита в ' +
+        `${MAX_ACTIVE_WALLS}; новая стена не добавляется) и оставляет ` +
+        `стартовое число равным 2 (уменьшение останавливается на ` +
+        `${MIN_START_STEPS}).`,
+    );
     expect(
       ru.boardGuide.formatActiveTargetDescription({
         wallDelta: 1,
-        startStepsDelta: 0,
+        startStepsDelta: -1,
         activeWallCount: 32,
         maxActiveWalls: MAX_ACTIVE_WALLS,
-        startSteps: 3,
-        nextStart: 3,
+        startSteps: MIN_START_STEPS,
+        nextStart: MIN_START_STEPS,
         minStartSteps: MIN_START_STEPS,
       }),
-    ).toContain('сохраняет 32 красные стены');
-
+    ).toBe(
+      'Захват этой цели сохраняет 32 красные стены (сверх лимита в ' +
+        `${MAX_ACTIVE_WALLS}; новая стена не добавляется) и оставляет ` +
+        `стартовое число равным ${MIN_START_STEPS} (минимум ${MIN_START_STEPS}).`,
+    );
     expect(
       ru.boardGuide.formatActiveTargetDescription({
         wallDelta: 1,
@@ -474,56 +773,7 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
     ).toContain('сохраняет 36 красных стен');
   });
 
-  it('applies Slavic 3-form plurals across points, base points, and target streaks', () => {
-    for (const [count, expectedWord] of [
-      [0, 'очков'],
-      [1, 'очко'],
-      [2, 'очка'],
-      [4, 'очка'],
-      [5, 'очков'],
-      [11, 'очков'],
-      [21, 'очко'],
-      [22, 'очка'],
-    ] as const) {
-      expect(
-        ru.scoreNotice.formatCaptureAnnouncement({
-          total: count,
-          streak: null,
-          hasTimeBonus: false,
-        }),
-      ).toBe(`Плюс ${count} ${expectedWord}`);
-    }
-
-    for (const [streak, expectedLabel] of [
-      [1, 'Серия: 1 цель'],
-      [2, 'Серия: 2 цели'],
-      [4, 'Серия: 4 цели'],
-      [5, 'Серия: 5 целей'],
-      [11, 'Серия: 11 целей'],
-      [21, 'Серия: 21 цель'],
-      [22, 'Серия: 22 цели'],
-    ] as const) {
-      expect(ru.hud.formatStreakAriaLabel(streak)).toBe(expectedLabel);
-    }
-
-    expect(
-      ru.boardGuide.formatStepPhase({
-        phase: StepPhase.CAPTURE,
-        headNumber: 1,
-        basePoints: 1,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: true,
-      }).description,
-    ).toContain('+1 базовое очко');
-    expect(
-      ru.boardGuide.formatStepPhase({
-        phase: StepPhase.CAPTURE,
-        headNumber: 1,
-        basePoints: 2,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: true,
-      }).description,
-    ).toContain('+2 базовых очка');
+  it('qualifies streak bonuses, distinguishes target presence and wrap walls, and formats capture ranges', () => {
     expect(
       ru.boardGuide.formatStepPhase({
         phase: StepPhase.CAPTURE,
@@ -531,8 +781,124 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
         basePoints: CAPTURE_SCORE_DELTA,
         maxSeizableStep: MAX_SEIZABLE_STEP,
         hasTarget: true,
+      }),
+    ).toEqual({
+      title: '1 — Цель открыта',
+      description:
+        'Наступите на цель, чтобы получить +10 базовых очков и возможный ' +
+        'бонус за серию (справка отключает бонус за скорость в этом раунде). ' +
+        'Это очищает хвост; стены и хвост блокируют.',
+    });
+    expect(
+      ru.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: 1,
+        maxSeizableStep: 1,
+        hasTarget: false,
+      }),
+    ).toEqual({
+      title: '1 — Зона захвата',
+      description:
+        'Когда на поле есть зелёная цель, шаг на неё при числе 1 даёт +1 ' +
+        'базовое очко и возможный бонус за серию (справка отключает бонус ' +
+        'за скорость в этом раунде). Это очищает хвост; стены и хвост ' +
+        'блокируют.',
+    });
+    expect(
+      ru.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 2,
+        basePoints: 2,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: true,
       }).description,
-    ).toContain('+10 базовых очков');
+    ).toContain('+2 базовых очка');
+    expect(
+      ru.boardGuide.formatStepPhase({
+        phase: StepPhase.COUNTDOWN,
+        headNumber: 4,
+        maxSeizableStep: 3,
+        hasTarget: true,
+      }).description,
+    ).toContain(
+      'Зелёная цель заблокирована, пока активное число не снизится до 1–3.',
+    );
+    expect(
+      ru.boardGuide.formatStepPhase({
+        phase: StepPhase.COUNTDOWN,
+        headNumber: 3,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: false,
+      }).description,
+    ).toContain(
+      'Зелёные цели заблокированы, пока активное число не снизится до 2 или 1.',
+    );
+    expect(
+      ru.boardGuide.formatWrapReminder({ hasWrapWalls: true }).description,
+    ).toContain('на обеих противоположных границах');
+    expect(
+      ru.boardGuide.formatWrapReminder({ hasWrapWalls: false }).description,
+    ).toContain('если эту граничную клетку не блокирует красная стена.');
+  });
+
+  for (const [count, expectedWord] of [
+    [0, 'очков'],
+    [1, 'очко'],
+    [2, 'очка'],
+    [4, 'очка'],
+    [5, 'очков'],
+    [11, 'очков'],
+    [21, 'очко'],
+    [22, 'очка'],
+  ] as const) {
+    it(`pluralizes Russian capture points for ${count} as ${expectedWord}`, () => {
+      expect(
+        ru.scoreNotice.formatCaptureAnnouncement({
+          total: count,
+          streak: null,
+          hasTimeBonus: false,
+        }),
+      ).toBe(`Плюс ${count} ${expectedWord}`);
+    });
+  }
+
+  for (const [streak, expectedLabel] of [
+    [1, 'Серия: 1 цель'],
+    [2, 'Серия: 2 цели'],
+    [4, 'Серия: 4 цели'],
+    [5, 'Серия: 5 целей'],
+    [11, 'Серия: 11 целей'],
+    [21, 'Серия: 21 цель'],
+    [22, 'Серия: 22 цели'],
+  ] as const) {
+    it(`pluralizes Russian HUD streak label for ${streak} as ${expectedLabel}`, () => {
+      expect(ru.hud.formatStreakAriaLabel(streak)).toBe(expectedLabel);
+    });
+  }
+
+  it('includes streak-only, fast-only, and combined bonus clauses in Russian announcements', () => {
+    expect(
+      ru.scoreNotice.formatCaptureAnnouncement({
+        total: 12,
+        streak: 3,
+        hasTimeBonus: false,
+      }),
+    ).toBe('Плюс 12 очков, серия 3');
+    expect(
+      ru.scoreNotice.formatCaptureAnnouncement({
+        total: 12,
+        streak: null,
+        hasTimeBonus: true,
+      }),
+    ).toBe('Плюс 12 очков, бонус за скорость');
+    expect(
+      ru.scoreNotice.formatCaptureAnnouncement({
+        total: 15,
+        streak: 4,
+        hasTimeBonus: true,
+      }),
+    ).toBe('Плюс 15 очков, серия 4, бонус за скорость');
   });
 
   it('uses DD.MM.YYYY placeholder, Russian switcher copy, and Game Over button labels', () => {
@@ -542,11 +908,20 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
     );
     expect(ru.gameOver.tryAgain).toBe('Попробовать снова');
     expect(ru.gameOver.goToMenu).toBe('Главное меню');
+    expect(
+      ru.tutorial.chrome.formatProgressAriaLabel({
+        boardNumber: 2,
+        totalBoards: 3,
+      }),
+    ).toBe('Поле 2 из 3');
   });
+});
 
-  it('rejects invalid numeric parameters and unknown enum inputs across both locales', () => {
-    for (const locale of SUPPORTED_LOCALES) {
-      const catalog = getMessages(locale);
+describe('Catalog numeric and enum validation', () => {
+  for (const locale of ALL_ENUM_LOCALES) {
+    const catalog = getMessages(locale);
+
+    it(`rejects invalid HUD, score notice, and tutorial bounds in ${locale}`, () => {
       expect(() => catalog.hud.formatStreakAriaLabel(/* streak= */ 0)).toThrow(
         RangeError,
       );
@@ -557,6 +932,34 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
           hasTimeBonus: false,
         }),
       ).toThrow(RangeError);
+      expect(() =>
+        catalog.scoreNotice.formatCaptureAnnouncement({
+          total: 10,
+          streak: 0,
+          hasTimeBonus: false,
+        }),
+      ).toThrow(RangeError);
+      expect(() =>
+        catalog.tutorial.prompts.resetComplete({
+          fromStartSteps: 4,
+          toStartSteps: 4,
+        }),
+      ).toThrow(RangeError);
+      expect(() =>
+        catalog.tutorial.feedback.lockedTarget({
+          headNumber: 2,
+          maxSeizableStep: 2,
+        }),
+      ).toThrow(RangeError);
+      expect(() =>
+        catalog.tutorial.chrome.formatProgressAriaLabel({
+          boardNumber: 4,
+          totalBoards: 3,
+        }),
+      ).toThrow(RangeError);
+    });
+
+    it(`rejects invalid Board Guide enums and bounds (including CAPTURE maxSeizableStep) in ${locale}`, () => {
       expect(() =>
         catalog.boardGuide.formatTargetLabel(
           'unknown' as TargetType,
@@ -577,23 +980,23 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
         }),
       ).toThrow(RangeError);
       expect(() =>
-        catalog.tutorial.prompts.resetComplete({
-          fromStartSteps: 4,
-          toStartSteps: 4,
+        catalog.boardGuide.formatStepPhase({
+          phase: StepPhase.CAPTURE,
+          headNumber: 1,
+          basePoints: CAPTURE_SCORE_DELTA,
+          maxSeizableStep: 0,
+          hasTarget: true,
         }),
       ).toThrow(RangeError);
       expect(() =>
-        catalog.tutorial.feedback.lockedTarget({
-          headNumber: 2,
-          maxSeizableStep: 2,
+        catalog.boardGuide.formatStepPhase({
+          phase: StepPhase.CAPTURE,
+          headNumber: 1,
+          basePoints: CAPTURE_SCORE_DELTA,
+          maxSeizableStep: 0,
+          hasTarget: false,
         }),
       ).toThrow(RangeError);
-      expect(() =>
-        catalog.tutorial.chrome.formatProgressAriaLabel(
-          /* boardNumber= */ 4,
-          /* totalBoards= */ 3,
-        ),
-      ).toThrow(RangeError);
-    }
-  });
+    });
+  }
 });

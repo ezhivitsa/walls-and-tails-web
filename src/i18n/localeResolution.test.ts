@@ -13,6 +13,9 @@ describe('matchLocaleTag', () => {
     'ru',
     'ru-RU',
     'ru_RU',
+    'ru.UTF-8',
+    'ru_RU.UTF-8',
+    'ru_RU.UTF-8@euro',
     'ru-Cyrl-RU',
     'RU-ru',
     '  ru-RU  ',
@@ -23,7 +26,17 @@ describe('matchLocaleTag', () => {
     });
   }
 
-  for (const tag of ['en', 'en-US', 'en-GB', 'EN_US', 'en-Latn-US', ' en ']) {
+  for (const tag of [
+    'en',
+    'en-US',
+    'en-GB',
+    'EN_US',
+    'en_US.UTF-8',
+    'en@boldquot',
+    'en-Latn-US',
+    'en-US-x-twain',
+    ' en ',
+  ]) {
     it(`normalizes English tag ${JSON.stringify(tag)} to Locale.EN`, () => {
       expect(matchLocaleTag(tag)).toBe(Locale.EN);
     });
@@ -40,9 +53,21 @@ describe('matchLocaleTag', () => {
     'eng',
     '-ru',
     '_en',
+    'ru-',
+    'ru--RU',
+    'ru___',
+    'ru-!!!',
+    'ru..UTF-8',
+    'ru.',
+    'ru@',
+    'ru.UTF-8@',
+    'ru-1',
+    'x-ru',
+    'C',
+    'POSIX',
     'toString',
   ]) {
-    it(`returns null for blank or unsupported tag ${JSON.stringify(tag)}`, () => {
+    it(`returns null for blank, malformed, or unsupported tag ${JSON.stringify(tag)}`, () => {
       expect(matchLocaleTag(tag)).toBeNull();
     });
   }
@@ -68,9 +93,15 @@ describe('resolveInitialLocale', () => {
         navigatorLanguages: ['en-US'],
       }),
     ).toBe(Locale.RU);
+    expect(
+      resolveInitialLocale({
+        savedLocale: ' RU_ru.UTF-8 ',
+        navigatorLanguages: ['en-US'],
+      }),
+    ).toBe(Locale.RU);
   });
 
-  it('falls through to navigatorLanguages when savedLocale is null, blank, or unsupported', () => {
+  it('falls through to navigatorLanguages when savedLocale is null, blank, malformed, or unsupported', () => {
     expect(
       resolveInitialLocale({
         savedLocale: null,
@@ -85,6 +116,12 @@ describe('resolveInitialLocale', () => {
     ).toBe(Locale.RU);
     expect(
       resolveInitialLocale({
+        savedLocale: 'ru--RU',
+        navigatorLanguages: ['en-US'],
+      }),
+    ).toBe(Locale.EN);
+    expect(
+      resolveInitialLocale({
         savedLocale: 'fr-FR',
         navigatorLanguages: ['ru-Cyrl-RU'],
       }),
@@ -97,6 +134,21 @@ describe('resolveInitialLocale', () => {
         navigatorLanguages: ['fr-FR', 'de-DE', 'ru-RU', 'en-US'],
       }),
     ).toBe(Locale.RU);
+    expect(
+      resolveInitialLocale({
+        navigatorLanguages: ['ru.UTF-8', 'en-US'],
+      }),
+    ).toBe(Locale.RU);
+    expect(
+      resolveInitialLocale({
+        navigatorLanguages: ['en@boldquot', 'ru-RU'],
+      }),
+    ).toBe(Locale.EN);
+    expect(
+      resolveInitialLocale({
+        navigatorLanguages: ['ru--RU', 'ru-!!!', 'ru-', 'en-US'],
+      }),
+    ).toBe(Locale.EN);
     expect(
       resolveInitialLocale({
         navigatorLanguages: ['', '  ', 'en-GB', 'ru-RU'],
