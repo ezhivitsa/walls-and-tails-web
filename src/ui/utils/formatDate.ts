@@ -6,6 +6,7 @@
  */
 import {
   assertSupportedLocale,
+  DEFAULT_LOCALE,
   getMessages,
   Locale,
   LOCALE_INTL_TAGS,
@@ -39,7 +40,8 @@ export const DATE_PLACEHOLDER = getDatePlaceholder(Locale.EN);
  * Returns the localized placeholder string for unfilled or invalid leaderboard
  * date slots (`--/--/----` for `en`, `--.--.----` for `ru`).
  */
-export function getDatePlaceholder(locale: Locale = Locale.EN): string {
+export function getDatePlaceholder(locale: Locale = DEFAULT_LOCALE): string {
+  assertSupportedLocale(locale);
   return getMessages(locale).leaderboard.datePlaceholder;
 }
 
@@ -103,7 +105,7 @@ function formatCompactUtcDate(parsed: Date, locale: Locale): string {
  */
 export function formatIsoDate(
   isoTimestamp: string,
-  locale: Locale = Locale.EN,
+  locale: Locale = DEFAULT_LOCALE,
 ): string {
   assertSupportedLocale(locale);
   const parsed = parseValidIsoUtcTimestamp(isoTimestamp);

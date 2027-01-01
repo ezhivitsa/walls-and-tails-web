@@ -22,10 +22,12 @@ import {
   TargetType,
 } from 'src/game';
 import {
+  assertSupportedLocale,
   type BoardGuideMessages,
+  DEFAULT_LOCALE,
   type EffectiveTargetSummaryParams,
   getMessages,
-  Locale,
+  type Locale,
   type StepPhaseMessageParams,
 } from 'src/i18n';
 
@@ -195,8 +197,9 @@ function buildTargetLegendWithMessages(
 /** Returns the localized legend label and nominal summary for one `TargetType`. */
 export function describeTargetType(
   targetType: TargetType,
-  locale: Locale = Locale.EN,
+  locale: Locale = DEFAULT_LOCALE,
 ): TargetLegendEntry {
+  assertSupportedLocale(locale);
   return describeTargetTypeWithMessages(
     targetType,
     getMessages(locale).boardGuide,
@@ -205,8 +208,9 @@ export function describeTargetType(
 
 /** Builds the ordered 4-glyph legend covering every `TargetType` for `locale`. */
 export function buildTargetLegend(
-  locale: Locale = Locale.EN,
+  locale: Locale = DEFAULT_LOCALE,
 ): readonly TargetLegendEntry[] {
+  assertSupportedLocale(locale);
   return buildTargetLegendWithMessages(getMessages(locale).boardGuide);
 }
 
@@ -216,8 +220,9 @@ export function buildTargetLegend(
  */
 export function projectBoardHint(
   context: BoardHintContext,
-  locale: Locale = Locale.EN,
+  locale: Locale = DEFAULT_LOCALE,
 ): BoardHintViewModel {
+  assertSupportedLocale(locale);
   assertValidContext(context);
   const { boardGuide } = getMessages(locale);
   return {

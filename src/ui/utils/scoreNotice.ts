@@ -3,6 +3,13 @@
  * Stage-Overlay `ScoreNotice` breakdown copy and polite screen-reader text
  * (`src/ui/utils/`).
  */
+import {
+  assertSupportedLocale,
+  DEFAULT_LOCALE,
+  getMessages,
+  type Locale,
+} from 'src/i18n';
+
 import type { CaptureNoticeInput } from '../types';
 
 /** Middle-dot separator joining compact visual breakdown segments. */
@@ -21,28 +28,32 @@ export function formatHudStreak(streak: number): string {
   return streak >= MIN_VISIBLE_STREAK ? `×${streak}` : '';
 }
 
-/** Formats glanceable zero-emoji breakdown copy for a capture score notice. */
-export function formatCaptureNoticeText(notice: CaptureNoticeInput): string {
+/** Formats localized glanceable breakdown copy for a capture score notice. */
+export function formatCaptureNoticeText(
+  notice: CaptureNoticeInput,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  assertSupportedLocale(locale);
   const parts = [`+${notice.total}`];
   if (hasVisibleStreakBonus(notice)) {
     parts.push(`×${notice.streak}`);
   }
   if (notice.timeBonus > 0) {
-    parts.push('Fast');
+    parts.push(getMessages(locale).scoreNotice.fastLabel);
   }
   return parts.join(NOTICE_SEPARATOR);
 }
 
-/** Formats concise polite screen-reader text for a capture score notice. */
+/** Formats concise polite localized screen-reader text for a capture notice. */
 export function formatCaptureNoticeAnnouncement(
   notice: CaptureNoticeInput,
+  locale: Locale = DEFAULT_LOCALE,
 ): string {
-  const parts = [`Plus ${notice.total} points`];
-  if (hasVisibleStreakBonus(notice)) {
-    parts.push(`streak ${notice.streak}`);
-  }
-  if (notice.timeBonus > 0) {
-    parts.push('fast bonus');
-  }
-  return parts.join(', ');
+  assertSupportedLocale(locale);
+  const streak = hasVisibleStreakBonus(notice) ? notice.streak : null;
+  return getMessages(locale).scoreNotice.formatCaptureAnnouncement({
+    total: notice.total,
+    streak,
+    hasTimeBonus: notice.timeBonus > 0,
+  });
 }
