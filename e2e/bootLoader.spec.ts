@@ -88,19 +88,23 @@ async function assertInnerMotionState(
   const motionState = await loader.evaluate((el: HTMLElement) => {
     const wall = el.querySelector('.app-loader__wall');
     const targetRing = el.querySelector('.app-loader__target-ring');
-    const wallStyle = wall ? getComputedStyle(wall) : null;
-    const ringStyle = targetRing ? getComputedStyle(targetRing) : null;
+    if (!wall || !targetRing) {
+      return null;
+    }
+    const wallStyle = getComputedStyle(wall);
+    const ringStyle = getComputedStyle(targetRing);
     return {
-      wallAnimation: wallStyle?.animationName ?? null,
-      ringAnimation: ringStyle?.animationName ?? null,
-      wallDasharray: wallStyle?.strokeDasharray ?? null,
-      wallDashoffset: wallStyle?.strokeDashoffset ?? null,
+      wallAnimation: wallStyle.animationName,
+      ringAnimation: ringStyle.animationName,
+      wallDasharray: wallStyle.strokeDasharray,
+      wallDashoffset: wallStyle.strokeDashoffset,
     };
   });
+  expect(motionState).not.toBeNull();
   if (expectMotion) {
     expect({
-      wallAnimation: motionState.wallAnimation,
-      ringAnimation: motionState.ringAnimation,
+      wallAnimation: motionState?.wallAnimation,
+      ringAnimation: motionState?.ringAnimation,
     }).toEqual({
       wallAnimation: 'app-loader-draw',
       ringAnimation: 'app-loader-pulse',

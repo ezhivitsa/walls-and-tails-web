@@ -560,20 +560,19 @@ function assertRequiredLinkTags(htmlPath, links) {
 
 /** Extracts the inner HTML of a unique section (`head`/`body`) using tokens. */
 function extractUniqueSection(htmlPath, tokens, html, tagName) {
+  const tagTokens = tokens.filter(
+    (token) => token.kind !== 'comment' && token.tagName === tagName,
+  );
   const sections = [];
   let depth = 0;
   let innerStart = -1;
-  for (const token of tokens) {
-    if (token.kind === 'startTag' && token.tagName === tagName) {
+  for (const token of tagTokens) {
+    if (token.kind === 'startTag') {
       if (depth === 0) {
         innerStart = token.end;
       }
       depth += 1;
-    } else if (
-      token.kind === 'endTag' &&
-      token.tagName === tagName &&
-      depth > 0
-    ) {
+    } else if (token.kind === 'endTag' && depth > 0) {
       depth -= 1;
       if (depth === 0) {
         sections.push(html.slice(innerStart, token.start));
