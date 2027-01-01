@@ -726,9 +726,11 @@ const UI_RULES = [
         ...NO_UI_ROOT_OR_MOUNT,
         {
           regex:
-            '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
+            '^(?:\\.\\./|src/ui/)(?:components|context|hooks|state)' +
+            EXT_SUFFIX,
           message:
-            'src/ui/utils cannot import UI components, context, or state.',
+            'src/ui/utils cannot import UI components, context, hooks, or ' +
+            'state.',
         },
       ],
       pureTest: true,
@@ -740,8 +742,10 @@ const UI_RULES = [
       cross: [
         ...NO_UI_ROOT_OR_MOUNT,
         {
-          regex: '^(?:\\.\\./|src/ui/)(?:components|context)' + EXT_SUFFIX,
-          message: 'src/ui/state cannot import UI components or context.',
+          regex:
+            '^(?:\\.\\./|src/ui/)(?:components|context|hooks)' + EXT_SUFFIX,
+          message:
+            'src/ui/state cannot import UI components, context, or hooks.',
         },
       ],
       pureTest: true,
@@ -753,8 +757,26 @@ const UI_RULES = [
       cross: [
         ...NO_UI_ROOT_OR_MOUNT,
         {
-          regex: '^(?:\\.\\./|src/ui/)(?:components|state)' + EXT_SUFFIX,
-          message: 'src/ui/context cannot import UI components or Redux state.',
+          regex: '^(?:\\.\\./|src/ui/)(?:components|hooks|state)' + EXT_SUFFIX,
+          message:
+            'src/ui/context cannot import UI components, hooks, or Redux ' +
+            'state.',
+        },
+      ],
+      pureTest: false,
+    },
+    {
+      dir: 'hooks',
+      prod: [NO_REACT_DOM_OR_REDUX],
+      test: [NO_REDUX],
+      cross: [
+        ...NO_UI_ROOT_OR_MOUNT,
+        {
+          regex:
+            '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
+          message:
+            'src/ui/hooks cannot import UI components, context, or Redux ' +
+            'state.',
         },
       ],
       pureTest: false,
@@ -802,10 +824,11 @@ const UI_RULES = [
       NO_LOCAL_TEST_UTILS,
       ...NO_UI_ROOT_OR_MOUNT,
       {
-        regex: '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
+        regex:
+          '^(?:\\.\\./|src/ui/)(?:components|context|hooks|state)' + EXT_SUFFIX,
         message:
-          'Pure UI test helpers cannot import UI components, context, or ' +
-          'state.',
+          'Pure UI test helpers cannot import UI components, context, hooks, ' +
+          'or state.',
       },
     ],
     globalsRule: PURE_GLOBALS,

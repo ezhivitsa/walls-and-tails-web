@@ -626,6 +626,81 @@ describe('eslint.config.js architectural invariants', () => {
     );
   });
 
+  it('isolates src/ui/hooks as pure React hooks and blocks hooks from React-free UI layers', async () => {
+    const hookPath = 'src/ui/hooks/useScreenFocus.ts';
+    await expectRuleClean(
+      hookPath,
+      "import { useEffect } from 'react';\nexport const fn = useEffect;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      hookPath,
+      "import { useSelector } from 'react-redux';\nexport const hook = useSelector;\n",
+      'no-restricted-imports',
+      'core react APIs',
+    );
+    await expectRuleError(
+      hookPath,
+      "import { createRoot } from 'react-dom/client';\nexport const fn = createRoot;\n",
+      'no-restricted-imports',
+      'core react APIs',
+    );
+    await expectRuleError(
+      hookPath,
+      "import { SETTINGS_SCREEN_ELEMENT_ID } from 'src/domIds';\nexport const id = SETTINGS_SCREEN_ELEMENT_ID;\n",
+      'no-restricted-imports',
+      'domIds',
+    );
+    await expectRuleError(
+      hookPath,
+      "import { selectBusy } from '../state';\nexport const sel = selectBusy;\n",
+      'no-restricted-imports',
+      'src/ui/hooks cannot import',
+    );
+    await expectRuleError(
+      hookPath,
+      "import { useUiCallbacks } from '../context';\nexport const cb = useUiCallbacks;\n",
+      'no-restricted-imports',
+      'src/ui/hooks cannot import',
+    );
+    await expectRuleError(
+      hookPath,
+      "import { SketchButton } from '../components/button';\nexport const B = SketchButton;\n",
+      'no-restricted-imports',
+      'src/ui/hooks cannot import',
+    );
+    await expectRuleError(
+      hookPath,
+      "import { mountReactGameUi } from 'src/ui/gameUi';\nexport const m = mountReactGameUi;\n",
+      'no-restricted-imports',
+      'src/ui root or gameUi',
+    );
+    await expectRuleError(
+      'src/ui/utils/formatDate.ts',
+      "import { useScreenFocus } from '../hooks';\nexport const fn = useScreenFocus;\n",
+      'no-restricted-imports',
+      'src/ui/utils cannot import',
+    );
+    await expectRuleError(
+      'src/ui/state/uiSlice.ts',
+      "import { useScreenFocus } from '../hooks';\nexport const fn = useScreenFocus;\n",
+      'no-restricted-imports',
+      'src/ui/state cannot import',
+    );
+    await expectRuleError(
+      'src/ui/context/uiCallbacksContext.tsx',
+      "import { useScreenFocus } from '../hooks';\nexport const fn = useScreenFocus;\n",
+      'no-restricted-imports',
+      'src/ui/context cannot import',
+    );
+    await expectRuleError(
+      'src/ui/testing/recordingCallbacks.ts',
+      "import { useScreenFocus } from '../hooks';\nexport const fn = useScreenFocus;\n",
+      'no-restricted-imports',
+      'Pure UI test helpers cannot import',
+    );
+  });
+
   it('isolates leaf UI components from Redux, domIds, state/context, screens, and gameUi while allowing local ./state', async () => {
     const leafPath = 'src/ui/components/button/sketchButton.tsx';
     await expectRuleError(
@@ -728,6 +803,16 @@ describe('eslint.config.js architectural invariants', () => {
       "import { FOUR_WALLS } from 'src/game/testing/testData';\nexport const walls = FOUR_WALLS;\n",
       'no-restricted-imports',
       'external testing',
+    );
+    await expectRuleError(
+      'src/ui/experimental/foo.ts',
+      "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/experimental/foo.ts',
+      'export const w = window.innerWidth;\n',
+      'no-restricted-globals',
     );
     await expectRuleError(
       'src/ui/testing/recordingCallbacks.ts',

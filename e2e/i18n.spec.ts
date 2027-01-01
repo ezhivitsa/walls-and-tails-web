@@ -67,6 +67,7 @@ import {
   E2E_REMOVE_WALLS_CAPTURE_STATE,
 } from './testing/testData';
 import {
+  assertNoCardOverflowBothAxes,
   attachAppErrorCollector,
   dispatchAppTestEvent,
   openSeededPlayState,
@@ -172,30 +173,6 @@ async function assertNoOverflowBothAxes(page: Page, id: string): Promise<void> {
   expect(overflow.scrollHeight, `#${id} overflow-y`).toBeLessThanOrEqual(
     overflow.clientHeight,
   );
-}
-
-/** Asserts both an overlay container and its inner scrollable card fit cleanly. */
-async function assertNoCardOverflowBothAxes(
-  page: Page,
-  containerId: string,
-): Promise<void> {
-  await assertNoOverflowBothAxes(page, containerId);
-  const card = await page
-    .locator(`#${containerId} > div`)
-    .evaluate((el: HTMLElement) => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-      scrollHeight: el.scrollHeight,
-      clientHeight: el.clientHeight,
-    }));
-  expect(
-    card.scrollWidth,
-    `#${containerId} card overflow-x`,
-  ).toBeLessThanOrEqual(card.clientWidth);
-  expect(
-    card.scrollHeight,
-    `#${containerId} card overflow-y`,
-  ).toBeLessThanOrEqual(card.clientHeight);
 }
 
 /** Asserts two page-space rectangles do not overlap beyond 1px rounding. */

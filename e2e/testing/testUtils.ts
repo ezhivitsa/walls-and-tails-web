@@ -2,7 +2,7 @@
  * Shared Playwright canvas, board-hook, and app-seeding helpers for E2E specs
  * (`e2e/testing/testUtils.ts`).
  */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 import {
   APP_TEST_DONE_EVENT,
@@ -464,4 +464,38 @@ export async function measureWallEdgesRedInk(
     bands,
     threshold: WALL_RED_EXCESS_THRESHOLD,
   });
+}
+
+/** Asserts a single element has zero horizontal or vertical overflow. */
+async function assertLocatorNoOverflow(
+  locator: Locator,
+  label: string,
+): Promise<void> {
+  const overflow = await locator.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+  }));
+  expect(overflow.scrollWidth, `${label} overflow-x`).toBeLessThanOrEqual(
+    overflow.clientWidth,
+  );
+  expect(overflow.scrollHeight, `${label} overflow-y`).toBeLessThanOrEqual(
+    overflow.clientHeight,
+  );
+}
+
+/** Asserts both an overlay container and its inner card fit cleanly. */
+export async function assertNoCardOverflowBothAxes(
+  page: Page,
+  containerId: string,
+): Promise<void> {
+  await assertLocatorNoOverflow(
+    page.locator(`#${containerId}`),
+    `#${containerId}`,
+  );
+  await assertLocatorNoOverflow(
+    page.locator(`#${containerId} > div`),
+    `#${containerId} card`,
+  );
 }

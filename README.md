@@ -218,7 +218,7 @@ screens without unmounting Canvas2D or losing an active run:
 ### Adding a New LTR Language
 
 1. Add a new canonical enum member to `Locale` in `src/i18n/types.ts` and
-   register its display order, autonym, short code, and BCP-47 date tag in
+   register its display order, autonym, and BCP-47 date tag in
    `src/i18n/localeMetadata.ts`.
 2. Create `src/i18n/locales/<code>.ts` exporting a `MessageCatalog` object
    (TypeScript enforces exhaustive coverage of every key and formatter) and

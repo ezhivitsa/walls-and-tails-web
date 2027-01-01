@@ -539,6 +539,25 @@ describe('createInputController', () => {
     expect(harness.getEscapeCount()).toBe(2);
   });
 
+  it('allows Escape on a closed SELECT when matches(":open") returns false', () => {
+    const harness = createInputTestHarness({
+      initialMoveEnabled: false,
+      initialEscapeEnabled: true,
+    });
+    const closedSelectTarget = Object.assign(createElementTarget('SELECT'), {
+      matches: () => false,
+    });
+    const event = createKeyboardEvent({
+      code: 'Escape',
+      target: closedSelectTarget,
+    });
+
+    harness.pressKey(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(harness.getEscapeCount()).toBe(1);
+  });
+
   it('preserves an in-flight touch swipe and modality when KeyM toggles sound', () => {
     const harness = createInputTestHarness();
 

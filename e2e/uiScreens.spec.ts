@@ -75,6 +75,7 @@ import {
   E2E_ONE_MOVE_FROM_ZERO_RESET_STREAK,
 } from './testing/testData';
 import {
+  assertNoCardOverflowBothAxes,
   attachAppErrorCollector,
   dispatchAppTestEvent,
   openSeededPlayState,
@@ -938,36 +939,6 @@ async function assertControlsInViewport(
   }
 }
 
-/** Asserts both outer overlay and inner scrolling card have zero overflow. */
-async function assertNoSettingsCardOverflow(
-  page: Page,
-  containerId: string,
-): Promise<void> {
-  const outer = await readElementOverflow(page, containerId);
-  expect(outer.scrollWidth, `#${containerId} overflow-x`).toBeLessThanOrEqual(
-    outer.clientWidth,
-  );
-  expect(outer.scrollHeight, `#${containerId} overflow-y`).toBeLessThanOrEqual(
-    outer.clientHeight,
-  );
-  const card = await page
-    .locator(`#${containerId} > div`)
-    .evaluate((el: HTMLElement) => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-      scrollHeight: el.scrollHeight,
-      clientHeight: el.clientHeight,
-    }));
-  expect(
-    card.scrollWidth,
-    `#${containerId} card overflow-x`,
-  ).toBeLessThanOrEqual(card.clientWidth);
-  expect(
-    card.scrollHeight,
-    `#${containerId} card overflow-y`,
-  ).toBeLessThanOrEqual(card.clientHeight);
-}
-
 test('renders Settings screen from Main Menu with touch targets and without overflow', async ({
   page,
 }) => {
@@ -987,7 +958,7 @@ test('renders Settings screen from Main Menu with touch targets and without over
     ['Back button', backButton],
   ]);
 
-  await assertNoSettingsCardOverflow(page, SETTINGS_SCREEN_ELEMENT_ID);
+  await assertNoCardOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
   await waitForAnimationFrame(page);
 
   await expect(page).toHaveScreenshot('settings-screen.png', {
@@ -1027,7 +998,7 @@ test('renders in-game Settings dialog over active play without overflow and bloc
     ['Dialog language select', languageSelect],
     ['Dialog close button', closeButton],
   ]);
-  await assertNoSettingsCardOverflow(page, SETTINGS_DIALOG_ELEMENT_ID);
+  await assertNoCardOverflowBothAxes(page, SETTINGS_DIALOG_ELEMENT_ID);
 
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await waitForAnimationFrame(page);
