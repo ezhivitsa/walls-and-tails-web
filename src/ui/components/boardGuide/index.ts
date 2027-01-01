@@ -5,4 +5,4 @@
 export {
   BoardGuideDialog,
   type BoardGuideDialogProps,
-} from './BoardGuideDialog';
+} from './boardGuideDialog';

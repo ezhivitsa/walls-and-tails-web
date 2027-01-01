@@ -1,0 +1,384 @@
+/**
+ * Unit tests for the root `GameUiShell` React component
+ * (`src/ui/components/shell/gameUiShell.tsx`).
+ */
+import { describe, expect, it } from 'bun:test';
+import { act, fireEvent } from '@testing-library/react';
+import { createRef } from 'react';
+
+import {
+  BOARD_GUIDE_CLOSE_BUTTON_ID,
+  BOARD_GUIDE_ELEMENT_ID,
+  GAME_OVER_ELEMENT_ID,
+  GAME_ROOT_ELEMENT_ID,
+  HUD_ELEMENT_ID,
+  HUD_HINT_BUTTON_ID,
+  HUD_SCORE_ELEMENT_ID,
+  HUD_STREAK_ELEMENT_ID,
+  LEADERBOARD_BACK_BUTTON_ID,
+  LEADERBOARD_ELEMENT_ID,
+  MAIN_MENU_ELEMENT_ID,
+  MENU_CONTINUE_BUTTON_ID,
+  MENU_NEW_GAME_BUTTON_ID,
+  SCORE_NOTICE_ELEMENT_ID,
+  SCORE_NOTICE_STATUS_ELEMENT_ID,
+  SOUND_STATUS_ELEMENT_ID,
+  TUTORIAL_CHROME_ELEMENT_ID,
+  TUTORIAL_NEXT_BUTTON_ID,
+  TUTORIAL_SKIP_BUTTON_ID,
+  TUTORIAL_TITLE_ELEMENT_ID,
+} from 'src/domIds';
+import {
+  UI_CAPTURE_NOTICE_STREAK_FAST,
+  UI_HINT_CONTEXT_CAPTURE,
+  UI_TUTORIAL_AWAITING_STATE,
+  UI_TUTORIAL_COMPLETE_STATE,
+} from 'src/ui/testing/testData';
+import {
+  getRequiredElement,
+  renderWithUiStore,
+} from 'src/ui/testing/testUtils';
+import { ActiveModal, BaseScreen } from 'src/ui/types';
+
+import { GameUiShell } from './gameUiShell';
+import styles from './gameUiShell.module.css';
+
+describe('GameUiShell', () => {
+  it('derives playing layout, busy state, stage isolation, and callbacks from BaseScreen and ActiveModal', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+
+    const { container, ui, calls } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const root = getRequiredElement(container, GAME_ROOT_ELEMENT_ID);
+    const hud = getRequiredElement(container, HUD_ELEMENT_ID);
+    const initialCanvas = canvasRef.current;
+    expect(initialCanvas).not.toBeNull();
+    expect(root.classList.contains(styles.game)).toBe(true);
+    expect(root.classList.contains(styles['game--playing'])).toBe(false);
+    expect(stageRef.current?.inert).toBe(true);
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+      ui.hud.setScore(48);
+      ui.hud.setStreak(4);
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
+    });
+    const scoreNotice = getRequiredElement(container, SCORE_NOTICE_ELEMENT_ID);
+    const scoreNoticeStatus = getRequiredElement(
+      container,
+      SCORE_NOTICE_STATUS_ELEMENT_ID,
+    );
+    expect(root.classList.contains(styles['game--playing'])).toBe(true);
+    expect(stageRef.current?.inert).toBe(false);
+    expect(hud.inert).toBe(false);
+    expect(
+      getRequiredElement(container, HUD_SCORE_ELEMENT_ID).textContent,
+    ).toBe('48');
+    expect(
+      getRequiredElement(container, HUD_STREAK_ELEMENT_ID).textContent,
+    ).toBe('×4');
+    expect(stageRef.current?.nextElementSibling).toBe(scoreNotice);
+    expect(scoreNotice.hidden).toBe(false);
+    expect(scoreNotice.textContent).toBe('+15 · ×4 · Fast');
+    expect(scoreNoticeStatus.textContent).toBe(
+      'Plus 15 points, streak 4, fast bonus',
+    );
+    expect(canvasRef.current).toBe(initialCanvas);
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+      ui.setBusy(true);
+    });
+    expect(root.classList.contains(styles['game--playing'])).toBe(true);
+    expect(root.getAttribute('aria-busy')).toBe('true');
+    expect(stageRef.current?.inert).toBe(true);
+    expect(stageRef.current?.getAttribute('aria-hidden')).toBe('true');
+    expect(hud.inert).toBe(true);
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU);
+      ui.setBusy(false);
+    });
+    fireEvent.click(getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID));
+    expect(calls).toEqual(['new']);
+  });
+
+  it('wires Board Guide dialog open, return focus to #hud-hint, and clean close on MAIN_MENU', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui, calls } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const hintBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      HUD_HINT_BUTTON_ID,
+    );
+    const guideDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      BOARD_GUIDE_ELEMENT_ID,
+    );
+    const guideCloseBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      BOARD_GUIDE_CLOSE_BUTTON_ID,
+    );
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    fireEvent.click(hintBtn);
+    expect(calls).toEqual(['open-hint']);
+
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    expect(guideDialog.open).toBe(true);
+    expect(document.activeElement).toBe(guideCloseBtn);
+
+    fireEvent.click(guideCloseBtn);
+    expect(calls).toEqual(['open-hint', 'close-hint']);
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(guideDialog.open).toBe(false);
+    expect(document.activeElement).toBe(hintBtn);
+
+    // RunConflictError flow: busy -> MAIN_MENU -> !busy + focusPrimary().
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    expect(guideDialog.open).toBe(true);
+    act(() => {
+      ui.setBusy(true);
+    });
+    act(() => {
+      ui.menu.setCanContinue(true);
+      ui.setView(BaseScreen.MAIN_MENU);
+    });
+    expect(guideDialog.open).toBe(false);
+    act(() => {
+      ui.setBusy(false);
+      ui.menu.focusPrimary();
+    });
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, MENU_CONTINUE_BUTTON_ID),
+    );
+  });
+
+  it('substitutes TutorialChrome for GameHud in playing layout without covering stage or opening Game Over', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui, calls } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const root = getRequiredElement(container, GAME_ROOT_ELEMENT_ID);
+    const hud = getRequiredElement(container, HUD_ELEMENT_ID);
+    const tutorialChrome = getRequiredElement(
+      container,
+      TUTORIAL_CHROME_ELEMENT_ID,
+    );
+    const gameOverDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.setView(BaseScreen.TUTORIAL);
+    });
+
+    expect(root.classList.contains(styles['game--playing'])).toBe(true);
+    expect(hud.hidden).toBe(true);
+    expect(tutorialChrome.hidden).toBe(false);
+    expect(tutorialChrome.nextElementSibling).toBe(
+      stageRef.current?.parentElement ?? null,
+    );
+    expect(stageRef.current?.inert).toBe(false);
+    expect(gameOverDialog.open).toBe(false);
+
+    fireEvent.click(getRequiredElement(container, TUTORIAL_SKIP_BUTTON_ID));
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
+    });
+    expect(container.querySelector(`#${TUTORIAL_SKIP_BUTTON_ID}`)).toBeNull();
+    fireEvent.click(getRequiredElement(container, TUTORIAL_NEXT_BUTTON_ID));
+    expect(calls).toEqual(['tutorial-skip', 'tutorial-proceed']);
+  });
+
+  it('releases deferred focus across non-playing screens when a real modal closes while idle', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const guideDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      BOARD_GUIDE_ELEMENT_ID,
+    );
+    const menu = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
+    const leaderboard = getRequiredElement(container, LEADERBOARD_ELEMENT_ID);
+    const tutorialChrome = getRequiredElement(
+      container,
+      TUTORIAL_CHROME_ELEMENT_ID,
+    );
+
+    // Main Menu covered by real Board Guide dialog keeps hidden surfaces clean.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.MAIN_MENU, ActiveModal.BOARD_GUIDE);
+      ui.menu.focusPrimary();
+    });
+    expect(guideDialog.open).toBe(true);
+    expect(menu.inert).toBe(true);
+    expect(menu.getAttribute('aria-hidden')).toBe('true');
+    expect(leaderboard.inert).toBe(false);
+    expect(leaderboard.getAttribute('aria-hidden')).toBeNull();
+    expect(tutorialChrome.inert).toBe(false);
+    expect(tutorialChrome.getAttribute('aria-hidden')).toBeNull();
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU);
+    });
+    expect(guideDialog.open).toBe(false);
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID),
+    );
+
+    // Leaderboard covered by Board Guide releases Back focus once modal closes.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.LEADERBOARD, ActiveModal.BOARD_GUIDE);
+      ui.leaderboard.focusBack();
+    });
+    expect(leaderboard.inert).toBe(true);
+    expect(menu.inert).toBe(false);
+    expect(menu.getAttribute('aria-hidden')).toBeNull();
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD);
+    });
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, LEADERBOARD_BACK_BUTTON_ID),
+    );
+
+    // Tutorial preserves its snapshot across modal open/close and focuses title.
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.TUTORIAL, ActiveModal.BOARD_GUIDE);
+    });
+    expect(tutorialChrome.hidden).toBe(false);
+    expect(tutorialChrome.inert).toBe(true);
+    expect(tutorialChrome.getAttribute('aria-hidden')).toBe('true');
+    act(() => {
+      ui.setView(BaseScreen.TUTORIAL);
+    });
+    expect(tutorialChrome.hidden).toBe(false);
+    expect(tutorialChrome.inert).toBe(false);
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID),
+    );
+  });
+
+  it('announces sound toggles via polite status regions in shell and open modals without announcing on mount', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+      { storeOptions: { initialSoundEnabled: false } },
+    );
+
+    const shellStatus = getRequiredElement(container, SOUND_STATUS_ELEMENT_ID);
+    const guideDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      BOARD_GUIDE_ELEMENT_ID,
+    );
+    const gameOverDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+    const guideStatus = guideDialog.querySelector('[role="status"]');
+    const gameOverStatus = gameOverDialog.querySelector('[role="status"]');
+
+    expect(shellStatus.getAttribute('role')).toBe('status');
+    expect(shellStatus.getAttribute('aria-live')).toBe('polite');
+    expect(shellStatus.getAttribute('aria-atomic')).toBe('true');
+    expect(shellStatus.textContent).toBe('');
+    expect(guideStatus?.textContent).toBe('');
+    expect(gameOverStatus?.textContent).toBe('');
+
+    // Toggling on non-modal screens announces in the shell live region.
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD);
+      ui.setSoundEnabled(true);
+    });
+    expect(shellStatus.textContent).toBe('Sound effects on');
+    expect(guideStatus?.textContent).toBe('');
+    expect(gameOverStatus?.textContent).toBe('');
+
+    // Opening Board Guide clears shell text and routes modal toggles inside.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    expect(shellStatus.textContent).toBe('');
+    expect(guideStatus?.textContent).toBe('');
+
+    act(() => {
+      ui.setSoundEnabled(false);
+    });
+    expect(shellStatus.textContent).toBe('');
+    expect(guideStatus?.textContent).toBe('Sound effects off');
+
+    // Switching to Game Over clears Board Guide text and routes into Game Over.
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    });
+    expect(guideStatus?.textContent).toBe('');
+    expect(gameOverStatus?.textContent).toBe('');
+
+    act(() => {
+      ui.setSoundEnabled(true);
+    });
+    expect(shellStatus.textContent).toBe('');
+    expect(gameOverStatus?.textContent).toBe('Sound effects on');
+  });
+
+  it('defers busy-time sound announcements until dialog inert and main aria-busy clear', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const shellStatus = getRequiredElement(container, SOUND_STATUS_ELEMENT_ID);
+    const gameOverDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+    const gameOverStatus = gameOverDialog.querySelector('[role="status"]');
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+      ui.setBusy(true);
+      ui.setSoundEnabled(false);
+    });
+    expect(gameOverDialog.inert).toBe(true);
+    expect(gameOverStatus?.textContent).toBe('');
+    expect(shellStatus.textContent).toBe('');
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU);
+      ui.setBusy(false);
+    });
+    expect(gameOverStatus?.textContent).toBe('');
+    expect(shellStatus.textContent).toBe('Sound effects off');
+  });
+});

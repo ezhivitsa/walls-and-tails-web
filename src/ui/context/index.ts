@@ -8,4 +8,4 @@ export {
   UiCallbacksProvider,
   type UiCallbacksProviderProps,
   useUiCallbacks,
-} from './UiCallbacksContext';
+} from './uiCallbacksContext';

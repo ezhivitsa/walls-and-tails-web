@@ -181,9 +181,9 @@ visible from either side.
 | `src/main.ts`                        | Browser bootstrap mounting `createGameApp` (or bare board E2E mode).    |
 | `tests/`                             | Bun test preloads registering Happy DOM and Testing Library cleanup.    |
 | `public/`                            | Static PWA manifest, SVG favicon, and deterministic PNG icons.          |
-| `scripts/generate-pwa-icons.sh`      | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
+| `scripts/generatePwaIcons.sh`        | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
 | `scripts/pwaPrecachePlugin.ts`       | Vite build-time plugin hashing assets & emitting versioned `sw.js`.     |
-| `scripts/verify-prod-bundle.mjs`     | Verifies `dist/sw.js`, E2E markers, and static PWA manifest/icon tags.  |
+| `scripts/verifyProdBundle.mjs`       | Verifies `dist/sw.js`, E2E markers, and static PWA manifest/icon tags.  |
 | `e2e/`                               | Playwright visual, UI, `page.clock` animation, & offline PWA E2E tests. |
 
 ## Animations & Synthesized SFX
@@ -254,8 +254,8 @@ synchronous resting `board.render(state)`:
   the open top-layer `<dialog>` (deferred until `busy` clears during async
   transitions, and suppressed on initial mount).
 - **Deterministic Playwright E2E (`e2e/`):** Static visual and offline specs
-  (`e2e/ui-screens.spec.ts`, `e2e/board-entities.spec.ts`,
-  `e2e/pwa-offline.spec.ts`) run with `test.use({ reducedMotion: 'reduce' })`
+  (`e2e/uiScreens.spec.ts`, `e2e/boardEntities.spec.ts`,
+  `e2e/pwaOffline.spec.ts`) run with `test.use({ reducedMotion: 'reduce' })`
   for deterministic screenshots and continuous reduced-motion coverage, while
   `e2e/animations.spec.ts` runs with
   `test.use({ reducedMotion: 'no-preference' })` and Playwright's built-in
@@ -273,7 +273,7 @@ compatible with both root hosting and GitHub Pages subpaths
 - **Installability & icons:** `public/manifest.webmanifest`,
   `public/favicon.svg`, and PNG icons (rounded RGBA `any`, plus opaque `#faf9f5`
   maskable and Apple touch) under `public/icons/` (regenerated deterministically
-  via `./scripts/generate-pwa-icons.sh`) pair with `viewport-fit=cover` and iOS
+  via `./scripts/generatePwaIcons.sh`) pair with `viewport-fit=cover` and iOS
   standalone meta tags in `index.html`.
 - **Build-time precaching (`scripts/pwaPrecachePlugin.ts` + `src/pwa/`):**
   Wired into `vite.config.ts`, `pwaPrecachePlugin()` runs during `vite build` to
@@ -295,7 +295,7 @@ compatible with both root hosting and GitHub Pages subpaths
   an application JS bundle, checks manifest/icon/HTML invariants, and ensures
   zero leaked E2E markers across `dist/` (including `dist/sw.js`);
   `scripts/pwaPrecachePlugin.test.ts` unit-tests build guards, exclusions, and
-  hash rotation; and `e2e/pwa-offline.spec.ts` verifies manifest/icon HTTP 200,
+  hash rotation; and `e2e/pwaOffline.spec.ts` verifies manifest/icon HTTP 200,
   SW activation and `CacheStorage`, offline reloads, offline gameplay
   persistence, and `?e2e=board` isolation across all three Playwright viewports.
 
@@ -315,7 +315,7 @@ bun run format:check           # Check Prettier formatting
 bun run build                  # Typecheck + production Vite bundle
 bun run build:bundle           # Production Vite bundle without typechecking
 bun run verify:prod-bundle     # Verify E2E hooks stripped & PWA assets valid
-./scripts/generate-pwa-icons.sh # Regenerate public/icons/*.png from favicon.svg
+./scripts/generatePwaIcons.sh  # Regenerate public/icons/*.png from favicon.svg
 bun run preview                # Preview production build locally
 bun run test:screenshots       # Run Playwright screenshot & E2E tests
 bun run test:screenshots:update # Regenerate Playwright golden snapshots

@@ -1,0 +1,121 @@
+/**
+ * Root React UI shell rendering all non-game screens (`GameHud`,
+ * `TutorialChrome`, `ScoreNotice`, `MainMenu`, `BoardGuideDialog`,
+ * `GameOverDialog`, `LeaderboardScreen`) around the stable Canvas2D stage
+ * (`src/ui/components/shell/`).
+ */
+import { memo, type RefObject, useRef } from 'react';
+import { useSelector } from 'react-redux';
+
+import {
+  GAME_CANVAS_ELEMENT_ID,
+  GAME_ROOT_ELEMENT_ID,
+  SOUND_STATUS_ELEMENT_ID,
+  STAGE_ELEMENT_ID,
+} from 'src/domIds';
+import {
+  selectBusy,
+  selectPlayingLayout,
+  selectShellSoundAnnouncement,
+  selectStageCovered,
+} from 'src/ui/state';
+import { formatSoundAnnouncement } from 'src/ui/utils';
+
+import { BoardGuideDialog } from '../boardGuide';
+import { GameOverDialog } from '../gameOver';
+import { GameHud } from '../hud';
+import { LeaderboardScreen } from '../leaderboard';
+import { MainMenu } from '../menu';
+import { ScoreNotice } from '../scoreNotice';
+import { TutorialChrome } from '../tutorial';
+import styles from './gameUiShell.module.css';
+
+/** Props connecting `GameUiShell` to the stable `#stage` and canvas refs. */
+export interface GameUiShellProps {
+  readonly stageRef: RefObject<HTMLDivElement | null>;
+  readonly canvasRef: RefObject<HTMLCanvasElement | null>;
+}
+
+interface GameCanvasStageProps {
+  readonly stageCovered: boolean;
+  readonly stageRef: RefObject<HTMLDivElement | null>;
+  readonly canvasRef: RefObject<HTMLCanvasElement | null>;
+}
+
+/** Memoized Canvas2D host so unrelated UI updates never touch canvas DOM. */
+const GameCanvasStage = memo(function GameCanvasStage({
+  stageCovered,
+  stageRef,
+  canvasRef,
+}: GameCanvasStageProps) {
+  return (
+    <div
+      id={STAGE_ELEMENT_ID}
+      ref={stageRef}
+      className={styles.game__stage}
+      inert={stageCovered}
+      aria-hidden={stageCovered || undefined}
+    >
+      <canvas
+        id={GAME_CANVAS_ELEMENT_ID}
+        ref={canvasRef}
+        className={styles.game__canvas}
+        role="application"
+        aria-label="Walls and Tails game field"
+      />
+    </div>
+  );
+});
+
+/** Renders the shell's polite screen-reader status region for sound toggles. */
+function ShellSoundStatus() {
+  const soundAnnouncement = formatSoundAnnouncement(
+    useSelector(selectShellSoundAnnouncement),
+  );
+  return (
+    <p
+      id={SOUND_STATUS_ELEMENT_ID}
+      className={styles['game__sr-only']}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      {soundAnnouncement}
+    </p>
+  );
+}
+
+/** Reads layout state from Redux and renders all screens around canvas. */
+export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
+  const playingLayout = useSelector(selectPlayingLayout);
+  const busy = useSelector(selectBusy);
+  const stageCovered = useSelector(selectStageCovered);
+  const hintButtonRef = useRef<HTMLButtonElement>(null);
+  const rootClass = playingLayout
+    ? `${styles.game} ${styles['game--playing']}`
+    : styles.game;
+
+  return (
+    <main
+      id={GAME_ROOT_ELEMENT_ID}
+      className={rootClass}
+      aria-busy={busy || undefined}
+    >
+      <GameHud hintButtonRef={hintButtonRef} />
+      <TutorialChrome />
+      <div className={styles['game__stage-slot']}>
+        <GameCanvasStage
+          stageCovered={stageCovered}
+          stageRef={stageRef}
+          canvasRef={canvasRef}
+        />
+        <ScoreNotice />
+      </div>
+      <MainMenu />
+      <BoardGuideDialog returnFocusRef={hintButtonRef} />
+      <GameOverDialog />
+      <LeaderboardScreen />
+      <ShellSoundStatus />
+    </main>
+  );
+}
