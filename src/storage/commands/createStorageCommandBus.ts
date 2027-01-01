@@ -2,6 +2,8 @@
  * Factory wiring all Walls and Tails command handlers onto `StorageCommandBus`
  * (`src/storage/commands/`).
  */
+import type { PreferencesRepository } from 'src/storage/preferences';
+
 import { StorageCommandBus } from './commandBus';
 import {
   AbandonSavedGameHandler,
@@ -17,8 +19,15 @@ import {
 } from './handlers';
 import { type CommandBus, CommandType } from './types';
 
+/** Full repository dependency bag required to wire the storage `CommandBus`. */
+export interface StorageCommandBusDeps extends CommandHandlersDeps {
+  readonly preferencesRepo: PreferencesRepository;
+}
+
 /** Creates a `CommandBus` wired with all Walls and Tails command handlers. */
-export function createStorageCommandBus(deps: CommandHandlersDeps): CommandBus {
+export function createStorageCommandBus(
+  deps: StorageCommandBusDeps,
+): CommandBus {
   const bus = new StorageCommandBus();
   bus.register(CommandType.SAVE_GAME_STATE, new SaveGameStateHandler(deps));
   bus.register(

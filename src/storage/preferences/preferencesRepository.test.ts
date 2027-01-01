@@ -12,15 +12,15 @@ import {
 } from 'src/storage/db';
 import { createGameStateRepository } from 'src/storage/gameState';
 import { VALID_MIDGAME_STATE } from 'src/storage/testing/testData';
-import { createAllDatabaseCases } from 'src/storage/testing/testUtils';
+import { createDatabaseCases } from 'src/storage/testing/testUtils';
 import { GameStateRecordKey } from 'src/storage/types';
 
 import { createPreferencesRepository } from './preferencesRepository';
 
 describe('DatabasePreferencesRepository', () => {
   it('persists locale and sound preferences independently across all database tiers', async () => {
-    for (const dbCase of createAllDatabaseCases()) {
-      const db = dbCase.create();
+    for (const dbCase of createDatabaseCases()) {
+      const db = dbCase.createDb();
       try {
         const prefs = createPreferencesRepository(db);
         const gameState = createGameStateRepository(db);

@@ -2,6 +2,8 @@
  * Factory wiring all Walls and Tails query handlers onto `StorageQueryBus`
  * (`src/storage/queries/`).
  */
+import type { PreferencesRepository } from 'src/storage/preferences';
+
 import {
   GetLeaderboardHandler,
   GetLocaleHandler,
@@ -16,8 +18,13 @@ import {
 import { StorageQueryBus } from './queryBus';
 import { type QueryBus, QueryType } from './types';
 
+/** Full repository dependency bag required to wire the storage `QueryBus`. */
+export interface StorageQueryBusDeps extends QueryHandlersDeps {
+  readonly preferencesRepo: PreferencesRepository;
+}
+
 /** Creates a `QueryBus` wired with all Walls and Tails query handlers. */
-export function createStorageQueryBus(deps: QueryHandlersDeps): QueryBus {
+export function createStorageQueryBus(deps: StorageQueryBusDeps): QueryBus {
   const bus = new StorageQueryBus();
   bus.register(
     QueryType.GET_SAVED_GAME,
