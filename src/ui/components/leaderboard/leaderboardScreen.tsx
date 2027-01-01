@@ -3,7 +3,7 @@
  * with `-------` / `--/--/----` placeholders and a Back button
  * (`src/ui/components/leaderboard/`).
  */
-import { useMemo, useRef } from 'react';
+import { type ReactElement, useMemo, useRef } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -119,7 +119,7 @@ export interface LeaderboardScreenProps {
 /** Renders the hand-drawn notebook Top-10 Leaderboard screen. */
 export function LeaderboardScreen({
   projectRows = projectLeaderboardRows,
-}: LeaderboardScreenProps = {}) {
+}: LeaderboardScreenProps = {}): ReactElement {
   const visible = useSelector(selectLeaderboardVisible);
   const entries = useSelector(selectLeaderboardEntries);
   const covered = useSelector(selectLeaderboardCovered);

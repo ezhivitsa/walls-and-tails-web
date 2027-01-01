@@ -1,8 +1,10 @@
 /**
  * Pure benchmark fixtures, Chromium trace parsing, statistical summarization,
- * CLI argument parsing, and Markdown reporting for the opt-in real wall-clock
- * performance benchmark (`scripts/perfBenchmarkHelpers.ts`).
+ * CLI argument parsing, clock calibration checks, browser IndexedDB reader,
+ * and Markdown reporting for the opt-in real wall-clock performance benchmark
+ * (`scripts/perfBenchmarkHelpers.ts`).
  */
+import { isRecord } from '../src/dev';
 import {
   type CellCoord,
   cellsEqual,
@@ -34,6 +36,12 @@ export const RAPID_BURST_MOVE_COUNT = 10;
 /** Default local preview port used when `scripts/perfBenchmark.ts` spawns Vite. */
 export const DEFAULT_BENCHMARK_PORT = 4174;
 
+/** Target wall duration (ms) for unthrottled rAF trace/clock calibration. */
+export const CALIBRATION_TARGET_MS = 50;
+
+/** Target 1x baseline duration (ms) for fixed-work CPU-throttle calibration. */
+export const CALIBRATION_THROTTLE_BASE_MS = 20;
+
 const BENCHMARK_BASE_SCORE = 240;
 const BENCHMARK_CAPTURES = 20;
 const BENCHMARK_CAPTURE_STREAK = 2;
@@ -44,6 +52,9 @@ const CAPTURE_START_STEPS = 17;
 const US_PER_MS = 1000;
 const P50_QUANTILE = 0.5;
 const P95_QUANTILE = 0.95;
+const CALIBRATION_MIN_TRACE_RATIO = 0.85;
+const CALIBRATION_MAX_TRACE_RATIO = 2.5;
+const CALIBRATION_MIN_THROTTLE_RATIO = 1.5;
 const FIRE_ANIMATION_FRAME_EVENT = 'FireAnimationFrame';
 const EVENT_DISPATCH_EVENT = 'EventDispatch';
 const KEYDOWN_EVENT_TYPE = 'keydown';
@@ -119,6 +130,29 @@ export interface SummarizeDurationsOptions {
   readonly allowZero?: boolean;
 }
 
+/** Combined rAF (`frames`) and keydown frame-0 (`frame0`) trace durations. */
+export interface AnimatedTraceDurations {
+  readonly frames: readonly number[];
+  readonly frame0: readonly number[];
+}
+
+/** Real-clock trace alignment and optional CPU-throttle calibration output. */
+export interface ClockCalibrationResult {
+  readonly callbackElapsedMs: number;
+  readonly matchedTraceMs: number;
+  readonly baselineMedianMs: number | null;
+  readonly throttledMedianMs: number | null;
+  readonly observedThrottleRatio: number | null;
+}
+
+/** Parameters serialized into the browser for `readBrowserIndexedDbRecord`. */
+export interface IndexedDbReadParams {
+  readonly dbName: string;
+  readonly storeName: string;
+  readonly activeKey: string;
+  readonly timeoutMs: number;
+}
+
 /** Deterministic dense late-game board fixtures and move plans for benchmarks. */
 export interface DenseBenchmarkScenario {
   /** Dense 30-wall, 16-tail playable state ready for 9 glides + 1 capture. */
@@ -148,10 +182,11 @@ export interface ProfileBenchmarkResult {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly deviceScaleFactor: number;
   readonly cpuThrottleRate: number;
+  readonly clockCalibration: ClockCalibrationResult;
   /**
    * Per-render in-page `performance.now()` durations on the `?e2e=board`
-   * bare-stage layout (includes `isBoardRenderState` validation; ~100 us
-   * non-COI timer resolution).
+   * bare-stage layout (includes `board:render` event dispatch and
+   * `isBoardRenderState` payload validation; ~100 us non-COI timer resolution).
    */
   readonly restingBoardRender: DurationSummary;
   /** Main-thread `FireAnimationFrame` callbacks (frames 1..N + settle). */
@@ -372,11 +407,6 @@ export function createDenseBenchmarkScenario(): DenseBenchmarkScenario {
   };
 }
 
-/** Reports whether `value` is a non-null plain object. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** Extracts raw event array from a parsed Chromium JSON trace payload. */
 function resolveTraceEvents(parsed: unknown): readonly unknown[] {
   if (Array.isArray(parsed)) {
@@ -413,8 +443,8 @@ function isRendererMainMetadata(event: Record<string, unknown>): boolean {
   );
 }
 
-/** Collects `pid:tid` keys labeled `CrRendererMain` in trace metadata. */
-function collectRendererMainThreadKeys(
+/** Collects required `CrRendererMain` `pid:tid` keys or throws if absent. */
+function requireRendererMainThreadKeys(
   events: readonly unknown[],
 ): ReadonlySet<string> {
   const keys = new Set<string>();
@@ -422,6 +452,11 @@ function collectRendererMainThreadKeys(
     if (isRecord(item) && isRendererMainMetadata(item)) {
       keys.add(threadKey(item));
     }
+  }
+  if (keys.size === 0) {
+    throw new RangeError(
+      'Chromium trace contains no CrRendererMain thread_name metadata.',
+    );
   }
   return keys;
 }
@@ -436,16 +471,14 @@ interface OpenTimelineSpan {
   readonly matched: boolean;
 }
 
-/** Reports whether `event` matches the target timeline event and thread scope. */
+/** Reports whether `event` matches the target timeline event on renderer main. */
 function isScopedTimelineEvent(
   event: Record<string, unknown>,
   matcher: TimelineEventMatcher,
   rendererMainKeys: ReadonlySet<string>,
 ): boolean {
-  const threadAllowed =
-    rendererMainKeys.size === 0 || rendererMainKeys.has(threadKey(event));
   return (
-    threadAllowed &&
+    rendererMainKeys.has(threadKey(event)) &&
     event.name === matcher.eventName &&
     hasDevtoolsTimelineCategory(event)
   );
@@ -492,13 +525,12 @@ function applyBeginEndTimelineEvent(
   }
 }
 
-/** Extracts `devtools.timeline` durations (ms) scoped to `CrRendererMain`. */
-function extractTimelineEventDurationsMs(
-  traceJson: string,
+/** Extracts `devtools.timeline` durations (ms) from already-parsed events. */
+function extractDurationsFromEvents(
+  events: readonly unknown[],
+  rendererMainKeys: ReadonlySet<string>,
   matcher: TimelineEventMatcher,
 ): readonly number[] {
-  const events = resolveTraceEvents(JSON.parse(traceJson));
-  const rendererMainKeys = collectRendererMainThreadKeys(events);
   const durationsMs: number[] = [];
   const openStacks = new Map<string, OpenTimelineSpan[]>();
 
@@ -534,6 +566,16 @@ const KEYDOWN_DISPATCH_MATCHER: TimelineEventMatcher = {
     event.args.data.type === KEYDOWN_EVENT_TYPE,
 };
 
+/** Parses trace JSON once and resolves required `CrRendererMain` thread keys. */
+function parseScopedTrace(traceJson: string): {
+  readonly events: readonly unknown[];
+  readonly rendererMainKeys: ReadonlySet<string>;
+} {
+  const events = resolveTraceEvents(JSON.parse(traceJson));
+  const rendererMainKeys = requireRendererMainThreadKeys(events);
+  return { events, rendererMainKeys };
+}
+
 /**
  * Extracts real wall-clock `FireAnimationFrame` callback durations (in ms) on
  * `CrRendererMain` from a Chromium `devtools.timeline` JSON trace.
@@ -541,7 +583,12 @@ const KEYDOWN_DISPATCH_MATCHER: TimelineEventMatcher = {
 export function extractAnimationFrameDurationsMs(
   traceJson: string,
 ): readonly number[] {
-  return extractTimelineEventDurationsMs(traceJson, ANIMATION_FRAME_MATCHER);
+  const { events, rendererMainKeys } = parseScopedTrace(traceJson);
+  return extractDurationsFromEvents(
+    events,
+    rendererMainKeys,
+    ANIMATION_FRAME_MATCHER,
+  );
 }
 
 /**
@@ -552,7 +599,183 @@ export function extractAnimationFrameDurationsMs(
 export function extractKeydownEventDurationsMs(
   traceJson: string,
 ): readonly number[] {
-  return extractTimelineEventDurationsMs(traceJson, KEYDOWN_DISPATCH_MATCHER);
+  const { events, rendererMainKeys } = parseScopedTrace(traceJson);
+  return extractDurationsFromEvents(
+    events,
+    rendererMainKeys,
+    KEYDOWN_DISPATCH_MATCHER,
+  );
+}
+
+/**
+ * Parses a Chromium `devtools.timeline` JSON trace once and extracts both
+ * `CrRendererMain` `FireAnimationFrame` and `keydown` `EventDispatch` lists.
+ */
+export function extractAnimatedTraceDurationsMs(
+  traceJson: string,
+): AnimatedTraceDurations {
+  const { events, rendererMainKeys } = parseScopedTrace(traceJson);
+  return {
+    frames: extractDurationsFromEvents(
+      events,
+      rendererMainKeys,
+      ANIMATION_FRAME_MATCHER,
+    ),
+    frame0: extractDurationsFromEvents(
+      events,
+      rendererMainKeys,
+      KEYDOWN_DISPATCH_MATCHER,
+    ),
+  };
+}
+
+/**
+ * Verifies that an isolated rAF calibration callback reached at least
+ * `minTargetMs` on real monotonic `performance.now()` and aligns with at least
+ * one `CrRendererMain` `FireAnimationFrame` trace sample.
+ */
+export function assertRealClockCalibration(
+  callbackElapsedMs: number,
+  traceDurationsMs: readonly number[],
+  minTargetMs: number,
+  profileName: string,
+): number {
+  if (!Number.isFinite(callbackElapsedMs) || callbackElapsedMs < minTargetMs) {
+    throw new Error(
+      `Profile "${profileName}" trace calibration callback did not reach ` +
+        `${minTargetMs} ms (got ${String(callbackElapsedMs)} ms).`,
+    );
+  }
+  const minTraceMs = callbackElapsedMs * CALIBRATION_MIN_TRACE_RATIO;
+  const maxTraceMs = callbackElapsedMs * CALIBRATION_MAX_TRACE_RATIO;
+  const matched = traceDurationsMs.find(
+    (ms) => ms >= minTraceMs && ms <= maxTraceMs,
+  );
+  if (matched === undefined) {
+    const formatted = traceDurationsMs.map((ms) => ms.toFixed(2)).join(', ');
+    throw new Error(
+      `Profile "${profileName}" trace calibration mismatch: ` +
+        `callback=${callbackElapsedMs.toFixed(2)} ms, traces=[${formatted}].`,
+    );
+  }
+  return matched;
+}
+
+/**
+ * Verifies that fixed CPU work slowed measurably under CDP CPU throttling and
+ * returns the observed wall-time slowdown ratio (`throttled / baseline`).
+ */
+export function assertObservedThrottleRatio(
+  requestedRate: number,
+  baselineMedianMs: number,
+  throttledMedianMs: number,
+  profileName: string,
+): number {
+  if (
+    !Number.isFinite(baselineMedianMs) ||
+    baselineMedianMs <= 0 ||
+    !Number.isFinite(throttledMedianMs) ||
+    throttledMedianMs <= 0
+  ) {
+    throw new RangeError(
+      `Profile "${profileName}" throttle calibration produced non-positive ` +
+        `medians (baseline=${String(baselineMedianMs)} ms, ` +
+        `throttled=${String(throttledMedianMs)} ms).`,
+    );
+  }
+  const ratio = throttledMedianMs / baselineMedianMs;
+  const minExpectedRatio = Math.min(
+    CALIBRATION_MIN_THROTTLE_RATIO,
+    requestedRate * 0.5,
+  );
+  if (requestedRate > 1 && ratio < minExpectedRatio) {
+    throw new Error(
+      `Profile "${profileName}" requested ${requestedRate}x CPU throttle ` +
+        `but fixed-work median slowed by only ${ratio.toFixed(2)}x ` +
+        `(${baselineMedianMs.toFixed(2)} ms -> ${throttledMedianMs.toFixed(2)} ms).`,
+    );
+  }
+  return ratio;
+}
+
+/**
+ * Reads an IndexedDB record in the browser, aborting `onupgradeneeded` so
+ * missing DBs are never created at v1, guarding `objectStoreNames`, and
+ * bounding waits. Kept self-contained for `page.evaluate()` serialization.
+ */
+export function readBrowserIndexedDbRecord(
+  params: IndexedDbReadParams,
+): Promise<unknown> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return new Promise<unknown>((resolveRecord, rejectRecord) => {
+    let settled = false;
+    let activeDb: IDBDatabase | null = null;
+    const finishOk = (value: unknown): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timerId);
+      activeDb?.close();
+      resolveRecord(value);
+    };
+    const finishErr = (error: unknown): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timerId);
+      activeDb?.close();
+      rejectRecord(error);
+    };
+    const timerId = setTimeout(() => {
+      finishErr(
+        new Error(
+          `Timed out after ${params.timeoutMs} ms reading IndexedDB "${params.dbName}".`,
+        ),
+      );
+    }, params.timeoutMs);
+
+    const openReq = indexedDB.open(params.dbName);
+    let abortedMissingDb = false;
+    openReq.onupgradeneeded = () => {
+      abortedMissingDb = true;
+      openReq.transaction?.abort();
+    };
+    openReq.onblocked = () => finishErr(new Error('IDB open blocked'));
+    openReq.onerror = () => {
+      if (abortedMissingDb) {
+        finishOk(null);
+        return;
+      }
+      finishErr(openReq.error ?? new Error('IDB open failed'));
+    };
+    openReq.onsuccess = () => {
+      const db = openReq.result;
+      if (settled) {
+        db.close();
+        return;
+      }
+      activeDb = db;
+      try {
+        if (!db.objectStoreNames.contains(params.storeName)) {
+          finishOk(null);
+          return;
+        }
+        const tx = db.transaction(params.storeName, 'readonly');
+        tx.onabort = () => finishErr(tx.error ?? new Error('IDB tx aborted'));
+        tx.onerror = () => finishErr(tx.error ?? new Error('IDB tx error'));
+        const getReq = tx.objectStore(params.storeName).get(params.activeKey);
+        getReq.onerror = () =>
+          finishErr(getReq.error ?? new Error('IDB get failed'));
+        getReq.onsuccess = () => finishOk(getReq.result ?? null);
+      } catch (error) {
+        finishErr(error);
+      }
+    };
+  });
 }
 
 /** Computes nearest-rank percentile on a non-empty ascending sorted array. */
@@ -637,6 +860,14 @@ function fmtSummaryCell(summary: DurationSummary): string {
   return `${fmtMs(summary.meanMs)} / ${fmtMs(summary.p95Ms)} (${summary.count})`;
 }
 
+/** Formats the CPU throttle column with observed calibration ratio when set. */
+function fmtCpuCell(item: ProfileBenchmarkResult): string {
+  const ratio = item.clockCalibration.observedThrottleRatio;
+  return ratio !== null
+    ? `${item.cpuThrottleRate}x (cal ${ratio.toFixed(1)}x)`
+    : `${item.cpuThrottleRate}x`;
+}
+
 /** Formats a `BenchmarkReport` into a concise Markdown summary table. */
 export function formatBenchmarkMarkdown(report: BenchmarkReport): string {
   const lines = [
@@ -644,7 +875,7 @@ export function formatBenchmarkMarkdown(report: BenchmarkReport): string {
     '',
     `- **Generated:** \`${report.generatedAt}\``,
     `- **Dense Board:** ${report.boardWalls} walls, ${report.initialTailCells} initial tail cells, ${report.burstMoves}-move rapid persistence burst`,
-    '- **Timing Mode:** Real wall-clock (Chromium CDP `devtools.timeline` `CrRendererMain` callbacks for rAF frames 1..N & keydown frame 0, in-page `performance.now()` for `?e2e=board` bare-stage resting renders & reduced-motion `drainPendingWrites()`, host `performance.now()` for 10-move burst+drain; zero `page.clock` virtual time; excludes deferred GPU rasterization)',
+    '- **Timing Mode:** Real wall-clock (Chromium CDP `devtools.timeline` `CrRendererMain` callbacks for rAF frames 1..N & keydown frame 0, in-page `performance.now()` for `?e2e=board` bare-stage `board:render` dispatch (incl. payload validation) & reduced-motion `drainPendingWrites()`, host `performance.now()` for 10-move burst+drain; zero `page.clock` virtual time; excludes deferred GPU rasterization)',
     '',
     '| Profile | CPU | Resting `board:render` (mean / p95 / n) | Step-Glide rAF (mean / p95 / n) | Step-Glide Frame 0 (mean / p95 / n) | Capture rAF (mean / p95 / n) | Capture Frame 0 (mean / p95 / n) | 10-Move `drainPendingWrites()` (mean / p95 / n) | 10-Move Host Total (mean / p95 / n) |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
@@ -652,7 +883,7 @@ export function formatBenchmarkMarkdown(report: BenchmarkReport): string {
 
   for (const item of report.profiles) {
     lines.push(
-      `| \`${item.profile}\` (${item.viewport.width}x${item.viewport.height}@${item.deviceScaleFactor}x) | ${item.cpuThrottleRate}x | ` +
+      `| \`${item.profile}\` (${item.viewport.width}x${item.viewport.height}@${item.deviceScaleFactor}x) | ${fmtCpuCell(item)} | ` +
         `${fmtSummaryCell(item.restingBoardRender)} | ` +
         `${fmtSummaryCell(item.stepGlideFrames)} | ` +
         `${fmtSummaryCell(item.stepGlideFrame0)} | ` +

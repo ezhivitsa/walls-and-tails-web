@@ -26,7 +26,11 @@ import {
   type ViewportLayout,
 } from 'src/renderer';
 
-import { dispatchAppTestEvent, waitForAnimationFrame } from './browserUtils';
+import {
+  dispatchAppTestEvent,
+  matchesCanvasStageDimensions,
+  waitForAnimationFrame,
+} from './browserUtils';
 
 export {
   attachAppErrorCollector,
@@ -104,33 +108,11 @@ async function waitForCanvasStageDimensions(
 ): Promise<void> {
   await expect
     .poll(async () =>
-      page.evaluate(
-        ({ targetWidth, stageId, canvasId }) => {
-          const stage = document.getElementById(stageId);
-          const canvas = document.getElementById(canvasId);
-          if (!stage || !(canvas instanceof HTMLCanvasElement)) {
-            return false;
-          }
-          const rect = stage.getBoundingClientRect();
-          const w = Math.round(rect.width);
-          const h = Math.round(rect.height);
-          const dims = [w, h, canvas.width, canvas.height];
-          if (dims.some((size) => size <= 0)) {
-            return false;
-          }
-          const matchesWidth = targetWidth === undefined || w === targetWidth;
-          return (
-            matchesWidth &&
-            canvas.style.width === `${w}px` &&
-            canvas.style.height === `${h}px`
-          );
-        },
-        {
-          targetWidth: expectedWidth,
-          stageId: STAGE_ELEMENT_ID,
-          canvasId: GAME_CANVAS_ELEMENT_ID,
-        },
-      ),
+      page.evaluate(matchesCanvasStageDimensions, {
+        targetWidth: expectedWidth,
+        stageId: STAGE_ELEMENT_ID,
+        canvasId: GAME_CANVAS_ELEMENT_ID,
+      }),
     )
     .toBe(true);
   await waitForAnimationFrame(page);

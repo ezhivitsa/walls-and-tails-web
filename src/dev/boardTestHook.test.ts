@@ -8,6 +8,7 @@ import {
   BOARD_ONLY_STAGE_MARKER,
   BOARD_RENDER_EVENT,
   isBoardOnlyTestMode,
+  isRecord,
   mountBoardOnlyStage,
 } from './boardTestHook';
 
@@ -224,6 +225,15 @@ describe('isBoardOnlyTestMode', () => {
     expect(isBoardOnlyTestMode('?e2e=board2')).toBe(false);
     expect(isBoardOnlyTestMode('?note2e=board')).toBe(false);
     expect(isBoardOnlyTestMode('?next=e2e=board')).toBe(false);
+  });
+});
+
+describe('isRecord', () => {
+  it('identifies non-null, non-array plain object records', () => {
+    expect(isRecord({ a: 1 })).toBe(true);
+    expect(isRecord(null)).toBe(false);
+    expect(isRecord([1, 2])).toBe(false);
+    expect(isRecord('text')).toBe(false);
   });
 });
 

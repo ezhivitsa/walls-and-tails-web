@@ -28,7 +28,9 @@ import {
   attachAppErrorCollector,
   DEFAULT_APP_TEST_TIMEOUT_MS,
   dispatchAppTestEvent,
+  matchesCanvasStageDimensions,
   waitForAnimationFrame,
+  withHostTimeout,
 } from '../e2e/testing/browserUtils';
 import {
   APP_TEST_DONE_EVENT,
@@ -37,6 +39,7 @@ import {
   BOARD_ONLY_QUERY_PARAM,
   BOARD_ONLY_STAGE_MARKER,
   BOARD_RENDER_EVENT,
+  isRecord,
 } from '../src/dev';
 import {
   GAME_CANVAS_ELEMENT_ID,
@@ -55,22 +58,27 @@ import {
   ObjectStoreName,
 } from '../src/storage/types';
 import {
+  assertObservedThrottleRatio,
+  assertRealClockCalibration,
   type BenchmarkCliOptions,
   type BenchmarkReport,
+  CALIBRATION_TARGET_MS,
+  CALIBRATION_THROTTLE_BASE_MS,
+  type ClockCalibrationResult,
   createDenseBenchmarkScenario,
   DENSE_BENCHMARK_TAIL_LENGTH,
   DENSE_BENCHMARK_WALL_COUNT,
   type DenseBenchmarkScenario,
   directionToKeyCode,
   type DurationSummary,
+  extractAnimatedTraceDurationsMs,
   extractAnimationFrameDurationsMs,
-  extractKeydownEventDurationsMs,
   formatBenchmarkMarkdown,
-  isRecord,
   parseBenchmarkCliArgs,
   type PersistenceBurstSummary,
   type ProfileBenchmarkResult,
   RAPID_BURST_MOVE_COUNT,
+  readBrowserIndexedDbRecord,
   summarizeDurations,
 } from './perfBenchmarkHelpers';
 
@@ -87,10 +95,8 @@ const PERSISTENCE_WARMUP_TRIALS = 1;
 const PERSISTENCE_TRIALS = 20;
 const PERSISTENCE_TRIAL_SCORE_STEP = 100;
 const MIN_PERCENTILE_SAMPLES = 20;
-const CALIBRATION_SPIN_MS = 2;
-const CALIBRATION_MIN_RATIO = 0.25;
-const CALIBRATION_MAX_RATIO = 20;
-const CALIBRATION_MAX_FLOOR_MS = 500;
+const CALIBRATION_WARMUP_MS = 10;
+const CALIBRATION_THROTTLE_SAMPLES = 3;
 const TRACE_CATEGORIES = ['devtools.timeline'];
 const SIGINT_EXIT_CODE = 130;
 const SIGTERM_EXIT_CODE = 143;
@@ -164,6 +170,14 @@ interface PersistedRunSnapshot {
 interface PersistedRunSnapshots {
   readonly localStorage: PersistedRunSnapshot | null;
   readonly indexedDb: PersistedRunSnapshot | null;
+}
+
+interface ProfilePhaseResults {
+  readonly clockCalibration: ClockCalibrationResult;
+  readonly restingBoardRender: DurationSummary;
+  readonly stepGlide: AnimatedPhaseSummaries;
+  readonly capture: AnimatedPhaseSummaries;
+  readonly rapidBurstPersistence: PersistenceBurstSummary;
 }
 
 /** Sleeps for `ms` real wall-clock milliseconds on the host runtime. */
@@ -256,30 +270,14 @@ async function applyCpuThrottle(cdp: CDPSession, rate: number): Promise<void> {
   }
 }
 
-/** Waits until `#game-canvas` matches rounded `#stage` CSS and backing dims. */
+/** Waits until `#game-canvas` has non-zero backing size & matching stage CSS. */
 async function waitForCanvasStageReady(page: Page): Promise<void> {
   await page.waitForFunction(
-    ({ stageId, canvasId }) => {
-      const stage = document.getElementById(stageId);
-      const canvas = document.getElementById(canvasId);
-      if (!stage || !(canvas instanceof HTMLCanvasElement)) {
-        return false;
-      }
-      const rect = stage.getBoundingClientRect();
-      const w = Math.round(rect.width);
-      const h = Math.round(rect.height);
-      const dims = [w, h, canvas.width, canvas.height];
-      if (dims.some((size) => size <= 0)) {
-        return false;
-      }
-      return (
-        canvas.style.width === `${w}px` && canvas.style.height === `${h}px`
-      );
-    },
+    matchesCanvasStageDimensions,
     { stageId: STAGE_ELEMENT_ID, canvasId: GAME_CANVAS_ELEMENT_ID },
     { timeout: UI_READY_TIMEOUT_MS },
   );
-  await waitForAnimationFrame(page);
+  await waitForAnimationFrame(page, UI_READY_TIMEOUT_MS);
 }
 
 /** Waits until `#menu-continue` is rendered and enabled on Main Menu. */
@@ -294,58 +292,244 @@ async function waitForContinueButtonEnabled(page: Page): Promise<void> {
   );
 }
 
-/**
- * Verifies that Chromium CDP `devtools.timeline` `CrRendererMain` tracing
- * reports real wall-clock millisecond durations aligned with in-page
- * `performance.now()` on the active profile.
- */
-async function verifyRealClockTracingContract(
+/** Runs a timed main-thread calibration spin inside one `requestAnimationFrame`. */
+function runTimedCalibrationFrame(
+  targetMs: number,
+): Promise<{ readonly elapsedMs: number; readonly iterations: number }> {
+  return new Promise((resolveFrame) => {
+    requestAnimationFrame(() => {
+      const start = performance.now();
+      let sink = 0;
+      let iterations = 0;
+      while (iterations < 500_000_000) {
+        if (
+          (iterations & 1023) === 0 &&
+          performance.now() - start >= targetMs
+        ) {
+          break;
+        }
+        sink = (sink + Math.imul(iterations, 2654435761)) | 0;
+        iterations += 1;
+      }
+      const elapsed = performance.now() - start;
+      resolveFrame({
+        elapsedMs: sink === Number.MIN_SAFE_INTEGER ? -elapsed : elapsed,
+        iterations,
+      });
+    });
+  });
+}
+
+/** Runs a fixed deterministic loop count inside one `requestAnimationFrame`. */
+function runFixedWorkCalibrationFrame(
+  iterations: number,
+): Promise<{ readonly elapsedMs: number; readonly checksum: number }> {
+  return new Promise((resolveFrame) => {
+    requestAnimationFrame(() => {
+      const start = performance.now();
+      let checksum = 0;
+      for (let i = 0; i < iterations; i += 1) {
+        checksum = (checksum + Math.imul(i, 2654435761)) | 0;
+      }
+      resolveFrame({
+        elapsedMs: performance.now() - start,
+        checksum,
+      });
+    });
+  });
+}
+
+/** Runs a host-bounded timed calibration rAF callback. */
+function invokeTimedCalibrationFrame(
+  page: Page,
+  targetMs: number,
+  label: string,
+): Promise<{ readonly elapsedMs: number; readonly iterations: number }> {
+  return withHostTimeout(
+    page.evaluate(runTimedCalibrationFrame, targetMs),
+    UI_READY_TIMEOUT_MS,
+    label,
+  );
+}
+
+/** Runs a host-bounded fixed-work calibration rAF callback. */
+function invokeFixedCalibrationFrame(
+  page: Page,
+  iterations: number,
+  label: string,
+): Promise<{ readonly elapsedMs: number; readonly checksum: number }> {
+  return withHostTimeout(
+    page.evaluate(runFixedWorkCalibrationFrame, iterations),
+    UI_READY_TIMEOUT_MS,
+    label,
+  );
+}
+
+/** Calibrates real-clock trace alignment on an unthrottled (1x) profile. */
+async function calibrateUnthrottledClock(
   browser: Browser,
   page: Page,
   profileName: string,
-): Promise<void> {
+): Promise<ClockCalibrationResult> {
+  await invokeTimedCalibrationFrame(
+    page,
+    CALIBRATION_WARMUP_MS,
+    `${profileName} calibration warmup`,
+  );
   await browser.startTracing(page, { categories: TRACE_CATEGORIES });
-  const callbackElapsedMs = await page.evaluate(
-    (targetMs) =>
-      new Promise<number>((resolveCallback) => {
-        requestAnimationFrame(() => {
-          const start = performance.now();
-          let sink = 0;
-          let iterations = 0;
-          while (
-            performance.now() - start < targetMs &&
-            iterations < 10_000_000
-          ) {
-            sink += Math.imul(iterations, 2654435761) & 1;
-            iterations += 1;
-          }
-          const elapsed = performance.now() - start;
-          resolveCallback(sink >= 0 ? elapsed : -elapsed);
-        });
-      }),
-    CALIBRATION_SPIN_MS,
+  const sample = await invokeTimedCalibrationFrame(
+    page,
+    CALIBRATION_TARGET_MS,
+    `${profileName} calibration frame`,
   );
   const traceBuffer = await browser.stopTracing();
   const durations = extractAnimationFrameDurationsMs(
     traceBuffer.toString('utf8'),
   );
-  if (durations.length === 0) {
-    throw new Error(
-      `Profile "${profileName}" calibration trace captured 0 FireAnimationFrame events.`,
-    );
-  }
-  const maxTraceMs = Math.max(...durations);
-  const minBound = callbackElapsedMs * CALIBRATION_MIN_RATIO;
-  const maxBound = Math.max(
-    callbackElapsedMs * CALIBRATION_MAX_RATIO,
-    CALIBRATION_MAX_FLOOR_MS,
+  const matchedTraceMs = assertRealClockCalibration(
+    sample.elapsedMs,
+    durations,
+    CALIBRATION_TARGET_MS,
+    profileName,
   );
-  if (maxTraceMs < minBound || maxTraceMs > maxBound) {
-    throw new Error(
-      `Profile "${profileName}" trace calibration mismatch: ` +
-        `callback=${callbackElapsedMs.toFixed(2)} ms, maxTrace=${maxTraceMs.toFixed(2)} ms.`,
+  return {
+    callbackElapsedMs: sample.elapsedMs,
+    matchedTraceMs,
+    baselineMedianMs: null,
+    throttledMedianMs: null,
+    observedThrottleRatio: null,
+  };
+}
+
+/** Measures warmed fixed-work baseline samples at 1x and restores CDP throttle. */
+async function measureUnthrottledBaseline(
+  page: Page,
+  cdp: CDPSession,
+  profile: BenchmarkProfile,
+): Promise<{
+  readonly iterations: number;
+  readonly baselineMedianMs: number;
+  readonly checksum: number;
+}> {
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  try {
+    await invokeTimedCalibrationFrame(
+      page,
+      CALIBRATION_WARMUP_MS,
+      `${profile.name} baseline warmup`,
     );
+    const probe = await invokeTimedCalibrationFrame(
+      page,
+      CALIBRATION_THROTTLE_BASE_MS,
+      `${profile.name} baseline probe`,
+    );
+    if (
+      !Number.isFinite(probe.elapsedMs) ||
+      probe.elapsedMs < CALIBRATION_THROTTLE_BASE_MS ||
+      probe.iterations <= 0
+    ) {
+      throw new Error(
+        `Profile "${profile.name}" baseline probe failed ` +
+          `(elapsed=${String(probe.elapsedMs)} ms, iterations=${probe.iterations}).`,
+      );
+    }
+    const warmup = await invokeFixedCalibrationFrame(
+      page,
+      probe.iterations,
+      `${profile.name} fixed-work warmup`,
+    );
+    const samples: number[] = [];
+    for (let i = 0; i < CALIBRATION_THROTTLE_SAMPLES; i += 1) {
+      const sample = await invokeFixedCalibrationFrame(
+        page,
+        probe.iterations,
+        `${profile.name} baseline sample ${i + 1}`,
+      );
+      if (sample.checksum !== warmup.checksum) {
+        throw new Error(`Profile "${profile.name}" baseline checksum drift.`);
+      }
+      samples.push(sample.elapsedMs);
+    }
+    return {
+      iterations: probe.iterations,
+      baselineMedianMs: summarizeDurations(samples).p50Ms,
+      checksum: warmup.checksum,
+    };
+  } finally {
+    await cdp.send('Emulation.setCPUThrottlingRate', {
+      rate: profile.cpuThrottleRate,
+    });
   }
+}
+
+/** Verifies both CDP CPU throttling slowdown and trace/clock alignment. */
+async function calibrateThrottledClock(
+  context: TracedProfileBenchmarkContext,
+): Promise<ClockCalibrationResult> {
+  const { browser, page, cdp, profile } = context;
+  const baseline = await measureUnthrottledBaseline(page, cdp, profile);
+  const throttledSamples: number[] = [];
+
+  for (let i = 0; i < CALIBRATION_THROTTLE_SAMPLES - 1; i += 1) {
+    const sample = await invokeFixedCalibrationFrame(
+      page,
+      baseline.iterations,
+      `${profile.name} throttled sample ${i + 1}`,
+    );
+    if (sample.checksum !== baseline.checksum) {
+      throw new Error(`Profile "${profile.name}" throttled checksum drift.`);
+    }
+    throttledSamples.push(sample.elapsedMs);
+  }
+
+  await browser.startTracing(page, { categories: TRACE_CATEGORIES });
+  const tracedSample = await invokeFixedCalibrationFrame(
+    page,
+    baseline.iterations,
+    `${profile.name} traced calibration frame`,
+  );
+  const traceBuffer = await browser.stopTracing();
+  if (tracedSample.checksum !== baseline.checksum) {
+    throw new Error(`Profile "${profile.name}" traced checksum drift.`);
+  }
+  throttledSamples.push(tracedSample.elapsedMs);
+
+  const throttledMedianMs = summarizeDurations(throttledSamples).p50Ms;
+  const observedThrottleRatio = assertObservedThrottleRatio(
+    profile.cpuThrottleRate,
+    baseline.baselineMedianMs,
+    throttledMedianMs,
+    profile.name,
+  );
+  const matchedTraceMs = assertRealClockCalibration(
+    tracedSample.elapsedMs,
+    extractAnimationFrameDurationsMs(traceBuffer.toString('utf8')),
+    CALIBRATION_THROTTLE_BASE_MS,
+    profile.name,
+  );
+  return {
+    callbackElapsedMs: tracedSample.elapsedMs,
+    matchedTraceMs,
+    baselineMedianMs: baseline.baselineMedianMs,
+    throttledMedianMs,
+    observedThrottleRatio,
+  };
+}
+
+/** Isolates startup frames and calibrates real-clock tracing & CPU throttle. */
+async function calibrateProfileClock(
+  context: TracedProfileBenchmarkContext,
+): Promise<ClockCalibrationResult> {
+  await waitForAnimationFrame(context.page, UI_READY_TIMEOUT_MS);
+  await waitForAnimationFrame(context.page, UI_READY_TIMEOUT_MS);
+  if (context.profile.cpuThrottleRate > 1) {
+    return calibrateThrottledClock(context);
+  }
+  return calibrateUnthrottledClock(
+    context.browser,
+    context.page,
+    context.profile.name,
+  );
 }
 
 /**
@@ -416,7 +600,7 @@ async function readHudScore(page: Page): Promise<number> {
  * Measures dense resting Canvas2D render time on the `?e2e=board` bare-stage
  * layout using per-frame in-page `performance.now()` inside `board:render`
  * bursts (isolating render cost from Playwright IPC while preserving per-frame
- * p95 spikes; includes `isBoardRenderState` validation).
+ * p95 spikes; includes event dispatch and `isBoardRenderState` validation).
  */
 async function measureRestingBoardRender(
   options: RestingRenderOptions,
@@ -507,92 +691,6 @@ function parseLocalStorageRun(raw: string | null): PersistedRunSnapshot | null {
     return null;
   }
   return parsePersistedRunSnapshot(parsed.keyed[GameStateRecordKey.ACTIVE]);
-}
-
-interface IndexedDbReadParams {
-  readonly dbName: string;
-  readonly storeName: string;
-  readonly activeKey: string;
-  readonly timeoutMs: number;
-}
-
-/**
- * Browser-side IndexedDB reader that aborts `onupgradeneeded` so missing DBs
- * are never created at v1, guards `objectStoreNames`, and bounds waits.
- */
-function readBrowserIndexedDbRecord(
-  params: IndexedDbReadParams,
-): Promise<unknown> {
-  if (typeof indexedDB === 'undefined') {
-    return Promise.resolve(null);
-  }
-  return new Promise<unknown>((resolveRecord, rejectRecord) => {
-    let settled = false;
-    let activeDb: IDBDatabase | null = null;
-    const finishOk = (value: unknown): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timerId);
-      activeDb?.close();
-      resolveRecord(value);
-    };
-    const finishErr = (error: unknown): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timerId);
-      activeDb?.close();
-      rejectRecord(error instanceof Error ? error : new Error(String(error)));
-    };
-    const timerId = setTimeout(() => {
-      finishErr(
-        new Error(
-          `Timed out after ${params.timeoutMs} ms reading IndexedDB "${params.dbName}".`,
-        ),
-      );
-    }, params.timeoutMs);
-
-    const openReq = indexedDB.open(params.dbName);
-    let abortedMissingDb = false;
-    openReq.onupgradeneeded = () => {
-      abortedMissingDb = true;
-      openReq.transaction?.abort();
-    };
-    openReq.onblocked = () => finishErr(new Error('IDB open blocked'));
-    openReq.onerror = () => {
-      if (abortedMissingDb) {
-        finishOk(null);
-        return;
-      }
-      finishErr(openReq.error ?? new Error('IDB open failed'));
-    };
-    openReq.onsuccess = () => {
-      const db = openReq.result;
-      if (settled) {
-        db.close();
-        return;
-      }
-      activeDb = db;
-      try {
-        if (!db.objectStoreNames.contains(params.storeName)) {
-          finishOk(null);
-          return;
-        }
-        const tx = db.transaction(params.storeName, 'readonly');
-        tx.onabort = () => finishErr(tx.error ?? new Error('IDB tx aborted'));
-        tx.onerror = () => finishErr(tx.error ?? new Error('IDB tx error'));
-        const getReq = tx.objectStore(params.storeName).get(params.activeKey);
-        getReq.onerror = () =>
-          finishErr(getReq.error ?? new Error('IDB get failed'));
-        getReq.onsuccess = () => finishOk(getReq.result ?? null);
-      } catch (error) {
-        finishErr(error);
-      }
-    };
-  });
 }
 
 /** Reads persisted active-run snapshots directly from IDB and localStorage. */
@@ -705,9 +803,11 @@ async function measureStepGlideFrames(
     );
 
     if (trial >= STEP_GLIDE_WARMUP_TRIALS) {
-      const traceText = traceBuffer.toString('utf8');
-      rafSamplesMs.push(...extractAnimationFrameDurationsMs(traceText));
-      frame0SamplesMs.push(...extractKeydownEventDurationsMs(traceText));
+      const parsed = extractAnimatedTraceDurationsMs(
+        traceBuffer.toString('utf8'),
+      );
+      rafSamplesMs.push(...parsed.frames);
+      frame0SamplesMs.push(...parsed.frame0);
     }
   }
 
@@ -752,9 +852,11 @@ async function measureCaptureFrames(
       );
     }
     if (trial >= CAPTURE_WARMUP_TRIALS) {
-      const traceText = traceBuffer.toString('utf8');
-      rafSamplesMs.push(...extractAnimationFrameDurationsMs(traceText));
-      frame0SamplesMs.push(...extractKeydownEventDurationsMs(traceText));
+      const parsed = extractAnimatedTraceDurationsMs(
+        traceBuffer.toString('utf8'),
+      );
+      rafSamplesMs.push(...parsed.frames);
+      frame0SamplesMs.push(...parsed.frame0);
     }
   }
 
@@ -921,6 +1023,39 @@ async function measureIsolatedPersistence(
   }
 }
 
+/** Runs all benchmark measurement phases for one configured profile context. */
+async function runProfilePhases(
+  runContext: ProfileBenchmarkContext,
+  tracedContext: TracedProfileBenchmarkContext,
+  baseUrl: string,
+): Promise<ProfilePhaseResults> {
+  const { page, cdp, profile } = runContext;
+  const restingBoardRender = await measureRestingBoardRender({
+    ...runContext,
+    baseUrl,
+  });
+
+  await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+  await applyCpuThrottle(cdp, profile.cpuThrottleRate);
+  const clockCalibration = await calibrateProfileClock(tracedContext);
+  await dispatchAppTestEvent(
+    page,
+    { action: AppTestAction.SET_TUTORIAL_DISMISSED, dismissed: true },
+    { waitForFrame: false },
+  );
+
+  const stepGlide = await measureStepGlideFrames(tracedContext);
+  const capture = await measureCaptureFrames(tracedContext);
+  const rapidBurstPersistence = await measureIsolatedPersistence(runContext);
+  return {
+    clockCalibration,
+    restingBoardRender,
+    stepGlide,
+    capture,
+    rapidBurstPersistence,
+  };
+}
+
 /** Executes the full benchmark suite for one isolated browser/CPU profile. */
 async function runProfileBenchmark(
   browser: Browser,
@@ -952,23 +1087,18 @@ async function runProfileBenchmark(
       browser,
     };
 
-    const restingBoardRender = await measureRestingBoardRender({
-      ...runContext,
-      baseUrl,
-    });
-
-    await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
-    await applyCpuThrottle(cdp, profile.cpuThrottleRate);
-    await verifyRealClockTracingContract(browser, page, profile.name);
-    await dispatchAppTestEvent(
-      page,
-      { action: AppTestAction.SET_TUTORIAL_DISMISSED, dismissed: true },
-      { waitForFrame: false },
-    );
-
-    const stepGlide = await measureStepGlideFrames(tracedContext);
-    const capture = await measureCaptureFrames(tracedContext);
-    const rapidBurstPersistence = await measureIsolatedPersistence(runContext);
+    let phases: ProfilePhaseResults;
+    try {
+      phases = await runProfilePhases(runContext, tracedContext, baseUrl);
+    } catch (error) {
+      if (errors.length > 0) {
+        throw new Error(
+          `Profile "${profile.name}" failed after app runtime errors: ${errors.join('; ')}`,
+          { cause: error },
+        );
+      }
+      throw error;
+    }
 
     if (errors.length > 0) {
       throw new Error(
@@ -981,12 +1111,13 @@ async function runProfileBenchmark(
       viewport: profile.viewport,
       deviceScaleFactor: profile.deviceScaleFactor,
       cpuThrottleRate: profile.cpuThrottleRate,
-      restingBoardRender,
-      stepGlideFrames: stepGlide.frames,
-      stepGlideFrame0: stepGlide.frame0,
-      captureFrames: capture.frames,
-      captureFrame0: capture.frame0,
-      rapidBurstPersistence,
+      clockCalibration: phases.clockCalibration,
+      restingBoardRender: phases.restingBoardRender,
+      stepGlideFrames: phases.stepGlide.frames,
+      stepGlideFrame0: phases.stepGlide.frame0,
+      captureFrames: phases.capture.frames,
+      captureFrame0: phases.capture.frame0,
+      rapidBurstPersistence: phases.rapidBurstPersistence,
     };
   } finally {
     await context.close();

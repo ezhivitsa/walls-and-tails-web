@@ -10,6 +10,7 @@ import {
   APP_TEST_EVENT,
   type AppTestDetail,
   type AppTestDoneDetail,
+  isRecord,
 } from 'src/dev';
 
 /** Console error prefix emitted by `src/main.ts` runtime error reporting. */
@@ -26,9 +27,36 @@ export interface DispatchAppTestOptions {
   readonly waitForFrame?: boolean;
 }
 
-/** Narrow type guard checking for non-null plain object records. */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+/** Parameters serialized into the browser for canvas-stage readiness checks. */
+export interface CanvasStageMatchParams {
+  readonly stageId: string;
+  readonly canvasId: string;
+  readonly targetWidth?: number;
+}
+
+/** Bounds an async host operation with a Node timer that clears on settle. */
+export function withHostTimeout<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+  label: string,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timerId = setTimeout(() => {
+      reject(
+        new Error(`Timed out after ${timeoutMs} ms waiting for ${label}.`),
+      );
+    }, timeoutMs);
+    operation.then(
+      (value) => {
+        clearTimeout(timerId);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timerId);
+        reject(error);
+      },
+    );
+  });
 }
 
 /** Records uncaught page errors and app-reported runtime `console.error`s. */
@@ -48,19 +76,53 @@ export function attachAppErrorCollector(page: Page): string[] {
   return errors;
 }
 
-/** Waits for one browser animation frame to flush pending canvas paints. */
-export async function waitForAnimationFrame(page: Page): Promise<void> {
-  await page.evaluate(
+/**
+ * Checks in the browser whether `#game-canvas` has non-zero backing dimensions
+ * and CSS dimensions matching the rounded `#stage` bounding box.
+ */
+export function matchesCanvasStageDimensions(
+  params: CanvasStageMatchParams,
+): boolean {
+  const stage = document.getElementById(params.stageId);
+  const canvas = document.getElementById(params.canvasId);
+  if (!stage || !(canvas instanceof HTMLCanvasElement)) {
+    return false;
+  }
+  const rect = stage.getBoundingClientRect();
+  const w = Math.round(rect.width);
+  const h = Math.round(rect.height);
+  const dims = [w, h, canvas.width, canvas.height];
+  if (dims.some((size) => size <= 0)) {
+    return false;
+  }
+  const matchesWidth =
+    params.targetWidth === undefined || w === params.targetWidth;
+  return (
+    matchesWidth &&
+    canvas.style.width === `${w}px` &&
+    canvas.style.height === `${h}px`
+  );
+}
+
+/** Waits for one browser animation frame, bounded by `timeoutMs` when set. */
+export function waitForAnimationFrame(
+  page: Page,
+  timeoutMs?: number,
+): Promise<void> {
+  const pending = page.evaluate(
     () =>
       new Promise<void>((resolve) => {
         requestAnimationFrame(() => resolve());
       }),
   );
+  return timeoutMs === undefined
+    ? pending
+    : withHostTimeout(pending, timeoutMs, 'browser animation frame');
 }
 
 /** Validates the raw `app:test:done` event detail returned from the browser. */
 export function parseAppTestDoneDetail(raw: unknown): AppTestDoneDetail {
-  if (!isPlainObject(raw)) {
+  if (!isRecord(raw)) {
     return { ok: false, error: 'Missing detail' };
   }
   const { ok, error } = raw;
@@ -118,6 +180,6 @@ export async function dispatchAppTestEvent(
   );
   assertAppTestOk('app:test', rawResult);
   if (waitForFrame) {
-    await waitForAnimationFrame(page);
+    await waitForAnimationFrame(page, timeoutMs);
   }
 }

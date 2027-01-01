@@ -25,5 +25,6 @@ export {
   BOARD_RENDER_EVENT,
   type BoardOnlyStageNodes,
   isBoardOnlyTestMode,
+  isRecord,
   mountBoardOnlyStage,
 } from './boardTestHook';
