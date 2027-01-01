@@ -20,12 +20,15 @@ const APP_URL = '/';
 const BOARD_E2E_URL = '/?e2e=board';
 const JS_ROUTE_GLOB = '**/*.js';
 const PAPER_RGB = 'rgb(250, 249, 245)';
+/** Expected warning emitted by Playwright when `serviceWorkers: 'block'` is set. */
+const PLAYWRIGHT_SW_BLOCKED_WARNING =
+  'Service Worker registration blocked by Playwright';
 
 interface HeldJsCheckOptions {
   readonly expectMotion: boolean;
 }
 
-/** Collects every uncaught page error and console error/warning unfiltered. */
+/** Collects uncaught page errors and console errors/warnings (ignoring SW block). */
 function attachStrictConsoleCollector(page: Page): string[] {
   const issues: string[] = [];
   page.on('pageerror', (error) => {
@@ -33,8 +36,12 @@ function attachStrictConsoleCollector(page: Page): string[] {
   });
   page.on('console', (message) => {
     const type = message.type();
+    const text = message.text();
+    if (type === 'warning' && text === PLAYWRIGHT_SW_BLOCKED_WARNING) {
+      return;
+    }
     if (type === 'error' || type === 'warning') {
-      issues.push(`console.${type}: ${message.text()}`);
+      issues.push(`console.${type}: ${text}`);
     }
   });
   return issues;
