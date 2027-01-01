@@ -2748,4 +2748,51 @@ describe('createGameApp', () => {
     });
     app.destroy();
   });
+
+  it('waits for queued play-session writes in drainPendingWrites()', async () => {
+    const db = new MemoryDatabase();
+    const baseStorage = createGameStorage({ database: db });
+    await createGameStateRepository(db).save(APP_ZERO_SCORE_STATE);
+
+    let releaseMoveWrite: (() => void) | null = null;
+    const controlledStorage: GameStorage = {
+      queryBus: baseStorage.queryBus,
+      close: () => baseStorage.close(),
+      commandBus: {
+        dispatch: async (command) => {
+          if (command.type === CommandType.SAVE_GAME_STATE) {
+            await new Promise<void>((resolve) => {
+              releaseMoveWrite = resolve;
+            });
+          }
+          await baseStorage.commandBus.dispatch(command);
+        },
+      },
+    };
+    const { app, getUi, getInput } = mountTestAppWithOptions(db, {
+      storageOverride: controlledStorage,
+    });
+    await app.init();
+
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+
+    getInput().triggerMove(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
+    let drained = false;
+    const drainPromise = app.drainPendingWrites().then(() => {
+      drained = true;
+    });
+
+    await flushAsyncWork();
+    expect(drained).toBe(false);
+
+    (releaseMoveWrite as (() => void) | null)?.();
+    await drainPromise;
+    expect(drained).toBe(true);
+    expect(await createGameStateRepository(db).findActive()).toEqual(
+      app.getActiveState(),
+    );
+    app.destroy();
+  });
 });

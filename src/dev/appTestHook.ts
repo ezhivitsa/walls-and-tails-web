@@ -26,6 +26,7 @@ export enum AppTestAction {
   SEED_SAVED_GAME = 'seed_saved_game',
   SEED_LEADERBOARD = 'seed_leaderboard',
   SET_TUTORIAL_DISMISSED = 'set_tutorial_dismissed',
+  DRAIN_PENDING_WRITES = 'drain_pending_writes',
 }
 
 /** Payload seeding a validated playable run into storage for E2E tests. */
@@ -46,9 +47,23 @@ export interface SetTutorialDismissedDetail {
   readonly dismissed: boolean;
 }
 
+/** Payload awaiting all queued play-session persistence writes. */
+export interface DrainPendingWritesDetail {
+  readonly action: AppTestAction.DRAIN_PENDING_WRITES;
+}
+
 /** Discriminated union of all accepted `app:test` CustomEvent payloads. */
 export type AppTestDetail =
-  SeedSavedGameDetail | SeedLeaderboardDetail | SetTutorialDismissedDetail;
+  | SeedSavedGameDetail
+  | SeedLeaderboardDetail
+  | SetTutorialDismissedDetail
+  | DrainPendingWritesDetail;
+
+/** Optional runtime hooks wired into `attachAppTestHook`. */
+export interface AppTestHookOptions {
+  /** Awaits pending play-session persistence writes for `DRAIN_PENDING_WRITES`. */
+  readonly drainPendingWrites?: () => Promise<void>;
+}
 
 /** Result detail emitted on `APP_TEST_DONE_EVENT` after handling a payload. */
 export interface AppTestDoneDetail {
@@ -71,10 +86,15 @@ interface RawSetTutorialDismissedEnvelope {
   readonly dismissed?: unknown;
 }
 
+interface RawDrainPendingWritesEnvelope {
+  readonly action: AppTestAction.DRAIN_PENDING_WRITES;
+}
+
 type RawAppTestEnvelope =
   | RawSeedSavedGameEnvelope
   | RawSeedLeaderboardEnvelope
-  | RawSetTutorialDismissedEnvelope;
+  | RawSetTutorialDismissedEnvelope
+  | RawDrainPendingWritesEnvelope;
 
 /**
  * Reports whether `value` carries a recognized `AppTestAction` envelope.
@@ -89,7 +109,8 @@ function isAppTestEnvelope(value: unknown): value is RawAppTestEnvelope {
   return (
     value.action === AppTestAction.SEED_SAVED_GAME ||
     value.action === AppTestAction.SEED_LEADERBOARD ||
-    value.action === AppTestAction.SET_TUTORIAL_DISMISSED
+    value.action === AppTestAction.SET_TUTORIAL_DISMISSED ||
+    value.action === AppTestAction.DRAIN_PENDING_WRITES
   );
 }
 
@@ -103,32 +124,39 @@ function dispatchDone(target: EventTarget, detail: AppTestDoneDetail): void {
   target.dispatchEvent(new CustomEvent(APP_TEST_DONE_EVENT, { detail }));
 }
 
-interface AppTestRepos {
+interface AppTestDeps {
   readonly gameStateRepo: GameStateRepository;
   readonly leaderboardRepo: LeaderboardRepository;
+  readonly drainPendingWrites?: () => Promise<void>;
 }
 
-/** Routes a validated test envelope through storage repository boundaries. */
+/** Routes a validated test envelope through storage or runtime boundaries. */
 async function applyTestEnvelope(
   envelope: RawAppTestEnvelope,
-  repos: AppTestRepos,
+  deps: AppTestDeps,
 ): Promise<void> {
   switch (envelope.action) {
     case AppTestAction.SEED_SAVED_GAME:
       // Single trust boundary: toGameStateRecord validates unknown input.
-      await repos.gameStateRepo.save(envelope.state as GameState);
+      await deps.gameStateRepo.save(envelope.state as GameState);
       return;
     case AppTestAction.SEED_LEADERBOARD:
       // Single trust boundary: toLeaderboardRecords validates unknown input.
-      await repos.leaderboardRepo.replaceAll(
+      await deps.leaderboardRepo.replaceAll(
         envelope.entries as readonly LeaderboardEntry[],
       );
       return;
     case AppTestAction.SET_TUTORIAL_DISMISSED:
       // Single trust boundary: assertTutorialDismissedFlag validates boolean.
-      await repos.gameStateRepo.setTutorialDismissed(
+      await deps.gameStateRepo.setTutorialDismissed(
         envelope.dismissed as boolean,
       );
+      return;
+    case AppTestAction.DRAIN_PENDING_WRITES:
+      if (deps.drainPendingWrites === undefined) {
+        throw new Error('App drainPendingWrites hook is not configured.');
+      }
+      await deps.drainPendingWrites();
       return;
     default: {
       const unexpected: never = envelope;
@@ -139,23 +167,25 @@ async function applyTestEnvelope(
 
 /**
  * Attaches the quarantined `app:test` listener on `target` so Playwright UI
- * tests can seed deterministic playable runs, leaderboards, and tutorial
- * dismissal state directly through `src/storage` repositories (reporting
- * ok/error via `app:test:done`).
+ * tests and benchmarks can seed deterministic runs, leaderboards, and tutorial
+ * state through `src/storage` repositories or await pending persistence writes
+ * (reporting ok/error via `app:test:done`).
  */
 export function attachAppTestHook(
   target: EventTarget,
   db: Database,
+  options?: AppTestHookOptions,
 ): () => void {
-  const repos: AppTestRepos = {
+  const deps: AppTestDeps = {
     gameStateRepo: createGameStateRepository(db),
     leaderboardRepo: createLeaderboardRepository(db),
+    drainPendingWrites: options?.drainPendingWrites,
   };
   let queue: Promise<void> = Promise.resolve();
 
   const execute = async (envelope: RawAppTestEnvelope): Promise<void> => {
     try {
-      await applyTestEnvelope(envelope, repos);
+      await applyTestEnvelope(envelope, deps);
       dispatchDone(target, { ok: true });
     } catch (error) {
       dispatchDone(target, { ok: false, error: toErrorMessage(error) });

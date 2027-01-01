@@ -3,7 +3,7 @@
  * with `-------` / `--/--/----` placeholders and a Back button
  * (`src/ui/components/leaderboard/`).
  */
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -123,7 +123,10 @@ export function LeaderboardScreen() {
   const backButtonRef = useRef<HTMLButtonElement>(null);
 
   useScreenFocus({ visible, inert, focusToken, targetRef: backButtonRef });
-  const rows = projectLeaderboardRows(entries, locale);
+  const rows = useMemo(
+    () => projectLeaderboardRows(entries, locale),
+    [entries, locale],
+  );
 
   return (
     <section

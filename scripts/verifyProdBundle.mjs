@@ -28,6 +28,7 @@ const FORBIDDEN_MARKERS = [
   'seed_saved_game',
   'seed_leaderboard',
   'set_tutorial_dismissed',
+  'drain_pending_writes',
   'board-only-stage',
 ];
 const SCANNED_EXTENSIONS = ['.js', '.mjs', '.css', '.html'];
