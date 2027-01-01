@@ -326,10 +326,10 @@ compatible with both root hosting and GitHub Pages subpaths
 - **Inline SVG boot loader & build-time CSS inlining (`index.html`,
   `scripts/inlineCssPlugin.ts`):** `index.html` paints `#faf9f5` immediately and
   renders a standalone hand-drawn 2x2 notebook `<svg>` inside `#app-loader`
-  (nested in `#app-root`) after a `200 ms` anti-flash delay (`visibility:
-  hidden` + `opacity: 0`)—animating inner vector strokes/ring via non-opacity
-  properties (`stroke-dashoffset` / `transform`), snapping statically under
-  `prefers-reduced-motion: reduce`, hiding via `<head><noscript><style>` when JS
+  (nested in `#app-root`) after a `200 ms` anti-flash delay
+  (`visibility: hidden` + `opacity: 0`)—animating inner vector strokes/ring via
+  non-opacity properties (`stroke-dashoffset` / `transform`), snapping
+  statically under `prefers-reduced-motion: reduce`, hiding via `<head><noscript><style>` when JS
   is disabled, and clearing automatically when React 19 `createRoot` or
   `mountBoardOnlyStage` mounts. In `vite.config.ts`, build-only
   `inlineCssPlugin()` runs immediately before `pwaPrecachePlugin()` to inline
