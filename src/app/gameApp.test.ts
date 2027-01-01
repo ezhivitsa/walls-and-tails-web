@@ -2634,4 +2634,118 @@ describe('createGameApp', () => {
     expect(closeCalls).toBe(2);
     app.destroy();
   });
+
+  it('opens SettingsScreen from Main Menu, applies sound & locale live, and returns via Escape or Back', async () => {
+    const db = new MemoryDatabase();
+    const appliedLocales: Locale[] = [];
+    const { app, storage, getUi, getInput } = mountTestAppWithOptions(db, {
+      applyDocumentLocale: (locale) => {
+        appliedLocales.push(locale);
+      },
+    });
+    await app.init();
+
+    getUi().callbacks.onOpenSettings();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.SETTINGS);
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.settingsFocusCount).toBe(1);
+
+    // Sound and locale changes apply immediately while remaining on Settings.
+    getUi().callbacks.onToggleSound();
+    getUi().callbacks.onChangeLocale(Locale.RU);
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.SETTINGS);
+    expect(getUi().state.soundEnabled).toBe(false);
+    expect(getUi().state.locale).toBe(Locale.RU);
+    expect(appliedLocales).toEqual([Locale.RU]);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(false);
+    expect(await storage.queryBus.execute({ type: QueryType.GET_LOCALE })).toBe(
+      Locale.RU,
+    );
+
+    // Escape returns cleanly to Main Menu and focuses primary button.
+    const menuFocusBefore = getUi().state.menuFocusCount;
+    getInput().triggerEscape();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(getUi().state.menuFocusCount).toBe(menuFocusBefore + 1);
+
+    // Reopen and return via Back button callback.
+    getUi().callbacks.onOpenSettings();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.SETTINGS);
+    getUi().callbacks.onBackToMenu();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    app.destroy();
+  });
+
+  it('opens SettingsDialog over active play, forfeits only that round speed bonus, applies changes live, and restores play on close', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const db = new MemoryDatabase();
+    const storage = createGameStorage({ database: db });
+    await storage.commandBus.dispatch({
+      type: CommandType.DISMISS_TUTORIAL,
+    });
+    const fakeClock = createFakeClock(/* initialMs= */ 100);
+    const { app, getUi, getInput } = mountTestAppWithOptions(db, {
+      storageOverride: storage,
+      clock: fakeClock.clock,
+    });
+    await app.init();
+
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    const stateBeforeDialog = app.getActiveState();
+
+    // Open Settings modal over PLAYING; moves are blocked while open.
+    getUi().callbacks.onOpenSettings();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBe(ActiveModal.SETTINGS);
+    expect(getInput().isMoveEnabled()).toBe(false);
+    expect(getInput().isEscapeEnabled()).toBe(false);
+
+    // Live sound and locale updates apply immediately without dropping run.
+    getUi().callbacks.onToggleSound();
+    getUi().callbacks.onChangeLocale(Locale.RU);
+    await flushAsyncWork();
+    expect(getUi().state.soundEnabled).toBe(false);
+    expect(getUi().state.locale).toBe(Locale.RU);
+    expect(app.getActiveState()).toEqual(stateBeforeDialog);
+
+    // Closing SettingsDialog returns to active play without dropping run.
+    getUi().callbacks.onCloseSettings();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(getInput().isMoveEnabled()).toBe(true);
+    expect(app.getActiveState()).toEqual(stateBeforeDialog);
+
+    // Round 1 fast capture earns +10 base only (modal forfeited Round 1 speed).
+    fakeClock.advance(500);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 10,
+      timeBonus: 0,
+      streak: 1,
+    });
+
+    // Round 2 earns +2 Fast bonus again.
+    fakeClock.advance(500);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 13,
+      streakBonus: 1,
+      timeBonus: 2,
+      streak: 2,
+    });
+    app.destroy();
+  });
 });

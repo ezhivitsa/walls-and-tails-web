@@ -15,6 +15,7 @@ export enum BaseScreen {
   MAIN_MENU = 'main_menu',
   PLAYING = 'playing',
   LEADERBOARD = 'leaderboard',
+  SETTINGS = 'settings',
   TUTORIAL = 'tutorial',
 }
 
@@ -22,6 +23,7 @@ export enum BaseScreen {
 export enum ActiveModal {
   BOARD_GUIDE = 'board_guide',
   GAME_OVER = 'game_over',
+  SETTINGS = 'settings',
 }
 
 /** Composite view state pairing the active `BaseScreen` with any open modal. */
@@ -121,6 +123,8 @@ export interface GameUiCallbacks {
   readonly onNewGame: () => void;
   readonly onContinueGame: () => void;
   readonly onOpenLeaderboard: () => void;
+  readonly onOpenSettings: () => void;
+  readonly onCloseSettings: () => void;
   readonly onOpenTutorial: () => void;
   readonly onTutorialProceed: () => void;
   readonly onTutorialSkip: () => void;
@@ -171,6 +175,11 @@ export interface LeaderboardView {
   focusBack(): void;
 }
 
+/** Mounted Settings screen view controller. */
+export interface SettingsView {
+  focusPrimary(): void;
+}
+
 /** Unified UI facade controlled by `GameApp` across base screens and modals. */
 export interface GameUi {
   readonly hud: GameHudView;
@@ -179,6 +188,7 @@ export interface GameUi {
   readonly tutorial: TutorialView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
+  readonly settings: SettingsView;
   /**
    * Sets `baseScreen` and `activeModal` atomically. Omitting `activeModal`
    * closes any open modal (`null`), leaving `BOARD_GUIDE` or `TUTORIAL` clears
@@ -215,6 +225,7 @@ export interface GameUiState {
   readonly gameOverStats: GameOverStats;
   readonly leaderboardEntries: readonly LeaderboardEntryDto[];
   readonly leaderboardFocusToken: number;
+  readonly settingsFocusToken: number;
 }
 
 /** Optional mount-time state overrides for `mountReactGameUi`. */

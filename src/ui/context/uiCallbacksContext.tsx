@@ -42,6 +42,8 @@ function createNavigationForwarders(
   | 'onNewGame'
   | 'onContinueGame'
   | 'onOpenLeaderboard'
+  | 'onOpenSettings'
+  | 'onCloseSettings'
   | 'onOpenTutorial'
   | 'onTutorialProceed'
   | 'onTutorialSkip'
@@ -55,6 +57,12 @@ function createNavigationForwarders(
     },
     onOpenLeaderboard: () => {
       slot.current?.onOpenLeaderboard();
+    },
+    onOpenSettings: () => {
+      slot.current?.onOpenSettings();
+    },
+    onCloseSettings: () => {
+      slot.current?.onCloseSettings();
     },
     onOpenTutorial: () => {
       slot.current?.onOpenTutorial();

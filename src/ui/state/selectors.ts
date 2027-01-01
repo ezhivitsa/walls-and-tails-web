@@ -46,6 +46,7 @@ function getBaseScreenLayout(baseScreen: BaseScreen): BaseScreenLayout {
   switch (baseScreen) {
     case BaseScreen.MAIN_MENU:
     case BaseScreen.LEADERBOARD:
+    case BaseScreen.SETTINGS:
       return FULL_OVERLAY_LAYOUT;
     case BaseScreen.PLAYING:
       return PLAYING_LAYOUT;
@@ -65,6 +66,7 @@ function hasValidActiveModal(activeModal: ActiveModal | null): boolean {
       return false;
     case ActiveModal.BOARD_GUIDE:
     case ActiveModal.GAME_OVER:
+    case ActiveModal.SETTINGS:
       return true;
     default: {
       const unexpected: never = activeModal;
@@ -144,6 +146,15 @@ export function selectGameOverSoundAnnouncement(
   state: UiRootState,
 ): SoundAnnouncementKind | null {
   return state.ui.soundAnnouncementModal === ActiveModal.GAME_OVER
+    ? state.ui.soundAnnouncement
+    : null;
+}
+
+/** Selects semantic Settings dialog modal sound status announcement kind. */
+export function selectSettingsDialogSoundAnnouncement(
+  state: UiRootState,
+): SoundAnnouncementKind | null {
+  return state.ui.soundAnnouncementModal === ActiveModal.SETTINGS
     ? state.ui.soundAnnouncement
     : null;
 }
@@ -257,6 +268,34 @@ export function selectLeaderboardEntries(
 /** Selects the monotonic focus-request counter for the Leaderboard screen. */
 export function selectLeaderboardFocusToken(state: UiRootState): number {
   return state.ui.leaderboardFocusToken;
+}
+
+/** Selects whether the full-viewport Settings screen overlay is visible. */
+export function selectSettingsScreenVisible(state: UiRootState): boolean {
+  return state.ui.baseScreen === BaseScreen.SETTINGS;
+}
+
+/** Selects whether the Settings screen overlay is covered by an active modal. */
+export function selectSettingsScreenCovered(state: UiRootState): boolean {
+  return (
+    selectSettingsScreenVisible(state) &&
+    hasValidActiveModal(state.ui.activeModal)
+  );
+}
+
+/** Selects whether the Settings screen is inert (busy or behind a modal). */
+export function selectSettingsScreenInert(state: UiRootState): boolean {
+  return state.ui.busy || selectSettingsScreenCovered(state);
+}
+
+/** Selects the monotonic focus-request counter for the Settings screen. */
+export function selectSettingsFocusToken(state: UiRootState): number {
+  return state.ui.settingsFocusToken;
+}
+
+/** Selects whether the in-game Settings modal dialog is visible. */
+export function selectSettingsDialogVisible(state: UiRootState): boolean {
+  return state.ui.activeModal === ActiveModal.SETTINGS;
 }
 
 /** Selects whether the contextual Board Guide modal is visible. */

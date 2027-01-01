@@ -3,7 +3,7 @@
  * with `-------` / `--/--/----` placeholders and a Back button
  * (`src/ui/components/leaderboard/`).
  */
-import { type RefObject, useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -17,6 +17,7 @@ import {
 } from 'src/domIds';
 import { getMessages, type LeaderboardMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
+import { useScreenFocus } from 'src/ui/hooks';
 import {
   selectLeaderboardCovered,
   selectLeaderboardEntries,
@@ -33,27 +34,6 @@ import {
 import { SketchButton } from '../button';
 import { BackArrowIcon } from '../icons';
 import styles from './leaderboardScreen.module.css';
-
-interface LeaderboardFocusOptions {
-  readonly visible: boolean;
-  readonly inert: boolean;
-  readonly focusToken: number;
-  readonly backButtonRef: RefObject<HTMLButtonElement | null>;
-}
-
-/** Focuses the Back button once the Leaderboard is visible and non-inert. */
-function useLeaderboardFocus(options: LeaderboardFocusOptions): void {
-  const { visible, inert, focusToken, backButtonRef } = options;
-  const lastFocusTokenRef = useRef(0);
-
-  useEffect(() => {
-    if (focusToken <= lastFocusTokenRef.current || !visible || inert) {
-      return;
-    }
-    lastFocusTokenRef.current = focusToken;
-    backButtonRef.current?.focus();
-  }, [focusToken, visible, inert, backButtonRef]);
-}
 
 /** Renders the Leaderboard heading and subtitle header block. */
 function LeaderboardHeader({
@@ -142,7 +122,7 @@ export function LeaderboardScreen() {
   const { onBackToMenu } = useUiCallbacks();
   const backButtonRef = useRef<HTMLButtonElement>(null);
 
-  useLeaderboardFocus({ visible, inert, focusToken, backButtonRef });
+  useScreenFocus({ visible, inert, focusToken, targetRef: backButtonRef });
   const rows = projectLeaderboardRows(entries, locale);
 
   return (

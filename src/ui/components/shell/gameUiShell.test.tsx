@@ -14,6 +14,7 @@ import {
   HUD_ELEMENT_ID,
   HUD_HINT_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
+  HUD_SETTINGS_BUTTON_ID,
   HUD_STREAK_ELEMENT_ID,
   LEADERBOARD_BACK_BUTTON_ID,
   LEADERBOARD_ELEMENT_ID,
@@ -22,6 +23,11 @@ import {
   MENU_NEW_GAME_BUTTON_ID,
   SCORE_NOTICE_ELEMENT_ID,
   SCORE_NOTICE_STATUS_ELEMENT_ID,
+  SETTINGS_CLOSE_BUTTON_ID,
+  SETTINGS_DIALOG_ELEMENT_ID,
+  SETTINGS_DIALOG_SOUND_TOGGLE_ID,
+  SETTINGS_SCREEN_ELEMENT_ID,
+  SETTINGS_SCREEN_SOUND_TOGGLE_ID,
   SOUND_STATUS_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
@@ -414,5 +420,73 @@ describe('GameUiShell', () => {
       ui.setSoundEnabled(true);
     });
     expect(shellStatus.textContent).toBe('Звуковые эффекты включены');
+  });
+
+  it('wires SettingsDialog return focus to #hud-settings, routes modal sound status, and supports SettingsScreen focus', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui, calls } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const hudSettingsBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      HUD_SETTINGS_BUTTON_ID,
+    );
+    const settingsDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      SETTINGS_DIALOG_ELEMENT_ID,
+    );
+    const dialogSoundToggle = getRequiredElement<HTMLButtonElement>(
+      container,
+      SETTINGS_DIALOG_SOUND_TOGGLE_ID,
+    );
+    const settingsCloseBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      SETTINGS_CLOSE_BUTTON_ID,
+    );
+    const settingsScreen = getRequiredElement(
+      container,
+      SETTINGS_SCREEN_ELEMENT_ID,
+    );
+    const screenSoundToggle = getRequiredElement<HTMLButtonElement>(
+      container,
+      SETTINGS_SCREEN_SOUND_TOGGLE_ID,
+    );
+    const dialogStatus = settingsDialog.querySelector('[role="status"]');
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    fireEvent.click(hudSettingsBtn);
+    expect(calls).toEqual(['open-settings']);
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.SETTINGS);
+    });
+    expect(settingsDialog.open).toBe(true);
+    expect(document.activeElement).toBe(dialogSoundToggle);
+
+    act(() => {
+      ui.setSoundEnabled(false);
+    });
+    expect(dialogStatus?.textContent).toBe('Sound effects off');
+
+    fireEvent.click(settingsCloseBtn);
+    expect(calls).toEqual(['open-settings', 'close-settings']);
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(settingsDialog.open).toBe(false);
+    expect(document.activeElement).toBe(hudSettingsBtn);
+    expect(dialogStatus?.textContent).toBe('');
+
+    act(() => {
+      ui.setView(BaseScreen.SETTINGS);
+      ui.settings.focusPrimary();
+    });
+    expect(settingsScreen.hidden).toBe(false);
+    expect(document.activeElement).toBe(screenSoundToggle);
   });
 });

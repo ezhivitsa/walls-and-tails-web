@@ -152,7 +152,7 @@ function commitDirtyStores(
  * modified stores only if `work(tx)` succeeds (rolling back automatically if
  * `work(tx)` throws or rejects).
  */
-export async function runStagedTransaction<T>(
+async function runStagedTransaction<T>(
   options: DatabaseTransactionOptions,
   adapter: StagedTransactionAdapter,
   work: (tx: DatabaseTransaction) => Promise<T> | T,
@@ -194,4 +194,37 @@ export async function runStagedTransaction<T>(
   const result = await work(tx);
   commitDirtyStores(dirtyNames, staged, adapter);
   return result;
+}
+
+/** FIFO-serialized transaction runner over a `StagedTransactionAdapter`. */
+export type StagedTransactionRunner = <T>(
+  options: DatabaseTransactionOptions,
+  work: (tx: DatabaseTransaction) => Promise<T> | T,
+) => Promise<T>;
+
+/**
+ * Returns a per-instance FIFO transaction runner over `adapter` so concurrent
+ * transactions on the same `MemoryDatabase` or `LocalStorageDatabase` handle
+ * never clobber sibling keys with stale snapshots.
+ *
+ * Serialization applies strictly to calls through the returned runner (not
+ * across separate storage handles or browser tabs), and transactions are
+ * non-reentrant: awaiting a nested transaction on the same runner deadlocks,
+ * so callbacks must reuse the supplied `tx`.
+ */
+export function createStagedTransactionRunner(
+  adapter: StagedTransactionAdapter,
+): StagedTransactionRunner {
+  let queue: Promise<void> = Promise.resolve();
+  return <T>(
+    options: DatabaseTransactionOptions,
+    work: (tx: DatabaseTransaction) => Promise<T> | T,
+  ): Promise<T> => {
+    const run = queue.then(() => runStagedTransaction(options, adapter, work));
+    queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
 }

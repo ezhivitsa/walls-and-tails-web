@@ -6,6 +6,7 @@ export { BackArrowIcon } from './backArrowIcon';
 export { HintIcon } from './hintIcon';
 export { MenuIcon } from './menuIcon';
 export { ReloadIcon } from './reloadIcon';
+export { SettingsIcon } from './settingsIcon';
 export {
   SOUND_GEOMETRY_ATTRIBUTE,
   SoundIcon,

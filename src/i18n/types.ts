@@ -139,14 +139,13 @@ export interface CanvasMessages {
   readonly ariaLabel: string;
 }
 
-/** Localized sound toggle labels and polite live-region announcements. */
+/** Localized polite live-region announcements for sound toggles. */
 export interface SoundMessages {
-  readonly toggleLabel: string;
   readonly announcementOn: string;
   readonly announcementOff: string;
 }
 
-/** Localized Main Menu labels, navigation ARIA, and switcher announcements. */
+/** Localized Main Menu labels and navigation ARIA. */
 export interface MenuMessages {
   readonly brandTitle: string;
   readonly subtitle: string;
@@ -156,20 +155,31 @@ export interface MenuMessages {
   readonly continueGame: string;
   readonly leaderboard: string;
   readonly howToPlay: string;
-  formatLanguageButtonAriaLabel(
-    currentLocale: Locale,
-    nextLocale: Locale,
-  ): string;
+  readonly settings: string;
 }
 
 /** Localized Game HUD labels, icon button tooltips, and streak ARIA. */
 export interface HudMessages {
   readonly scoreLabel: string;
+  readonly openSettingsLabel: string;
+  readonly settingsTitle: string;
   readonly openBoardGuideLabel: string;
   readonly boardGuideTitle: string;
   readonly openMainMenuLabel: string;
   readonly restartGameLabel: string;
   formatStreakAriaLabel(streak: number): string;
+}
+
+/** Localized Settings screen and modal dialog labels. */
+export interface SettingsMessages {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly soundLabel: string;
+  readonly soundOn: string;
+  readonly soundOff: string;
+  readonly languageLabel: string;
+  readonly backToMenu: string;
+  readonly closeButton: string;
 }
 
 /** Localized turn-driven Stage-Overlay capture score notice messages. */
@@ -288,6 +298,7 @@ export interface MessageCatalog {
   readonly scoreNotice: ScoreNoticeMessages;
   readonly gameOver: GameOverMessages;
   readonly leaderboard: LeaderboardMessages;
+  readonly settings: SettingsMessages;
   readonly boardGuide: BoardGuideMessages;
   readonly tutorial: TutorialMessages;
 }

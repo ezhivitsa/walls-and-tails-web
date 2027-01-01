@@ -9,10 +9,9 @@ import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
-  MENU_LANGUAGE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
-  MENU_SOUND_BUTTON_ID,
+  MENU_SETTINGS_BUTTON_ID,
 } from 'src/domIds';
 import { Locale } from 'src/i18n';
 import {
@@ -21,12 +20,8 @@ import {
 } from 'src/ui/testing/testUtils';
 import { ActiveModal, BaseScreen } from 'src/ui/types';
 
-import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../icons';
 import { MainMenu } from './mainMenu';
 import styles from './mainMenu.module.css';
-
-const WAVES_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.WAVES}"]`;
-const SLASH_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.SLASH}"]`;
 
 describe('MainMenu', () => {
   it('shows on MAIN_MENU, hides on other screens, and reflects busy or modal inertness', () => {
@@ -109,43 +104,31 @@ describe('MainMenu', () => {
       container,
       MENU_HOW_TO_PLAY_BUTTON_ID,
     );
-    const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
-    const languageBtn = getRequiredElement(container, MENU_LANGUAGE_BUTTON_ID);
+    const settingsBtn = screen.getByRole('button', { name: 'Settings' });
     expect(utilityRow?.contains(howToPlayBtn)).toBe(true);
-    expect(utilityRow?.contains(soundBtn)).toBe(true);
-    expect(utilityRow?.contains(languageBtn)).toBe(true);
+    expect(utilityRow?.contains(settingsBtn)).toBe(true);
     expect(howToPlayBtn.textContent).toBe('How to Play');
     expect(howToPlayBtn.classList.contains(styles['menu__subtle-button'])).toBe(
       true,
     );
-    expect(soundBtn.id).toBe(MENU_SOUND_BUTTON_ID);
-    expect(soundBtn.getAttribute('title')).toBe('Sound effects');
-    expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(languageBtn.textContent).toBe('EN');
-    expect(languageBtn.getAttribute('aria-label')).toBe(
-      'Language: English. Switch to Русский',
-    );
-    expect(languageBtn.getAttribute('title')).toBe(
-      'Language: English. Switch to Русский',
-    );
-    expect(languageBtn.hasAttribute('aria-pressed')).toBe(false);
+    expect(settingsBtn.id).toBe(MENU_SETTINGS_BUTTON_ID);
+    expect(settingsBtn.getAttribute('title')).toBe('Settings');
+    expect(settingsBtn.hasAttribute('aria-pressed')).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: 'New Game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Leaderboard' }));
     fireEvent.click(screen.getByRole('button', { name: 'How to Play' }));
-    fireEvent.click(soundBtn);
-    fireEvent.click(languageBtn);
+    fireEvent.click(settingsBtn);
 
     expect(calls).toEqual([
       'new',
       'leaderboard',
       'open-tutorial',
-      'toggle-sound',
-      'change-locale:ru',
+      'open-settings',
     ]);
   });
 
-  it('re-renders all labels and cycles language switcher live when locale switches to RU', () => {
+  it('re-renders all labels and Settings button tooltip live when locale switches to RU', () => {
     const { container, ui, calls } = renderWithUiStore(<MainMenu />);
 
     act(() => {
@@ -174,39 +157,13 @@ describe('MainMenu', () => {
       getRequiredElement(container, MENU_HOW_TO_PLAY_BUTTON_ID).textContent,
     ).toBe('Как играть');
 
-    const soundBtn = getRequiredElement(container, MENU_SOUND_BUTTON_ID);
-    expect(soundBtn.getAttribute('aria-label')).toBe('Звуковые эффекты');
-    expect(soundBtn.getAttribute('title')).toBe('Звуковые эффекты');
+    const settingsBtn = getRequiredElement(container, MENU_SETTINGS_BUTTON_ID);
+    expect(settingsBtn.getAttribute('aria-label')).toBe('Настройки');
+    expect(settingsBtn.getAttribute('title')).toBe('Настройки');
+    expect(settingsBtn.hasAttribute('aria-pressed')).toBe(false);
 
-    const languageBtn = getRequiredElement(container, MENU_LANGUAGE_BUTTON_ID);
-    expect(languageBtn.textContent).toBe('RU');
-    expect(languageBtn.getAttribute('aria-label')).toBe(
-      'Язык: Русский. Переключить на English',
-    );
-    expect(languageBtn.getAttribute('title')).toBe(
-      'Язык: Русский. Переключить на English',
-    );
-    expect(languageBtn.hasAttribute('aria-pressed')).toBe(false);
-
-    fireEvent.click(languageBtn);
-    expect(calls).toEqual(['change-locale:en']);
-  });
-
-  it('syncs Main Menu Sound button aria-pressed and icon geometry across state updates', () => {
-    const { ui } = renderWithUiStore(<MainMenu />, {
-      storeOptions: { initialSoundEnabled: false },
-    });
-
-    const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
-    expect(soundBtn.getAttribute('aria-pressed')).toBe('false');
-    expect(soundBtn.querySelector(SLASH_SELECTOR)).not.toBeNull();
-
-    act(() => {
-      ui.setSoundEnabled(true);
-    });
-    expect(soundBtn.getAttribute('aria-label')).toBe('Sound effects');
-    expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(soundBtn.querySelector(WAVES_SELECTOR)).not.toBeNull();
+    fireEvent.click(settingsBtn);
+    expect(calls).toEqual(['open-settings']);
   });
 
   it('focuses New Game or Continue once visible and no longer busy', () => {

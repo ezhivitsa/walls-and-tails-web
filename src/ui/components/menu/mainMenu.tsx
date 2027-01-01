@@ -1,7 +1,6 @@
 /**
  * React Main Menu screen (`New Game`, `Continue Game`, `Leaderboard`, and
- * in-flow `How to Play`, Sound, and Language utility row)
- * (`src/ui/components/menu/`).
+ * in-flow `How to Play` and Settings utility row) (`src/ui/components/menu/`).
  */
 import { type RefObject, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
@@ -10,18 +9,11 @@ import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
-  MENU_LANGUAGE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
-  MENU_SOUND_BUTTON_ID,
+  MENU_SETTINGS_BUTTON_ID,
 } from 'src/domIds';
-import {
-  getMessages,
-  getNextLocale,
-  type Locale,
-  LOCALE_SHORT_LABELS,
-  type MenuMessages,
-} from 'src/i18n';
+import { getMessages, type MenuMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
 import {
   selectCanContinue,
@@ -30,11 +22,10 @@ import {
   selectMenuFocusToken,
   selectMenuInert,
   selectMenuVisible,
-  selectSoundEnabled,
 } from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
-import { SoundIcon } from '../icons';
+import { SettingsIcon } from '../icons';
 import { MenuEmblem } from '../menuEmblem';
 import styles from './mainMenu.module.css';
 
@@ -61,9 +52,7 @@ interface MenuActionsProps {
 }
 
 interface MenuUtilityProps {
-  readonly locale: Locale;
   readonly messages: MenuMessages;
-  readonly soundToggleLabel: string;
 }
 
 /** Focuses Continue when enabled (else New Game) once the menu is non-inert. */
@@ -109,15 +98,9 @@ function ContinueMenuButton({
   );
 }
 
-/** Renders the in-flow utility row pairing `How to Play`, Sound, and Language. */
-function MenuUtility({ locale, messages, soundToggleLabel }: MenuUtilityProps) {
-  const { onOpenTutorial, onToggleSound, onChangeLocale } = useUiCallbacks();
-  const soundEnabled = useSelector(selectSoundEnabled);
-  const nextLocale = getNextLocale(locale);
-  const languageLabel = messages.formatLanguageButtonAriaLabel(
-    locale,
-    nextLocale,
-  );
+/** Renders the in-flow utility row pairing `How to Play` and Settings. */
+function MenuUtility({ messages }: MenuUtilityProps) {
+  const { onOpenTutorial, onOpenSettings } = useUiCallbacks();
   return (
     <div className={styles.menu__utility}>
       <SketchButton
@@ -129,27 +112,14 @@ function MenuUtility({ locale, messages, soundToggleLabel }: MenuUtilityProps) {
         {messages.howToPlay}
       </SketchButton>
       <SketchButton
-        id={MENU_SOUND_BUTTON_ID}
+        id={MENU_SETTINGS_BUTTON_ID}
         variant={SketchButtonVariant.ICON}
-        className={styles['menu__sound-button']}
-        aria-label={soundToggleLabel}
-        aria-pressed={soundEnabled}
-        title={soundToggleLabel}
-        onClick={onToggleSound}
+        className={styles['menu__settings-button']}
+        aria-label={messages.settings}
+        title={messages.settings}
+        onClick={onOpenSettings}
       >
-        <SoundIcon enabled={soundEnabled} />
-      </SketchButton>
-      <SketchButton
-        id={MENU_LANGUAGE_BUTTON_ID}
-        variant={SketchButtonVariant.ICON}
-        className={styles['menu__language-button']}
-        aria-label={languageLabel}
-        title={languageLabel}
-        onClick={() => {
-          onChangeLocale(nextLocale);
-        }}
-      >
-        {LOCALE_SHORT_LABELS[locale]}
+        <SettingsIcon />
       </SketchButton>
     </div>
   );
@@ -217,7 +187,7 @@ export function MainMenu() {
   const inert = useSelector(selectMenuInert);
   const focusToken = useSelector(selectMenuFocusToken);
   const locale = useSelector(selectLocale);
-  const { menu, sound } = getMessages(locale);
+  const { menu } = getMessages(locale);
   const newGameRef = useRef<HTMLButtonElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
 
@@ -248,11 +218,7 @@ export function MainMenu() {
             newGameRef={newGameRef}
             continueRef={continueRef}
           />
-          <MenuUtility
-            locale={locale}
-            messages={menu}
-            soundToggleLabel={sound.toggleLabel}
-          />
+          <MenuUtility messages={menu} />
         </div>
       </div>
     </section>

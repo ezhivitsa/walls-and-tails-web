@@ -12,7 +12,6 @@ import {
   TargetType,
 } from 'src/game';
 
-import { getLocaleAutonym } from '../localeMetadata';
 import { selectPluralForm } from '../plural';
 import {
   type ActiveTargetDescriptionParams,
@@ -76,16 +75,6 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
     return `a ${color}wall`;
   }
   return `${count} ${color}${pluralizeWalls(count)}`;
-}
-
-/** Formats English accessible switcher copy announcing current and next locales. */
-function formatLanguageButtonAriaLabel(
-  currentLocale: Locale,
-  nextLocale: Locale,
-): string {
-  const current = getLocaleAutonym(currentLocale);
-  const next = getLocaleAutonym(nextLocale);
-  return `Language: ${current}. Switch to ${next}`;
 }
 
 /** Formats English HUD streak badge accessible label (`2 target streak`). */
@@ -454,7 +443,6 @@ export const EN_MESSAGES: MessageCatalog = {
     ariaLabel: 'Walls and Tails game field',
   },
   sound: {
-    toggleLabel: 'Sound effects',
     announcementOn: 'Sound effects on',
     announcementOff: 'Sound effects off',
   },
@@ -467,10 +455,12 @@ export const EN_MESSAGES: MessageCatalog = {
     continueGame: 'Continue Game',
     leaderboard: 'Leaderboard',
     howToPlay: 'How to Play',
-    formatLanguageButtonAriaLabel,
+    settings: 'Settings',
   },
   hud: {
     scoreLabel: 'Score:',
+    openSettingsLabel: 'Open settings',
+    settingsTitle: 'Settings',
     openBoardGuideLabel: 'Open board guide',
     boardGuideTitle: 'Board guide',
     openMainMenuLabel: 'Open main menu',
@@ -495,6 +485,16 @@ export const EN_MESSAGES: MessageCatalog = {
     listAriaLabel: 'Top 10 scores',
     backToMenu: 'Main Menu',
     datePlaceholder: '--/--/----',
+  },
+  settings: {
+    title: 'Settings',
+    subtitle: 'Audio & Language',
+    soundLabel: 'Sound effects',
+    soundOn: 'On',
+    soundOff: 'Off',
+    languageLabel: 'Language',
+    backToMenu: 'Main Menu',
+    closeButton: 'Close',
   },
   boardGuide: {
     title: 'Board Guide',

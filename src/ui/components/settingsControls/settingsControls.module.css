@@ -1,0 +1,115 @@
+/*
+ * Scoped BEM styles for the shared pure leaf `SettingsControls` component
+ * (`src/ui/components/settingsControls/`).
+ */
+
+.settings-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.settings-controls__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  border: 1.5px solid var(--color-rule);
+  border-radius: 10px;
+  background-color: var(--color-paper);
+}
+
+.settings-controls__label {
+  flex: 1 1 7.5rem;
+  min-width: 0;
+  color: var(--color-ink-strong);
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.settings-controls__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-width: 7.75rem;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+}
+
+.settings-controls__toggle-text {
+  white-space: nowrap;
+}
+
+.settings-controls__select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 7.75rem;
+  max-width: 100%;
+}
+
+.settings-controls__select {
+  appearance: none;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.45rem 2.15rem 0.45rem 0.85rem;
+  border: 2px solid var(--color-ui-ink);
+  border-radius: var(--sketch-radius);
+  background-color: var(--color-paper);
+  color: var(--color-ink-strong);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: var(--sketch-shadow);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.settings-controls__select:hover {
+  background-color: var(--color-hover-tint);
+  border-color: var(--color-ui-ink-deep);
+  box-shadow: var(--sketch-shadow-hover);
+}
+
+.settings-controls__select:focus-visible {
+  outline: 2px solid var(--color-ui-ink-deep);
+  outline-offset: 3px;
+}
+
+.settings-controls__select-chevron {
+  position: absolute;
+  right: 0.65rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--color-ui-ink-deep);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-controls__select {
+    transition: none;
+  }
+}
+
+@media (orientation: landscape) and (height <= 500px) {
+  .settings-controls {
+    gap: 0.55rem;
+  }
+
+  .settings-controls__row {
+    padding: 0.5rem 0.7rem;
+  }
+}

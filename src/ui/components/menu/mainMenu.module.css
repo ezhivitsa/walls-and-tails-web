@@ -1,7 +1,7 @@
 /*
  * Scoped BEM styles for the hand-drawn notebook `MainMenu` component
- * (`New Game`, `Continue Game`, `Leaderboard`, and in-flow `How to Play`,
- * Sound, and Language utility row) (`src/ui/components/menu/mainMenu.tsx`).
+ * (`New Game`, `Continue Game`, `Leaderboard`, and in-flow `How to Play` +
+ * Settings utility row) (`src/ui/components/menu/mainMenu.tsx`).
  */
 
 .menu {
@@ -96,20 +96,20 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0.55rem;
+  gap: 0.75rem;
   width: 100%;
 }
 
 .menu__subtle-button {
   max-width: 100%;
   min-height: 2.75rem;
-  padding: 0.45rem 0.95rem;
+  padding: 0.45rem 1.15rem;
   font-size: 0.92rem;
   letter-spacing: 0.03em;
   overflow-wrap: anywhere;
 }
 
-.menu__sound-button {
+.menu__settings-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -117,20 +117,6 @@
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
-}
-
-.menu__language-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1;
 }
 
 @media (orientation: landscape) and (height <= 500px) {
@@ -138,8 +124,8 @@
     flex-direction: row;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 1.5rem;
-    max-width: 37rem;
+    gap: 2rem;
+    max-width: 34rem;
     padding: 1.4rem 1.75rem;
   }
 
