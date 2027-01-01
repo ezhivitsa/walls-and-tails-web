@@ -41,6 +41,7 @@ const UI_SCREEN_COMPONENTS = [
   'leaderboard',
   'menu',
   'scoreNotice',
+  'settings',
   'tutorial',
 ];
 const UI_CONNECTED_COMPONENTS = [...UI_SCREEN_COMPONENTS, 'shell'];
@@ -116,11 +117,14 @@ const NO_REDUX = {
   regex: '^(?:react-redux|@reduxjs/toolkit)(?:/|$)',
   message: 'Pure UI modules and leaf components cannot import Redux.',
 };
-const NO_REACT_DOM_OR_REDUX = {
-  regex:
-    '^(?:react-dom|react-redux|@reduxjs/toolkit|@testing-library/react)(?:/|$)',
-  message: 'src/ui/context production code may only import core react APIs.',
-};
+/** Builds a pattern limiting a pure React UI folder to core react APIs. */
+function noReactDomOrRedux(dir) {
+  return {
+    regex:
+      '^(?:react-dom|react-redux|@reduxjs/toolkit|@testing-library/react)(?:/|$)',
+    message: `src/ui/${dir} production code may only import core react APIs.`,
+  };
+}
 const NO_FAKE_IDB = {
   regex: '^fake-indexeddb(?:/|$)',
   message: 'fake-indexeddb is test-only and cannot be imported in prod code.',
@@ -725,9 +729,11 @@ const UI_RULES = [
         ...NO_UI_ROOT_OR_MOUNT,
         {
           regex:
-            '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
+            '^(?:\\.\\./|src/ui/)(?:components|context|hooks|state)' +
+            EXT_SUFFIX,
           message:
-            'src/ui/utils cannot import UI components, context, or state.',
+            'src/ui/utils cannot import UI components, context, hooks, or ' +
+            'state.',
         },
       ],
       pureTest: true,
@@ -739,21 +745,41 @@ const UI_RULES = [
       cross: [
         ...NO_UI_ROOT_OR_MOUNT,
         {
-          regex: '^(?:\\.\\./|src/ui/)(?:components|context)' + EXT_SUFFIX,
-          message: 'src/ui/state cannot import UI components or context.',
+          regex:
+            '^(?:\\.\\./|src/ui/)(?:components|context|hooks)' + EXT_SUFFIX,
+          message:
+            'src/ui/state cannot import UI components, context, or hooks.',
         },
       ],
       pureTest: true,
     },
     {
       dir: 'context',
-      prod: [NO_REACT_DOM_OR_REDUX],
+      prod: [noReactDomOrRedux('context')],
       test: [NO_REDUX],
       cross: [
         ...NO_UI_ROOT_OR_MOUNT,
         {
-          regex: '^(?:\\.\\./|src/ui/)(?:components|state)' + EXT_SUFFIX,
-          message: 'src/ui/context cannot import UI components or Redux state.',
+          regex: '^(?:\\.\\./|src/ui/)(?:components|hooks|state)' + EXT_SUFFIX,
+          message:
+            'src/ui/context cannot import UI components, hooks, or Redux ' +
+            'state.',
+        },
+      ],
+      pureTest: false,
+    },
+    {
+      dir: 'hooks',
+      prod: [noReactDomOrRedux('hooks')],
+      test: [NO_REDUX],
+      cross: [
+        ...NO_UI_ROOT_OR_MOUNT,
+        {
+          regex:
+            '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
+          message:
+            'src/ui/hooks cannot import UI components, context, or Redux ' +
+            'state.',
         },
       ],
       pureTest: false,
@@ -801,10 +827,11 @@ const UI_RULES = [
       NO_LOCAL_TEST_UTILS,
       ...NO_UI_ROOT_OR_MOUNT,
       {
-        regex: '^(?:\\.\\./|src/ui/)(?:components|context|state)' + EXT_SUFFIX,
+        regex:
+          '^(?:\\.\\./|src/ui/)(?:components|context|hooks|state)' + EXT_SUFFIX,
         message:
-          'Pure UI test helpers cannot import UI components, context, or ' +
-          'state.',
+          'Pure UI test helpers cannot import UI components, context, hooks, ' +
+          'or state.',
       },
     ],
     globalsRule: PURE_GLOBALS,

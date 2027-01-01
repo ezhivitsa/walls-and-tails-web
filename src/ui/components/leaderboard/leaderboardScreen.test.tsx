@@ -13,6 +13,7 @@ import {
   LEADERBOARD_RANK_TEST_ID,
   LEADERBOARD_SCORE_TEST_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 import {
   UI_INVALID_DATE_LEADERBOARD_ENTRY,
   UI_LEADERBOARD_ENTRIES,
@@ -177,5 +178,38 @@ describe('LeaderboardScreen', () => {
       ui.setView(BaseScreen.LEADERBOARD);
     });
     expect(document.activeElement).toBe(backButton);
+  });
+
+  it('localizes header, list aria-label, Back button, DD.MM.YYYY dates, and placeholders live in RU', () => {
+    const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD);
+      ui.leaderboard.setEntries([
+        ...UI_LEADERBOARD_ENTRIES,
+        UI_INVALID_DATE_LEADERBOARD_ENTRY,
+      ]);
+      ui.setLocale(Locale.RU);
+    });
+
+    const section = getRequiredElement(container, LEADERBOARD_ELEMENT_ID);
+    const list = getRequiredElement(container, LEADERBOARD_LIST_ELEMENT_ID);
+    const backBtn = getRequiredElement(container, LEADERBOARD_BACK_BUTTON_ID);
+    expect(section.textContent).toContain('Рекорды');
+    expect(section.textContent).toContain('Топ-10 результатов');
+    expect(list.getAttribute('aria-label')).toBe('Топ-10 результатов');
+    expect(backBtn.textContent).toBe('Главное меню');
+
+    const rows = container.querySelectorAll(
+      `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
+    );
+    expect(readRow(rows, /* index= */ 0)).toEqual({
+      isEmpty: false,
+      rank: '1.',
+      score: '42',
+      scoreTitle: '42',
+      date: '05.01.2026',
+    });
+    expect(readRow(rows, /* index= */ 3).date).toBe('--.--.----');
+    expect(readRow(rows, /* index= */ 4).date).toBe('--.--.----');
   });
 });

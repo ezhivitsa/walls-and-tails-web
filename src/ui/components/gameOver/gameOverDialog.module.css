@@ -107,7 +107,18 @@
     padding: 1.25rem 1.5rem;
   }
 
+  .game-over__card:lang(ru) {
+    max-width: 28rem;
+  }
+
   .game-over__actions {
     flex-direction: row;
+    align-items: stretch;
+  }
+
+  .game-over__button {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
   }
 }

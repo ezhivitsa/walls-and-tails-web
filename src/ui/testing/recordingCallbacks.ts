@@ -30,6 +30,8 @@ export function createRecordingCallbacks(
     onNewGame: bind('new', overrides.onNewGame),
     onContinueGame: bind('continue', overrides.onContinueGame),
     onOpenLeaderboard: bind('leaderboard', overrides.onOpenLeaderboard),
+    onOpenSettings: bind('open-settings', overrides.onOpenSettings),
+    onCloseSettings: bind('close-settings', overrides.onCloseSettings),
     onOpenTutorial: bind('open-tutorial', overrides.onOpenTutorial),
     onTutorialProceed: bind('tutorial-proceed', overrides.onTutorialProceed),
     onTutorialSkip: bind('tutorial-skip', overrides.onTutorialSkip),
@@ -40,6 +42,10 @@ export function createRecordingCallbacks(
     onTryAgain: bind('try-again', overrides.onTryAgain),
     onBackToMenu: bind('back-to-menu', overrides.onBackToMenu),
     onToggleSound: bind('toggle-sound', overrides.onToggleSound),
+    onChangeLocale: (locale) => {
+      calls.push(`change-locale:${locale}`);
+      overrides.onChangeLocale?.(locale);
+    },
   };
   return { callbacks, calls };
 }

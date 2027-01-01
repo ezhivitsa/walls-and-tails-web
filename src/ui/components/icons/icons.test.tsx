@@ -10,9 +10,9 @@ import { HintIcon } from './hintIcon';
 import styles from './icons.module.css';
 import { MenuIcon } from './menuIcon';
 import { ReloadIcon } from './reloadIcon';
+import { SettingsIcon } from './settingsIcon';
 import {
   SOUND_GEOMETRY_ATTRIBUTE,
-  SOUND_TOGGLE_LABEL,
   SoundIcon,
   SoundIconGeometry,
 } from './soundIcon';
@@ -90,11 +90,17 @@ describe('chrome SVG icons', () => {
     });
   });
 
-  describe('SoundIcon', () => {
-    it('exports the static accessible label shared by sound toggle buttons', () => {
-      expect(SOUND_TOGGLE_LABEL).toBe('Sound effects');
-    });
+  it('renders SettingsIcon as a standard-sized decorative aria-hidden SVG', () => {
+    const { container } = render(<SettingsIcon />);
 
+    expectChromeIcon(container, {
+      small: false,
+      pathCount: 2,
+      viewBox: '0 0 32 32',
+    });
+  });
+
+  describe('SoundIcon', () => {
     it('renders speaker cone with twin sound waves when enabled is true', () => {
       const { container } = render(<SoundIcon enabled />);
 

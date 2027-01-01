@@ -70,6 +70,14 @@ describe('DatabasePreferencesRepository', () => {
 
         expect(await prefs.getLocale()).toBe(Locale.EN);
         expect(await prefs.getSoundEnabled()).toBe(true);
+
+        // Concurrent writes on the same GAME_STATE store must not clobber.
+        await Promise.all([
+          prefs.setSoundEnabled(false),
+          prefs.setLocale(Locale.RU),
+        ]);
+        expect(await prefs.getSoundEnabled()).toBe(false);
+        expect(await prefs.getLocale()).toBe(Locale.RU);
       } finally {
         db.close();
       }
@@ -174,5 +182,43 @@ describe('DatabasePreferencesRepository', () => {
     const prefs = createPreferencesRepository(db);
     expect(await prefs.getLocale()).toBeNull();
     expect(await prefs.getSoundEnabled()).toBe(true);
+  });
+
+  it('reads locale and sound inside a caller-owned READ_ONLY transaction', async () => {
+    const db = new MemoryDatabase();
+    const prefs = createPreferencesRepository(db);
+
+    const readBoth = () =>
+      db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        async (tx) => ({
+          locale: await prefs.getLocaleInTransaction(tx),
+          soundEnabled: await prefs.getSoundEnabledInTransaction(tx),
+        }),
+      );
+
+    expect(await readBoth()).toEqual({ locale: null, soundEnabled: true });
+
+    await prefs.setLocale(Locale.RU);
+    await prefs.setSoundEnabled(false);
+    expect(await readBoth()).toEqual({
+      locale: Locale.RU,
+      soundEnabled: false,
+    });
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ version: 1, locale: 'fr' }, GameStateRecordKey.LOCALE),
+    );
+    expect(await readBoth()).toEqual({ locale: null, soundEnabled: false });
   });
 });

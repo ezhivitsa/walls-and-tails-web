@@ -12,9 +12,10 @@ import {
   HUD_MENU_BUTTON_ID,
   HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
-  HUD_SOUND_BUTTON_ID,
+  HUD_SETTINGS_BUTTON_ID,
   HUD_STREAK_ELEMENT_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 import { UI_CAPTURE_NOTICE_STREAK_FAST } from 'src/ui/testing/testData';
 import {
   getRequiredElement,
@@ -22,12 +23,8 @@ import {
 } from 'src/ui/testing/testUtils';
 import { ActiveModal, BaseScreen } from 'src/ui/types';
 
-import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../icons';
 import { GameHud } from './gameHud';
 import styles from './gameHud.module.css';
-
-const WAVES_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.WAVES}"]`;
-const SLASH_SELECTOR = `[${SOUND_GEOMETRY_ATTRIBUTE}="${SoundIconGeometry.SLASH}"]`;
 
 describe('GameHud', () => {
   it('toggles visibility, hidden modifier, and inert state across views', () => {
@@ -167,26 +164,32 @@ describe('GameHud', () => {
     expect(screen.queryByRole('img', { name: /target streak/i })).toBeNull();
   });
 
-  it('renders Sound, Board Guide, Menu, divider, and Restart in touch-safe order and invokes callbacks', () => {
+  it('renders Settings, Board Guide, Menu, divider, and Restart in touch-safe order and invokes callbacks', () => {
+    const settingsButtonRef = createRef<HTMLButtonElement>();
     const hintButtonRef = createRef<HTMLButtonElement>();
     const { container, ui, calls } = renderWithUiStore(
-      <GameHud hintButtonRef={hintButtonRef} />,
+      <GameHud
+        settingsButtonRef={settingsButtonRef}
+        hintButtonRef={hintButtonRef}
+      />,
     );
     act(() => {
       ui.setView(BaseScreen.PLAYING);
     });
 
-    const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
+    const settingsBtn = screen.getByRole('button', { name: 'Open settings' });
     const guideBtn = screen.getByRole('button', { name: 'Open board guide' });
     const menuBtn = screen.getByRole('button', { name: 'Open main menu' });
     const restartBtn = screen.getByRole('button', { name: 'Restart game' });
+    expect(settingsButtonRef.current).toBe(
+      getRequiredElement<HTMLButtonElement>(container, HUD_SETTINGS_BUTTON_ID),
+    );
     expect(hintButtonRef.current).toBe(
       getRequiredElement<HTMLButtonElement>(container, HUD_HINT_BUTTON_ID),
     );
-    expect(soundBtn.id).toBe(HUD_SOUND_BUTTON_ID);
-    expect(soundBtn.getAttribute('title')).toBe('Sound effects');
-    expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(soundBtn.querySelector(WAVES_SELECTOR)).not.toBeNull();
+    expect(settingsBtn.id).toBe(HUD_SETTINGS_BUTTON_ID);
+    expect(settingsBtn.getAttribute('title')).toBe('Settings');
+    expect(settingsBtn.hasAttribute('aria-pressed')).toBe(false);
     expect(guideBtn.id).toBe(HUD_HINT_BUTTON_ID);
     expect(guideBtn.getAttribute('title')).toBe('Board guide');
     expect(menuBtn.getAttribute('title')).toBe('Open main menu');
@@ -195,7 +198,7 @@ describe('GameHud', () => {
     const actions = container.querySelector(`.${styles.hud__actions}`);
     const children = Array.from(actions?.children ?? []);
     expect(children.map((el) => el.id || el.className)).toEqual([
-      HUD_SOUND_BUTTON_ID,
+      HUD_SETTINGS_BUTTON_ID,
       HUD_HINT_BUTTON_ID,
       HUD_MENU_BUTTON_ID,
       styles.hud__separator,
@@ -203,34 +206,17 @@ describe('GameHud', () => {
     ]);
     expect(children[3]?.getAttribute('aria-hidden')).toBe('true');
 
-    fireEvent.click(soundBtn);
+    fireEvent.click(settingsBtn);
     fireEvent.click(guideBtn);
     fireEvent.click(menuBtn);
     fireEvent.click(restartBtn);
 
-    expect(calls).toEqual(['toggle-sound', 'open-hint', 'open-menu', 'reload']);
-  });
-
-  it('syncs Sound button aria-pressed and icon geometry without changing aria-label', () => {
-    const { ui } = renderWithUiStore(<GameHud />, {
-      storeOptions: { initialSoundEnabled: false },
-    });
-    act(() => {
-      ui.setView(BaseScreen.PLAYING);
-    });
-
-    const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
-    expect(soundBtn.getAttribute('aria-pressed')).toBe('false');
-    expect(soundBtn.querySelector(SLASH_SELECTOR)).not.toBeNull();
-    expect(soundBtn.querySelector(WAVES_SELECTOR)).toBeNull();
-
-    act(() => {
-      ui.setSoundEnabled(true);
-    });
-    expect(soundBtn.getAttribute('aria-label')).toBe('Sound effects');
-    expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(soundBtn.querySelector(WAVES_SELECTOR)).not.toBeNull();
-    expect(soundBtn.querySelector(SLASH_SELECTOR)).toBeNull();
+    expect(calls).toEqual([
+      'open-settings',
+      'open-hint',
+      'open-menu',
+      'reload',
+    ]);
   });
 
   it('records calls while also running custom renderWithUiStore overrides', () => {
@@ -250,5 +236,45 @@ describe('GameHud', () => {
 
     expect(customReloads).toBe(1);
     expect(calls).toEqual(['reload']);
+  });
+
+  it('localizes score label, streak aria-label, and icon tooltips live when locale switches to RU', () => {
+    const { container, ui } = renderWithUiStore(<GameHud />);
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+      ui.hud.setScore(42);
+      ui.hud.setStreak(2);
+      ui.setLocale(Locale.RU);
+    });
+
+    const scoreEl = getRequiredElement(container, HUD_SCORE_ELEMENT_ID);
+    expect(scoreEl.previousElementSibling?.textContent).toBe('Счёт:');
+    expect(
+      getRequiredElement(container, HUD_STREAK_ELEMENT_ID).getAttribute(
+        'aria-label',
+      ),
+    ).toBe('Серия: 2 цели');
+
+    act(() => {
+      ui.hud.setStreak(5);
+    });
+    expect(
+      getRequiredElement(container, HUD_STREAK_ELEMENT_ID).getAttribute(
+        'aria-label',
+      ),
+    ).toBe('Серия: 5 целей');
+
+    const settingsBtn = getRequiredElement(container, HUD_SETTINGS_BUTTON_ID);
+    const guideBtn = getRequiredElement(container, HUD_HINT_BUTTON_ID);
+    const menuBtn = getRequiredElement(container, HUD_MENU_BUTTON_ID);
+    const reloadBtn = getRequiredElement(container, HUD_RELOAD_BUTTON_ID);
+    expect(settingsBtn.getAttribute('aria-label')).toBe('Открыть настройки');
+    expect(settingsBtn.getAttribute('title')).toBe('Настройки');
+    expect(guideBtn.getAttribute('aria-label')).toBe('Открыть справку по полю');
+    expect(guideBtn.getAttribute('title')).toBe('Справка по полю');
+    expect(menuBtn.getAttribute('aria-label')).toBe('Открыть главное меню');
+    expect(menuBtn.getAttribute('title')).toBe('Открыть главное меню');
+    expect(reloadBtn.getAttribute('aria-label')).toBe('Начать заново');
+    expect(reloadBtn.getAttribute('title')).toBe('Начать заново');
   });
 });

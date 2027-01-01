@@ -11,9 +11,10 @@
  */
 import {
   createEmptyStoreData,
+  createStagedTransactionRunner,
   isStoreEmpty,
   type MutableStoreData,
-  runStagedTransaction,
+  type StagedTransactionRunner,
   toMutableStoreData,
   toStoreSnapshot,
 } from '../stagedTransaction';
@@ -361,27 +362,25 @@ function readSanitizedGameState(
 /** `localStorage`-backed implementation of `ManagedDatabase`. */
 export class LocalStorageDatabase implements ManagedDatabase {
   private readonly storage: KeyValueStorage;
+  private readonly runTransaction: StagedTransactionRunner;
 
   /** Creates a database backed by a synchronous KeyValueStorage instance. */
   constructor(storage: KeyValueStorage) {
     this.storage = storage;
+    this.runTransaction = createStagedTransactionRunner({
+      readStore: (name) => this.readStore(name),
+      commitStores: (dirty) => {
+        writePhysicalSegments(this.storage, collectCommitSegments(dirty));
+      },
+    });
   }
 
-  /** Executes `work(tx)` with copy-on-write staging and rollback on error. */
+  /** Runs `work(tx)` FIFO with copy-on-write staging and rollback on error. */
   transaction<T>(
     options: DatabaseTransactionOptions,
     work: (tx: DatabaseTransaction) => Promise<T> | T,
   ): Promise<T> {
-    return runStagedTransaction(
-      options,
-      {
-        readStore: (name) => this.readStore(name),
-        commitStores: (dirty) => {
-          writePhysicalSegments(this.storage, collectCommitSegments(dirty));
-        },
-      },
-      work,
-    );
+    return this.runTransaction(options, work);
   }
 
   /** Captures a snapshot of all stores, zeroing revisions on corrupt keys. */

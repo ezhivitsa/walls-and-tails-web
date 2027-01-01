@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { DEFAULT_LOCALE, Locale } from 'src/i18n';
+
 import {
   UI_CAPTURE_NOTICE_BASE,
   UI_CAPTURE_NOTICE_FAST,
@@ -39,12 +41,19 @@ import {
   selectLeaderboardFocusToken,
   selectLeaderboardInert,
   selectLeaderboardVisible,
+  selectLocale,
   selectMenuCovered,
   selectMenuFocusToken,
   selectMenuInert,
   selectMenuVisible,
   selectPlayingLayout,
   selectScoreNoticeVisible,
+  selectSettingsDialogSoundAnnouncement,
+  selectSettingsDialogVisible,
+  selectSettingsFocusToken,
+  selectSettingsScreenCovered,
+  selectSettingsScreenInert,
+  selectSettingsScreenVisible,
   selectShellSoundAnnouncement,
   selectSoundEnabled,
   selectStageCovered,
@@ -73,6 +82,9 @@ interface ViewSelectorExpectation {
   readonly gameOverVisible: boolean;
   readonly leaderboardVisible: boolean;
   readonly leaderboardCovered: boolean;
+  readonly settingsScreenVisible?: boolean;
+  readonly settingsScreenCovered?: boolean;
+  readonly settingsDialogVisible?: boolean;
   readonly hintVisible: boolean;
   readonly tutorialVisible: boolean;
   readonly tutorialCoveredWhenLoaded: boolean;
@@ -250,6 +262,72 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     tutorialVisible: false,
     tutorialCoveredWhenLoaded: false,
   },
+  {
+    label: 'SETTINGS (no modal)',
+    baseScreen: BaseScreen.SETTINGS,
+    activeModal: null,
+    hasActiveModal: false,
+    playingLayout: false,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: false,
+    menuCovered: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    leaderboardCovered: false,
+    settingsScreenVisible: true,
+    settingsScreenCovered: false,
+    settingsDialogVisible: false,
+    hintVisible: false,
+    tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
+  },
+  {
+    label: 'SETTINGS + BOARD_GUIDE modal',
+    baseScreen: BaseScreen.SETTINGS,
+    activeModal: ActiveModal.BOARD_GUIDE,
+    hasActiveModal: true,
+    playingLayout: false,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: false,
+    menuCovered: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    leaderboardCovered: false,
+    settingsScreenVisible: true,
+    settingsScreenCovered: true,
+    settingsDialogVisible: false,
+    hintVisible: true,
+    tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
+  },
+  {
+    label: 'PLAYING + SETTINGS modal',
+    baseScreen: BaseScreen.PLAYING,
+    activeModal: ActiveModal.SETTINGS,
+    hasActiveModal: true,
+    playingLayout: true,
+    hudVisible: true,
+    hudCovered: true,
+    hudInertWhenIdle: true,
+    stageCovered: true,
+    menuVisible: false,
+    menuCovered: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    leaderboardCovered: false,
+    settingsScreenVisible: false,
+    settingsScreenCovered: false,
+    settingsDialogVisible: true,
+    hintVisible: false,
+    tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
+  },
 ];
 
 describe('Redux Toolkit UI store', () => {
@@ -300,6 +378,55 @@ describe('Redux Toolkit UI store', () => {
     expect(
       selectShellSoundAnnouncement(preloadedMutedStore.getState()),
     ).toBeNull();
+  });
+
+  it('initializes and validates locale, skips no-ops, and clears stale sound announcements while preserving busy-deferred toggles', () => {
+    const defaultStore = createGameUiStore();
+    const defaultUi = createGameUiAdapter(defaultStore);
+    const initial = selectUiState(defaultStore.getState());
+    expect(selectLocale(defaultStore.getState())).toBe(DEFAULT_LOCALE);
+
+    // Same-locale write is a referential no-op.
+    defaultUi.setLocale(Locale.EN);
+    expect(selectUiState(defaultStore.getState())).toBe(initial);
+
+    // Unsupported locales throw RangeError in both store init and setLocale.
+    expect(() => createGameUiStore({ initialLocale: 'fr' as Locale })).toThrow(
+      RangeError,
+    );
+    expect(() => defaultUi.setLocale('ru-RU' as Locale)).toThrow(RangeError);
+
+    // Preloaded Russian store initializes synchronously on frame 1.
+    const preloadedRuStore = createGameUiStore({ initialLocale: Locale.RU });
+    expect(selectLocale(preloadedRuStore.getState())).toBe(Locale.RU);
+
+    // Switching locale clears stale shell sound announcement.
+    defaultUi.setSoundEnabled(false);
+    expect(selectShellSoundAnnouncement(defaultStore.getState())).toBe(
+      SoundAnnouncementKind.OFF,
+    );
+    defaultUi.setLocale(Locale.RU);
+    expect(selectLocale(defaultStore.getState())).toBe(Locale.RU);
+    expect(selectShellSoundAnnouncement(defaultStore.getState())).toBeNull();
+
+    // Switching locale also clears stale modal sound announcements.
+    defaultUi.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    defaultUi.setSoundEnabled(true);
+    expect(selectGameOverSoundAnnouncement(defaultStore.getState())).toBe(
+      SoundAnnouncementKind.ON,
+    );
+    defaultUi.setLocale(Locale.EN);
+    expect(selectGameOverSoundAnnouncement(defaultStore.getState())).toBeNull();
+
+    // Busy-deferred sound toggle survives a locale switch and flushes once idle.
+    defaultUi.setBusy(true);
+    defaultUi.setSoundEnabled(false);
+    defaultUi.setLocale(Locale.RU);
+    expect(selectGameOverSoundAnnouncement(defaultStore.getState())).toBeNull();
+    defaultUi.setBusy(false);
+    expect(selectGameOverSoundAnnouncement(defaultStore.getState())).toBe(
+      SoundAnnouncementKind.OFF,
+    );
   });
 
   it('routes polite sound announcements to shell or active open modal and clears across modal transitions', () => {
@@ -366,6 +493,17 @@ describe('Redux Toolkit UI store', () => {
     );
     ui.setView(BaseScreen.MAIN_MENU);
     expect(selectGameOverSoundAnnouncement(store.getState())).toBeNull();
+
+    // Toggling while Settings dialog is open routes strictly into Settings.
+    ui.setView(BaseScreen.PLAYING, ActiveModal.SETTINGS);
+    expect(selectSettingsDialogSoundAnnouncement(store.getState())).toBeNull();
+    ui.setSoundEnabled(false);
+    expect(selectShellSoundAnnouncement(store.getState())).toBeNull();
+    expect(selectSettingsDialogSoundAnnouncement(store.getState())).toBe(
+      SoundAnnouncementKind.OFF,
+    );
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectSettingsDialogSoundAnnouncement(store.getState())).toBeNull();
   });
 
   it('defers busy-time sound announcements to the destination non-busy view without re-announcing old toggles', () => {
@@ -447,6 +585,18 @@ describe('Redux Toolkit UI store', () => {
       expect(selectLeaderboardInert(idleState)).toBe(
         expected.leaderboardCovered,
       );
+      expect(selectSettingsScreenVisible(idleState)).toBe(
+        expected.settingsScreenVisible ?? false,
+      );
+      expect(selectSettingsScreenCovered(idleState)).toBe(
+        expected.settingsScreenCovered ?? false,
+      );
+      expect(selectSettingsScreenInert(idleState)).toBe(
+        expected.settingsScreenCovered ?? false,
+      );
+      expect(selectSettingsDialogVisible(idleState)).toBe(
+        expected.settingsDialogVisible ?? false,
+      );
       expect(selectHintVisible(idleState)).toBe(expected.hintVisible);
       expect(selectTutorialVisible(idleState)).toBe(expected.tutorialVisible);
       // Absent tutorialState never reports covered even with an active modal.
@@ -475,6 +625,10 @@ describe('Redux Toolkit UI store', () => {
       expect(selectLeaderboardInert(busyState)).toBe(true);
       expect(selectLeaderboardCovered(busyState)).toBe(
         expected.leaderboardCovered,
+      );
+      expect(selectSettingsScreenInert(busyState)).toBe(true);
+      expect(selectSettingsScreenCovered(busyState)).toBe(
+        expected.settingsScreenCovered ?? false,
       );
       expect(selectTutorialInert(busyState)).toBe(true);
       expect(selectTutorialCovered(busyState)).toBe(
@@ -516,6 +670,14 @@ describe('Redux Toolkit UI store', () => {
     );
     expect(() => selectLeaderboardInert(store.getState())).toThrow(RangeError);
 
+    ui.setView(BaseScreen.SETTINGS, 'unknown' as ActiveModal);
+    expect(() => selectSettingsScreenCovered(store.getState())).toThrow(
+      RangeError,
+    );
+    expect(() => selectSettingsScreenInert(store.getState())).toThrow(
+      RangeError,
+    );
+
     ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
     ui.setView(BaseScreen.TUTORIAL, 'unknown' as ActiveModal);
     expect(() => selectTutorialCovered(store.getState())).toThrow(RangeError);
@@ -538,6 +700,7 @@ describe('Redux Toolkit UI store', () => {
     ui.gameOver.setFinalScore(24);
     ui.leaderboard.setEntries(UI_LEADERBOARD_ENTRIES);
     ui.leaderboard.focusBack();
+    ui.settings.focusPrimary();
 
     const state = store.getState();
     expect(selectBusy(state)).toBe(true);
@@ -550,6 +713,7 @@ describe('Redux Toolkit UI store', () => {
     expect(selectLeaderboardEntries(state)).toEqual(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardEntries(state)).not.toBe(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardFocusToken(state)).toBe(1);
+    expect(selectSettingsFocusToken(state)).toBe(1);
 
     // Leaving BOARD_GUIDE clears stale hintContext automatically.
     ui.setView(BaseScreen.PLAYING);

@@ -22,8 +22,10 @@ import {
   TUTORIAL_SKIP_BUTTON_ID,
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
+import { getMessages, type TutorialChromeMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
 import {
+  selectLocale,
   selectTutorialCovered,
   selectTutorialFocusToken,
   selectTutorialInert,
@@ -51,7 +53,6 @@ interface TutorialFocusOptions {
   readonly proceedRef: RefObject<HTMLButtonElement | null>;
 }
 
-const SKIP_BUTTON_LABEL = 'Skip';
 const FEEDBACK_BASE_CLASS = styles.tutorial__feedback;
 const FEEDBACK_TONE_CLASS: Readonly<Record<TutorialFeedbackTone, string>> = {
   [TutorialFeedbackTone.BLOCKED]: styles['tutorial__feedback--blocked'],
@@ -137,13 +138,18 @@ function buildFeedbackClassName(tone: TutorialFeedbackTone | null): string {
 interface TutorialHeaderProps {
   readonly state: TutorialViewState;
   readonly title: string;
+  readonly progressLabel: string;
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
 }
 
 /** Renders the board progress badge (`1 / 3`) and active lesson title. */
-function TutorialHeader({ state, title, headingRef }: TutorialHeaderProps) {
+function TutorialHeader({
+  state,
+  title,
+  progressLabel,
+  headingRef,
+}: TutorialHeaderProps) {
   const progressText = `${state.boardNumber} / ${state.totalBoards}`;
-  const progressLabel = `Board ${state.boardNumber} of ${state.totalBoards}`;
   return (
     <div className={styles.tutorial__top}>
       <span
@@ -203,11 +209,17 @@ function useTutorialCopyScroll(options: TutorialCopyScrollOptions): void {
 interface TutorialCopyProps {
   readonly state: TutorialViewState;
   readonly copy: TutorialCopyViewModel;
+  readonly instructionsAriaLabel: string;
   readonly chromeRef: RefObject<HTMLElement | null>;
 }
 
 /** Renders the live step prompt and persistent inline status feedback slot. */
-function TutorialCopy({ state, copy, chromeRef }: TutorialCopyProps) {
+function TutorialCopy({
+  state,
+  copy,
+  instructionsAriaLabel,
+  chromeRef,
+}: TutorialCopyProps) {
   const copyRef = useRef<HTMLDivElement>(null);
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   useTutorialCopyScroll({
@@ -226,7 +238,7 @@ function TutorialCopy({ state, copy, chromeRef }: TutorialCopyProps) {
       className={styles.tutorial__copy}
       tabIndex={0}
       role="region"
-      aria-label="Tutorial instructions"
+      aria-label={instructionsAriaLabel}
     >
       <p
         id={TUTORIAL_PROMPT_ELEMENT_ID}
@@ -253,6 +265,7 @@ function TutorialCopy({ state, copy, chromeRef }: TutorialCopyProps) {
 
 interface TutorialActionsProps {
   readonly state: TutorialViewState;
+  readonly skipLabel: string;
   readonly proceedLabel: string;
   readonly proceedRef: RefObject<HTMLButtonElement | null>;
 }
@@ -260,6 +273,7 @@ interface TutorialActionsProps {
 /** Renders the subtle `Skip` and primary `Next` / completion CTA buttons. */
 function TutorialActions({
   state,
+  skipLabel,
   proceedLabel,
   proceedRef,
 }: TutorialActionsProps) {
@@ -278,7 +292,7 @@ function TutorialActions({
           className={styles.tutorial__skip}
           onClick={onTutorialSkip}
         >
-          {SKIP_BUTTON_LABEL}
+          {skipLabel}
         </SketchButton>
       )}
       <SketchButton
@@ -306,15 +320,18 @@ function buildTutorialChromeClass(shown: boolean): string {
     : `${styles.tutorial} ${styles['tutorial--hidden']}`;
 }
 
-/** Reads Redux visibility, modal coverage, and focus state for tutorial UI. */
+/** Reads Redux visibility, modal coverage, focus, and locale for tutorial UI. */
 function useTutorialChromeState() {
   const visible = useSelector(selectTutorialVisible);
   const state = useSelector(selectTutorialState);
   const covered = useSelector(selectTutorialCovered);
   const inert = useSelector(selectTutorialInert);
   const focusToken = useSelector(selectTutorialFocusToken);
+  const locale = useSelector(selectLocale);
   const shown = visible && state !== null;
-  return { state, shown, covered, inert, focusToken };
+  const chromeMessages: TutorialChromeMessages =
+    getMessages(locale).tutorial.chrome;
+  return { state, shown, covered, inert, focusToken, locale, chromeMessages };
 }
 
 /**
@@ -322,10 +339,11 @@ function useTutorialChromeState() {
  * exact `.game--playing` flex sibling slot outside `#stage`.
  */
 export function TutorialChrome(): ReactElement {
-  const { state, shown, covered, inert, focusToken } = useTutorialChromeState();
+  const { state, shown, covered, inert, focusToken, locale, chromeMessages } =
+    useTutorialChromeState();
   const copy = useMemo(
-    () => (state !== null ? projectTutorialCopy(state) : null),
-    [state],
+    () => (state !== null ? projectTutorialCopy(state, locale) : null),
+    [state, locale],
   );
   const chromeRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -346,7 +364,7 @@ export function TutorialChrome(): ReactElement {
       ref={chromeRef}
       className={buildTutorialChromeClass(shown)}
       aria-labelledby={state !== null ? TUTORIAL_TITLE_ELEMENT_ID : undefined}
-      aria-label={state === null ? 'Interactive tutorial' : undefined}
+      aria-label={state === null ? chromeMessages.regionAriaLabel : undefined}
       hidden={!shown}
       inert={inert}
       aria-hidden={covered || undefined}
@@ -356,11 +374,21 @@ export function TutorialChrome(): ReactElement {
           <TutorialHeader
             state={state}
             title={copy.title}
+            progressLabel={chromeMessages.formatProgressAriaLabel({
+              boardNumber: state.boardNumber,
+              totalBoards: state.totalBoards,
+            })}
             headingRef={headingRef}
           />
-          <TutorialCopy state={state} copy={copy} chromeRef={chromeRef} />
+          <TutorialCopy
+            state={state}
+            copy={copy}
+            instructionsAriaLabel={chromeMessages.instructionsAriaLabel}
+            chromeRef={chromeRef}
+          />
           <TutorialActions
             state={state}
+            skipLabel={chromeMessages.skipButton}
             proceedLabel={copy.proceedLabel}
             proceedRef={proceedRef}
           />

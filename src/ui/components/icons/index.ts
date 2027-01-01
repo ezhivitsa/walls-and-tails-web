@@ -6,9 +6,9 @@ export { BackArrowIcon } from './backArrowIcon';
 export { HintIcon } from './hintIcon';
 export { MenuIcon } from './menuIcon';
 export { ReloadIcon } from './reloadIcon';
+export { SettingsIcon } from './settingsIcon';
 export {
   SOUND_GEOMETRY_ATTRIBUTE,
-  SOUND_TOGGLE_LABEL,
   SoundIcon,
   SoundIconGeometry,
   type SoundIconProps,

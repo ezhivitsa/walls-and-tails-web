@@ -12,6 +12,7 @@ import {
   BOARD_GUIDE_HEADING_ID,
 } from 'src/domIds';
 import { TARGET_TYPES } from 'src/game';
+import { Locale } from 'src/i18n';
 import {
   UI_HINT_CONTEXT_CAPTURE,
   UI_HINT_CONTEXT_COUNTDOWN,
@@ -239,5 +240,50 @@ describe('BoardGuideDialog', () => {
       ui.setView(BaseScreen.PLAYING);
     });
     expect(status?.textContent).toBe('');
+  });
+
+  it('recomputes contextual guidance and translates headings, chips, legend, and status live in RU', () => {
+    const { container, dialog, closeBtn, ui } = renderOpenedGuide({
+      ...UI_HINT_CONTEXT_CAPTURE,
+      activeWallCount: 1,
+    });
+
+    act(() => {
+      ui.setLocale(Locale.RU);
+    });
+
+    expect(
+      getRequiredElement(container, BOARD_GUIDE_HEADING_ID).textContent,
+    ).toBe('Справка по полю');
+    expect(
+      dialog.querySelector('[role="region"]')?.getAttribute('aria-label'),
+    ).toBe('Правила поля');
+    expect(dialog.textContent).toContain('Текущий шаг');
+    expect(dialog.textContent).toContain('Активная цель');
+    expect(dialog.textContent).toContain('Края поля');
+    expect(dialog.textContent).toContain('Значки целей');
+    expect(dialog.textContent).toContain('1 — Цель открыта');
+    expect(dialog.textContent).toContain('Края соединены');
+    expect(closeBtn.textContent).toBe('Закрыть');
+
+    const activeSection = dialog.querySelector(
+      `.${styles['board-guide__section--target']}`,
+    );
+    expect(activeSection?.textContent).toContain(
+      'Длиннее хвост, убрать 2 стены',
+    );
+    expect(activeSection?.textContent).toContain('+1 старт, -1 стена');
+
+    const legendSection = dialog.querySelector(
+      `.${styles['board-guide__legend']}`,
+    );
+    expect(legendSection?.textContent).toContain('+1 старт, -2 стены');
+
+    act(() => {
+      ui.setSoundEnabled(false);
+    });
+    expect(dialog.querySelector('[role="status"]')?.textContent).toBe(
+      'Звуковые эффекты выключены',
+    );
   });
 });

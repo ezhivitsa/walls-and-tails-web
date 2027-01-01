@@ -1,7 +1,7 @@
 /*
  * Scoped BEM styles for the hand-drawn notebook `MainMenu` component
  * (`New Game`, `Continue Game`, `Leaderboard`, and in-flow `How to Play` +
- * Sound utility row) (`src/ui/components/menu/mainMenu.tsx`).
+ * Settings utility row) (`src/ui/components/menu/mainMenu.tsx`).
  */
 
 .menu {
@@ -109,7 +109,7 @@
   overflow-wrap: anywhere;
 }
 
-.menu__sound-button {
+.menu__settings-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;

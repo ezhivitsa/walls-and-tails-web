@@ -1,0 +1,141 @@
+/*
+ * Scoped BEM styles for the connected `SettingsScreen` overlay and
+ * `SettingsDialog` modal (`src/ui/components/settings/`).
+ */
+
+.settings {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-settings);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: max(0.85rem, var(--safe-y)) max(1rem, var(--safe-x));
+  background: radial-gradient(
+    circle,
+    var(--color-overlay-center) 30%,
+    var(--color-overlay-edge)
+  );
+}
+
+.settings--hidden {
+  display: none;
+}
+
+.settings__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 24rem;
+  max-height: 100%;
+  margin: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.5rem 1.5rem 1.4rem;
+  border: 2px solid var(--color-ui-ink);
+  border-radius: var(--sketch-radius);
+  background-color: var(--color-paper-card);
+  box-shadow: var(--panel-shadow);
+}
+
+.settings__header {
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.settings__title {
+  margin: 0;
+  color: var(--color-ink-strong);
+  font-size: clamp(1.35rem, 3.8vmin, 1.65rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.settings__subtitle {
+  margin: 0.2rem 0 0;
+  color: var(--color-ui-ink-deep);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.settings__back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 1rem;
+  font-size: 0.96rem;
+  letter-spacing: 0.04em;
+}
+
+.settings-dialog__card {
+  gap: 1rem;
+  max-width: 24rem;
+  padding: 1.35rem 1.4rem 1.25rem;
+}
+
+.settings-dialog__header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 0.45rem;
+  border-bottom: 1.5px solid var(--color-rule);
+}
+
+.settings-dialog__title {
+  margin: 0;
+  color: var(--color-ui-ink-deep);
+  font-size: clamp(1.25rem, 3.6vmin, 1.55rem);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.settings-dialog__footer {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding-top: 0.15rem;
+}
+
+.settings-dialog__close {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 1.25rem;
+  font-size: 0.96rem;
+  letter-spacing: 0.03em;
+}
+
+@media (orientation: landscape) and (height <= 500px) {
+  .settings__panel {
+    gap: 0.85rem;
+    max-width: 27rem;
+    padding: 1.05rem 1.35rem;
+  }
+
+  .settings__back {
+    align-self: center;
+    width: auto;
+    min-width: 12rem;
+    padding: 0.45rem 1.25rem;
+  }
+
+  .settings-dialog__card {
+    gap: 0.75rem;
+    max-width: 27rem;
+    padding: 0.95rem 1.25rem;
+  }
+
+  .settings-dialog__header {
+    padding-bottom: 0.35rem;
+  }
+}

@@ -8,10 +8,8 @@ export { getMessages } from './catalog';
 export {
   assertSupportedLocale,
   DEFAULT_LOCALE,
-  getNextLocale,
   LOCALE_AUTONYMS,
   LOCALE_INTL_TAGS,
-  LOCALE_SHORT_LABELS,
   parseLocale,
   SUPPORTED_LOCALES,
 } from './localeMetadata';
@@ -35,6 +33,7 @@ export {
   PluralCategory,
   type PluralForms,
   type ScoreNoticeMessages,
+  type SettingsMessages,
   type SoundMessages,
   type StepPhaseMessageParams,
   type TutorialChromeMessages,

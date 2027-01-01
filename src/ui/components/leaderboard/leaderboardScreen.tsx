@@ -3,7 +3,7 @@
  * with `-------` / `--/--/----` placeholders and a Back button
  * (`src/ui/components/leaderboard/`).
  */
-import { type RefObject, useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -15,13 +15,16 @@ import {
   LEADERBOARD_RANK_TEST_ID,
   LEADERBOARD_SCORE_TEST_ID,
 } from 'src/domIds';
+import { getMessages, type LeaderboardMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
+import { useScreenFocus } from 'src/ui/hooks';
 import {
   selectLeaderboardCovered,
   selectLeaderboardEntries,
   selectLeaderboardFocusToken,
   selectLeaderboardInert,
   selectLeaderboardVisible,
+  selectLocale,
 } from 'src/ui/state';
 import {
   type LeaderboardRowViewModel,
@@ -32,35 +35,18 @@ import { SketchButton } from '../button';
 import { BackArrowIcon } from '../icons';
 import styles from './leaderboardScreen.module.css';
 
-interface LeaderboardFocusOptions {
-  readonly visible: boolean;
-  readonly inert: boolean;
-  readonly focusToken: number;
-  readonly backButtonRef: RefObject<HTMLButtonElement | null>;
-}
-
-/** Focuses the Back button once the Leaderboard is visible and non-inert. */
-function useLeaderboardFocus(options: LeaderboardFocusOptions): void {
-  const { visible, inert, focusToken, backButtonRef } = options;
-  const lastFocusTokenRef = useRef(0);
-
-  useEffect(() => {
-    if (focusToken <= lastFocusTokenRef.current || !visible || inert) {
-      return;
-    }
-    lastFocusTokenRef.current = focusToken;
-    backButtonRef.current?.focus();
-  }, [focusToken, visible, inert, backButtonRef]);
-}
-
 /** Renders the Leaderboard heading and subtitle header block. */
-function LeaderboardHeader() {
+function LeaderboardHeader({
+  messages,
+}: {
+  readonly messages: LeaderboardMessages;
+}) {
   return (
     <header className={styles.leaderboard__header}>
       <h2 id={LEADERBOARD_HEADING_ID} className={styles.leaderboard__title}>
-        Leaderboard
+        {messages.title}
       </h2>
-      <p className={styles.leaderboard__subtitle}>Top 10 Scores</p>
+      <p className={styles.leaderboard__subtitle}>{messages.subtitle}</p>
     </header>
   );
 }
@@ -98,15 +84,17 @@ function LeaderboardRow({ row }: { readonly row: LeaderboardRowViewModel }) {
 /** Renders the ordered 10-row Top-10 list. */
 function LeaderboardList({
   rows,
+  ariaLabel,
 }: {
   readonly rows: readonly LeaderboardRowViewModel[];
+  readonly ariaLabel: string;
 }) {
   return (
     <ol
       id={LEADERBOARD_LIST_ELEMENT_ID}
       className={styles.leaderboard__list}
       tabIndex={0}
-      aria-label="Top 10 scores"
+      aria-label={ariaLabel}
     >
       {rows.map((row) => (
         <LeaderboardRow key={row.rank} row={row} />
@@ -129,11 +117,13 @@ export function LeaderboardScreen() {
   const covered = useSelector(selectLeaderboardCovered);
   const inert = useSelector(selectLeaderboardInert);
   const focusToken = useSelector(selectLeaderboardFocusToken);
+  const locale = useSelector(selectLocale);
+  const { leaderboard } = getMessages(locale);
   const { onBackToMenu } = useUiCallbacks();
   const backButtonRef = useRef<HTMLButtonElement>(null);
 
-  useLeaderboardFocus({ visible, inert, focusToken, backButtonRef });
-  const rows = projectLeaderboardRows(entries);
+  useScreenFocus({ visible, inert, focusToken, targetRef: backButtonRef });
+  const rows = projectLeaderboardRows(entries, locale);
 
   return (
     <section
@@ -145,8 +135,8 @@ export function LeaderboardScreen() {
       aria-hidden={covered || undefined}
     >
       <div className={styles.leaderboard__panel}>
-        <LeaderboardHeader />
-        <LeaderboardList rows={rows} />
+        <LeaderboardHeader messages={leaderboard} />
+        <LeaderboardList rows={rows} ariaLabel={leaderboard.listAriaLabel} />
         <SketchButton
           id={LEADERBOARD_BACK_BUTTON_ID}
           ref={backButtonRef}
@@ -154,7 +144,7 @@ export function LeaderboardScreen() {
           onClick={onBackToMenu}
         >
           <BackArrowIcon />
-          <span>Main Menu</span>
+          <span>{leaderboard.backToMenu}</span>
         </SketchButton>
       </div>
     </section>

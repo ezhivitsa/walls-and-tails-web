@@ -18,14 +18,20 @@ import {
   HUD_HINT_BUTTON_ID,
   HUD_MENU_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
-  HUD_SOUND_BUTTON_ID,
+  HUD_SETTINGS_BUTTON_ID,
   LEADERBOARD_BACK_BUTTON_ID,
   LEADERBOARD_ELEMENT_ID,
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
-  MENU_SOUND_BUTTON_ID,
+  MENU_SETTINGS_BUTTON_ID,
+  SETTINGS_BACK_BUTTON_ID,
+  SETTINGS_CLOSE_BUTTON_ID,
+  SETTINGS_DIALOG_ELEMENT_ID,
+  SETTINGS_DIALOG_SOUND_TOGGLE_ID,
+  SETTINGS_SCREEN_ELEMENT_ID,
+  SETTINGS_SCREEN_SOUND_TOGGLE_ID,
   SOUND_STATUS_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_FEEDBACK_ELEMENT_ID,
@@ -96,9 +102,9 @@ const ALL_CANONICAL_WALLS: readonly WallEdge[] = Array.from(
 
 test.use({ reducedMotion: 'no-preference' });
 
-/** Window shape storing `#menu-sound` `aria-pressed` history in E2E. */
+/** Window shape storing `#settings-screen-sound` `aria-checked` history. */
 declare interface SoundFlashWindow {
-  __soundPressedHistory?: string[];
+  __soundCheckedHistory?: string[];
 }
 
 /**
@@ -115,7 +121,7 @@ async function captureSyncedRestingBoard(page: Page): Promise<string> {
   return readCanvasDataUrl(page);
 }
 
-/** Installs an init observer recording every `#menu-sound` `aria-pressed` value. */
+/** Installs an init observer recording every `#settings-screen-sound` `aria-checked` value. */
 async function installSoundFlashObserver(page: Page): Promise<void> {
   await page.addInitScript(
     ({ buttonId }) => {
@@ -131,9 +137,9 @@ async function installSoundFlashObserver(page: Page): Promise<void> {
       };
       const record = (): void => {
         const button = document.getElementById(buttonId);
-        pushValue(button?.getAttribute('aria-pressed'));
+        pushValue(button?.getAttribute('aria-checked'));
       };
-      (window as Window & SoundFlashWindow).__soundPressedHistory = seen;
+      (window as Window & SoundFlashWindow).__soundCheckedHistory = seen;
       const observer = new MutationObserver((mutations) => {
         for (const mutation of mutations) {
           if (
@@ -150,23 +156,23 @@ async function installSoundFlashObserver(page: Page): Promise<void> {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['aria-pressed'],
+        attributeFilter: ['aria-checked'],
         attributeOldValue: true,
       });
       record();
     },
-    { buttonId: MENU_SOUND_BUTTON_ID },
+    { buttonId: SETTINGS_SCREEN_SOUND_TOGGLE_ID },
   );
 }
 
 const SOUND_STORAGE_KEY = 'walls_and_tails:sound';
 
-/** Reads the `aria-pressed` values captured by `installSoundFlashObserver`. */
+/** Reads the `aria-checked` values captured by `installSoundFlashObserver`. */
 function readSoundFlashHistory(
   page: Page,
 ): Promise<readonly string[] | undefined> {
   return page.evaluate(
-    () => (window as Window & SoundFlashWindow).__soundPressedHistory,
+    () => (window as Window & SoundFlashWindow).__soundCheckedHistory,
   );
 }
 
@@ -432,7 +438,7 @@ test('lethal ArrowRight opens Game Over immediately while final step settles beh
   expect(appErrors).toEqual([]);
 });
 
-test('persists sound toggle across reloads without frame-1 flash and announces KeyM in shell and Board Guide', async ({
+test('persists sound toggle across reloads without frame-1 flash and announces KeyM in shell, Settings dialog, and Board Guide', async ({
   page,
 }) => {
   const appErrors = attachAppErrorCollector(page);
@@ -442,39 +448,54 @@ test('persists sound toggle across reloads without frame-1 flash and announces K
     state: E2E_MIDGAME_STATE,
   });
 
-  const menuSound = page.locator(`#${MENU_SOUND_BUTTON_ID}`);
-  const hudSound = page.locator(`#${HUD_SOUND_BUTTON_ID}`);
+  const screenSound = page.locator(`#${SETTINGS_SCREEN_SOUND_TOGGLE_ID}`);
+  const dialogSound = page.locator(`#${SETTINGS_DIALOG_SOUND_TOGGLE_ID}`);
   const shellStatus = page.locator(`#${SOUND_STATUS_ELEMENT_ID}`);
+  const settingsStatus = page.locator(
+    `#${SETTINGS_DIALOG_ELEMENT_ID} [role="status"]`,
+  );
   const guideStatus = page.locator(
     `#${BOARD_GUIDE_ELEMENT_ID} [role="status"]`,
   );
 
   // Initial mount is ON with silent status regions.
-  await expect(menuSound).toHaveAttribute('aria-pressed', 'true');
+  await expect(screenSound).toHaveAttribute('aria-checked', 'true');
   await expect(shellStatus).toHaveAttribute('role', 'status');
   await expect(shellStatus).toHaveText('');
 
-  // Mute via Main Menu button and reload to confirm zero ON -> OFF flash.
-  await menuSound.click();
-  await expect(menuSound).toHaveAttribute('aria-pressed', 'false');
+  // Mute via Settings screen and reload to confirm zero ON -> OFF flash.
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`)).toBeVisible();
+  await screenSound.click();
+  await expect(screenSound).toHaveAttribute('aria-checked', 'false');
   await expect(shellStatus).toHaveText('Sound effects off');
   await waitForPersistedSound(page, /* expectedEnabled= */ false);
 
   await installSoundFlashObserver(page);
   await page.reload();
-  await expect(menuSound).toHaveAttribute('aria-pressed', 'false');
+  await expect(screenSound).toHaveAttribute('aria-checked', 'false');
   await expect(shellStatus).toHaveText('');
   expect(await readSoundFlashHistory(page)).toEqual(['false']);
 
-  // Enter PLAYING: HUD mirrors persisted muted state; KeyM unmutes cleanly.
+  // Enter PLAYING: Settings dialog mirrors persisted mute; KeyM unmutes.
   await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
-  await expect(hudSound).toHaveAttribute('aria-pressed', 'false');
+  await expect(dialogSound).toHaveAttribute('aria-checked', 'false');
+
+  await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_DIALOG_ELEMENT_ID}`)).toBeVisible();
+  await expect(shellStatus).toHaveText('');
+  await expect(settingsStatus).toHaveText('');
 
   await page.keyboard.press(KEY_M);
-  await expect(hudSound).toHaveAttribute('aria-pressed', 'true');
-  await expect(shellStatus).toHaveText('Sound effects on');
+  await expect(dialogSound).toHaveAttribute('aria-checked', 'true');
+  await expect(settingsStatus).toHaveText('Sound effects on');
+  await expect(shellStatus).toHaveText('');
   await waitForPersistedSound(page, /* expectedEnabled= */ true);
+
+  await page.locator(`#${SETTINGS_CLOSE_BUTTON_ID}`).click();
+  await expect(settingsStatus).toHaveText('');
+  await expect(shellStatus).toHaveText('');
 
   // Opening Board Guide clears shell text; KeyM announces inside the dialog.
   await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
@@ -487,23 +508,25 @@ test('persists sound toggle across reloads without frame-1 flash and announces K
   await expect(shellStatus).toHaveText('');
 
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
-  await expect(hudSound).toHaveAttribute('aria-pressed', 'false');
+  await expect(dialogSound).toHaveAttribute('aria-checked', 'false');
   await expect(guideStatus).toHaveText('');
   await expect(shellStatus).toHaveText('');
 
   // Persisted mute survives reload, and toggling back ON also persists.
   await waitForPersistedSound(page, /* expectedEnabled= */ false);
   await page.reload();
-  await expect(menuSound).toHaveAttribute('aria-pressed', 'false');
+  await expect(screenSound).toHaveAttribute('aria-checked', 'false');
   expect(await readSoundFlashHistory(page)).toEqual(['false']);
 
-  await menuSound.click();
-  await expect(menuSound).toHaveAttribute('aria-pressed', 'true');
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await screenSound.click();
+  await expect(screenSound).toHaveAttribute('aria-checked', 'true');
   await expect(shellStatus).toHaveText('Sound effects on');
+  await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
   await waitForPersistedSound(page, /* expectedEnabled= */ true);
 
   await page.reload();
-  await expect(menuSound).toHaveAttribute('aria-pressed', 'true');
+  await expect(screenSound).toHaveAttribute('aria-checked', 'true');
   expect(await readSoundFlashHistory(page)).toEqual(['true']);
   expect(appErrors).toEqual([]);
 });
@@ -514,7 +537,7 @@ test('announces KeyM on Leaderboard, Tutorial, and Game Over without disturbing 
   const appErrors = attachAppErrorCollector(page);
   await page.goto(APP_URL);
 
-  const menuSound = page.locator(`#${MENU_SOUND_BUTTON_ID}`);
+  const screenSound = page.locator(`#${SETTINGS_SCREEN_SOUND_TOGGLE_ID}`);
   const shellStatus = page.locator(`#${SOUND_STATUS_ELEMENT_ID}`);
   const tutorialFeedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
   const gameOverStatus = page.locator(
@@ -561,7 +584,7 @@ test('announces KeyM on Leaderboard, Tutorial, and Game Over without disturbing 
 
   await page.locator(`#${GAME_OVER_MENU_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
-  await expect(menuSound).toHaveAttribute('aria-pressed', 'false');
+  await expect(screenSound).toHaveAttribute('aria-checked', 'false');
   await expect(gameOverStatus).toHaveText('');
   await expect(shellStatus).toHaveText('');
   expect(appErrors).toEqual([]);

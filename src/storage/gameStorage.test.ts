@@ -1851,11 +1851,15 @@ describe('CQRS v1 -> v2 score migration', () => {
     }
   });
 
-  it('loads sound preference and active saved game via GET_STARTUP_STATE', async () => {
+  it('loads locale, sound preference, and active saved game via GET_STARTUP_STATE', async () => {
     const indexedDb = createTestIndexedDb();
     const localStorage = createTestLocalStorage();
     const storage = createGameStorage({ indexedDb, localStorage });
     try {
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_LOCALE,
+        locale: Locale.RU,
+      });
       await storage.commandBus.dispatch({
         type: CommandType.SET_SOUND_ENABLED,
         enabled: false,
@@ -1868,6 +1872,7 @@ describe('CQRS v1 -> v2 score migration', () => {
       expect(
         await storage.queryBus.execute({ type: QueryType.GET_STARTUP_STATE }),
       ).toEqual({
+        locale: Locale.RU,
         soundEnabled: false,
         savedGame: VALID_MIDGAME_STATE,
       });
@@ -1953,6 +1958,10 @@ describe('CQRS v1 -> v2 score migration', () => {
     const localStorage = createTestLocalStorage();
     const seeder = createGameStorage({ indexedDb: null, localStorage });
     await seeder.commandBus.dispatch({
+      type: CommandType.SET_LOCALE,
+      locale: Locale.RU,
+    });
+    await seeder.commandBus.dispatch({
       type: CommandType.SET_SOUND_ENABLED,
       enabled: false,
     });
@@ -1987,6 +1996,7 @@ describe('CQRS v1 -> v2 score migration', () => {
       expect(
         await storage.queryBus.execute({ type: QueryType.GET_STARTUP_STATE }),
       ).toEqual({
+        locale: Locale.RU,
         soundEnabled: false,
         savedGame: VALID_MIDGAME_STATE,
       });
@@ -2009,6 +2019,10 @@ describe('CQRS v1 -> v2 score migration', () => {
   it('falls back to localStorage and unblocks the FIFO queue when IndexedDB snapshotAll stalls after open', async () => {
     const localStorage = createTestLocalStorage();
     const seeder = createGameStorage({ indexedDb: null, localStorage });
+    await seeder.commandBus.dispatch({
+      type: CommandType.SET_LOCALE,
+      locale: Locale.RU,
+    });
     await seeder.commandBus.dispatch({
       type: CommandType.SET_SOUND_ENABLED,
       enabled: false,
@@ -2063,6 +2077,7 @@ describe('CQRS v1 -> v2 score migration', () => {
       expect(
         await storage.queryBus.execute({ type: QueryType.GET_STARTUP_STATE }),
       ).toEqual({
+        locale: Locale.RU,
         soundEnabled: false,
         savedGame: VALID_MIDGAME_STATE,
       });

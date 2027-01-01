@@ -25,6 +25,7 @@ export {
   type MainMenuView,
   type MountedGameUiHost,
   type MountReactGameUiOptions,
+  type SettingsView,
   TutorialProceedAction,
   type TutorialView,
   type TutorialViewState,

@@ -8,7 +8,7 @@ export const SOUND_STATUS_ELEMENT_ID = 'sound-status';
 export const HUD_ELEMENT_ID = 'game-hud';
 export const HUD_SCORE_ELEMENT_ID = 'hud-score';
 export const HUD_STREAK_ELEMENT_ID = 'hud-streak';
-export const HUD_SOUND_BUTTON_ID = 'hud-sound';
+export const HUD_SETTINGS_BUTTON_ID = 'hud-settings';
 export const HUD_HINT_BUTTON_ID = 'hud-hint';
 export const HUD_RELOAD_BUTTON_ID = 'hud-reload';
 export const HUD_MENU_BUTTON_ID = 'hud-menu';
@@ -25,7 +25,7 @@ export const MENU_NEW_GAME_BUTTON_ID = 'menu-new-game';
 export const MENU_CONTINUE_BUTTON_ID = 'menu-continue';
 export const MENU_LEADERBOARD_BUTTON_ID = 'menu-leaderboard';
 export const MENU_HOW_TO_PLAY_BUTTON_ID = 'menu-how-to-play';
-export const MENU_SOUND_BUTTON_ID = 'menu-sound';
+export const MENU_SETTINGS_BUTTON_ID = 'menu-settings';
 
 export const TUTORIAL_CHROME_ELEMENT_ID = 'tutorial-chrome';
 export const TUTORIAL_COPY_ELEMENT_ID = 'tutorial-copy';
@@ -52,3 +52,17 @@ export const LEADERBOARD_BACK_BUTTON_ID = 'leaderboard-back';
 export const LEADERBOARD_RANK_TEST_ID = 'leaderboard-rank';
 export const LEADERBOARD_SCORE_TEST_ID = 'leaderboard-score';
 export const LEADERBOARD_DATE_TEST_ID = 'leaderboard-date';
+
+export const SETTINGS_SCREEN_ELEMENT_ID = 'settings-screen';
+export const SETTINGS_SCREEN_HEADING_ID = 'settings-screen-heading';
+export const SETTINGS_SCREEN_SOUND_LABEL_ID = 'settings-screen-sound-label';
+export const SETTINGS_SCREEN_SOUND_TOGGLE_ID = 'settings-screen-sound';
+export const SETTINGS_SCREEN_LANGUAGE_SELECT_ID = 'settings-screen-language';
+export const SETTINGS_BACK_BUTTON_ID = 'settings-back';
+
+export const SETTINGS_DIALOG_ELEMENT_ID = 'settings-dialog';
+export const SETTINGS_DIALOG_HEADING_ID = 'settings-dialog-heading';
+export const SETTINGS_DIALOG_SOUND_LABEL_ID = 'settings-dialog-sound-label';
+export const SETTINGS_DIALOG_SOUND_TOGGLE_ID = 'settings-dialog-sound';
+export const SETTINGS_DIALOG_LANGUAGE_SELECT_ID = 'settings-dialog-language';
+export const SETTINGS_CLOSE_BUTTON_ID = 'settings-close';

@@ -10,9 +10,6 @@ import type { ReactElement } from 'react';
 
 import styles from './icons.module.css';
 
-/** Static accessible label shared by HUD and Main Menu sound toggle buttons. */
-export const SOUND_TOGGLE_LABEL = 'Sound effects';
-
 /** Data attribute naming the active geometry branch inside `SoundIcon`. */
 export const SOUND_GEOMETRY_ATTRIBUTE = 'data-sound-geometry';
 

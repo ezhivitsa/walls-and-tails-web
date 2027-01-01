@@ -42,6 +42,8 @@ function createNavigationForwarders(
   | 'onNewGame'
   | 'onContinueGame'
   | 'onOpenLeaderboard'
+  | 'onOpenSettings'
+  | 'onCloseSettings'
   | 'onOpenTutorial'
   | 'onTutorialProceed'
   | 'onTutorialSkip'
@@ -55,6 +57,12 @@ function createNavigationForwarders(
     },
     onOpenLeaderboard: () => {
       slot.current?.onOpenLeaderboard();
+    },
+    onOpenSettings: () => {
+      slot.current?.onOpenSettings();
+    },
+    onCloseSettings: () => {
+      slot.current?.onCloseSettings();
     },
     onOpenTutorial: () => {
       slot.current?.onOpenTutorial();
@@ -78,6 +86,7 @@ function createGameplayForwarders(
   | 'onReloadGame'
   | 'onOpenMenu'
   | 'onToggleSound'
+  | 'onChangeLocale'
   | 'onTryAgain'
   | 'onBackToMenu'
 > {
@@ -96,6 +105,9 @@ function createGameplayForwarders(
     },
     onToggleSound: () => {
       slot.current?.onToggleSound();
+    },
+    onChangeLocale: (locale) => {
+      slot.current?.onChangeLocale(locale);
     },
     onTryAgain: () => {
       slot.current?.onTryAgain();

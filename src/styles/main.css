@@ -44,6 +44,7 @@
   --z-stage-overlay: 5;
   --z-menu: 10;
   --z-leaderboard: 15;
+  --z-settings: 15;
 
   /* Respect iOS/Android display cutouts and gesture insets symmetrically. */
   --safe-x: max(env(safe-area-inset-left), env(safe-area-inset-right));

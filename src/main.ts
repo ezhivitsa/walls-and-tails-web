@@ -26,6 +26,7 @@ import {
   mountBoardOnlyStage,
 } from './dev';
 import { APP_ROOT_ELEMENT_ID } from './domIds';
+import { getMessages, type Locale, resolveInitialLocale } from './i18n';
 import { createInputController } from './input';
 import { registerServiceWorker } from './pwa';
 import { type BoardCanvas, createBoardCanvas } from './renderer';
@@ -76,6 +77,27 @@ function createBrowserAppLifecycle(): AppLifecycle {
   };
 }
 
+/** Safely reads preferred browser language tags, returning `[]` if blocked. */
+function resolveNavigatorLanguages(): readonly string[] {
+  try {
+    const { languages, language } = navigator;
+    if (Array.isArray(languages) && languages.length > 0) {
+      return languages;
+    }
+    return typeof language === 'string' && language.length > 0
+      ? [language]
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Synchronizes `<html lang>` and `document.title` with the active `Locale`. */
+function applyDocumentLocale(locale: Locale): void {
+  document.documentElement.lang = locale;
+  document.title = getMessages(locale).document.title;
+}
+
 /** Safely reads `navigator.serviceWorker`, returning `null` if blocked. */
 function resolveServiceWorkerContainer(): ServiceWorkerContainer | null {
   try {
@@ -102,9 +124,19 @@ function registerAppServiceWorker(): void {
   }
 }
 
+interface AppRuntimeOptions {
+  readonly appRoot: HTMLElement;
+  readonly initialLocale: Locale;
+  readonly initialSoundEnabled: boolean;
+}
+
 /** Mounts UI host, Canvas2D board, and gesture-unlocked browser audio. */
-function createAppRuntime(appRoot: HTMLElement, initialSoundEnabled: boolean) {
-  const uiHost = mountReactGameUi(appRoot, { initialSoundEnabled });
+function createAppRuntime(options: AppRuntimeOptions) {
+  const { appRoot, initialLocale, initialSoundEnabled } = options;
+  const uiHost = mountReactGameUi(appRoot, {
+    initialLocale,
+    initialSoundEnabled,
+  });
   let board: BoardCanvas | null = null;
   let soundPlayer: SoundPlayer | null = null;
   try {
@@ -120,6 +152,7 @@ function createAppRuntime(appRoot: HTMLElement, initialSoundEnabled: boolean) {
       uiHost,
       board,
       soundPlayer,
+      initialLocale,
       initialSoundEnabled,
     };
   } catch (error) {
@@ -136,12 +169,15 @@ function wireGameApp(
   storage: GameStorage,
   initialCanContinue?: boolean,
 ) {
-  const { uiHost, board, soundPlayer, initialSoundEnabled } = runtime;
+  const { uiHost, board, soundPlayer, initialLocale, initialSoundEnabled } =
+    runtime;
   try {
     return createGameApp({
       board,
       storage,
       soundPlayer,
+      initialLocale,
+      applyDocumentLocale,
       initialSoundEnabled,
       initialCanContinue,
       clock: createBrowserGameClock(),
@@ -177,7 +213,20 @@ async function mountFullApp(appRoot: HTMLElement): Promise<void> {
     const startup = await loadStartupState(storage, {
       onError: reportRuntimeError,
     });
-    const runtime = createAppRuntime(appRoot, startup.soundEnabled);
+    const initialLocale = resolveInitialLocale({
+      savedLocale: startup.savedLocale,
+      navigatorLanguages: resolveNavigatorLanguages(),
+    });
+    try {
+      applyDocumentLocale(initialLocale);
+    } catch (error) {
+      reportRuntimeError(error);
+    }
+    const runtime = createAppRuntime({
+      appRoot,
+      initialLocale,
+      initialSoundEnabled: startup.soundEnabled,
+    });
     const app = wireGameApp(runtime, storage, startup.initialCanContinue);
     registerAppServiceWorker();
     void app.init().catch(reportRuntimeError);

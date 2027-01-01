@@ -15,6 +15,7 @@ import {
   GAME_OVER_TARGETS_ELEMENT_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
 } from 'src/domIds';
+import { type GameOverMessages, getMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
 import {
   selectBusy,
@@ -22,6 +23,7 @@ import {
   selectGameOverSoundAnnouncement,
   selectGameOverStats,
   selectGameOverVisible,
+  selectLocale,
 } from 'src/ui/state';
 import type { GameOverStats } from 'src/ui/types';
 import { formatSoundAnnouncement } from 'src/ui/utils';
@@ -32,10 +34,11 @@ import styles from './gameOverDialog.module.css';
 
 interface GameOverActionsProps {
   readonly tryAgainRef: RefObject<HTMLButtonElement | null>;
+  readonly messages: GameOverMessages;
 }
 
 /** Renders Try Again and Go to Menu buttons inside the Game Over card. */
-function GameOverActions({ tryAgainRef }: GameOverActionsProps) {
+function GameOverActions({ tryAgainRef, messages }: GameOverActionsProps) {
   const { onTryAgain, onBackToMenu } = useUiCallbacks();
   return (
     <div className={styles['game-over__actions']}>
@@ -46,24 +49,30 @@ function GameOverActions({ tryAgainRef }: GameOverActionsProps) {
         className={styles['game-over__button']}
         onClick={onTryAgain}
       >
-        Try Again
+        {messages.tryAgain}
       </SketchButton>
       <SketchButton
         id={GAME_OVER_MENU_BUTTON_ID}
         className={styles['game-over__button']}
         onClick={onBackToMenu}
       >
-        Go to Menu
+        {messages.goToMenu}
       </SketchButton>
     </div>
   );
 }
 
 /** Renders the Game Over final score readout. */
-function GameOverScore({ finalScore }: { readonly finalScore: number }) {
+function GameOverScore({
+  finalScore,
+  label,
+}: {
+  readonly finalScore: number;
+  readonly label: string;
+}) {
   return (
     <p className={styles['game-over__score']}>
-      <span className={styles['game-over__score-label']}>Final score</span>
+      <span className={styles['game-over__score-label']}>{label}</span>
       <span
         id={GAME_OVER_SCORE_ELEMENT_ID}
         className={styles['game-over__score-value']}
@@ -75,11 +84,19 @@ function GameOverScore({ finalScore }: { readonly finalScore: number }) {
 }
 
 /** Renders the compact inline targets and best-streak run summary row. */
-function GameOverStatsRow({ stats }: { readonly stats: GameOverStats }) {
+function GameOverStatsRow({
+  stats,
+  messages,
+}: {
+  readonly stats: GameOverStats;
+  readonly messages: GameOverMessages;
+}) {
   return (
     <p id={GAME_OVER_STATS_ELEMENT_ID} className={styles['game-over__stats']}>
       <span className={styles['game-over__stat']}>
-        <span className={styles['game-over__stat-label']}>Targets:</span>{' '}
+        <span className={styles['game-over__stat-label']}>
+          {messages.targetsLabel}
+        </span>{' '}
         <span
           id={GAME_OVER_TARGETS_ELEMENT_ID}
           className={styles['game-over__stat-value']}
@@ -91,7 +108,9 @@ function GameOverStatsRow({ stats }: { readonly stats: GameOverStats }) {
         ·
       </span>
       <span className={styles['game-over__stat']}>
-        <span className={styles['game-over__stat-label']}>Best streak:</span>{' '}
+        <span className={styles['game-over__stat-label']}>
+          {messages.bestStreakLabel}
+        </span>{' '}
         <span
           id={GAME_OVER_BEST_STREAK_ELEMENT_ID}
           className={styles['game-over__stat-value']}
@@ -109,8 +128,11 @@ export function GameOverDialog() {
   const finalScore = useSelector(selectGameOverScore);
   const stats = useSelector(selectGameOverStats);
   const busy = useSelector(selectBusy);
+  const locale = useSelector(selectLocale);
+  const { gameOver } = getMessages(locale);
   const soundAnnouncement = formatSoundAnnouncement(
     useSelector(selectGameOverSoundAnnouncement),
+    locale,
   );
   const { onBackToMenu } = useUiCallbacks();
   const tryAgainRef = useRef<HTMLButtonElement>(null);
@@ -127,13 +149,16 @@ export function GameOverDialog() {
       statusAnnouncement={soundAnnouncement}
     >
       <h2 id={GAME_OVER_HEADING_ID} className={styles['game-over__title']}>
-        Game over
+        {gameOver.title}
       </h2>
       <div className={styles['game-over__summary']}>
-        <GameOverScore finalScore={finalScore} />
-        <GameOverStatsRow stats={stats} />
+        <GameOverScore
+          finalScore={finalScore}
+          label={gameOver.finalScoreLabel}
+        />
+        <GameOverStatsRow stats={stats} messages={gameOver} />
       </div>
-      <GameOverActions tryAgainRef={tryAgainRef} />
+      <GameOverActions tryAgainRef={tryAgainRef} messages={gameOver} />
     </SketchDialog>
   );
 }
