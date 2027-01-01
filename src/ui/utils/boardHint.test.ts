@@ -15,6 +15,7 @@ import {
 } from 'src/game';
 import { Locale, SUPPORTED_LOCALES } from 'src/i18n';
 
+import { UI_FORBIDDEN_COPY_JARGON } from '../testing/testData';
 import type { BoardHintContext } from '../types';
 import {
   type ActiveTargetHint,
@@ -30,17 +31,6 @@ const BASE_CONTEXT: BoardHintContext = {
   activeWallCount: 4,
   hasWrapWalls: false,
 };
-
-const FORBIDDEN_JARGON = [
-  /\btorus\b/i,
-  /(?:^|[^\p{L}])тор(?:е|а|у|ом|ус\p{L}*|оид\p{L}*)?(?=$|[^\p{L}])/iu,
-  /\bAddTail/i,
-  /\bRemoveTail/i,
-  /\bAddWall\b/,
-  /\bRemoveWall\b/,
-  /\bstartSteps\b/,
-  /\bcapture lock\b/i,
-];
 
 const JARGON_BOUNDARY_VARIANTS: readonly Partial<BoardHintContext>[] = [
   { startSteps: 1, activeWallCount: 0, hasWrapWalls: false },
@@ -620,7 +610,7 @@ describe('projectBoardHint', () => {
       );
     });
 
-    it('uses Russian nominative chips vs accusative prose for wall removals and clamps', () => {
+    it('formats Russian REMOVE_WALL at 0 active walls', () => {
       const removeAtZero = requireActiveTarget({
         targetType: TargetType.REMOVE_WALL,
         activeWallCount: 0,
@@ -629,7 +619,9 @@ describe('projectBoardHint', () => {
       expect(removeAtZero.description).toContain(
         'убирает 1 красную стену при наличии (пока ни одной нет)',
       );
+    });
 
+    it('formats Russian REMOVE_WALL at 2 active walls', () => {
       const removeAtTwo = requireActiveTarget({
         targetType: TargetType.REMOVE_WALL,
         activeWallCount: 2,
@@ -638,7 +630,9 @@ describe('projectBoardHint', () => {
       expect(removeAtTwo.description).toContain(
         'убирает 1 красную стену (сейчас на поле 2)',
       );
+    });
 
+    it('clamps Russian ADD_TAIL_REMOVE_TWO_WALL at 1 active wall', () => {
       const removeTwoAtOne = requireActiveTarget({
         startSteps: 4,
         targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
@@ -649,7 +643,9 @@ describe('projectBoardHint', () => {
         'убирает 1 красную стену (на поле только 1; обычно 2)',
       );
       expect(removeTwoAtOne.description).toContain('с 4 до 5');
+    });
 
+    it('formats Russian ADD_TAIL_REMOVE_TWO_WALL at 5 active walls', () => {
       const removeTwoAtFive = requireActiveTarget({
         startSteps: 4,
         targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
@@ -712,7 +708,7 @@ describe('projectBoardHint', () => {
             ),
           )
           .join(' ');
-        const matched = FORBIDDEN_JARGON.filter((pattern) =>
+        const matched = UI_FORBIDDEN_COPY_JARGON.filter((pattern) =>
           pattern.test(text),
         );
         expect(matched).toEqual([]);

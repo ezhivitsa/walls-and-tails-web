@@ -127,6 +127,42 @@ describe('formatIsoDate', () => {
       /Unsupported locale/,
     );
   });
+
+  it('reuses cached Intl.DateTimeFormat instances without constructing on cache hits or invalid locales', () => {
+    expect(formatIsoDate('2026-01-05T08:30:00.000Z', Locale.EN)).toBe(
+      '01/05/2026',
+    );
+    expect(formatIsoDate('2026-01-05T08:30:00.000Z', Locale.RU)).toBe(
+      '05.01.2026',
+    );
+
+    const originalDateTimeFormat = Intl.DateTimeFormat;
+    const blockingDateTimeFormat = new Proxy(originalDateTimeFormat, {
+      apply(): never {
+        throw new Error('Unexpected Intl.DateTimeFormat call');
+      },
+      construct(): never {
+        throw new Error('Unexpected Intl.DateTimeFormat construction');
+      },
+    });
+    Intl.DateTimeFormat = blockingDateTimeFormat;
+    try {
+      expect(formatIsoDate('2026-12-20T23:59:59Z', Locale.EN)).toBe(
+        '12/20/2026',
+      );
+      expect(formatIsoDate('2026-12-20T23:59:59Z', Locale.RU)).toBe(
+        '20.12.2026',
+      );
+      expect(formatIsoDate('0042-01-05T00:00:00.000Z', Locale.RU)).toBe(
+        '05.01.0042',
+      );
+      expect(() =>
+        formatIsoDate('2026-12-20T23:59:59Z', 'fr' as Locale),
+      ).toThrow(/Unsupported locale/);
+    } finally {
+      Intl.DateTimeFormat = originalDateTimeFormat;
+    }
+  });
 });
 
 describe('formatIsoDateMmDdYyyy', () => {

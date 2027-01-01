@@ -33,6 +33,7 @@ import {
 } from 'src/tutorial';
 
 import {
+  UI_FORBIDDEN_COPY_JARGON,
   UI_TUTORIAL_AWAITING_STATE,
   UI_TUTORIAL_BLOCKED_STATE,
   UI_TUTORIAL_COMPLETE_STATE,
@@ -81,15 +82,8 @@ function formatTutorialProceedLabel(
   );
 }
 
-const FORBIDDEN_COPY_PATTERNS = [
-  /\btorus\b/i,
-  /(?:^|[^\p{L}])тор(?:е|а|у|ом|ус\p{L}*|оид\p{L}*)?(?=$|[^\p{L}])/iu,
-  /\bAddTail/i,
-  /\bRemoveTail/i,
-  /\bAddWall\b/,
-  /\bRemoveWall\b/,
-  /\bstartSteps\b/,
-  /\bcapture lock\b/i,
+const FORBIDDEN_COPY_PATTERNS: readonly RegExp[] = [
+  ...UI_FORBIDDEN_COPY_JARGON,
   /\bswipe\b/i,
   /свайп/iu,
 ];

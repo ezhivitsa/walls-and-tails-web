@@ -152,3 +152,19 @@ export const UI_GAME_OVER_STATS: GameOverStats = {
   captures: 14,
   bestStreak: 5,
 };
+
+/**
+ * Internal engine and math jargon patterns forbidden across localized Board
+ * Guide and Interactive Tutorial player-facing copy (`Locale.EN` and
+ * `Locale.RU`).
+ */
+export const UI_FORBIDDEN_COPY_JARGON: readonly RegExp[] = [
+  /\btorus\b/i,
+  /(?:^|[^\p{L}])тор(?:е|а|у|ом|ус\p{L}*|оид\p{L}*)?(?=$|[^\p{L}])/iu,
+  /\bAddTail/i,
+  /\bRemoveTail/i,
+  /\bAddWall\b/,
+  /\bRemoveWall\b/,
+  /\bstartSteps\b/,
+  /\bcapture lock\b/i,
+];

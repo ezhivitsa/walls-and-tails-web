@@ -34,7 +34,7 @@ export function formatHudStreak(streak: number): string {
  * Formats localized glanceable breakdown copy for a capture score notice,
  * omitting the streak badge unless `streakBonus > 0` and
  * `streak >= MIN_VISIBLE_STREAK`. Throws `RangeError` for unsupported `locale`,
- * non-integer or negative `total`, or non-integer `streak < 1`.
+ * non-integer or negative `total`, or `streak` that is non-integer or `< 1`.
  */
 export function formatCaptureNoticeText(
   notice: CaptureNoticeInput,
@@ -56,7 +56,7 @@ export function formatCaptureNoticeText(
  * Formats concise polite localized screen-reader text for a capture notice,
  * omitting the streak phrase unless `streakBonus > 0` and
  * `streak >= MIN_VISIBLE_STREAK`. Throws `RangeError` for unsupported `locale`,
- * non-integer or negative `total`, or non-integer `streak < 1`.
+ * non-integer or negative `total`, or `streak` that is non-integer or `< 1`.
  */
 export function formatCaptureNoticeAnnouncement(
   notice: CaptureNoticeInput,
