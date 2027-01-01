@@ -223,15 +223,22 @@ synchronous resting `board.render(state)`:
   pink/brown noise buffer, master limiter, 8-voice cap, per-category cooldowns,
   and `onended` node cleanup.
 - **iOS unlock & `GameStorage` mute persistence:** `src/main.ts` preloads
-  `QueryType.GET_SOUND_ENABLED` once from `GameStorage`
+  `QueryType.GET_STARTUP_STATE` once from `GameStorage`
   (`IndexedDB -> localStorage -> Memory`, isolated under
-  `walls_and_tails:sound`) before mounting React and passes that
-  `initialSoundEnabled` value into `mountReactGameUi`,
-  `createBrowserSoundPlayer`, and `createGameApp` so frame 1 never flickers
-  `ON -> OFF`; toggles persist asynchronously through
-  `CommandType.SET_SOUND_ENABLED`, while `bindSoundGestureUnlock` (passive
-  capture-phase `pointerdown`, `keydown`, and `click` listeners) unlocks/resumes
-  `AudioContext` before async transitions, sets
+  `walls_and_tails:sound`) in a single bounded read transaction (guarded by an
+  `IndexedDbDatabase` open timeout and preload fallback timeout) before
+  mounting React and attaching gesture-unlock listeners, then registers the
+  Service Worker once wiring succeeds. Passing preloaded `initialSoundEnabled`
+  into `mountReactGameUi`, `createBrowserSoundPlayer`, and `createGameApp`
+  (and `initialCanContinue` into `createGameApp`) prevents frame-1 `ON -> OFF`
+  flicker and avoids a second startup snapshot; moving sound persistence from
+  the legacy `walls_and_tails:sound_enabled` key is an intentional one-time
+  reset for previously muted sessions. Toggles persist asynchronously through
+  `CommandType.SET_SOUND_ENABLED` (so a toggle made immediately before closing
+  or reloading the tab may not persist before unload), while
+  `bindSoundGestureUnlock` (passive capture-phase `pointerdown`, `keydown`, and
+  `click` listeners) unlocks/resumes `AudioContext` before async transitions.
+  The Web Audio player (`WebAudioSoundPlayer`) sets
   `navigator.audioSession.type = 'ambient'` where supported, recovers iOS
   `'interrupted'`/`'suspended'` states, and suspends audio when hidden
   (resuming opportunistically when returning to foreground).

@@ -42,12 +42,19 @@ export interface GameAppOptions {
   /** Visibility lifecycle adapter forfeiting speed bonus when hidden. */
   readonly lifecycle: AppLifecycle;
   /**
-   * Optional initial sound-effects preference pre-loaded once by bootstrap
-   * from `GameStorage` (`QueryType.GET_SOUND_ENABLED`) so UI, `soundPlayer`,
-   * and `GameApp` stay aligned on frame 1 without a duplicate read; defaults
-   * to `true`.
+   * Initial sound-effects preference pre-loaded once by bootstrap from
+   * `GameStorage` (`QueryType.GET_STARTUP_STATE`) so UI, `soundPlayer`, and
+   * `GameApp` stay aligned on frame 1 without a duplicate read.
    */
-  readonly initialSoundEnabled?: boolean;
+  readonly initialSoundEnabled: boolean;
+  /**
+   * Optional Continue-button eligibility pre-loaded alongside sound during
+   * bootstrap (`QueryType.GET_STARTUP_STATE`). When provided, `init()` applies
+   * it immediately without issuing a second `GET_SAVED_GAME` read; when
+   * omitted (e.g. preload failed/timed out or standalone caller), `init()`
+   * queries `GET_SAVED_GAME`.
+   */
+  readonly initialCanContinue?: boolean;
   /**
    * Binds `GameUi` callbacks to the mounted UI host. Callers must pre-seed the
    * mounted UI with the same `initialSoundEnabled` state so the first toggle

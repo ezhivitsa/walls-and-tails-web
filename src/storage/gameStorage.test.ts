@@ -1847,4 +1847,46 @@ describe('CQRS v1 -> v2 score migration', () => {
       localOnly.close();
     }
   });
+
+  it('loads sound and active saved game via GET_STARTUP_STATE and skips SYNC_META bumps on equal preference writes', async () => {
+    const indexedDb = createTestIndexedDb();
+    const localStorage = createTestLocalStorage();
+    const storage = createGameStorage({ indexedDb, localStorage });
+    try {
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_SOUND_ENABLED,
+        enabled: false,
+      });
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_LOCALE,
+        locale: Locale.RU,
+      });
+      await storage.commandBus.dispatch({
+        type: CommandType.SAVE_GAME_STATE,
+        state: VALID_MIDGAME_STATE,
+      });
+
+      const syncMetaBefore = localStorage.getItem(LocalStorageKey.SYNC_META);
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_SOUND_ENABLED,
+        enabled: false,
+      });
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_LOCALE,
+        locale: Locale.RU,
+      });
+      expect(localStorage.getItem(LocalStorageKey.SYNC_META)).toBe(
+        syncMetaBefore,
+      );
+
+      expect(
+        await storage.queryBus.execute({ type: QueryType.GET_STARTUP_STATE }),
+      ).toEqual({
+        soundEnabled: false,
+        savedGame: VALID_MIDGAME_STATE,
+      });
+    } finally {
+      storage.close();
+    }
+  });
 });

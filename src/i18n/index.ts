@@ -6,6 +6,7 @@
  */
 export { getMessages } from './catalog';
 export {
+  assertSupportedLocale,
   DEFAULT_LOCALE,
   getNextLocale,
   LOCALE_AUTONYMS,

@@ -112,6 +112,7 @@ interface MountTestAppOptions {
   readonly soundPlayerOverride?: SoundPlayer;
   readonly onError?: (error: unknown) => void;
   readonly initialSoundEnabled?: boolean;
+  readonly initialCanContinue?: boolean;
   readonly soundPlayerInitialEnabled?: boolean;
   readonly clock?: GameClock;
   readonly lifecycle?: AppLifecycle;
@@ -145,6 +146,7 @@ function mountTestAppWithOptions(
     storage,
     soundPlayer: options.soundPlayerOverride ?? sound.player,
     initialSoundEnabled: initialSound,
+    initialCanContinue: options.initialCanContinue,
     clock: options.clock ?? createFakeClock().clock,
     lifecycle: options.lifecycle ?? createFakeLifecycle().lifecycle,
     onError: options.onError,
@@ -1724,16 +1726,133 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(errors).toHaveLength(1);
     expect(getUi().state.soundEnabled).toBe(false);
+    expect(
+      await baseStorage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(true);
 
+    // Toggle ON then OFF to prove a brand-new durable value commits after error.
     getUi().callbacks.onToggleSound();
     await flushAsyncWork();
+    getUi().callbacks.onToggleSound();
+    await flushAsyncWork();
+    expect(
+      await baseStorage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(false);
+    app.destroy();
+  });
+
+  it('skips duplicate sound writes on odd toggle bursts after success, but retries after failure', async () => {
+    const db = new MemoryDatabase();
+    const baseStorage = createGameStorage({ database: db });
+    const dispatchedEnabled: boolean[] = [];
+    const errors: unknown[] = [];
+    let releasePending: (() => void) | null = null;
+    let pauseNextWrite = true;
+    let rejectNext = false;
+    const controlledStorage: GameStorage = {
+      queryBus: baseStorage.queryBus,
+      close: () => baseStorage.close(),
+      commandBus: {
+        dispatch: async (command) => {
+          if (command.type === CommandType.SET_SOUND_ENABLED) {
+            dispatchedEnabled.push(command.enabled);
+            if (pauseNextWrite) {
+              pauseNextWrite = false;
+              await new Promise<void>((resolve) => {
+                releasePending = resolve;
+              });
+            }
+            if (rejectNext) {
+              rejectNext = false;
+              throw new Error('transient write error');
+            }
+          }
+          await baseStorage.commandBus.dispatch(command);
+        },
+      },
+    };
+    const { app, getUi } = mountTestAppWithOptions(db, {
+      storageOverride: controlledStorage,
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+    await app.init();
+
+    // ON -> OFF (in flight) -> ON -> OFF: first write commits `false`, so no
+    // redundant second `false` write is dispatched.
+    getUi().callbacks.onToggleSound();
+    getUi().callbacks.onToggleSound();
+    getUi().callbacks.onToggleSound();
+    expect(dispatchedEnabled).toEqual([false]);
+    (releasePending as (() => void) | null)?.();
+    releasePending = null;
+    await flushAsyncWork();
+    expect(dispatchedEnabled).toEqual([false]);
+    expect(
+      await baseStorage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(false);
+
+    // OFF -> ON (in flight, fails) -> OFF -> ON: trailing `true` MUST retry.
+    pauseNextWrite = true;
+    rejectNext = true;
+    getUi().callbacks.onToggleSound();
+    getUi().callbacks.onToggleSound();
+    getUi().callbacks.onToggleSound();
+    expect(dispatchedEnabled).toEqual([false, true]);
+    (releasePending as (() => void) | null)?.();
+    releasePending = null;
+    await flushAsyncWork();
+    expect(errors).toHaveLength(1);
+    expect(dispatchedEnabled).toEqual([false, true, true]);
     expect(
       await baseStorage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
     ).toBe(true);
     app.destroy();
   });
 
-  it('uses explicit initialSoundEnabled without querying GET_SOUND_ENABLED on startup', async () => {
+  it('closes storage again after an in-flight sound write settles during destroy()', async () => {
+    const db = new MemoryDatabase();
+    const baseStorage = createGameStorage({ database: db });
+    let closeCalls = 0;
+    let releaseWrite: (() => void) | null = null;
+    const errors: unknown[] = [];
+    const controlledStorage: GameStorage = {
+      queryBus: baseStorage.queryBus,
+      close: () => {
+        closeCalls += 1;
+        baseStorage.close();
+      },
+      commandBus: {
+        dispatch: async (command) => {
+          if (command.type === CommandType.SET_SOUND_ENABLED) {
+            await new Promise<void>((resolve) => {
+              releaseWrite = resolve;
+            });
+          }
+          await baseStorage.commandBus.dispatch(command);
+        },
+      },
+    };
+    const { app, getUi } = mountTestAppWithOptions(db, {
+      storageOverride: controlledStorage,
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+    await app.init();
+
+    getUi().callbacks.onToggleSound();
+    app.destroy();
+    expect(closeCalls).toBe(1);
+
+    (releaseWrite as (() => void) | null)?.();
+    await flushAsyncWork();
+    expect(closeCalls).toBe(2);
+    expect(errors).toEqual([]);
+  });
+
+  it('uses explicit initialSoundEnabled and initialCanContinue without startup storage queries', async () => {
     const db = new MemoryDatabase();
     const { storage: spyStorage, queries } = createSpyStorage(
       createGameStorage({ database: db }),
@@ -1741,13 +1860,15 @@ describe('createGameApp', () => {
     const { app, sound, getUi } = mountTestAppWithOptions(db, {
       storageOverride: spyStorage,
       initialSoundEnabled: false,
+      initialCanContinue: true,
       soundPlayerInitialEnabled: true,
     });
     await app.init();
 
-    expect(queries).not.toContain(QueryType.GET_SOUND_ENABLED);
+    expect(queries).toEqual([]);
     expect(sound.isEnabled()).toBe(false);
     expect(getUi().state.soundEnabled).toBe(false);
+    expect(getUi().state.canContinue).toBe(true);
     app.destroy();
   });
 

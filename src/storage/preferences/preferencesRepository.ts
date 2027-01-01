@@ -19,6 +19,7 @@ import { GameStateRecordKey } from '../types';
 import {
   createLocalePreferenceRecord,
   createSoundPreferenceRecord,
+  readExactSoundPreference,
   validateSavedLocale,
   validateSoundEnabled,
 } from './preferencesValidator';
@@ -33,10 +34,6 @@ export interface PreferencesRepository {
   getSoundEnabled(): Promise<boolean>;
   /** Validates and persists the sound-effects flag (throws `RangeError`). */
   setSoundEnabled(enabled: boolean): Promise<void>;
-  /** Reads and validates the saved locale inside an existing transaction. */
-  getLocaleInTransaction(
-    tx: ReadOnlyDatabaseTransaction,
-  ): Promise<Locale | null>;
   /** Reads and validates the sound-effects flag inside an existing transaction. */
   getSoundEnabledInTransaction(
     tx: ReadOnlyDatabaseTransaction,
@@ -50,16 +47,6 @@ export class DatabasePreferencesRepository implements PreferencesRepository {
   /** Creates a PreferencesRepository backed by any `Database` implementation. */
   constructor(db: Database) {
     this.db = db;
-  }
-
-  /** Reads and validates the saved locale inside an existing transaction. */
-  async getLocaleInTransaction(
-    tx: ReadOnlyDatabaseTransaction,
-  ): Promise<Locale | null> {
-    const raw: unknown = await tx
-      .store(ObjectStoreName.GAME_STATE)
-      .get(GameStateRecordKey.LOCALE);
-    return validateSavedLocale(raw);
   }
 
   /** Reads and validates the sound-effects flag inside an existing transaction. */
@@ -83,7 +70,7 @@ export class DatabasePreferencesRepository implements PreferencesRepository {
     );
   }
 
-  /** Validates and persists the selected canonical `Locale` in a write tx. */
+  /** Validates and persists the selected canonical `Locale` if changed/corrupt. */
   async setLocale(locale: Locale): Promise<void> {
     const record = createLocalePreferenceRecord(locale);
     await this.db.transaction(
@@ -91,10 +78,14 @@ export class DatabasePreferencesRepository implements PreferencesRepository {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_WRITE,
       },
-      (tx) =>
-        tx
-          .store(ObjectStoreName.GAME_STATE)
-          .put(record, GameStateRecordKey.LOCALE),
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        const existing: unknown = await store.get(GameStateRecordKey.LOCALE);
+        if (validateSavedLocale(existing) === record.locale) {
+          return;
+        }
+        await store.put(record, GameStateRecordKey.LOCALE);
+      },
     );
   }
 
@@ -109,7 +100,7 @@ export class DatabasePreferencesRepository implements PreferencesRepository {
     );
   }
 
-  /** Validates and persists the sound-effects flag in a read-write tx. */
+  /** Validates and persists the sound-effects flag if absent, changed, or corrupt. */
   async setSoundEnabled(enabled: boolean): Promise<void> {
     const record = createSoundPreferenceRecord(enabled);
     await this.db.transaction(
@@ -117,11 +108,25 @@ export class DatabasePreferencesRepository implements PreferencesRepository {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_WRITE,
       },
-      (tx) =>
-        tx
-          .store(ObjectStoreName.GAME_STATE)
-          .put(record, GameStateRecordKey.SOUND),
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        const existing: unknown = await store.get(GameStateRecordKey.SOUND);
+        if (readExactSoundPreference(existing) === record.enabled) {
+          return;
+        }
+        await store.put(record, GameStateRecordKey.SOUND);
+      },
     );
+  }
+
+  /** Reads and validates the saved locale inside an existing transaction. */
+  private async getLocaleInTransaction(
+    tx: ReadOnlyDatabaseTransaction,
+  ): Promise<Locale | null> {
+    const raw: unknown = await tx
+      .store(ObjectStoreName.GAME_STATE)
+      .get(GameStateRecordKey.LOCALE);
+    return validateSavedLocale(raw);
   }
 }
 

@@ -280,4 +280,44 @@ describe('IndexedDbDatabase', () => {
     db.close();
     expect(requests[1]!.closeCalls()).toBe(1);
   });
+
+  it('rejects a silently hanging open() after openTimeoutMs and closes late onsuccess handles', async () => {
+    let triggerSuccess: (() => void) | null = null;
+    let closeCalls = 0;
+    const fakeNativeDb = {
+      onversionchange: null as (() => void) | null,
+      close: () => {
+        closeCalls += 1;
+      },
+    } as unknown as IDBDatabase;
+    const fakeFactory = {
+      open: () => {
+        const request = {
+          result: fakeNativeDb,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+          onupgradeneeded: null as (() => void) | null,
+        };
+        triggerSuccess = () => {
+          request.onsuccess?.();
+        };
+        return request as unknown as IDBOpenDBRequest;
+      },
+    } as unknown as IDBFactory;
+
+    const db = new IndexedDbDatabase({
+      indexedDb: fakeFactory,
+      openTimeoutMs: 15,
+    });
+    await expect(db.snapshotAll()).rejects.toMatchObject({
+      name: DomExceptionName.ABORT_ERROR,
+    });
+    expect(closeCalls).toBe(0);
+
+    // Late onsuccess after timeout must close the stale handle immediately.
+    triggerSuccess!();
+    expect(closeCalls).toBe(1);
+    db.close();
+  });
 });

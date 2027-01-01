@@ -14,7 +14,6 @@ import type { InputController, MoveInputSource } from '../input';
 import type { BoardCanvas } from '../renderer';
 import {
   CommandType,
-  DEFAULT_SOUND_ENABLED,
   type GameStorage,
   QueryType,
   RunConflictError,
@@ -52,6 +51,7 @@ class WallsAndTailsApp implements GameApp {
   private readonly tutorial: TutorialSessionController;
   private readonly screens: ScreenHandlerMap;
   private readonly lifecycle: AppLifecycle;
+  private readonly initialCanContinue?: boolean;
   private readonly onError?: (error: unknown) => void;
   private unsubscribeVisibilityHidden: (() => void) | null = null;
   private readonly openMainMenuAction = (): void => {
@@ -76,8 +76,9 @@ class WallsAndTailsApp implements GameApp {
     this.storage = options.storage;
     this.soundPlayer = options.soundPlayer;
     this.lifecycle = options.lifecycle;
+    this.initialCanContinue = options.initialCanContinue;
     this.onError = options.onError;
-    this.soundEnabled = options.initialSoundEnabled ?? DEFAULT_SOUND_ENABLED;
+    this.soundEnabled = options.initialSoundEnabled;
     if (this.soundPlayer.isEnabled() !== this.soundEnabled) {
       this.soundPlayer.setEnabled(this.soundEnabled);
     }
@@ -115,6 +116,11 @@ class WallsAndTailsApp implements GameApp {
         this.lifecycle.subscribeVisibilityHidden(() => {
           this.handleVisibilityHidden();
         });
+    }
+    if (this.initialCanContinue !== undefined) {
+      this.ui.menu.setCanContinue(this.initialCanContinue);
+      this.setView(BaseScreen.MAIN_MENU);
+      return;
     }
     this.ui.menu.setCanContinue(false);
     this.setView(BaseScreen.MAIN_MENU);
@@ -336,12 +342,18 @@ class WallsAndTailsApp implements GameApp {
             type: CommandType.SET_SOUND_ENABLED,
             enabled: nextEnabled,
           });
+          if (this.pendingSoundWrite === nextEnabled) {
+            this.pendingSoundWrite = null;
+          }
         } catch (error) {
           this.notifyError(error);
         }
       }
     } finally {
       this.soundWriteInFlight = false;
+      if (this.destroyed) {
+        this.storage.close();
+      }
     }
   }
 

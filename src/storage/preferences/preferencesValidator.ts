@@ -3,7 +3,7 @@
  * (`GameStateRecordKey.LOCALE` and `GameStateRecordKey.SOUND`)
  * (`src/storage/preferences/`).
  */
-import { type Locale, parseLocale } from 'src/i18n';
+import { assertSupportedLocale, type Locale, parseLocale } from 'src/i18n';
 
 import { isRecord } from '../guards';
 import {
@@ -42,23 +42,30 @@ export function validateSavedLocale(raw: unknown): Locale | null {
   return parseLocale(raw.locale);
 }
 
-/** Asserts `locale` is a canonical supported `Locale`, throwing `RangeError` if not. */
-export function assertValidLocale(locale: unknown): Locale {
-  const parsed = parseLocale(locale);
-  if (parsed === null) {
-    throw new RangeError(`Unsupported locale: ${String(locale)}`);
-  }
-  return parsed;
-}
-
 /** Builds a validated schema-v1 locale preference record ready for persistence. */
 export function createLocalePreferenceRecord(
   locale: Locale,
 ): LocalePreferenceRecord {
+  assertSupportedLocale(locale);
   return {
     version: LOCALE_PREFERENCE_RECORD_VERSION,
-    locale: assertValidLocale(locale),
+    locale,
   };
+}
+
+/**
+ * Extracts the persisted boolean sound flag only from a valid schema-v1 record,
+ * returning `null` when absent, corrupt, or from an unknown schema version.
+ */
+export function readExactSoundPreference(raw: unknown): boolean | null {
+  if (
+    !isRecord(raw) ||
+    raw.version !== SOUND_PREFERENCE_RECORD_VERSION ||
+    typeof raw.enabled !== 'boolean'
+  ) {
+    return null;
+  }
+  return raw.enabled;
 }
 
 /**
@@ -68,14 +75,7 @@ export function createLocalePreferenceRecord(
  * schema values.
  */
 export function validateSoundEnabled(raw: unknown): boolean {
-  if (
-    !isRecord(raw) ||
-    raw.version !== SOUND_PREFERENCE_RECORD_VERSION ||
-    typeof raw.enabled !== 'boolean'
-  ) {
-    return DEFAULT_SOUND_ENABLED;
-  }
-  return raw.enabled;
+  return readExactSoundPreference(raw) ?? DEFAULT_SOUND_ENABLED;
 }
 
 /** Asserts `enabled` is a strict boolean, throwing `RangeError` otherwise. */

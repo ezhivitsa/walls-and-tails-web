@@ -75,6 +75,9 @@ describe('src/storage barrel', () => {
     expect<string>(QueryType.GET_SOUND_ENABLED).toBe(
       'storage:get_sound_enabled',
     );
+    expect<string>(QueryType.GET_STARTUP_STATE).toBe(
+      'storage:get_startup_state',
+    );
 
     expect(typeof createDatabase).toBe('function');
     expect(typeof isIsoUtcTimestamp).toBe('function');

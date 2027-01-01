@@ -20,6 +20,7 @@ export enum QueryType {
   SHOULD_SHOW_TUTORIAL = 'storage:should_show_tutorial',
   GET_LOCALE = 'storage:get_locale',
   GET_SOUND_ENABLED = 'storage:get_sound_enabled',
+  GET_STARTUP_STATE = 'storage:get_startup_state',
 }
 
 /** Loads and validates the active resumable saved run, or `null`. */
@@ -65,6 +66,17 @@ export interface GetSoundEnabledQuery {
   readonly type: QueryType.GET_SOUND_ENABLED;
 }
 
+/** Combined startup snapshot loaded in one read-only `GAME_STATE` transaction. */
+export interface StartupState {
+  readonly soundEnabled: boolean;
+  readonly savedGame: GameState | null;
+}
+
+/** Reads sound preference and active saved run in one startup transaction. */
+export interface GetStartupStateQuery {
+  readonly type: QueryType.GET_STARTUP_STATE;
+}
+
 /** Discriminated union of all read queries handled by `QueryBus`. */
 export type StorageQuery =
   | GetSavedGameQuery
@@ -74,7 +86,8 @@ export type StorageQuery =
   | GetTutorialDismissedQuery
   | ShouldShowTutorialQuery
   | GetLocaleQuery
-  | GetSoundEnabledQuery;
+  | GetSoundEnabledQuery
+  | GetStartupStateQuery;
 
 /** Compile-time map from each `QueryType` to its exact read result type. */
 export interface QueryResultMap {
@@ -86,6 +99,7 @@ export interface QueryResultMap {
   readonly [QueryType.SHOULD_SHOW_TUTORIAL]: boolean;
   readonly [QueryType.GET_LOCALE]: Locale | null;
   readonly [QueryType.GET_SOUND_ENABLED]: boolean;
+  readonly [QueryType.GET_STARTUP_STATE]: StartupState;
 }
 
 /** Resolves the typed return value for a concrete `StorageQuery`. */

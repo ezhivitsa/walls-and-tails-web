@@ -399,6 +399,61 @@ describe('eslint.config.js architectural invariants', () => {
     });
   }
 
+  it('narrows src/storage -> src/i18n imports to canonical locale types/guards and blocks storage globals in browserAudioAdapter', async () => {
+    const allowedStorageI18n =
+      "import { assertSupportedLocale, Locale, parseLocale } from 'src/i18n';\n" +
+      'export const items = [assertSupportedLocale, Locale, parseLocale];\n';
+    const blockedStorageCatalog =
+      "import { getMessages } from 'src/i18n';\nexport const fn = getMessages;\n";
+    const blockedStorageResolve =
+      "import { resolveInitialLocale } from 'src/i18n';\nexport const fn = resolveInitialLocale;\n";
+
+    for (const storageFile of [
+      'src/storage/preferences/preferencesValidator.ts',
+      'src/storage/queries/handlers/getLocaleHandler.ts',
+      'src/storage/commands/handlers/setLocaleHandler.ts',
+    ]) {
+      await expectRuleClean(
+        storageFile,
+        allowedStorageI18n,
+        'no-restricted-imports',
+      );
+      await expectRuleError(
+        storageFile,
+        blockedStorageCatalog,
+        'no-restricted-imports',
+        'canonical locale types and guards',
+      );
+      await expectRuleError(
+        storageFile,
+        blockedStorageResolve,
+        'no-restricted-imports',
+        'canonical locale types and guards',
+      );
+    }
+
+    await expectRuleClean(
+      'src/audio/browserAudioAdapter.ts',
+      'export const refs = [window, document, navigator, AudioContext];\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const val = localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const idb = indexedDB;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const val = sessionStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+  });
+
   it('keeps PURE_GLOBALS on all constructor-injected DB engines and scopes STORAGE_COORDINATOR_GLOBALS', async () => {
     await expectRuleError(
       'src/storage/db/indexedDb/indexedDbDatabase.ts',

@@ -12,6 +12,8 @@ export {
   GetSavedGameHandler,
   GetSavedRunHandler,
   GetSoundEnabledHandler,
+  type GetStartupStateDeps,
+  GetStartupStateHandler,
   GetTutorialDismissedHandler,
   HasSavedGameHandler,
   type QueryHandlersDeps,
@@ -24,6 +26,7 @@ export {
   type GetSavedGameQuery,
   type GetSavedRunQuery,
   type GetSoundEnabledQuery,
+  type GetStartupStateQuery,
   type GetTutorialDismissedQuery,
   type HasSavedGameQuery,
   type QueryBus,
@@ -32,5 +35,6 @@ export {
   type QueryResultMap,
   QueryType,
   type ShouldShowTutorialQuery,
+  type StartupState,
   type StorageQuery,
 } from './types';

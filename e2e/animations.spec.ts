@@ -474,6 +474,7 @@ test('persists sound toggle across reloads without frame-1 flash and announces K
   await page.keyboard.press(KEY_M);
   await expect(hudSound).toHaveAttribute('aria-pressed', 'true');
   await expect(shellStatus).toHaveText('Sound effects on');
+  await waitForPersistedSound(page, /* expectedEnabled= */ true);
 
   // Opening Board Guide clears shell text; KeyM announces inside the dialog.
   await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();

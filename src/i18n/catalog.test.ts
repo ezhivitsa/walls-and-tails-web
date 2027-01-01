@@ -1060,37 +1060,61 @@ describe('Catalog numeric and enum validation', () => {
           hasTarget: false,
         }),
       ).toThrow(RangeError);
-      const validSummary = {
-        wallDelta: 1 as const,
-        startStepsDelta: 0 as const,
-        activeWallCount: 0,
-        maxActiveWalls: MAX_ACTIVE_WALLS,
-        startSteps: 4,
-        nextStart: 4,
-      };
-      for (const badSummary of [
-        { ...validSummary, activeWallCount: -1 },
-        { ...validSummary, maxActiveWalls: 0 },
-        { ...validSummary, startSteps: 0 },
-        { ...validSummary, nextStart: 0 },
-        { ...validSummary, wallDelta: 0 as unknown as 1 },
-      ]) {
-        expect(() =>
-          catalog.boardGuide.formatEffectiveTargetSummary(badSummary),
-        ).toThrow(RangeError);
-        expect(() =>
-          catalog.boardGuide.formatActiveTargetDescription({
-            ...badSummary,
-            minStartSteps: MIN_START_STEPS,
-          }),
-        ).toThrow(RangeError);
-      }
       expect(() =>
         catalog.boardGuide.formatActiveTargetDescription({
-          ...validSummary,
+          wallDelta: 1,
+          startStepsDelta: 0,
+          activeWallCount: 0,
+          maxActiveWalls: MAX_ACTIVE_WALLS,
+          startSteps: 4,
+          nextStart: 4,
           minStartSteps: 0,
         }),
       ).toThrow(RangeError);
     });
+
+    const validSummary = {
+      wallDelta: 1 as const,
+      startStepsDelta: 0 as const,
+      activeWallCount: 0,
+      maxActiveWalls: MAX_ACTIVE_WALLS,
+      startSteps: 4,
+      nextStart: 4,
+    };
+    const invalidSummaryCases = [
+      {
+        label: 'negative activeWallCount',
+        summary: { ...validSummary, activeWallCount: -1 },
+      },
+      {
+        label: 'zero maxActiveWalls',
+        summary: { ...validSummary, maxActiveWalls: 0 },
+      },
+      {
+        label: 'zero startSteps',
+        summary: { ...validSummary, startSteps: 0 },
+      },
+      {
+        label: 'zero nextStart',
+        summary: { ...validSummary, nextStart: 0 },
+      },
+      {
+        label: 'zero wallDelta',
+        summary: { ...validSummary, wallDelta: 0 as unknown as 1 },
+      },
+    ];
+    for (const { label, summary } of invalidSummaryCases) {
+      it(`rejects invalid ${locale} boardGuide summary (${label})`, () => {
+        expect(() =>
+          catalog.boardGuide.formatEffectiveTargetSummary(summary),
+        ).toThrow(RangeError);
+        expect(() =>
+          catalog.boardGuide.formatActiveTargetDescription({
+            ...summary,
+            minStartSteps: MIN_START_STEPS,
+          }),
+        ).toThrow(RangeError);
+      });
+    }
   }
 });

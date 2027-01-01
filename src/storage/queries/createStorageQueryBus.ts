@@ -10,6 +10,7 @@ import {
   GetSavedGameHandler,
   GetSavedRunHandler,
   GetSoundEnabledHandler,
+  GetStartupStateHandler,
   GetTutorialDismissedHandler,
   HasSavedGameHandler,
   type QueryHandlersDeps,
@@ -58,5 +59,6 @@ export function createStorageQueryBus(deps: StorageQueryBusDeps): QueryBus {
     QueryType.GET_SOUND_ENABLED,
     new GetSoundEnabledHandler(deps.preferencesRepo),
   );
+  bus.register(QueryType.GET_STARTUP_STATE, new GetStartupStateHandler(deps));
   return bus;
 }

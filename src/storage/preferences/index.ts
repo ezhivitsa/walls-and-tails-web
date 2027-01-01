@@ -9,11 +9,11 @@ export {
 } from './preferencesRepository';
 export {
   assertSoundEnabledFlag,
-  assertValidLocale,
   createLocalePreferenceRecord,
   createSoundPreferenceRecord,
   DEFAULT_SOUND_ENABLED,
   type LocalePreferenceRecord,
+  readExactSoundPreference,
   type SoundPreferenceRecord,
   validateSavedLocale,
   validateSoundEnabled,

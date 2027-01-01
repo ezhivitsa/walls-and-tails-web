@@ -21,6 +21,7 @@ import {
   mountBoardOnlyStage,
 } from './dev';
 import { APP_ROOT_ELEMENT_ID } from './domIds';
+import { canContinueSavedGame } from './game';
 import { createInputController } from './input';
 import { registerServiceWorker } from './pwa';
 import { type BoardCanvas, createBoardCanvas } from './renderer';
@@ -35,6 +36,12 @@ import {
 import { mountReactGameUi } from './ui';
 
 const TEST_HOOK_ENABLED = import.meta.env.VITE_ENABLE_TEST_HOOK === 'true';
+const STARTUP_PRELOAD_TIMEOUT_MS = 4_000;
+
+interface PreloadedStartupState {
+  readonly soundEnabled: boolean;
+  readonly initialCanContinue?: boolean;
+}
 
 /** Logs unexpected startup or persistence failures without crashing. */
 function reportRuntimeError(error: unknown): void {
@@ -99,15 +106,41 @@ function registerAppServiceWorker(): void {
   }
 }
 
-/** Loads the persisted sound-effects flag once before mounting the UI. */
-async function loadInitialSoundEnabled(storage: GameStorage): Promise<boolean> {
+/**
+ * Loads sound preference and Continue eligibility once before mounting React
+ * in a single bounded read transaction. Falls back safely on error or timeout.
+ */
+async function loadStartupState(
+  storage: GameStorage,
+): Promise<PreloadedStartupState> {
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  const queryPromise = storage.queryBus.execute({
+    type: QueryType.GET_STARTUP_STATE,
+  });
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = setTimeout(() => {
+      reject(
+        new Error(
+          `Startup state preload timed out after ${STARTUP_PRELOAD_TIMEOUT_MS}ms`,
+        ),
+      );
+    }, STARTUP_PRELOAD_TIMEOUT_MS);
+  });
   try {
-    return await storage.queryBus.execute({
-      type: QueryType.GET_SOUND_ENABLED,
-    });
+    const startup = await Promise.race([queryPromise, timeoutPromise]);
+    return {
+      soundEnabled: startup.soundEnabled,
+      initialCanContinue: canContinueSavedGame(startup.savedGame),
+    };
   } catch (error) {
+    // Suppress late rejection from the losing query promise after timeout.
+    void queryPromise.catch(() => undefined);
     reportRuntimeError(error);
-    return DEFAULT_SOUND_ENABLED;
+    return { soundEnabled: DEFAULT_SOUND_ENABLED };
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
   }
 }
 
@@ -143,6 +176,7 @@ function createAppRuntime(appRoot: HTMLElement, initialSoundEnabled: boolean) {
 function wireGameApp(
   runtime: ReturnType<typeof createAppRuntime>,
   storage: GameStorage,
+  initialCanContinue?: boolean,
 ) {
   const { uiHost, board, soundPlayer, initialSoundEnabled } = runtime;
   try {
@@ -151,6 +185,7 @@ function wireGameApp(
       storage,
       soundPlayer,
       initialSoundEnabled,
+      initialCanContinue,
       clock: createBrowserGameClock(),
       lifecycle: createBrowserAppLifecycle(),
       createUi: (callbacks) => uiHost.bindCallbacks(callbacks),
@@ -170,9 +205,8 @@ function wireGameApp(
   }
 }
 
-/** Mounts CQRS storage, preloads preferences, & starts React UI + GameApp. */
+/** Mounts CQRS storage, preloads startup state, & starts React UI + GameApp. */
 async function mountFullApp(appRoot: HTMLElement): Promise<void> {
-  registerAppServiceWorker();
   let database: Database | null = null;
   let storage: GameStorage | null = null;
   let detachTestHook: (() => void) | null = null;
@@ -182,9 +216,10 @@ async function mountFullApp(appRoot: HTMLElement): Promise<void> {
     if (TEST_HOOK_ENABLED) {
       detachTestHook = attachAppTestHook(window, database);
     }
-    const initialSoundEnabled = await loadInitialSoundEnabled(storage);
-    const runtime = createAppRuntime(appRoot, initialSoundEnabled);
-    const app = wireGameApp(runtime, storage);
+    const startup = await loadStartupState(storage);
+    const runtime = createAppRuntime(appRoot, startup.soundEnabled);
+    const app = wireGameApp(runtime, storage, startup.initialCanContinue);
+    registerAppServiceWorker();
     void app.init().catch(reportRuntimeError);
   } catch (error) {
     detachTestHook?.();
