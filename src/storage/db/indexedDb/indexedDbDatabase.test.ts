@@ -21,6 +21,76 @@ import {
 } from '../types';
 import { IndexedDbDatabase, requestToPromise } from './indexedDbDatabase';
 
+interface ControlledOpenHandle {
+  readonly closeCalls: () => number;
+  readonly fireBlocked: () => void;
+  readonly fireSuccess: () => void;
+}
+
+/** Creates a fake IDBFactory whose open() requests settle only when triggered. */
+function createControlledOpenFactory(onTransaction?: () => IDBTransaction): {
+  readonly factory: IDBFactory;
+  readonly requests: ControlledOpenHandle[];
+} {
+  const requests: ControlledOpenHandle[] = [];
+  const factory = {
+    open: () => {
+      let closeCalls = 0;
+      const fakeNativeDb = {
+        onversionchange: null as (() => void) | null,
+        close: () => {
+          closeCalls += 1;
+        },
+        transaction: () => {
+          if (onTransaction) {
+            return onTransaction();
+          }
+          throw new Error('unexpected tx');
+        },
+      } as unknown as IDBDatabase;
+      const request = {
+        result: fakeNativeDb,
+        error: null as DOMException | null,
+        onsuccess: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        onblocked: null as (() => void) | null,
+        onupgradeneeded: null as (() => void) | null,
+      };
+      requests.push({
+        closeCalls: () => closeCalls,
+        fireBlocked: () => request.onblocked?.(),
+        fireSuccess: () => request.onsuccess?.(),
+      });
+      return request as unknown as IDBOpenDBRequest;
+    },
+  } as unknown as IDBFactory;
+  return { factory, requests };
+}
+
+/** Creates a fake IDBTransaction whose requests never settle until aborted. */
+function createHangingReadTransaction() {
+  let abortCalls = 0;
+  const tx = {
+    error: null as DOMException | null,
+    oncomplete: null as (() => void) | null,
+    onabort: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+    abort: () => {
+      abortCalls += 1;
+    },
+    objectStore: () => ({
+      keyPath: null,
+      getAllKeys: () => ({ onsuccess: null, onerror: null }),
+      getAll: () => ({ onsuccess: null, onerror: null }),
+    }),
+  };
+  return {
+    tx: tx as unknown as IDBTransaction,
+    getAbortCalls: () => abortCalls,
+    fireAbort: () => tx.onabort?.(),
+  };
+}
+
 describe('IndexedDbDatabase', () => {
   it('creates v1 stores with by_score index and reopens cleanly', async () => {
     const indexedDb = createTestIndexedDb();
@@ -192,77 +262,62 @@ describe('IndexedDbDatabase', () => {
     }
   });
 
-  it('closes late-resolving IDB handles when close() races open()', async () => {
-    let triggerSuccess: (() => void) | null = null;
-    let closeCalls = 0;
-    const fakeNativeDb = {
-      onversionchange: null as (() => void) | null,
-      close: () => {
-        closeCalls += 1;
-      },
-    } as unknown as IDBDatabase;
-    const fakeFactory = {
-      open: () => {
-        const request = {
-          result: fakeNativeDb,
-          onsuccess: null as (() => void) | null,
-          onerror: null as (() => void) | null,
-          onblocked: null as (() => void) | null,
-          onupgradeneeded: null as (() => void) | null,
-        };
-        triggerSuccess = () => {
-          request.onsuccess?.();
-        };
-        return request as unknown as IDBOpenDBRequest;
-      },
-    } as unknown as IDBFactory;
-
-    const db = new IndexedDbDatabase({ indexedDb: fakeFactory });
+  it('rejects a hanging open immediately on close() before onsuccess fires and closes late handles', async () => {
+    const { factory, requests } = createControlledOpenFactory();
+    const db = new IndexedDbDatabase({ indexedDb: factory, openTimeoutMs: 0 });
     const pending = db.snapshotAll();
     db.close();
-    triggerSuccess!();
 
+    // Rejects immediately without waiting for onsuccess or any timer.
     await expect(pending).rejects.toMatchObject({
       name: DomExceptionName.ABORT_ERROR,
     });
-    expect(closeCalls).toBe(1);
+    expect(requests[0]!.closeCalls()).toBe(0);
+
+    // Late onsuccess still closes the abandoned native handle.
+    requests[0]!.fireSuccess();
+    expect(requests[0]!.closeCalls()).toBe(1);
+  });
+
+  it('clears the scheduled open watchdog timer when close() interrupts open()', async () => {
+    const { factory } = createControlledOpenFactory();
+    const clearTimeoutSpy = spyOn(globalThis, 'clearTimeout');
+    const db = new IndexedDbDatabase({
+      indexedDb: factory,
+      openTimeoutMs: 5_000,
+    });
+    try {
+      const pending = db.snapshotAll();
+      db.close();
+      await expect(pending).rejects.toMatchObject({
+        name: DomExceptionName.ABORT_ERROR,
+      });
+      expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      clearTimeoutSpy.mockRestore();
+    }
+  });
+
+  it('does not schedule an open watchdog timer when openTimeoutMs <= 0', async () => {
+    const { factory, requests } = createControlledOpenFactory();
+    const setTimeoutSpy = spyOn(globalThis, 'setTimeout');
+    const db = new IndexedDbDatabase({ indexedDb: factory, openTimeoutMs: 0 });
+    try {
+      const pending = db.snapshotAll();
+      expect(setTimeoutSpy).not.toHaveBeenCalled();
+      requests[0]!.fireBlocked();
+      await expect(pending).rejects.toMatchObject({
+        name: DomExceptionName.ABORT_ERROR,
+      });
+    } finally {
+      setTimeoutSpy.mockRestore();
+      db.close();
+    }
   });
 
   it('closes late onsuccess handles after onblocked without affecting a reopened connection', async () => {
-    const requests: Array<{
-      readonly closeCalls: () => number;
-      readonly fireBlocked: () => void;
-      readonly fireSuccess: () => void;
-    }> = [];
-    const fakeFactory = {
-      open: () => {
-        let closeCalls = 0;
-        const fakeNativeDb = {
-          onversionchange: null as (() => void) | null,
-          close: () => {
-            closeCalls += 1;
-          },
-          transaction: () => {
-            throw new Error('unexpected tx');
-          },
-        } as unknown as IDBDatabase;
-        const request = {
-          result: fakeNativeDb,
-          onsuccess: null as (() => void) | null,
-          onerror: null as (() => void) | null,
-          onblocked: null as (() => void) | null,
-          onupgradeneeded: null as (() => void) | null,
-        };
-        requests.push({
-          closeCalls: () => closeCalls,
-          fireBlocked: () => request.onblocked?.(),
-          fireSuccess: () => request.onsuccess?.(),
-        });
-        return request as unknown as IDBOpenDBRequest;
-      },
-    } as unknown as IDBFactory;
-
-    const db = new IndexedDbDatabase({ indexedDb: fakeFactory });
+    const { factory, requests } = createControlledOpenFactory();
+    const db = new IndexedDbDatabase({ indexedDb: factory });
     const first = db.snapshotAll();
     requests[0]!.fireBlocked();
     await expect(first).rejects.toMatchObject({
@@ -281,43 +336,95 @@ describe('IndexedDbDatabase', () => {
     expect(requests[1]!.closeCalls()).toBe(1);
   });
 
-  it('rejects a silently hanging open() after openTimeoutMs and closes late onsuccess handles', async () => {
-    let triggerSuccess: (() => void) | null = null;
-    let closeCalls = 0;
-    const fakeNativeDb = {
-      onversionchange: null as (() => void) | null,
-      close: () => {
-        closeCalls += 1;
-      },
-    } as unknown as IDBDatabase;
-    const fakeFactory = {
-      open: () => {
-        const request = {
-          result: fakeNativeDb,
-          onsuccess: null as (() => void) | null,
-          onerror: null as (() => void) | null,
-          onblocked: null as (() => void) | null,
-          onupgradeneeded: null as (() => void) | null,
-        };
-        triggerSuccess = () => {
-          request.onsuccess?.();
-        };
-        return request as unknown as IDBOpenDBRequest;
-      },
-    } as unknown as IDBFactory;
+  it('fails fast after an open timeout while stalled and recovers once the abandoned open settles', async () => {
+    const { factory, requests } = createControlledOpenFactory();
+    const db = new IndexedDbDatabase({ indexedDb: factory, openTimeoutMs: 15 });
 
-    const db = new IndexedDbDatabase({
-      indexedDb: fakeFactory,
-      openTimeoutMs: 15,
-    });
     await expect(db.snapshotAll()).rejects.toMatchObject({
       name: DomExceptionName.ABORT_ERROR,
     });
-    expect(closeCalls).toBe(0);
+    expect(requests).toHaveLength(1);
 
-    // Late onsuccess after timeout must close the stale handle immediately.
-    triggerSuccess!();
-    expect(closeCalls).toBe(1);
+    // Subsequent operations fail immediately without calling indexedDB.open() again.
+    await expect(db.snapshotAll()).rejects.toMatchObject({
+      name: DomExceptionName.ABORT_ERROR,
+    });
+    expect(requests).toHaveLength(1);
+
+    // Late onsuccess closes the abandoned handle and unlocks recovery.
+    requests[0]!.fireSuccess();
+    expect(requests[0]!.closeCalls()).toBe(1);
+
+    const reopened = db.snapshotAll();
+    expect(requests).toHaveLength(2);
+    requests[1]!.fireSuccess();
+    await expect(reopened).rejects.toThrow('unexpected tx');
     db.close();
+    expect(requests[1]!.closeCalls()).toBe(1);
+  });
+
+  it('aborts a stalled read-only snapshotAll(), fails fast while wedged, and recovers after abort settles', async () => {
+    const hangingTx = createHangingReadTransaction();
+    let txCalls = 0;
+    const { factory, requests } = createControlledOpenFactory(() => {
+      txCalls += 1;
+      if (txCalls === 1) {
+        return hangingTx.tx;
+      }
+      throw new Error('reopened tx');
+    });
+    const db = new IndexedDbDatabase({
+      indexedDb: factory,
+      openTimeoutMs: 0,
+      snapshotTimeoutMs: 15,
+    });
+
+    const first = db.snapshotAll();
+    requests[0]!.fireSuccess();
+    await expect(first).rejects.toMatchObject({
+      name: DomExceptionName.ABORT_ERROR,
+    });
+    expect(hangingTx.getAbortCalls()).toBe(1);
+    expect(requests[0]!.closeCalls()).toBe(1);
+
+    // While the aborted snapshot has not settled, follow-up snapshots fail fast.
+    await expect(db.snapshotAll()).rejects.toMatchObject({
+      name: DomExceptionName.ABORT_ERROR,
+    });
+    expect(requests).toHaveLength(1);
+
+    // Once the browser fires onabort, subsequent snapshots recover cleanly.
+    hangingTx.fireAbort();
+    const recovered = db.snapshotAll();
+    expect(requests).toHaveLength(2);
+    requests[1]!.fireSuccess();
+    await expect(recovered).rejects.toThrow('reopened tx');
+    db.close();
+  });
+
+  it('cancels a pending snapshotAll() timer immediately on close()', async () => {
+    const hangingTx = createHangingReadTransaction();
+    const { factory, requests } = createControlledOpenFactory(
+      () => hangingTx.tx,
+    );
+    const clearTimeoutSpy = spyOn(globalThis, 'clearTimeout');
+    const db = new IndexedDbDatabase({
+      indexedDb: factory,
+      openTimeoutMs: 0,
+      snapshotTimeoutMs: 5_000,
+    });
+    try {
+      const pending = db.snapshotAll();
+      requests[0]!.fireSuccess();
+      await Promise.resolve();
+      db.close();
+      await expect(pending).rejects.toMatchObject({
+        name: DomExceptionName.ABORT_ERROR,
+      });
+      expect(hangingTx.getAbortCalls()).toBe(1);
+      expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      clearTimeoutSpy.mockRestore();
+    }
   });
 });

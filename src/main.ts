@@ -8,7 +8,12 @@
  */
 import './styles/main.css';
 
-import { type AppLifecycle, createGameApp, type GameClock } from './app';
+import {
+  type AppLifecycle,
+  createGameApp,
+  type GameClock,
+  loadStartupState,
+} from './app';
 import {
   bindSoundGestureUnlock,
   createBrowserSoundPlayer,
@@ -21,7 +26,6 @@ import {
   mountBoardOnlyStage,
 } from './dev';
 import { APP_ROOT_ELEMENT_ID } from './domIds';
-import { canContinueSavedGame } from './game';
 import { createInputController } from './input';
 import { registerServiceWorker } from './pwa';
 import { type BoardCanvas, createBoardCanvas } from './renderer';
@@ -29,19 +33,11 @@ import {
   createDatabase,
   createGameStorage,
   type Database,
-  DEFAULT_SOUND_ENABLED,
   type GameStorage,
-  QueryType,
 } from './storage';
 import { mountReactGameUi } from './ui';
 
 const TEST_HOOK_ENABLED = import.meta.env.VITE_ENABLE_TEST_HOOK === 'true';
-const STARTUP_PRELOAD_TIMEOUT_MS = 4_000;
-
-interface PreloadedStartupState {
-  readonly soundEnabled: boolean;
-  readonly initialCanContinue?: boolean;
-}
 
 /** Logs unexpected startup or persistence failures without crashing. */
 function reportRuntimeError(error: unknown): void {
@@ -103,44 +99,6 @@ function registerAppServiceWorker(): void {
     });
   } catch (error) {
     reportRuntimeError(error);
-  }
-}
-
-/**
- * Loads sound preference and Continue eligibility once before mounting React
- * in a single bounded read transaction. Falls back safely on error or timeout.
- */
-async function loadStartupState(
-  storage: GameStorage,
-): Promise<PreloadedStartupState> {
-  let timerId: ReturnType<typeof setTimeout> | null = null;
-  const queryPromise = storage.queryBus.execute({
-    type: QueryType.GET_STARTUP_STATE,
-  });
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timerId = setTimeout(() => {
-      reject(
-        new Error(
-          `Startup state preload timed out after ${STARTUP_PRELOAD_TIMEOUT_MS}ms`,
-        ),
-      );
-    }, STARTUP_PRELOAD_TIMEOUT_MS);
-  });
-  try {
-    const startup = await Promise.race([queryPromise, timeoutPromise]);
-    return {
-      soundEnabled: startup.soundEnabled,
-      initialCanContinue: canContinueSavedGame(startup.savedGame),
-    };
-  } catch (error) {
-    // Suppress late rejection from the losing query promise after timeout.
-    void queryPromise.catch(() => undefined);
-    reportRuntimeError(error);
-    return { soundEnabled: DEFAULT_SOUND_ENABLED };
-  } finally {
-    if (timerId !== null) {
-      clearTimeout(timerId);
-    }
   }
 }
 
@@ -216,7 +174,9 @@ async function mountFullApp(appRoot: HTMLElement): Promise<void> {
     if (TEST_HOOK_ENABLED) {
       detachTestHook = attachAppTestHook(window, database);
     }
-    const startup = await loadStartupState(storage);
+    const startup = await loadStartupState(storage, {
+      onError: reportRuntimeError,
+    });
     const runtime = createAppRuntime(appRoot, startup.soundEnabled);
     const app = wireGameApp(runtime, storage, startup.initialCanContinue);
     registerAppServiceWorker();

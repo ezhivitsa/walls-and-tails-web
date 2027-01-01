@@ -399,20 +399,20 @@ describe('eslint.config.js architectural invariants', () => {
     });
   }
 
-  it('narrows src/storage -> src/i18n imports to canonical locale types/guards and blocks storage globals in browserAudioAdapter', async () => {
-    const allowedStorageI18n =
-      "import { assertSupportedLocale, Locale, parseLocale } from 'src/i18n';\n" +
-      'export const items = [assertSupportedLocale, Locale, parseLocale];\n';
-    const blockedStorageCatalog =
-      "import { getMessages } from 'src/i18n';\nexport const fn = getMessages;\n";
-    const blockedStorageResolve =
-      "import { resolveInitialLocale } from 'src/i18n';\nexport const fn = resolveInitialLocale;\n";
+  const allowedStorageI18n =
+    "import { assertSupportedLocale, Locale, parseLocale } from 'src/i18n';\n" +
+    'export const items = [assertSupportedLocale, Locale, parseLocale];\n';
+  const blockedStorageCatalog =
+    "import { getMessages } from 'src/i18n';\nexport const fn = getMessages;\n";
+  const blockedStorageResolve =
+    "import { resolveInitialLocale } from 'src/i18n';\nexport const fn = resolveInitialLocale;\n";
 
-    for (const storageFile of [
-      'src/storage/preferences/preferencesValidator.ts',
-      'src/storage/queries/handlers/getLocaleHandler.ts',
-      'src/storage/commands/handlers/setLocaleHandler.ts',
-    ]) {
+  for (const storageFile of [
+    'src/storage/preferences/preferencesValidator.ts',
+    'src/storage/queries/handlers/getLocaleHandler.ts',
+    'src/storage/commands/handlers/setLocaleHandler.ts',
+  ]) {
+    it(`narrows src/i18n imports to canonical locale types/guards in ${storageFile}`, async () => {
       await expectRuleClean(
         storageFile,
         allowedStorageI18n,
@@ -430,8 +430,10 @@ describe('eslint.config.js architectural invariants', () => {
         'no-restricted-imports',
         'canonical locale types and guards',
       );
-    }
+    });
+  }
 
+  it('blocks bare and qualified storage globals in browserAudioAdapter while keeping DOM/audio globals', async () => {
     await expectRuleClean(
       'src/audio/browserAudioAdapter.ts',
       'export const refs = [window, document, navigator, AudioContext];\n',
@@ -444,12 +446,27 @@ describe('eslint.config.js architectural invariants', () => {
     );
     await expectRuleError(
       'src/audio/browserAudioAdapter.ts',
+      'export const val = window.localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
       'export const idb = indexedDB;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
       'src/audio/browserAudioAdapter.ts',
+      'export const idb = globalThis.indexedDB;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
       'export const val = sessionStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const val = self.sessionStorage.getItem("k");\n',
       'no-restricted-globals',
     );
   });

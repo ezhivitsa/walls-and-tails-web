@@ -4,7 +4,8 @@
  *
  * Manages lazy database opening, v1 schema creation (`game_state` out-of-line
  * store + `leaderboard` auto-increment store with `by_score` index),
- * `onversionchange` cleanup, and atomic multi-store `IDBTransaction` commits.
+ * `onversionchange` cleanup, bounded open/snapshot timeouts with stall
+ * suppression, and atomic multi-store `IDBTransaction` commits.
  */
 import {
   ALL_OBJECT_STORES,
@@ -26,24 +27,103 @@ const LEADERBOARD_KEY_PATH = 'id';
 const LEADERBOARD_SCORE_KEY_PATH = 'score';
 
 /** Default open timeout guarding against stalled `indexedDB.open()` requests. */
-export const DEFAULT_IDB_OPEN_TIMEOUT_MS = 3_000;
+const DEFAULT_IDB_OPEN_TIMEOUT_MS = 3_000;
+
+/** Default timeout guarding against stalled read-only `snapshotAll()` txs. */
+const DEFAULT_IDB_SNAPSHOT_TIMEOUT_MS = 3_000;
 
 /** Configuration accepted by `IndexedDbDatabase`. */
 export interface IndexedDbDatabaseOptions {
   readonly indexedDb: IDBFactory;
   readonly dbName?: string;
-  /** Maximum milliseconds to wait for `indexedDB.open()` to settle (`<= 0` disables). */
+  /** Max ms to wait for `indexedDB.open()` to settle (`<= 0` disables). */
   readonly openTimeoutMs?: number;
+  /** Max ms to wait for read-only `snapshotAll()` (`<= 0` disables). */
+  readonly snapshotTimeoutMs?: number;
 }
 
-interface PendingIdbOpen {
-  readonly promise: Promise<IDBDatabase>;
+interface PendingIdbOperation<T> {
+  readonly promise: Promise<T>;
   readonly cancel: () => void;
+}
+
+interface OpenIdbConnectionOptions {
+  readonly indexedDb: IDBFactory;
+  readonly dbName: string;
+  readonly openTimeoutMs: number;
+  readonly onVersionChange: () => void;
+  readonly onTimeout: () => void;
+  readonly onStalledSettle: () => void;
+}
+
+interface TimedReadOnlyTxOptions {
+  readonly db: IDBDatabase;
+  readonly stores: readonly ObjectStoreName[];
+  readonly timeoutMs: number;
+  readonly onTimeout: () => void;
+  readonly onStalledSettle: () => void;
 }
 
 interface TransactionSettlement<T> {
   readonly markResult: (value: T) => void;
   readonly fail: (error: unknown) => void;
+}
+
+interface BoundedOperationTracker {
+  readonly settle: () => boolean;
+  readonly noteLateSettlement: () => void;
+  readonly armTimeout: (timeoutMs: number, onExpire: () => void) => void;
+}
+
+/** Returns true when `timeoutMs` is a positive finite deadline. */
+function isPositiveTimeout(timeoutMs: number): boolean {
+  return Number.isFinite(timeoutMs) && timeoutMs > 0;
+}
+
+/** Tracks single-settlement state, deadline timer, and late stall recovery. */
+function createBoundedOperationTracker(
+  onStalledSettle: () => void,
+): BoundedOperationTracker {
+  let settled = false;
+  let timedOut = false;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  const clearTimer = (): void => {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+  };
+  return {
+    settle: () => {
+      if (settled) {
+        return false;
+      }
+      settled = true;
+      clearTimer();
+      return true;
+    },
+    noteLateSettlement: () => {
+      if (!timedOut) {
+        return;
+      }
+      timedOut = false;
+      onStalledSettle();
+    },
+    armTimeout: (timeoutMs, onExpire) => {
+      if (!isPositiveTimeout(timeoutMs)) {
+        return;
+      }
+      timerId = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        timedOut = true;
+        settled = true;
+        timerId = null;
+        onExpire();
+      }, timeoutMs);
+    },
+  };
 }
 
 /** Converts an IDBRequest into a Promise resolving on success or rejecting. */
@@ -101,7 +181,15 @@ function openTimeoutError(timeoutMs: number): DOMException {
   );
 }
 
-/** Constructs an AbortError when `close()` interrupts an in-flight open. */
+/** Constructs an AbortError when read-only snapshot stalls past its deadline. */
+function snapshotTimeoutError(timeoutMs: number): DOMException {
+  return new DOMException(
+    `IndexedDB snapshot timed out after ${timeoutMs}ms`,
+    DomExceptionName.ABORT_ERROR,
+  );
+}
+
+/** Constructs an AbortError when `close()` interrupts an in-flight operation. */
 function openClosedError(): DOMException {
   return new DOMException(
     'IndexedDB closed while opening',
@@ -111,56 +199,42 @@ function openClosedError(): DOMException {
 
 /** Opens (and upgrades if needed) the Walls and Tails IndexedDB database. */
 function openIdbConnection(
-  indexedDb: IDBFactory,
-  dbName: string,
-  onVersionChange: () => void,
-  openTimeoutMs: number,
-): PendingIdbOpen {
+  options: OpenIdbConnectionOptions,
+): PendingIdbOperation<IDBDatabase> {
   let cancel = (): void => undefined;
   const promise = new Promise<IDBDatabase>((resolve, reject) => {
-    let settled = false;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-    const clearTimer = (): void => {
-      if (timerId !== null) {
-        clearTimeout(timerId);
-        timerId = null;
-      }
-    };
+    const tracker = createBoundedOperationTracker(options.onStalledSettle);
     const fail = (error: unknown): void => {
-      if (settled) {
+      if (!tracker.settle()) {
+        tracker.noteLateSettlement();
         return;
       }
-      settled = true;
-      clearTimer();
       reject(error);
     };
     cancel = () => fail(openClosedError());
 
     let request: IDBOpenDBRequest;
     try {
-      request = indexedDb.open(dbName, STORAGE_DB_VERSION);
+      request = options.indexedDb.open(options.dbName, STORAGE_DB_VERSION);
     } catch (error) {
       fail(error);
       return;
     }
-    if (Number.isFinite(openTimeoutMs) && openTimeoutMs > 0) {
-      timerId = setTimeout(
-        () => fail(openTimeoutError(openTimeoutMs)),
-        openTimeoutMs,
-      );
-    }
+    tracker.armTimeout(options.openTimeoutMs, () => {
+      options.onTimeout();
+      reject(openTimeoutError(options.openTimeoutMs));
+    });
     request.onupgradeneeded = () => applySchemaUpgrade(request.result);
     request.onsuccess = () => {
       const db = request.result;
-      if (settled) {
+      if (!tracker.settle()) {
         db.close();
+        tracker.noteLateSettlement();
         return;
       }
-      settled = true;
-      clearTimer();
       db.onversionchange = () => {
         db.close();
-        onVersionChange();
+        options.onVersionChange();
       };
       resolve(db);
     };
@@ -236,6 +310,32 @@ function attachTransactionLifecycle<T>(
   };
 }
 
+/** Invokes transaction `work(tx)` and feeds its settlement into `settlement`. */
+function driveTransactionWork<T>(
+  tx: IDBTransaction,
+  work: (tx: IDBTransaction) => Promise<T> | T,
+  settlement: TransactionSettlement<T>,
+): void {
+  let workPromise: Promise<T>;
+  try {
+    workPromise = Promise.resolve(work(tx));
+  } catch (error) {
+    settlement.fail(error);
+    abortQuietly(tx);
+    return;
+  }
+
+  workPromise.then(
+    (value) => {
+      settlement.markResult(value);
+    },
+    (error: unknown) => {
+      settlement.fail(error);
+      abortQuietly(tx);
+    },
+  );
+}
+
 /** Wraps a native IDBObjectStore in the unified async DatabaseStore contract. */
 function wrapIdbStore(store: IDBObjectStore): DatabaseStore {
   return {
@@ -272,25 +372,72 @@ function runIdbTransaction<T>(
     }
 
     const settlement = attachTransactionLifecycle(tx, resolve, reject);
-    let workPromise: Promise<T>;
+    driveTransactionWork(tx, work, settlement);
+  });
+}
+
+/** Runs a read-only transaction bounded by a cancellable deadline timer. */
+function runTimedReadOnlyTransaction<T>(
+  options: TimedReadOnlyTxOptions,
+  work: (tx: IDBTransaction) => Promise<T> | T,
+): PendingIdbOperation<T> {
+  let cancel = (): void => undefined;
+  const promise = new Promise<T>((resolve, reject) => {
+    const tracker = createBoundedOperationTracker(options.onStalledSettle);
+    let workCompleted = false;
+    let txCompleted = false;
+    let resultValue: T;
+    const fail = (error: unknown): void => {
+      if (!tracker.settle()) {
+        tracker.noteLateSettlement();
+        return;
+      }
+      reject(error);
+    };
+    const maybeResolve = (): void => {
+      if (workCompleted && txCompleted && tracker.settle()) {
+        resolve(resultValue);
+      }
+    };
+
+    let tx: IDBTransaction;
     try {
-      workPromise = Promise.resolve(work(tx));
+      tx = options.db.transaction(
+        [...options.stores],
+        DbTransactionMode.READ_ONLY,
+      );
     } catch (error) {
-      settlement.fail(error);
-      abortQuietly(tx);
+      fail(error);
       return;
     }
+    cancel = () => {
+      fail(openClosedError());
+      abortQuietly(tx);
+    };
+    tracker.armTimeout(options.timeoutMs, () => {
+      options.onTimeout();
+      abortQuietly(tx);
+      reject(snapshotTimeoutError(options.timeoutMs));
+    });
 
-    workPromise.then(
-      (value) => {
-        settlement.markResult(value);
+    tx.oncomplete = () => {
+      txCompleted = true;
+      maybeResolve();
+      tracker.noteLateSettlement();
+    };
+    tx.onabort = () => fail(abortedTransactionError(tx));
+    tx.onerror = () => fail(failedTransactionError(tx));
+
+    driveTransactionWork(tx, work, {
+      markResult: (value) => {
+        resultValue = value;
+        workCompleted = true;
+        maybeResolve();
       },
-      (error: unknown) => {
-        settlement.fail(error);
-        abortQuietly(tx);
-      },
-    );
+      fail,
+    });
   });
+  return { promise, cancel };
 }
 
 /** Captures a serializable snapshot of one IndexedDB object store. */
@@ -318,16 +465,22 @@ export class IndexedDbDatabase implements ManagedDatabase {
   private readonly indexedDb: IDBFactory;
   private readonly dbName: string;
   private readonly openTimeoutMs: number;
+  private readonly snapshotTimeoutMs: number;
   private db: IDBDatabase | null = null;
   private openPromise: Promise<IDBDatabase> | null = null;
   private cancelPendingOpen: (() => void) | null = null;
+  private readonly pendingSnapshotCancels = new Set<() => void>();
   private openGeneration = 0;
+  private stalledOpenGeneration: number | null = null;
+  private stalledSnapshotGeneration: number | null = null;
 
   /** Creates a lazy IndexedDB database bound to an IDBFactory. */
   constructor(options: IndexedDbDatabaseOptions) {
     this.indexedDb = options.indexedDb;
     this.dbName = options.dbName ?? DEFAULT_STORAGE_DB_NAME;
     this.openTimeoutMs = options.openTimeoutMs ?? DEFAULT_IDB_OPEN_TIMEOUT_MS;
+    this.snapshotTimeoutMs =
+      options.snapshotTimeoutMs ?? DEFAULT_IDB_SNAPSHOT_TIMEOUT_MS;
   }
 
   /** Executes `work(tx)` inside a native atomic IndexedDB transaction. */
@@ -344,12 +497,31 @@ export class IndexedDbDatabase implements ManagedDatabase {
     });
   }
 
-  /** Captures all logical stores in one consistent read-only transaction. */
+  /** Captures all logical stores in one bounded read-only transaction. */
   async snapshotAll(): Promise<DatabaseSnapshot> {
+    if (this.stalledSnapshotGeneration !== null) {
+      throw snapshotTimeoutError(this.snapshotTimeoutMs);
+    }
     const db = await this.openConnection();
-    return runIdbTransaction(
-      db,
-      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_ONLY },
+    const generation = this.openGeneration;
+    let didTimeout = false;
+    const pending = runTimedReadOnlyTransaction(
+      {
+        db,
+        stores: ALL_OBJECT_STORES,
+        timeoutMs: this.snapshotTimeoutMs,
+        onTimeout: () => {
+          didTimeout = true;
+          if (this.openGeneration === generation) {
+            this.stalledSnapshotGeneration = generation;
+          }
+        },
+        onStalledSettle: () => {
+          if (this.stalledSnapshotGeneration === generation) {
+            this.stalledSnapshotGeneration = null;
+          }
+        },
+      },
       async (tx) => {
         const gameState = await readIdbStoreSnapshot(
           tx.objectStore(ObjectStoreName.GAME_STATE),
@@ -363,6 +535,18 @@ export class IndexedDbDatabase implements ManagedDatabase {
         };
       },
     );
+    this.pendingSnapshotCancels.add(pending.cancel);
+    try {
+      return await pending.promise;
+    } catch (error) {
+      if (didTimeout && this.db === db) {
+        this.db.close();
+        this.db = null;
+      }
+      throw error;
+    } finally {
+      this.pendingSnapshotCancels.delete(pending.cancel);
+    }
   }
 
   /** Replaces all logical stores atomically inside one read-write tx. */
@@ -387,13 +571,20 @@ export class IndexedDbDatabase implements ManagedDatabase {
     );
   }
 
-  /** Closes any open IndexedDB handle and invalidates in-flight opens. */
+  /** Closes any open IndexedDB handle and cancels in-flight opens/snapshots. */
   close(): void {
     this.openGeneration += 1;
-    const cancel = this.cancelPendingOpen;
+    this.stalledOpenGeneration = null;
+    this.stalledSnapshotGeneration = null;
+    const cancelOpen = this.cancelPendingOpen;
     this.cancelPendingOpen = null;
     this.openPromise = null;
-    cancel?.();
+    cancelOpen?.();
+    const snapshotCancels = [...this.pendingSnapshotCancels];
+    this.pendingSnapshotCancels.clear();
+    for (const cancelSnapshot of snapshotCancels) {
+      cancelSnapshot();
+    }
     if (this.db !== null) {
       this.db.close();
       this.db = null;
@@ -405,14 +596,18 @@ export class IndexedDbDatabase implements ManagedDatabase {
     if (this.db !== null) {
       return Promise.resolve(this.db);
     }
+    if (this.stalledOpenGeneration !== null) {
+      return Promise.reject(openTimeoutError(this.openTimeoutMs));
+    }
     if (this.openPromise !== null) {
       return this.openPromise;
     }
     const generation = this.openGeneration;
-    const opened = openIdbConnection(
-      this.indexedDb,
-      this.dbName,
-      () => {
+    const opened = openIdbConnection({
+      indexedDb: this.indexedDb,
+      dbName: this.dbName,
+      openTimeoutMs: this.openTimeoutMs,
+      onVersionChange: () => {
         if (this.openGeneration === generation) {
           this.openGeneration += 1;
           this.cancelPendingOpen = null;
@@ -420,8 +615,17 @@ export class IndexedDbDatabase implements ManagedDatabase {
           this.db = null;
         }
       },
-      this.openTimeoutMs,
-    );
+      onTimeout: () => {
+        if (this.openGeneration === generation) {
+          this.stalledOpenGeneration = generation;
+        }
+      },
+      onStalledSettle: () => {
+        if (this.stalledOpenGeneration === generation) {
+          this.stalledOpenGeneration = null;
+        }
+      },
+    });
     this.cancelPendingOpen = opened.cancel;
     const pending = opened.promise.then(
       (db) => this.finalizeOpenedConnection(db, generation),

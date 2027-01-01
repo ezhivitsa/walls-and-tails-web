@@ -56,9 +56,10 @@ const BASE_RESTRICTED_GLOBALS = [
 const STORAGE_COORDINATOR_GLOBALS = ['error', ...BASE_RESTRICTED_GLOBALS];
 const AUDIO_ADAPTER_GLOBALS = [
   'error',
-  'localStorage',
-  'indexedDB',
-  'sessionStorage',
+  {
+    globals: ['localStorage', 'indexedDB', 'sessionStorage'],
+    checkGlobalObject: true,
+  },
 ];
 const PURE_GLOBALS = [
   'error',

@@ -1741,14 +1741,16 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('skips duplicate sound writes on odd toggle bursts after success, but retries after failure', async () => {
+  async function mountPausedSoundApp(options: {
+    readonly rejectFirstWrite: boolean;
+  }) {
     const db = new MemoryDatabase();
     const baseStorage = createGameStorage({ database: db });
     const dispatchedEnabled: boolean[] = [];
     const errors: unknown[] = [];
     let releasePending: (() => void) | null = null;
     let pauseNextWrite = true;
-    let rejectNext = false;
+    let rejectNext = options.rejectFirstWrite;
     const controlledStorage: GameStorage = {
       queryBus: baseStorage.queryBus,
       close: () => baseStorage.close(),
@@ -1778,6 +1780,21 @@ describe('createGameApp', () => {
       },
     });
     await app.init();
+    return {
+      app,
+      getUi,
+      baseStorage,
+      dispatchedEnabled,
+      errors,
+      releasePendingWrite: () => {
+        releasePending?.();
+      },
+    };
+  }
+
+  it('skips duplicate sound writes on odd toggle bursts after success', async () => {
+    const { app, getUi, baseStorage, dispatchedEnabled, releasePendingWrite } =
+      await mountPausedSoundApp({ rejectFirstWrite: false });
 
     // ON -> OFF (in flight) -> ON -> OFF: first write commits `false`, so no
     // redundant second `false` write is dispatched.
@@ -1785,28 +1802,39 @@ describe('createGameApp', () => {
     getUi().callbacks.onToggleSound();
     getUi().callbacks.onToggleSound();
     expect(dispatchedEnabled).toEqual([false]);
-    (releasePending as (() => void) | null)?.();
-    releasePending = null;
+    releasePendingWrite();
     await flushAsyncWork();
+
     expect(dispatchedEnabled).toEqual([false]);
     expect(
       await baseStorage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
     ).toBe(false);
+    app.destroy();
+  });
 
-    // OFF -> ON (in flight, fails) -> OFF -> ON: trailing `true` MUST retry.
-    pauseNextWrite = true;
-    rejectNext = true;
+  it('retries the trailing sound write on odd toggle bursts after failure', async () => {
+    const {
+      app,
+      getUi,
+      baseStorage,
+      dispatchedEnabled,
+      errors,
+      releasePendingWrite,
+    } = await mountPausedSoundApp({ rejectFirstWrite: true });
+
+    // ON -> OFF (in flight, fails) -> ON -> OFF: trailing `false` must retry.
     getUi().callbacks.onToggleSound();
     getUi().callbacks.onToggleSound();
     getUi().callbacks.onToggleSound();
-    expect(dispatchedEnabled).toEqual([false, true]);
-    (releasePending as (() => void) | null)?.();
+    expect(dispatchedEnabled).toEqual([false]);
+    releasePendingWrite();
     await flushAsyncWork();
+
     expect(errors).toHaveLength(1);
-    expect(dispatchedEnabled).toEqual([false, true, true]);
+    expect(dispatchedEnabled).toEqual([false, false]);
     expect(
       await baseStorage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
-    ).toBe(true);
+    ).toBe(false);
     app.destroy();
   });
 

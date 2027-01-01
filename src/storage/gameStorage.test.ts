@@ -18,10 +18,13 @@ import { Locale } from 'src/i18n';
 import { CommandType } from './commands';
 import {
   createDatabase,
+  FallbackDatabase,
   IndexedDbDatabase,
   LocalStorageDatabase,
   MemoryDatabase,
 } from './db';
+import { parseSyncMeta } from './db/syncMeta';
+import { SYNC_META_RECORD_KEY } from './db/types';
 import { createGameStateRepository } from './gameState';
 import { createGameStorage } from './gameStorage';
 import { createLeaderboardRepository } from './leaderboard';
@@ -1848,7 +1851,7 @@ describe('CQRS v1 -> v2 score migration', () => {
     }
   });
 
-  it('loads sound and active saved game via GET_STARTUP_STATE and skips SYNC_META bumps on equal preference writes', async () => {
+  it('loads sound preference and active saved game via GET_STARTUP_STATE', async () => {
     const indexedDb = createTestIndexedDb();
     const localStorage = createTestLocalStorage();
     const storage = createGameStorage({ indexedDb, localStorage });
@@ -1858,15 +1861,41 @@ describe('CQRS v1 -> v2 score migration', () => {
         enabled: false,
       });
       await storage.commandBus.dispatch({
-        type: CommandType.SET_LOCALE,
-        locale: Locale.RU,
-      });
-      await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
         state: VALID_MIDGAME_STATE,
       });
 
-      const syncMetaBefore = localStorage.getItem(LocalStorageKey.SYNC_META);
+      expect(
+        await storage.queryBus.execute({ type: QueryType.GET_STARTUP_STATE }),
+      ).toEqual({
+        soundEnabled: false,
+        savedGame: VALID_MIDGAME_STATE,
+      });
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('skips SYNC_META revision bumps across IndexedDB and localStorage on equal preference writes', async () => {
+    const indexedDb = createTestIndexedDb();
+    const localStorage = createTestLocalStorage();
+    const storage = createGameStorage({ indexedDb, localStorage });
+    const idbReader = new IndexedDbDatabase({ indexedDb });
+    const readLocalSyncRevs = () => {
+      const raw = localStorage.getItem(LocalStorageKey.SYNC_META);
+      expect(raw).not.toBeNull();
+      const envelope = JSON.parse(raw!) as {
+        readonly keyed?: Record<string, unknown>;
+      };
+      return parseSyncMeta(envelope.keyed?.[SYNC_META_RECORD_KEY]);
+    };
+    const readIdbSyncRevs = async () => {
+      const snap = await idbReader.snapshotAll();
+      return parseSyncMeta(
+        snap[ObjectStoreName.GAME_STATE].keyed[SYNC_META_RECORD_KEY],
+      );
+    };
+    try {
       await storage.commandBus.dispatch({
         type: CommandType.SET_SOUND_ENABLED,
         enabled: false,
@@ -1875,16 +1904,179 @@ describe('CQRS v1 -> v2 score migration', () => {
         type: CommandType.SET_LOCALE,
         locale: Locale.RU,
       });
-      expect(localStorage.getItem(LocalStorageKey.SYNC_META)).toBe(
-        syncMetaBefore,
+
+      const localRevsBefore = readLocalSyncRevs();
+      const idbRevsBefore = await readIdbSyncRevs();
+      expect(
+        localRevsBefore.gameStateKeys[GameStateRecordKey.SOUND],
+      ).toBeGreaterThanOrEqual(1);
+      expect(
+        localRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE],
+      ).toBeGreaterThanOrEqual(1);
+      expect(idbRevsBefore.gameStateKeys[GameStateRecordKey.SOUND]).toBe(
+        localRevsBefore.gameStateKeys[GameStateRecordKey.SOUND],
+      );
+      expect(idbRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE]).toBe(
+        localRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE],
       );
 
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_SOUND_ENABLED,
+        enabled: false,
+      });
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_LOCALE,
+        locale: Locale.RU,
+      });
+
+      const localRevsAfter = readLocalSyncRevs();
+      const idbRevsAfter = await readIdbSyncRevs();
+      expect(localRevsAfter.gameStateKeys[GameStateRecordKey.SOUND]).toBe(
+        localRevsBefore.gameStateKeys[GameStateRecordKey.SOUND],
+      );
+      expect(localRevsAfter.gameStateKeys[GameStateRecordKey.LOCALE]).toBe(
+        localRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE],
+      );
+      expect(idbRevsAfter.gameStateKeys[GameStateRecordKey.SOUND]).toBe(
+        idbRevsBefore.gameStateKeys[GameStateRecordKey.SOUND],
+      );
+      expect(idbRevsAfter.gameStateKeys[GameStateRecordKey.LOCALE]).toBe(
+        idbRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE],
+      );
+    } finally {
+      idbReader.close();
+      storage.close();
+    }
+  });
+
+  it('falls back to localStorage for GET_STARTUP_STATE when IndexedDB open stalls without re-opening', async () => {
+    const localStorage = createTestLocalStorage();
+    const seeder = createGameStorage({ indexedDb: null, localStorage });
+    await seeder.commandBus.dispatch({
+      type: CommandType.SET_SOUND_ENABLED,
+      enabled: false,
+    });
+    await seeder.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+    });
+    seeder.close();
+
+    let openCalls = 0;
+    const hangingIdbFactory = {
+      open: () => {
+        openCalls += 1;
+        return {
+          onsuccess: null,
+          onerror: null,
+          onblocked: null,
+          onupgradeneeded: null,
+        } as unknown as IDBOpenDBRequest;
+      },
+    } as unknown as IDBFactory;
+
+    const database = new FallbackDatabase([
+      new IndexedDbDatabase({
+        indexedDb: hangingIdbFactory,
+        openTimeoutMs: 15,
+      }),
+      new LocalStorageDatabase(localStorage),
+    ]);
+    const storage = createGameStorage({ database });
+    try {
       expect(
         await storage.queryBus.execute({ type: QueryType.GET_STARTUP_STATE }),
       ).toEqual({
         soundEnabled: false,
         savedGame: VALID_MIDGAME_STATE,
       });
+      expect(openCalls).toBe(1);
+
+      // Follow-up operations skip the stalled open without re-calling open().
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_SOUND_ENABLED,
+        enabled: true,
+      });
+      expect(
+        await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+      ).toBe(true);
+      expect(openCalls).toBe(1);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('falls back to localStorage and unblocks the FIFO queue when IndexedDB snapshotAll stalls after open', async () => {
+    const localStorage = createTestLocalStorage();
+    const seeder = createGameStorage({ indexedDb: null, localStorage });
+    await seeder.commandBus.dispatch({
+      type: CommandType.SET_SOUND_ENABLED,
+      enabled: false,
+    });
+    await seeder.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: VALID_MIDGAME_STATE,
+    });
+    seeder.close();
+
+    let openCalls = 0;
+    const stalledSnapshotFactory = {
+      open: () => {
+        openCalls += 1;
+        const fakeNativeDb = {
+          onversionchange: null as (() => void) | null,
+          close: () => undefined,
+          transaction: () => ({
+            oncomplete: null,
+            onabort: null,
+            onerror: null,
+            abort: () => undefined,
+            objectStore: () => ({
+              keyPath: null,
+              getAllKeys: () => ({ onsuccess: null, onerror: null }),
+              getAll: () => ({ onsuccess: null, onerror: null }),
+            }),
+          }),
+        } as unknown as IDBDatabase;
+        const request = {
+          result: fakeNativeDb,
+          onsuccess: null as (() => void) | null,
+          onerror: null,
+          onblocked: null,
+          onupgradeneeded: null,
+        };
+        queueMicrotask(() => request.onsuccess?.());
+        return request as unknown as IDBOpenDBRequest;
+      },
+    } as unknown as IDBFactory;
+
+    const database = new FallbackDatabase([
+      new IndexedDbDatabase({
+        indexedDb: stalledSnapshotFactory,
+        openTimeoutMs: 0,
+        snapshotTimeoutMs: 15,
+      }),
+      new LocalStorageDatabase(localStorage),
+    ]);
+    const storage = createGameStorage({ database });
+    try {
+      expect(
+        await storage.queryBus.execute({ type: QueryType.GET_STARTUP_STATE }),
+      ).toEqual({
+        soundEnabled: false,
+        savedGame: VALID_MIDGAME_STATE,
+      });
+      expect(openCalls).toBe(1);
+
+      // FIFO queue is unblocked and subsequent writes reach localStorage cleanly.
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_SOUND_ENABLED,
+        enabled: true,
+      });
+      expect(
+        await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+      ).toBe(true);
+      expect(openCalls).toBe(1);
     } finally {
       storage.close();
     }

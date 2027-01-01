@@ -28,11 +28,19 @@ import {
 export interface PreferencesRepository {
   /** Returns the validated saved canonical `Locale`, or `null` when absent/corrupt. */
   getLocale(): Promise<Locale | null>;
-  /** Validates and persists the selected canonical `Locale` (throws `RangeError`). */
+  /**
+   * Validates and persists the selected canonical `Locale` (throws
+   * `RangeError`). Equal v1 values skip `store.put` without triggering replica
+   * repair (matching `dismissTutorialInTransaction`).
+   */
   setLocale(locale: Locale): Promise<void>;
   /** Returns the persisted sound-effects flag, defaulting to `true`. */
   getSoundEnabled(): Promise<boolean>;
-  /** Validates and persists the sound-effects flag (throws `RangeError`). */
+  /**
+   * Validates and persists the sound-effects flag (throws `RangeError`). Equal
+   * v1 values skip `store.put` without triggering replica repair (matching
+   * `dismissTutorialInTransaction`).
+   */
   setSoundEnabled(enabled: boolean): Promise<void>;
   /** Reads and validates the sound-effects flag inside an existing transaction. */
   getSoundEnabledInTransaction(
@@ -70,7 +78,11 @@ export class DatabasePreferencesRepository implements PreferencesRepository {
     );
   }
 
-  /** Validates and persists the selected canonical `Locale` if changed/corrupt. */
+  /**
+   * Validates and persists the selected canonical `Locale` when absent,
+   * changed, or corrupt; equal v1 values skip `store.put` without triggering
+   * replica repair.
+   */
   async setLocale(locale: Locale): Promise<void> {
     const record = createLocalePreferenceRecord(locale);
     await this.db.transaction(
@@ -100,7 +112,11 @@ export class DatabasePreferencesRepository implements PreferencesRepository {
     );
   }
 
-  /** Validates and persists the sound-effects flag if absent, changed, or corrupt. */
+  /**
+   * Validates and persists the sound-effects flag when absent, changed, or
+   * corrupt; equal v1 values skip `store.put` without triggering replica
+   * repair.
+   */
   async setSoundEnabled(enabled: boolean): Promise<void> {
     const record = createSoundPreferenceRecord(enabled);
     await this.db.transaction(

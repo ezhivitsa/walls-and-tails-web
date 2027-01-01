@@ -100,25 +100,30 @@ describe('DatabasePreferencesRepository', () => {
     expect(await prefs.getSoundEnabled()).toBe(false);
   });
 
-  it('skips store.put on equal-value writes while still persisting absent or corrupt records', async () => {
-    const inner = new MemoryDatabase();
-    const { db, getPutCount } = createPutCountingDatabase(inner);
+  it('persists an explicit true sound flag when no record exists yet', async () => {
+    const { db, getPutCount } = createPutCountingDatabase(new MemoryDatabase());
     const prefs = createPreferencesRepository(db);
 
-    // Absent sound record still writes explicit `true` (not skipped as default).
     await prefs.setSoundEnabled(true);
     expect(getPutCount()).toBe(1);
+    expect(await prefs.getSoundEnabled()).toBe(true);
+  });
 
-    // Equal v1 sound & locale writes skip store.put.
+  it('skips store.put on equal-value v1 locale and sound writes', async () => {
+    const { db, getPutCount } = createPutCountingDatabase(new MemoryDatabase());
+    const prefs = createPreferencesRepository(db);
+
     await prefs.setSoundEnabled(true);
-    expect(getPutCount()).toBe(1);
-
-    await prefs.setLocale(Locale.RU);
-    expect(getPutCount()).toBe(2);
     await prefs.setLocale(Locale.RU);
     expect(getPutCount()).toBe(2);
 
-    // Corrupt records are still healed even when target equals fallback/value.
+    await prefs.setSoundEnabled(true);
+    await prefs.setLocale(Locale.RU);
+    expect(getPutCount()).toBe(2);
+  });
+
+  it('heals corrupt preference records even when writing a matching fallback value', async () => {
+    const inner = new MemoryDatabase();
     await inner.transaction(
       {
         stores: [ObjectStoreName.GAME_STATE],
@@ -136,10 +141,12 @@ describe('DatabasePreferencesRepository', () => {
         );
       },
     );
+    const { db, getPutCount } = createPutCountingDatabase(inner);
+    const prefs = createPreferencesRepository(db);
 
     await prefs.setLocale(Locale.RU);
     await prefs.setSoundEnabled(true);
-    expect(getPutCount()).toBe(4);
+    expect(getPutCount()).toBe(2);
     expect(await prefs.getLocale()).toBe(Locale.RU);
     expect(await prefs.getSoundEnabled()).toBe(true);
   });

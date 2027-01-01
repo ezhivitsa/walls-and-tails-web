@@ -225,8 +225,9 @@ synchronous resting `board.render(state)`:
 - **iOS unlock & `GameStorage` mute persistence:** `src/main.ts` preloads
   `QueryType.GET_STARTUP_STATE` once from `GameStorage`
   (`IndexedDB -> localStorage -> Memory`, isolated under
-  `walls_and_tails:sound`) in a single bounded read transaction (guarded by an
-  `IndexedDbDatabase` open timeout and preload fallback timeout) before
+  `walls_and_tails:sound`) in a single bounded read transaction (guarded by
+  `IndexedDbDatabase` open/snapshot timeouts with stall suppression and a
+  preload fallback timeout) before
   mounting React and attaching gesture-unlock listeners, then registers the
   Service Worker once wiring succeeds. Passing preloaded `initialSoundEnabled`
   into `mountReactGameUi`, `createBrowserSoundPlayer`, and `createGameApp`
