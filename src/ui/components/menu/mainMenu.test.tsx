@@ -9,10 +9,12 @@ import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
+  MENU_LANGUAGE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
   MENU_SOUND_BUTTON_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 import {
   getRequiredElement,
   renderWithUiStore,
@@ -108,8 +110,10 @@ describe('MainMenu', () => {
       MENU_HOW_TO_PLAY_BUTTON_ID,
     );
     const soundBtn = screen.getByRole('button', { name: 'Sound effects' });
+    const languageBtn = getRequiredElement(container, MENU_LANGUAGE_BUTTON_ID);
     expect(utilityRow?.contains(howToPlayBtn)).toBe(true);
     expect(utilityRow?.contains(soundBtn)).toBe(true);
+    expect(utilityRow?.contains(languageBtn)).toBe(true);
     expect(howToPlayBtn.textContent).toBe('How to Play');
     expect(howToPlayBtn.classList.contains(styles['menu__subtle-button'])).toBe(
       true,
@@ -117,18 +121,75 @@ describe('MainMenu', () => {
     expect(soundBtn.id).toBe(MENU_SOUND_BUTTON_ID);
     expect(soundBtn.getAttribute('title')).toBe('Sound effects');
     expect(soundBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(languageBtn.textContent).toBe('EN');
+    expect(languageBtn.getAttribute('aria-label')).toBe(
+      'Language: English. Switch to Русский',
+    );
+    expect(languageBtn.getAttribute('title')).toBe(
+      'Language: English. Switch to Русский',
+    );
+    expect(languageBtn.hasAttribute('aria-pressed')).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: 'New Game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Leaderboard' }));
     fireEvent.click(screen.getByRole('button', { name: 'How to Play' }));
     fireEvent.click(soundBtn);
+    fireEvent.click(languageBtn);
 
     expect(calls).toEqual([
       'new',
       'leaderboard',
       'open-tutorial',
       'toggle-sound',
+      'change-locale:ru',
     ]);
+  });
+
+  it('re-renders all labels and cycles language switcher live when locale switches to RU', () => {
+    const { container, ui, calls } = renderWithUiStore(<MainMenu />);
+
+    act(() => {
+      ui.setLocale(Locale.RU);
+    });
+
+    const section = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
+    expect(section.getAttribute('aria-label')).toBe('Главное меню');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Walls and Tails',
+    );
+    expect(section.textContent).toContain('Головоломка на торе 6×6');
+    expect(
+      screen.getByRole('navigation', { name: 'Основные действия' }),
+    ).not.toBeNull();
+    expect(
+      getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID).textContent,
+    ).toBe('Новая игра');
+    expect(
+      getRequiredElement(container, MENU_CONTINUE_BUTTON_ID).textContent,
+    ).toBe('Продолжить');
+    expect(
+      getRequiredElement(container, MENU_LEADERBOARD_BUTTON_ID).textContent,
+    ).toBe('Рекорды');
+    expect(
+      getRequiredElement(container, MENU_HOW_TO_PLAY_BUTTON_ID).textContent,
+    ).toBe('Как играть');
+
+    const soundBtn = getRequiredElement(container, MENU_SOUND_BUTTON_ID);
+    expect(soundBtn.getAttribute('aria-label')).toBe('Звуковые эффекты');
+    expect(soundBtn.getAttribute('title')).toBe('Звуковые эффекты');
+
+    const languageBtn = getRequiredElement(container, MENU_LANGUAGE_BUTTON_ID);
+    expect(languageBtn.textContent).toBe('RU');
+    expect(languageBtn.getAttribute('aria-label')).toBe(
+      'Язык: Русский. Переключить на English',
+    );
+    expect(languageBtn.getAttribute('title')).toBe(
+      'Язык: Русский. Переключить на English',
+    );
+    expect(languageBtn.hasAttribute('aria-pressed')).toBe(false);
+
+    fireEvent.click(languageBtn);
+    expect(calls).toEqual(['change-locale:en']);
   });
 
   it('syncs Main Menu Sound button aria-pressed and icon geometry across state updates', () => {

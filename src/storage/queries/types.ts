@@ -68,11 +68,12 @@ export interface GetSoundEnabledQuery {
 
 /** Combined startup snapshot loaded in one read-only `GAME_STATE` transaction. */
 export interface StartupState {
+  readonly locale: Locale | null;
   readonly soundEnabled: boolean;
   readonly savedGame: GameState | null;
 }
 
-/** Reads sound preference and active saved run in one startup transaction. */
+/** Reads locale, sound preference, and active run in one startup transaction. */
 export interface GetStartupStateQuery {
   readonly type: QueryType.GET_STARTUP_STATE;
 }

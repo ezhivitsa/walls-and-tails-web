@@ -10,7 +10,11 @@ import {
   SCORE_NOTICE_ELEMENT_ID,
   SCORE_NOTICE_STATUS_ELEMENT_ID,
 } from 'src/domIds';
-import { selectCaptureNotice, selectScoreNoticeVisible } from 'src/ui/state';
+import {
+  selectCaptureNotice,
+  selectLocale,
+  selectScoreNoticeVisible,
+} from 'src/ui/state';
 import {
   formatCaptureNoticeAnnouncement,
   formatCaptureNoticeText,
@@ -22,10 +26,13 @@ import styles from './scoreNotice.module.css';
 export function ScoreNotice(): ReactElement {
   const notice = useSelector(selectCaptureNotice);
   const visible = useSelector(selectScoreNoticeVisible);
+  const locale = useSelector(selectLocale);
   const activeNotice = visible ? notice : null;
-  const visualText = activeNotice ? formatCaptureNoticeText(activeNotice) : '';
+  const visualText = activeNotice
+    ? formatCaptureNoticeText(activeNotice, locale)
+    : '';
   const announcement = activeNotice
-    ? formatCaptureNoticeAnnouncement(activeNotice)
+    ? formatCaptureNoticeAnnouncement(activeNotice, locale)
     : '';
   const overlayClass = activeNotice
     ? styles['score-notice']

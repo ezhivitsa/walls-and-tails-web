@@ -42,6 +42,10 @@ export interface PreferencesRepository {
    * `dismissTutorialInTransaction`).
    */
   setSoundEnabled(enabled: boolean): Promise<void>;
+  /** Reads and validates the saved canonical `Locale` inside an existing tx. */
+  getLocaleInTransaction(
+    tx: ReadOnlyDatabaseTransaction,
+  ): Promise<Locale | null>;
   /** Reads and validates the sound-effects flag inside an existing transaction. */
   getSoundEnabledInTransaction(
     tx: ReadOnlyDatabaseTransaction,
@@ -135,8 +139,8 @@ export class DatabasePreferencesRepository implements PreferencesRepository {
     );
   }
 
-  /** Reads and validates the saved locale inside an existing transaction. */
-  private async getLocaleInTransaction(
+  /** Reads and validates the saved canonical `Locale` inside an existing tx. */
+  async getLocaleInTransaction(
     tx: ReadOnlyDatabaseTransaction,
   ): Promise<Locale | null> {
     const raw: unknown = await tx

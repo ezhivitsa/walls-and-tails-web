@@ -78,6 +78,7 @@ function createGameplayForwarders(
   | 'onReloadGame'
   | 'onOpenMenu'
   | 'onToggleSound'
+  | 'onChangeLocale'
   | 'onTryAgain'
   | 'onBackToMenu'
 > {
@@ -96,6 +97,9 @@ function createGameplayForwarders(
     },
     onToggleSound: () => {
       slot.current?.onToggleSound();
+    },
+    onChangeLocale: (locale) => {
+      slot.current?.onChangeLocale(locale);
     },
     onTryAgain: () => {
       slot.current?.onTryAgain();

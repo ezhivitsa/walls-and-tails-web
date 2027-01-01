@@ -21,6 +21,7 @@ export default defineConfig({
   },
   use: {
     baseURL: PREVIEW_URL,
+    locale: 'en-US',
     serviceWorkers: 'block',
   },
   projects: [

@@ -15,6 +15,7 @@ import {
   HUD_SOUND_BUTTON_ID,
   HUD_STREAK_ELEMENT_ID,
 } from 'src/domIds';
+import { getMessages, type HudMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
 import {
   selectHudCovered,
@@ -22,18 +23,13 @@ import {
   selectHudScore,
   selectHudStreak,
   selectHudVisible,
+  selectLocale,
   selectSoundEnabled,
 } from 'src/ui/state';
 import { formatHudStreak } from 'src/ui/utils';
 
 import { SketchButton, SketchButtonVariant } from '../button';
-import {
-  HintIcon,
-  MenuIcon,
-  ReloadIcon,
-  SOUND_TOGGLE_LABEL,
-  SoundIcon,
-} from '../icons';
+import { HintIcon, MenuIcon, ReloadIcon, SoundIcon } from '../icons';
 import styles from './gameHud.module.css';
 
 /** Props accepted by the live `GameHud` component. */
@@ -50,6 +46,12 @@ interface HudIconButtonProps {
   readonly buttonRef?: RefObject<HTMLButtonElement | null>;
   readonly onClick: () => void;
   readonly children: ReactNode;
+}
+
+interface HudActionsProps {
+  readonly hintButtonRef?: RefObject<HTMLButtonElement | null>;
+  readonly messages: HudMessages;
+  readonly soundToggleLabel: string;
 }
 
 /** Renders one circular hand-drawn HUD icon button with accessible labels. */
@@ -79,13 +81,13 @@ function HudIconButton({
 }
 
 /** Renders the circular HUD Sound toggle button bound to `soundEnabled`. */
-function HudSoundButton() {
+function HudSoundButton({ label }: { readonly label: string }) {
   const { onToggleSound } = useUiCallbacks();
   const soundEnabled = useSelector(selectSoundEnabled);
   return (
     <HudIconButton
       id={HUD_SOUND_BUTTON_ID}
-      label={SOUND_TOGGLE_LABEL}
+      label={label}
       pressed={soundEnabled}
       onClick={onToggleSound}
     >
@@ -95,15 +97,19 @@ function HudSoundButton() {
 }
 
 /** Renders the Sound, Board Guide, Main Menu, divider, and Restart controls. */
-function HudActions({ hintButtonRef }: GameHudProps) {
+function HudActions({
+  hintButtonRef,
+  messages,
+  soundToggleLabel,
+}: HudActionsProps) {
   const { onOpenHint, onOpenMenu, onReloadGame } = useUiCallbacks();
   return (
     <div className={styles.hud__actions}>
-      <HudSoundButton />
+      <HudSoundButton label={soundToggleLabel} />
       <HudIconButton
         id={HUD_HINT_BUTTON_ID}
-        label="Open board guide"
-        title="Board guide"
+        label={messages.openBoardGuideLabel}
+        title={messages.boardGuideTitle}
         buttonRef={hintButtonRef}
         onClick={onOpenHint}
       >
@@ -111,7 +117,7 @@ function HudActions({ hintButtonRef }: GameHudProps) {
       </HudIconButton>
       <HudIconButton
         id={HUD_MENU_BUTTON_ID}
-        label="Open main menu"
+        label={messages.openMainMenuLabel}
         onClick={onOpenMenu}
       >
         <MenuIcon />
@@ -119,7 +125,7 @@ function HudActions({ hintButtonRef }: GameHudProps) {
       <span className={styles.hud__separator} aria-hidden="true" />
       <HudIconButton
         id={HUD_RELOAD_BUTTON_ID}
-        label="Restart game"
+        label={messages.restartGameLabel}
         onClick={onReloadGame}
       >
         <ReloadIcon />
@@ -129,7 +135,7 @@ function HudActions({ hintButtonRef }: GameHudProps) {
 }
 
 /** Renders the live atomic score region alongside its reserved streak badge. */
-function HudReadout() {
+function HudReadout({ messages }: { readonly messages: HudMessages }) {
   const score = useSelector(selectHudScore);
   const streak = useSelector(selectHudStreak);
   const streakLabel = formatHudStreak(streak);
@@ -141,7 +147,9 @@ function HudReadout() {
   return (
     <div className={styles.hud__readout}>
       <div className={styles.hud__score} aria-live="polite" aria-atomic="true">
-        <span className={styles['hud__score-label']}>Score:</span>
+        <span className={styles['hud__score-label']}>
+          {messages.scoreLabel}
+        </span>
         <span
           id={HUD_SCORE_ELEMENT_ID}
           className={styles['hud__score-value']}
@@ -155,7 +163,9 @@ function HudReadout() {
         className={streakClass}
         role={streakVisible ? 'img' : undefined}
         aria-hidden={!streakVisible || undefined}
-        aria-label={streakVisible ? `${streak} target streak` : undefined}
+        aria-label={
+          streakVisible ? messages.formatStreakAriaLabel(streak) : undefined
+        }
       >
         <span className={styles['hud__streak-text']}>{streakLabel}</span>
       </span>
@@ -168,6 +178,8 @@ export function GameHud({ hintButtonRef }: GameHudProps = {}): ReactElement {
   const visible = useSelector(selectHudVisible);
   const inert = useSelector(selectHudInert);
   const covered = useSelector(selectHudCovered);
+  const locale = useSelector(selectLocale);
+  const { hud, sound } = getMessages(locale);
   const hudClass = visible
     ? styles.hud
     : `${styles.hud} ${styles['hud--hidden']}`;
@@ -180,8 +192,12 @@ export function GameHud({ hintButtonRef }: GameHudProps = {}): ReactElement {
       inert={inert}
       aria-hidden={covered || undefined}
     >
-      <HudReadout />
-      <HudActions hintButtonRef={hintButtonRef} />
+      <HudReadout messages={hud} />
+      <HudActions
+        hintButtonRef={hintButtonRef}
+        messages={hud}
+        soundToggleLabel={sound.toggleLabel}
+      />
     </header>
   );
 }

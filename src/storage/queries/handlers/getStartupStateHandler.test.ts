@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { Locale } from 'src/i18n';
 import {
   type Database,
   type DatabaseTransactionOptions,
@@ -39,16 +40,17 @@ function createHandlerFixture(db: Database) {
 }
 
 describe('GetStartupStateHandler', () => {
-  it('returns default sound ON and null savedGame on a clean database', async () => {
+  it('returns null locale, default sound ON, and null savedGame on a clean database', async () => {
     const { handler } = createHandlerFixture(new MemoryDatabase());
 
     expect(await handler.handle()).toEqual({
+      locale: null,
       soundEnabled: true,
       savedGame: null,
     });
   });
 
-  it('loads persisted sound preference and active run inside one READ_ONLY transaction', async () => {
+  it('loads persisted locale, sound preference, and active run inside one READ_ONLY transaction', async () => {
     const inner = new MemoryDatabase();
     const openedTxs: DatabaseTransactionOptions[] = [];
     const spyDb: Database = {
@@ -61,11 +63,13 @@ describe('GetStartupStateHandler', () => {
     const { handler, gameStateRepo, preferencesRepo } =
       createHandlerFixture(spyDb);
 
+    await preferencesRepo.setLocale(Locale.RU);
     await preferencesRepo.setSoundEnabled(false);
     await gameStateRepo.save(VALID_MIDGAME_STATE);
     openedTxs.length = 0;
 
     expect(await handler.handle()).toEqual({
+      locale: Locale.RU,
       soundEnabled: false,
       savedGame: VALID_MIDGAME_STATE,
     });
@@ -77,9 +81,10 @@ describe('GetStartupStateHandler', () => {
     ]);
   });
 
-  it('preserves valid mute preference when ACTIVE saved game record is corrupt', async () => {
+  it('preserves valid locale and mute preference when ACTIVE saved game record is corrupt', async () => {
     const db = new MemoryDatabase();
     const { handler, preferencesRepo } = createHandlerFixture(db);
+    await preferencesRepo.setLocale(Locale.RU);
     await preferencesRepo.setSoundEnabled(false);
     await db.transaction(
       {
@@ -93,14 +98,17 @@ describe('GetStartupStateHandler', () => {
     );
 
     expect(await handler.handle()).toEqual({
+      locale: Locale.RU,
       soundEnabled: false,
       savedGame: null,
     });
   });
 
-  it('preserves valid saved game when SOUND record is corrupt', async () => {
+  it('preserves valid locale and saved game when SOUND record is corrupt', async () => {
     const db = new MemoryDatabase();
-    const { handler, gameStateRepo } = createHandlerFixture(db);
+    const { handler, gameStateRepo, preferencesRepo } =
+      createHandlerFixture(db);
+    await preferencesRepo.setLocale(Locale.RU);
     await gameStateRepo.save(VALID_MIDGAME_STATE);
     await db.transaction(
       {
@@ -114,7 +122,32 @@ describe('GetStartupStateHandler', () => {
     );
 
     expect(await handler.handle()).toEqual({
+      locale: Locale.RU,
       soundEnabled: true,
+      savedGame: VALID_MIDGAME_STATE,
+    });
+  });
+
+  it('preserves valid mute preference and saved game when LOCALE record is corrupt', async () => {
+    const db = new MemoryDatabase();
+    const { handler, gameStateRepo, preferencesRepo } =
+      createHandlerFixture(db);
+    await preferencesRepo.setSoundEnabled(false);
+    await gameStateRepo.save(VALID_MIDGAME_STATE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ version: 1, locale: 'de' }, GameStateRecordKey.LOCALE),
+    );
+
+    expect(await handler.handle()).toEqual({
+      locale: null,
+      soundEnabled: false,
       savedGame: VALID_MIDGAME_STATE,
     });
   });

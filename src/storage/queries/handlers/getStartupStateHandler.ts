@@ -21,7 +21,7 @@ export interface GetStartupStateDeps {
 
 type GetStartupStateContract = QueryHandler<GetStartupStateQuery>;
 
-/** Handles `GetStartupStateQuery`: loads sound and active run in one read tx. */
+/** Handles `GetStartupStateQuery`: loads preferences and run in one read tx. */
 export class GetStartupStateHandler implements GetStartupStateContract {
   private readonly deps: GetStartupStateDeps;
 
@@ -31,18 +31,20 @@ export class GetStartupStateHandler implements GetStartupStateContract {
   }
 
   /**
-   * Reads persisted sound preference and active saved game inside one
+   * Reads persisted locale, sound preference, and active saved game inside one
    * `GAME_STATE` read-only transaction so boot pays a single DB snapshot.
    */
   handle(): Promise<StartupState> {
     return this.deps.readOnlyDb.readTransaction(
       [ObjectStoreName.GAME_STATE],
       async (tx) => {
+        const locale =
+          await this.deps.preferencesRepo.getLocaleInTransaction(tx);
         const soundEnabled =
           await this.deps.preferencesRepo.getSoundEnabledInTransaction(tx);
         const savedGame =
           await this.deps.gameStateRepo.findActiveInTransaction(tx);
-        return { soundEnabled, savedGame };
+        return { locale, soundEnabled, savedGame };
       },
     );
   }

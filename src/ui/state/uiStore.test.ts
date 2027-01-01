@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { DEFAULT_LOCALE, Locale } from 'src/i18n';
+
 import {
   UI_CAPTURE_NOTICE_BASE,
   UI_CAPTURE_NOTICE_FAST,
@@ -39,6 +41,7 @@ import {
   selectLeaderboardFocusToken,
   selectLeaderboardInert,
   selectLeaderboardVisible,
+  selectLocale,
   selectMenuCovered,
   selectMenuFocusToken,
   selectMenuInert,
@@ -300,6 +303,55 @@ describe('Redux Toolkit UI store', () => {
     expect(
       selectShellSoundAnnouncement(preloadedMutedStore.getState()),
     ).toBeNull();
+  });
+
+  it('initializes and validates locale, skips no-ops, and clears stale sound announcements while preserving busy-deferred toggles', () => {
+    const defaultStore = createGameUiStore();
+    const defaultUi = createGameUiAdapter(defaultStore);
+    const initial = selectUiState(defaultStore.getState());
+    expect(selectLocale(defaultStore.getState())).toBe(DEFAULT_LOCALE);
+
+    // Same-locale write is a referential no-op.
+    defaultUi.setLocale(Locale.EN);
+    expect(selectUiState(defaultStore.getState())).toBe(initial);
+
+    // Unsupported locales throw RangeError in both store init and setLocale.
+    expect(() => createGameUiStore({ initialLocale: 'fr' as Locale })).toThrow(
+      RangeError,
+    );
+    expect(() => defaultUi.setLocale('ru-RU' as Locale)).toThrow(RangeError);
+
+    // Preloaded Russian store initializes synchronously on frame 1.
+    const preloadedRuStore = createGameUiStore({ initialLocale: Locale.RU });
+    expect(selectLocale(preloadedRuStore.getState())).toBe(Locale.RU);
+
+    // Switching locale clears stale shell sound announcement.
+    defaultUi.setSoundEnabled(false);
+    expect(selectShellSoundAnnouncement(defaultStore.getState())).toBe(
+      SoundAnnouncementKind.OFF,
+    );
+    defaultUi.setLocale(Locale.RU);
+    expect(selectLocale(defaultStore.getState())).toBe(Locale.RU);
+    expect(selectShellSoundAnnouncement(defaultStore.getState())).toBeNull();
+
+    // Switching locale also clears stale modal sound announcements.
+    defaultUi.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    defaultUi.setSoundEnabled(true);
+    expect(selectGameOverSoundAnnouncement(defaultStore.getState())).toBe(
+      SoundAnnouncementKind.ON,
+    );
+    defaultUi.setLocale(Locale.EN);
+    expect(selectGameOverSoundAnnouncement(defaultStore.getState())).toBeNull();
+
+    // Busy-deferred sound toggle survives a locale switch and flushes once idle.
+    defaultUi.setBusy(true);
+    defaultUi.setSoundEnabled(false);
+    defaultUi.setLocale(Locale.RU);
+    expect(selectGameOverSoundAnnouncement(defaultStore.getState())).toBeNull();
+    defaultUi.setBusy(false);
+    expect(selectGameOverSoundAnnouncement(defaultStore.getState())).toBe(
+      SoundAnnouncementKind.OFF,
+    );
   });
 
   it('routes polite sound announcements to shell or active open modal and clears across modal transitions', () => {

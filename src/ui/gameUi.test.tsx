@@ -22,6 +22,7 @@ import {
   LEADERBOARD_BACK_BUTTON_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
+  MENU_LANGUAGE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
   MENU_SOUND_BUTTON_ID,
@@ -29,6 +30,7 @@ import {
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 
 import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from './components';
 import { mountReactGameUi } from './gameUi';
@@ -139,6 +141,7 @@ describe('mountReactGameUi and GameUiShell', () => {
         getRequiredElement(mountNode, MENU_HOW_TO_PLAY_BUTTON_ID),
       );
       fireEvent.click(getRequiredElement(mountNode, MENU_SOUND_BUTTON_ID));
+      fireEvent.click(getRequiredElement(mountNode, MENU_LANGUAGE_BUTTON_ID));
       act(() => {
         ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
         ui.setView(BaseScreen.TUTORIAL);
@@ -169,6 +172,7 @@ describe('mountReactGameUi and GameUiShell', () => {
         'leaderboard',
         'open-tutorial',
         'toggle-sound',
+        'change-locale:ru',
         'tutorial-skip',
         'tutorial-proceed',
         'toggle-sound',
@@ -222,6 +226,56 @@ describe('mountReactGameUi and GameUiShell', () => {
       expect(hudSound.getAttribute('aria-pressed')).toBe('true');
       expect(menuSound.querySelector(wavesSelector)).not.toBeNull();
       expect(hudSound.querySelector(wavesSelector)).not.toBeNull();
+    } finally {
+      act(() => {
+        hostRef.current?.unmount();
+      });
+      mountNode.remove();
+    }
+  });
+
+  it('mounts with initialLocale RU on frame 1 and updates canvas aria-label live without remounting canvas', () => {
+    const mountNode = document.createElement('div');
+    document.body.append(mountNode);
+    const hostRef: { current: MountedGameUiHost | null } = { current: null };
+
+    try {
+      act(() => {
+        hostRef.current = mountReactGameUi(mountNode, {
+          initialLocale: Locale.RU,
+        });
+      });
+      const host = hostRef.current;
+      if (host === null) {
+        throw new Error('Expected mountReactGameUi to return a host.');
+      }
+      const initialCanvas = host.canvas;
+      expect(
+        getRequiredElement(mountNode, MENU_NEW_GAME_BUTTON_ID).textContent,
+      ).toBe('Новая игра');
+      expect(
+        getRequiredElement(mountNode, MENU_LANGUAGE_BUTTON_ID).textContent,
+      ).toBe('RU');
+      expect(initialCanvas.getAttribute('aria-label')).toBe(
+        'Игровое поле Walls and Tails',
+      );
+
+      const { callbacks } = createRecordingCallbacks();
+      const ui = host.bindCallbacks(callbacks);
+
+      act(() => {
+        ui.setLocale(Locale.EN);
+      });
+      expect(
+        getRequiredElement(mountNode, MENU_NEW_GAME_BUTTON_ID).textContent,
+      ).toBe('New Game');
+      expect(
+        getRequiredElement(mountNode, MENU_LANGUAGE_BUTTON_ID).textContent,
+      ).toBe('EN');
+      expect(initialCanvas.getAttribute('aria-label')).toBe(
+        'Walls and Tails game field',
+      );
+      expect(mountNode.querySelector('canvas')).toBe(initialCanvas);
     } finally {
       act(() => {
         hostRef.current?.unmount();

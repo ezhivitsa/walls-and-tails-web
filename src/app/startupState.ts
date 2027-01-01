@@ -3,6 +3,7 @@
  * and unit tests (`src/app/startupState.ts`).
  */
 import { canContinueSavedGame } from '../game';
+import type { Locale } from '../i18n';
 import { DEFAULT_SOUND_ENABLED, type GameStorage, QueryType } from '../storage';
 
 /**
@@ -15,6 +16,7 @@ export const DEFAULT_STARTUP_PRELOAD_TIMEOUT_MS = 7_000;
 
 /** Preloaded startup preferences and optional Continue eligibility. */
 export interface PreloadedStartupState {
+  readonly savedLocale: Locale | null;
   readonly soundEnabled: boolean;
   readonly initialCanContinue?: boolean;
 }
@@ -26,9 +28,11 @@ export interface LoadStartupStateOptions {
 }
 
 /**
- * Loads sound preference and Continue eligibility once before mounting React
- * in a single bounded read transaction. Falls back safely on error or timeout
- * (omitting `initialCanContinue` so `GameApp.init()` retries on mount).
+ * Loads locale, sound preference, and Continue eligibility once before
+ * mounting React in a single bounded read transaction. Falls back safely on
+ * error or timeout (`savedLocale: null` so browser language matching still
+ * runs, and omitting `initialCanContinue` so `GameApp.init()` retries on
+ * mount).
  */
 export async function loadStartupState(
   storage: GameStorage,
@@ -57,12 +61,13 @@ export async function loadStartupState(
   try {
     const startup = await racedPromise;
     return {
+      savedLocale: startup.locale,
       soundEnabled: startup.soundEnabled,
       initialCanContinue: canContinueSavedGame(startup.savedGame),
     };
   } catch (error) {
     options.onError?.(error);
-    return { soundEnabled: DEFAULT_SOUND_ENABLED };
+    return { savedLocale: null, soundEnabled: DEFAULT_SOUND_ENABLED };
   } finally {
     if (timerId !== null) {
       clearTimeout(timerId);

@@ -147,7 +147,7 @@ visible from either side.
 | `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
 | `src/ui/components/dialog/`          | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
 | `src/ui/components/hud/`             | React Game HUD (`Score`, `×N` streak, Sound, `?`, Menu, & Reload).      |
-| `src/ui/components/menu/`            | React Main Menu (game, `Leaderboard`, `How to Play`, & Sound buttons).  |
+| `src/ui/components/menu/`            | React Main Menu (game, `Leaderboard`, `How to Play`, Sound, Language).  |
 | `src/ui/components/menuEmblem/`      | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
 | `src/ui/components/gameOver/`        | React modal `<dialog>` Game Over overlay (`Targets` & `Best streak`).   |
 | `src/ui/components/leaderboard/`     | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
@@ -159,6 +159,7 @@ visible from either side.
 | `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
 | `src/ui/utils/`                      | Pure date, leaderboard, score, sound, tutorial, & Board Guide helpers.  |
 | `src/app/index.ts`                   | Public `createGameApp` router, `GameClock`, & `AppLifecycle` types.     |
+| `src/app/preferenceWriteQueue.ts`    | Generic coalescing async write queue shared by `sound` & `locale` sync. |
 | `src/app/screenHandlers.ts`          | Exhaustive per-`BaseScreen` scene handlers (capabilities, exit, moves). |
 | `src/app/moveSound.ts`               | Shared storage-blind mapping from `MoveOutcome` to `SoundPlayer` SFX.   |
 | `src/app/playSession.ts`             | Live run controller, round par timer, CAS writes, & lifecycle hooks.    |
@@ -185,6 +186,42 @@ visible from either side.
 | `scripts/pwaPrecachePlugin.ts`       | Vite build-time plugin hashing assets & emitting versioned `sw.js`.     |
 | `scripts/verifyProdBundle.mjs`       | Verifies `dist/sw.js`, E2E markers, and static PWA manifest/icon tags.  |
 | `e2e/`                               | Playwright visual, UI, `page.clock` animation, & offline PWA E2E tests. |
+
+## Localization (`src/i18n/`)
+
+Walls and Tails supports **zero-reload, on-the-fly locale switching** across all
+screens without unmounting Canvas2D or losing an active run:
+
+- **Typed catalogs & locale resolution (`src/i18n/`):** Compile-time-verified
+  `MessageCatalog` modules (`src/i18n/locales/en.ts`, `src/i18n/locales/ru.ts`)
+  use native `Intl.PluralRules` and `Intl.DateTimeFormat` for grammar-accurate
+  pluralization and dates. At startup, `src/main.ts` reads `savedLocale`
+  alongside `soundEnabled` and `savedGame` in one `QueryType.GET_STARTUP_STATE`
+  transaction, resolves `initialLocale` via `resolveInitialLocale` (explicit
+  saved preference > browser `navigator.languages` > `Locale.EN`), syncs
+  `document.documentElement.lang` and `document.title`, and preloads Redux
+  (`mountReactGameUi(..., { initialLocale })`) to prevent frame-1 English flash.
+- **Live switching & persistence:** The compact `44×44px` language cycle button
+  (`#menu-language`) in Main Menu's utility row calls `onChangeLocale(next)`.
+  `GameApp` updates Redux (`ui.setLocale`) and `document` metadata
+  optimistically without triggering `busy`, resetting input, or tearing down
+  `#game-canvas`, and persists `CommandType.SET_LOCALE` asynchronously through
+  the shared `PreferenceWriteQueue` (`IndexedDB -> localStorage -> Memory`,
+  isolated under `walls_and_tails:locale`).
+
+### Adding a New LTR Language
+
+1. Add a new canonical enum member to `Locale` in `src/i18n/types.ts` and
+   register its display order, autonym, short code, and BCP-47 date tag in
+   `src/i18n/localeMetadata.ts`.
+2. Create `src/i18n/locales/<code>.ts` exporting a `MessageCatalog` object
+   (TypeScript enforces exhaustive coverage of every key and formatter) and
+   register it in `src/i18n/catalog.ts`.
+3. Add catalog and pluralization assertions in `src/i18n/catalog.test.ts` and
+   `src/i18n/localeResolution.test.ts`, and verify text-expansion layout safety
+   across `mobile-portrait`, `mobile-landscape`, and `laptop` in
+   `e2e/i18n.spec.ts` (scoping any language-specific CSS overrides to
+   `:lang(<code>)` so English golden snapshots stay unchanged).
 
 ## Animations & Synthesized SFX
 

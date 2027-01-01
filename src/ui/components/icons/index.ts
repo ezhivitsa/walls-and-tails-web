@@ -8,7 +8,6 @@ export { MenuIcon } from './menuIcon';
 export { ReloadIcon } from './reloadIcon';
 export {
   SOUND_GEOMETRY_ATTRIBUTE,
-  SOUND_TOGGLE_LABEL,
   SoundIcon,
   SoundIconGeometry,
   type SoundIconProps,

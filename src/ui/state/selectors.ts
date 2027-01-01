@@ -2,6 +2,8 @@
  * Pure Redux selectors reading fine-grained fields and layout invariants
  * derived from `BaseScreen` and `ActiveModal` (`src/ui/state/`).
  */
+import type { Locale } from 'src/i18n';
+
 import {
   ActiveModal,
   BaseScreen,
@@ -107,6 +109,11 @@ export function selectStageCovered(state: UiRootState): boolean {
 /** Selects whether an async screen transition holds the UI busy/inert. */
 export function selectBusy(state: UiRootState): boolean {
   return state.ui.busy;
+}
+
+/** Selects the active canonical UI `Locale`. */
+export function selectLocale(state: UiRootState): Locale {
+  return state.ui.locale;
 }
 
 /** Selects whether synthesized sound effects are currently enabled. */

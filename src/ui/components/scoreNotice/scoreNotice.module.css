@@ -64,4 +64,9 @@
     font-size: 0.74rem;
     line-height: 1.2;
   }
+
+  .score-notice__pill:lang(ru) {
+    padding: 0.14rem 0.35rem;
+    font-size: 0.7rem;
+  }
 }
