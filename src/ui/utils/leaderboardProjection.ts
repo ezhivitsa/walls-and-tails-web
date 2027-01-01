@@ -1,10 +1,12 @@
 /**
  * Pure leaderboard view-model projector producing exactly 10 numbered rows
- * (`1.` through `10.`) with explicit placeholders for unfilled slots
- * (`src/ui/utils/`).
+ * (`1.` through `10.`) with localized UTC dates and explicit placeholders for
+ * unfilled slots (`src/ui/utils/`).
  */
+import { Locale } from 'src/i18n';
+
 import type { LeaderboardEntryDto } from '../types';
-import { DATE_PLACEHOLDER, formatIsoDateMmDdYyyy } from './formatDate';
+import { formatIsoDate, getDatePlaceholder } from './formatDate';
 
 /**
  * Fixed number of rows always rendered in the Top-10 leaderboard screen.
@@ -26,11 +28,14 @@ export interface LeaderboardRowViewModel {
 
 /**
  * Projects 0..10 `LeaderboardEntryDto` records into exactly 10 numbered rows
- * (`1.`–`10.`), filling missing slots with `-------` and `--/--/----`.
+ * (`1.`–`10.`), formatting dates and unfilled placeholders (`--/--/----` in
+ * `en`, `--.--.----` in `ru`) using `locale`.
  */
 export function projectLeaderboardRows(
   entries: readonly LeaderboardEntryDto[],
+  locale: Locale = Locale.EN,
 ): readonly LeaderboardRowViewModel[] {
+  const datePlaceholder = getDatePlaceholder(locale);
   const rows: LeaderboardRowViewModel[] = [];
   for (let index = 0; index < LEADERBOARD_ROW_COUNT; index += 1) {
     const rank = index + 1;
@@ -40,7 +45,7 @@ export function projectLeaderboardRows(
         rank,
         rankLabel: `${rank}.`,
         scoreText: SCORE_PLACEHOLDER,
-        dateText: DATE_PLACEHOLDER,
+        dateText: datePlaceholder,
         isEmpty: true,
       });
     } else {
@@ -48,7 +53,7 @@ export function projectLeaderboardRows(
         rank,
         rankLabel: `${rank}.`,
         scoreText: String(entry.score),
-        dateText: formatIsoDateMmDdYyyy(entry.endedAt),
+        dateText: formatIsoDate(entry.endedAt, locale),
         isEmpty: false,
       });
     }
