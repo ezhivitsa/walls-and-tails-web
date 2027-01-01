@@ -19,6 +19,9 @@ export const APP_RUNTIME_ERROR_PREFIX = 'Walls and Tails runtime error:';
 /** Default timeout waiting for a quarantined `app:test:done` browser reply. */
 export const DEFAULT_APP_TEST_TIMEOUT_MS = 15_000;
 
+/** Extra host grace period so in-page timers fire first on responsive pages. */
+export const HOST_TIMEOUT_GRACE_MS = 1_000;
+
 /** Options controlling `dispatchAppTestEvent`. */
 export interface DispatchAppTestOptions {
   /** Maximum milliseconds to wait for `app:test:done` (default `15_000`). */
@@ -151,32 +154,36 @@ export async function dispatchAppTestEvent(
 ): Promise<void> {
   const timeoutMs = options?.timeoutMs ?? DEFAULT_APP_TEST_TIMEOUT_MS;
   const waitForFrame = options?.waitForFrame ?? true;
-  const rawResult: unknown = await page.evaluate(
-    ({ eventName, doneEventName, payload, maxWaitMs }) =>
-      new Promise<unknown>((resolve, reject) => {
-        const onDone = (event: Event): void => {
-          clearTimeout(timerId);
-          resolve(event instanceof CustomEvent ? event.detail : null);
-        };
-        const timerId = setTimeout(() => {
-          window.removeEventListener(doneEventName, onDone);
-          reject(
-            new Error(
-              `Timed out after ${maxWaitMs} ms waiting for ${doneEventName} ` +
-                `(action "${payload.action}"). Ensure the preview bundle was ` +
-                'built with VITE_ENABLE_TEST_HOOK=true.',
-            ),
-          );
-        }, maxWaitMs);
-        window.addEventListener(doneEventName, onDone, { once: true });
-        window.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
-      }),
-    {
-      eventName: APP_TEST_EVENT,
-      doneEventName: APP_TEST_DONE_EVENT,
-      payload: detail,
-      maxWaitMs: timeoutMs,
-    },
+  const rawResult: unknown = await withHostTimeout(
+    page.evaluate(
+      ({ eventName, doneEventName, payload, maxWaitMs }) =>
+        new Promise<unknown>((resolve, reject) => {
+          const onDone = (event: Event): void => {
+            clearTimeout(timerId);
+            resolve(event instanceof CustomEvent ? event.detail : null);
+          };
+          const timerId = setTimeout(() => {
+            window.removeEventListener(doneEventName, onDone);
+            reject(
+              new Error(
+                `Timed out after ${maxWaitMs} ms waiting for ${doneEventName} ` +
+                  `(action "${payload.action}"). Ensure the preview bundle was ` +
+                  'built with VITE_ENABLE_TEST_HOOK=true.',
+              ),
+            );
+          }, maxWaitMs);
+          window.addEventListener(doneEventName, onDone, { once: true });
+          window.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
+        }),
+      {
+        eventName: APP_TEST_EVENT,
+        doneEventName: APP_TEST_DONE_EVENT,
+        payload: detail,
+        maxWaitMs: timeoutMs,
+      },
+    ),
+    timeoutMs + HOST_TIMEOUT_GRACE_MS,
+    `app:test "${detail.action}"`,
   );
   assertAppTestOk('app:test', rawResult);
   if (waitForFrame) {

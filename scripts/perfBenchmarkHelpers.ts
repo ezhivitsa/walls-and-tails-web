@@ -54,7 +54,7 @@ const P50_QUANTILE = 0.5;
 const P95_QUANTILE = 0.95;
 const CALIBRATION_MIN_TRACE_RATIO = 0.85;
 const CALIBRATION_MAX_TRACE_RATIO = 2.5;
-const CALIBRATION_MIN_THROTTLE_RATIO = 1.5;
+const CALIBRATION_MIN_THROTTLE_FRACTION = 0.25;
 const FIRE_ANIMATION_FRAME_EVENT = 'FireAnimationFrame';
 const EVENT_DISPATCH_EVENT = 'EventDispatch';
 const KEYDOWN_EVENT_TYPE = 'keydown';
@@ -143,6 +143,22 @@ export interface ClockCalibrationResult {
   readonly baselineMedianMs: number | null;
   readonly throttledMedianMs: number | null;
   readonly observedThrottleRatio: number | null;
+}
+
+/** Named inputs validated by `assertRealClockCalibration`. */
+export interface RealClockCalibrationParams {
+  readonly callbackElapsedMs: number;
+  readonly traceDurationsMs: readonly number[];
+  readonly minTargetMs: number;
+  readonly profileName: string;
+}
+
+/** Named inputs validated by `assertObservedThrottleRatio`. */
+export interface ThrottleRatioParams {
+  readonly requestedRate: number;
+  readonly baselineMedianMs: number;
+  readonly throttledMedianMs: number;
+  readonly profileName: string;
 }
 
 /** Parameters serialized into the browser for `readBrowserIndexedDbRecord`. */
@@ -433,9 +449,15 @@ function hasDevtoolsTimelineCategory(event: Record<string, unknown>): boolean {
   );
 }
 
+/** Reports whether `event` carries integer process and thread IDs. */
+function hasThreadIdentity(event: Record<string, unknown>): boolean {
+  return Number.isInteger(event.pid) && Number.isInteger(event.tid);
+}
+
 /** Reports whether `event` is a `CrRendererMain` thread metadata record. */
 function isRendererMainMetadata(event: Record<string, unknown>): boolean {
   return (
+    hasThreadIdentity(event) &&
     event.ph === 'M' &&
     event.name === THREAD_NAME_METADATA_EVENT &&
     isRecord(event.args) &&
@@ -478,6 +500,7 @@ function isScopedTimelineEvent(
   rendererMainKeys: ReadonlySet<string>,
 ): boolean {
   return (
+    hasThreadIdentity(event) &&
     rendererMainKeys.has(threadKey(event)) &&
     event.name === matcher.eventName &&
     hasDevtoolsTimelineCategory(event)
@@ -592,22 +615,6 @@ export function extractAnimationFrameDurationsMs(
 }
 
 /**
- * Extracts real wall-clock `keydown` `EventDispatch` durations (in ms) on
- * `CrRendererMain` from a Chromium `devtools.timeline` JSON trace (capturing
- * synchronous move resolution, frame-0 render, and HUD updates).
- */
-export function extractKeydownEventDurationsMs(
-  traceJson: string,
-): readonly number[] {
-  const { events, rendererMainKeys } = parseScopedTrace(traceJson);
-  return extractDurationsFromEvents(
-    events,
-    rendererMainKeys,
-    KEYDOWN_DISPATCH_MATCHER,
-  );
-}
-
-/**
  * Parses a Chromium `devtools.timeline` JSON trace once and extracts both
  * `CrRendererMain` `FireAnimationFrame` and `keydown` `EventDispatch` lists.
  */
@@ -634,12 +641,12 @@ export function extractAnimatedTraceDurationsMs(
  * `minTargetMs` on real monotonic `performance.now()` and aligns with at least
  * one `CrRendererMain` `FireAnimationFrame` trace sample.
  */
-export function assertRealClockCalibration(
-  callbackElapsedMs: number,
-  traceDurationsMs: readonly number[],
-  minTargetMs: number,
-  profileName: string,
-): number {
+export function assertRealClockCalibration({
+  callbackElapsedMs,
+  traceDurationsMs,
+  minTargetMs,
+  profileName,
+}: RealClockCalibrationParams): number {
   if (!Number.isFinite(callbackElapsedMs) || callbackElapsedMs < minTargetMs) {
     throw new Error(
       `Profile "${profileName}" trace calibration callback did not reach ` +
@@ -662,15 +669,16 @@ export function assertRealClockCalibration(
 }
 
 /**
- * Verifies that fixed CPU work slowed measurably under CDP CPU throttling and
- * returns the observed wall-time slowdown ratio (`throttled / baseline`).
+ * Verifies that fixed CPU work slowed measurably under CDP CPU throttling
+ * (scaling required slowdown above `1x` for every rate `> 1`) and returns the
+ * observed wall-time slowdown ratio (`throttled / baseline`).
  */
-export function assertObservedThrottleRatio(
-  requestedRate: number,
-  baselineMedianMs: number,
-  throttledMedianMs: number,
-  profileName: string,
-): number {
+export function assertObservedThrottleRatio({
+  requestedRate,
+  baselineMedianMs,
+  throttledMedianMs,
+  profileName,
+}: ThrottleRatioParams): number {
   if (
     !Number.isFinite(baselineMedianMs) ||
     baselineMedianMs <= 0 ||
@@ -684,10 +692,8 @@ export function assertObservedThrottleRatio(
     );
   }
   const ratio = throttledMedianMs / baselineMedianMs;
-  const minExpectedRatio = Math.min(
-    CALIBRATION_MIN_THROTTLE_RATIO,
-    requestedRate * 0.5,
-  );
+  const minExpectedRatio =
+    1 + (requestedRate - 1) * CALIBRATION_MIN_THROTTLE_FRACTION;
   if (requestedRate > 1 && ratio < minExpectedRatio) {
     throw new Error(
       `Profile "${profileName}" requested ${requestedRate}x CPU throttle ` +

@@ -45,7 +45,6 @@ import {
   directionToKeyCode,
   extractAnimatedTraceDurationsMs,
   extractAnimationFrameDurationsMs,
-  extractKeydownEventDurationsMs,
   formatBenchmarkMarkdown,
   parseBenchmarkCliArgs,
   readBrowserIndexedDbRecord,
@@ -205,7 +204,7 @@ describe('perfBenchmarkHelpers', () => {
     expect(directionToKeyCode(Direction.RIGHT)).toBe('ArrowRight');
   });
 
-  it('strictly scopes trace extraction to CrRendererMain and rejects missing metadata', () => {
+  it('strictly scopes trace extraction to CrRendererMain with integer thread IDs', () => {
     const tracePayload = JSON.stringify({
       traceEvents: [
         {
@@ -256,7 +255,7 @@ describe('perfBenchmarkHelpers', () => {
           tid: 10,
           ts: 33_500,
         },
-        // Distractor worker thread and missing/wrong category events are ignored.
+        // Distractor worker, anonymous, and missing/wrong category events are ignored.
         {
           cat: 'devtools.timeline',
           name: 'FireAnimationFrame',
@@ -265,6 +264,12 @@ describe('perfBenchmarkHelpers', () => {
           tid: 99,
           ts: 40_000,
           dur: 8888,
+        },
+        {
+          cat: 'devtools.timeline',
+          name: 'FireAnimationFrame',
+          ph: 'X',
+          dur: 9100,
         },
         {
           name: 'FireAnimationFrame',
@@ -362,7 +367,6 @@ describe('perfBenchmarkHelpers', () => {
     expect(extractAnimationFrameDurationsMs(tracePayload)).toEqual([
       2.45, 5.1, 3.5,
     ]);
-    expect(extractKeydownEventDurationsMs(tracePayload)).toEqual([3.2, 2.1]);
     expect(extractAnimatedTraceDurationsMs(tracePayload)).toEqual({
       frames: [2.45, 5.1, 3.5],
       frame0: [3.2, 2.1],
@@ -377,6 +381,11 @@ describe('perfBenchmarkHelpers', () => {
         args: { name: 'CrRendererMain' },
       },
       {
+        ph: 'M',
+        name: 'thread_name',
+        args: { name: 'CrRendererMain' },
+      },
+      {
         cat: 'devtools.timeline',
         name: 'FireAnimationFrame',
         ph: 'X',
@@ -384,13 +393,19 @@ describe('perfBenchmarkHelpers', () => {
         tid: 7,
         dur: 1500,
       },
+      {
+        cat: 'devtools.timeline',
+        name: 'FireAnimationFrame',
+        ph: 'X',
+        dur: 9999,
+      },
       { name: 'FireAnimationFrame', ph: 'X', pid: 3, tid: 7, dur: 1200 },
     ]);
     expect(extractAnimationFrameDurationsMs(rawArrayWithRenderer)).toEqual([
       1.5,
     ]);
 
-    // Worker-only and metadata-free traces must fail closed instead of widening.
+    // Worker-only, metadata-free, and ID-less renderer traces fail closed.
     const workerOnlyTrace = JSON.stringify({
       traceEvents: [
         {
@@ -422,9 +437,26 @@ describe('perfBenchmarkHelpers', () => {
     expect(() => extractAnimationFrameDurationsMs(workerOnlyTrace)).toThrow(
       /CrRendererMain/,
     );
-    expect(() => extractKeydownEventDurationsMs(workerOnlyTrace)).toThrow(
+    expect(() => extractAnimatedTraceDurationsMs(workerOnlyTrace)).toThrow(
       /CrRendererMain/,
     );
+    expect(() =>
+      extractAnimationFrameDurationsMs(
+        JSON.stringify([
+          {
+            ph: 'M',
+            name: 'thread_name',
+            args: { name: 'CrRendererMain' },
+          },
+          {
+            cat: 'devtools.timeline',
+            name: 'FireAnimationFrame',
+            ph: 'X',
+            dur: 1500,
+          },
+        ]),
+      ),
+    ).toThrow(/CrRendererMain/);
     expect(() =>
       extractAnimationFrameDurationsMs(
         JSON.stringify([
@@ -444,235 +476,355 @@ describe('perfBenchmarkHelpers', () => {
     );
   });
 
-  it('validates real-clock trace alignment and observed CPU throttle slowdown', () => {
+  it('validates real-clock trace alignment and scaled CPU throttle slowdown', () => {
     expect(
-      assertRealClockCalibration(
-        52,
-        [0.4, 58.2],
-        CALIBRATION_TARGET_MS,
-        'desktop',
-      ),
+      assertRealClockCalibration({
+        callbackElapsedMs: 52,
+        traceDurationsMs: [0.4, 58.2],
+        minTargetMs: CALIBRATION_TARGET_MS,
+        profileName: 'desktop',
+      }),
     ).toBe(58.2);
     expect(() =>
-      assertRealClockCalibration(0, [300], CALIBRATION_TARGET_MS, 'desktop'),
+      assertRealClockCalibration({
+        callbackElapsedMs: 0,
+        traceDurationsMs: [300],
+        minTargetMs: CALIBRATION_TARGET_MS,
+        profileName: 'desktop',
+      }),
     ).toThrow(/did not reach 50 ms/);
     expect(() =>
-      assertRealClockCalibration(
-        Number.NaN,
-        [60],
-        CALIBRATION_TARGET_MS,
-        'desktop',
-      ),
+      assertRealClockCalibration({
+        callbackElapsedMs: Number.NaN,
+        traceDurationsMs: [60],
+        minTargetMs: CALIBRATION_TARGET_MS,
+        profileName: 'desktop',
+      }),
     ).toThrow(/did not reach 50 ms/);
     expect(() =>
-      assertRealClockCalibration(2, [499], CALIBRATION_TARGET_MS, 'desktop'),
+      assertRealClockCalibration({
+        callbackElapsedMs: 2,
+        traceDurationsMs: [499],
+        minTargetMs: CALIBRATION_TARGET_MS,
+        profileName: 'desktop',
+      }),
     ).toThrow(/did not reach 50 ms/);
     expect(() =>
-      assertRealClockCalibration(52, [1.2, 4.0], CALIBRATION_TARGET_MS, 'desk'),
+      assertRealClockCalibration({
+        callbackElapsedMs: 52,
+        traceDurationsMs: [1.2, 4.0],
+        minTargetMs: CALIBRATION_TARGET_MS,
+        profileName: 'desktop',
+      }),
     ).toThrow(/calibration mismatch/);
     expect(() =>
-      assertRealClockCalibration(52, [499], CALIBRATION_TARGET_MS, 'desk'),
+      assertRealClockCalibration({
+        callbackElapsedMs: 52,
+        traceDurationsMs: [499],
+        minTargetMs: CALIBRATION_TARGET_MS,
+        profileName: 'desktop',
+      }),
     ).toThrow(/calibration mismatch/);
 
-    expect(assertObservedThrottleRatio(4, 20, 78, 'mobile-throttled')).toBe(
-      3.9,
-    );
+    expect(
+      assertObservedThrottleRatio({
+        requestedRate: 4,
+        baselineMedianMs: 20,
+        throttledMedianMs: 78,
+        profileName: 'mobile-throttled',
+      }),
+    ).toBe(3.9);
+    expect(
+      assertObservedThrottleRatio({
+        requestedRate: 1.5,
+        baselineMedianMs: 20,
+        throttledMedianMs: 23,
+        profileName: '1.5x-profile',
+      }),
+    ).toBe(1.15);
     expect(() =>
-      assertObservedThrottleRatio(4, 20, 21, 'mobile-throttled'),
-    ).toThrow(/slowed by only 1\.05x/);
+      assertObservedThrottleRatio({
+        requestedRate: 4,
+        baselineMedianMs: 20,
+        throttledMedianMs: 34,
+        profileName: 'mobile-throttled',
+      }),
+    ).toThrow(/slowed by only 1\.70x/);
     expect(() =>
-      assertObservedThrottleRatio(4, 0, 80, 'mobile-throttled'),
+      assertObservedThrottleRatio({
+        requestedRate: 2,
+        baselineMedianMs: 20,
+        throttledMedianMs: 20,
+        profileName: '2x-profile',
+      }),
+    ).toThrow(/slowed by only 1\.00x/);
+    expect(() =>
+      assertObservedThrottleRatio({
+        requestedRate: 1.5,
+        baselineMedianMs: 20,
+        throttledMedianMs: 20,
+        profileName: '1.5x-profile',
+      }),
+    ).toThrow(/slowed by only 1\.00x/);
+    expect(() =>
+      assertObservedThrottleRatio({
+        requestedRate: 4,
+        baselineMedianMs: 0,
+        throttledMedianMs: 80,
+        profileName: 'mobile-throttled',
+      }),
     ).toThrow(/non-positive medians/);
   });
 
-  it('reads IndexedDB safely without creating missing DBs, hanging on missing stores, or leaking on timeout', async () => {
-    await withGlobalIndexedDb(undefined, async () => {
-      const result = await readBrowserIndexedDbRecord({
-        dbName: 'absent_db',
-        storeName: 'game_state',
-        activeKey: 'active',
-        timeoutMs: 100,
-      });
-      expect(result).toBeNull();
-    });
-
-    const emptyFactory = new FakeIDBFactory();
-    await withGlobalIndexedDb(emptyFactory, async () => {
-      const result = await readBrowserIndexedDbRecord({
-        dbName: 'uncreated_db',
-        storeName: 'game_state',
-        activeKey: 'active',
-        timeoutMs: 200,
-      });
-      expect(result).toBeNull();
-      expect(await emptyFactory.databases()).toEqual([]);
-    });
-
-    const missingStoreFactory = new FakeIDBFactory();
-    await seedFakeDatabase(missingStoreFactory, 'no_store_db', (db) => {
-      db.createObjectStore('other_store');
-    });
-    await withGlobalIndexedDb(missingStoreFactory, async () => {
-      const result = await readBrowserIndexedDbRecord({
-        dbName: 'no_store_db',
-        storeName: 'game_state',
-        activeKey: 'active',
-        timeoutMs: 200,
-      });
-      expect(result).toBeNull();
-    });
-
-    const populatedFactory = new FakeIDBFactory();
-    await seedFakeDatabase(populatedFactory, 'populated_db', (db) => {
-      const store = db.createObjectStore('game_state');
-      store.put({ score: 250, runId: 'run-1' }, 'active');
-    });
-    await withGlobalIndexedDb(populatedFactory, async () => {
-      const result = await readBrowserIndexedDbRecord({
-        dbName: 'populated_db',
-        storeName: 'game_state',
-        activeKey: 'active',
-        timeoutMs: 200,
-      });
-      expect(result).toEqual({ score: 250, runId: 'run-1' });
-    });
-
-    let delayedCloseCalls = 0;
-    let triggerLateSuccess: (() => void) | null = null;
-    const hangingFactory = {
-      open: () => {
-        const req = {
-          result: {
-            close: () => {
-              delayedCloseCalls += 1;
-            },
-          },
-          onsuccess: null as (() => void) | null,
-          onerror: null as (() => void) | null,
-          onblocked: null as (() => void) | null,
-          onupgradeneeded: null as (() => void) | null,
-        };
-        triggerLateSuccess = () => {
-          req.onsuccess?.();
-        };
-        return req;
-      },
-    } as unknown as IDBFactory;
-
-    await withGlobalIndexedDb(hangingFactory, async () => {
-      await expect(
-        readBrowserIndexedDbRecord({
-          dbName: 'hanging_db',
+  describe('readBrowserIndexedDbRecord', () => {
+    it('returns null immediately when indexedDB is unavailable', async () => {
+      await withGlobalIndexedDb(undefined, async () => {
+        const result = await readBrowserIndexedDbRecord({
+          dbName: 'absent_db',
           storeName: 'game_state',
           activeKey: 'active',
-          timeoutMs: 25,
-        }),
-      ).rejects.toThrow(/Timed out after 25 ms reading IndexedDB "hanging_db"/);
-      triggerLateSuccess?.();
-      expect(delayedCloseCalls).toBe(1);
+          timeoutMs: 100,
+        });
+        expect(result).toBeNull();
+      });
+    });
+
+    it('returns null for a missing database without creating an empty v1 DB', async () => {
+      const emptyFactory = new FakeIDBFactory();
+      await withGlobalIndexedDb(emptyFactory, async () => {
+        const result = await readBrowserIndexedDbRecord({
+          dbName: 'uncreated_db',
+          storeName: 'game_state',
+          activeKey: 'active',
+          timeoutMs: 200,
+        });
+        expect(result).toBeNull();
+        expect(await emptyFactory.databases()).toEqual([]);
+      });
+    });
+
+    it('returns null when the database exists without the requested store', async () => {
+      const missingStoreFactory = new FakeIDBFactory();
+      await seedFakeDatabase(missingStoreFactory, 'no_store_db', (db) => {
+        db.createObjectStore('other_store');
+      });
+      await withGlobalIndexedDb(missingStoreFactory, async () => {
+        const result = await readBrowserIndexedDbRecord({
+          dbName: 'no_store_db',
+          storeName: 'game_state',
+          activeKey: 'active',
+          timeoutMs: 200,
+        });
+        expect(result).toBeNull();
+      });
+    });
+
+    it('returns the stored record from an existing object store', async () => {
+      const populatedFactory = new FakeIDBFactory();
+      await seedFakeDatabase(populatedFactory, 'populated_db', (db) => {
+        const store = db.createObjectStore('game_state');
+        store.put({ score: 250, runId: 'run-1' }, 'active');
+      });
+      await withGlobalIndexedDb(populatedFactory, async () => {
+        const result = await readBrowserIndexedDbRecord({
+          dbName: 'populated_db',
+          storeName: 'game_state',
+          activeKey: 'active',
+          timeoutMs: 200,
+        });
+        expect(result).toEqual({ score: 250, runId: 'run-1' });
+      });
+    });
+
+    it('rejects on timeout and closes a late-opening database handle', async () => {
+      let delayedCloseCalls = 0;
+      let triggerLateSuccess: (() => void) | null = null;
+      const hangingFactory = {
+        open: () => {
+          const req = {
+            result: {
+              close: () => {
+                delayedCloseCalls += 1;
+              },
+            },
+            onsuccess: null as (() => void) | null,
+            onerror: null as (() => void) | null,
+            onblocked: null as (() => void) | null,
+            onupgradeneeded: null as (() => void) | null,
+          };
+          triggerLateSuccess = () => {
+            req.onsuccess?.();
+          };
+          return req;
+        },
+      } as unknown as IDBFactory;
+
+      await withGlobalIndexedDb(hangingFactory, async () => {
+        await expect(
+          readBrowserIndexedDbRecord({
+            dbName: 'hanging_db',
+            storeName: 'game_state',
+            activeKey: 'active',
+            timeoutMs: 25,
+          }),
+        ).rejects.toThrow(
+          /Timed out after 25 ms reading IndexedDB "hanging_db"/,
+        );
+        triggerLateSuccess?.();
+        expect(delayedCloseCalls).toBe(1);
+      });
     });
   });
 
-  it('bounds dispatchAppTestEvent, animation-frame waits, and canvas readiness checks', async () => {
-    const stubPage = createInProcessStubPage();
-    await expect(
-      dispatchAppTestEvent(
-        stubPage,
-        { action: AppTestAction.DRAIN_PENDING_WRITES },
-        { timeoutMs: 25, waitForFrame: false },
-      ),
-    ).rejects.toThrow(/VITE_ENABLE_TEST_HOOK=true/);
-
-    const onTest = (event: Event): void => {
-      const action =
-        event instanceof CustomEvent
-          ? (event.detail as { action?: string }).action
-          : '';
-      window.dispatchEvent(
-        new CustomEvent(APP_TEST_DONE_EVENT, {
-          detail:
-            action === AppTestAction.DRAIN_PENDING_WRITES
-              ? { ok: true }
-              : { ok: false, error: 'rejected seed' },
-        }),
-      );
-    };
-    window.addEventListener(APP_TEST_EVENT, onTest);
-    try {
+  describe('browserUtils', () => {
+    it('rejects dispatchAppTestEvent with a hook hint when no listener replies', async () => {
+      const stubPage = createInProcessStubPage();
       await expect(
         dispatchAppTestEvent(
           stubPage,
           { action: AppTestAction.DRAIN_PENDING_WRITES },
-          { timeoutMs: 100, waitForFrame: false },
+          { timeoutMs: 25, waitForFrame: false },
         ),
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow(/VITE_ENABLE_TEST_HOOK=true/);
+    });
+
+    it('propagates ok and error app:test:done replies in dispatchAppTestEvent', async () => {
+      const stubPage = createInProcessStubPage();
+      const onTest = (event: Event): void => {
+        const action =
+          event instanceof CustomEvent
+            ? (event.detail as { action?: string }).action
+            : '';
+        window.dispatchEvent(
+          new CustomEvent(APP_TEST_DONE_EVENT, {
+            detail:
+              action === AppTestAction.DRAIN_PENDING_WRITES
+                ? { ok: true }
+                : { ok: false, error: 'rejected seed' },
+          }),
+        );
+      };
+      window.addEventListener(APP_TEST_EVENT, onTest);
+      try {
+        await expect(
+          dispatchAppTestEvent(
+            stubPage,
+            { action: AppTestAction.DRAIN_PENDING_WRITES },
+            { timeoutMs: 100, waitForFrame: false },
+          ),
+        ).resolves.toBeUndefined();
+        await expect(
+          dispatchAppTestEvent(
+            stubPage,
+            { action: AppTestAction.SET_TUTORIAL_DISMISSED, dismissed: true },
+            { timeoutMs: 100, waitForFrame: false },
+          ),
+        ).rejects.toThrow(/rejected seed/);
+      } finally {
+        window.removeEventListener(APP_TEST_EVENT, onTest);
+      }
+    });
+
+    it('rejects dispatchAppTestEvent via host timeout when evaluate stalls', async () => {
+      const frozenPage = {
+        evaluate: () => new Promise<unknown>(() => {}),
+      } as unknown as Page;
       await expect(
         dispatchAppTestEvent(
-          stubPage,
-          { action: AppTestAction.SET_TUTORIAL_DISMISSED, dismissed: true },
-          { timeoutMs: 100, waitForFrame: false },
+          frozenPage,
+          { action: AppTestAction.DRAIN_PENDING_WRITES },
+          { timeoutMs: 10, waitForFrame: false },
         ),
-      ).rejects.toThrow(/rejected seed/);
-    } finally {
-      window.removeEventListener(APP_TEST_EVENT, onTest);
-    }
+      ).rejects.toThrow(
+        /Timed out after 1010 ms waiting for app:test "drain_pending_writes"/,
+      );
+    });
 
-    await expect(
-      withHostTimeout(new Promise<void>(() => {}), 20, 'stalled wait'),
-    ).rejects.toThrow(/Timed out after 20 ms waiting for stalled wait/);
-    await expect(
-      withHostTimeout(Promise.resolve(42), 200, 'fast wait'),
-    ).resolves.toBe(42);
+    it('forwards timeoutMs to the default trailing animation frame in dispatchAppTestEvent', async () => {
+      let evaluateCalls = 0;
+      const stallingFramePage = {
+        evaluate: () => {
+          evaluateCalls += 1;
+          return evaluateCalls === 1
+            ? Promise.resolve({ ok: true })
+            : new Promise<void>(() => {});
+        },
+      } as unknown as Page;
 
-    const stalledFramePage = {
-      evaluate: () => new Promise<void>(() => {}),
-    } as unknown as Page;
-    await expect(waitForAnimationFrame(stalledFramePage, 20)).rejects.toThrow(
-      /Timed out after 20 ms waiting for browser animation frame/,
-    );
+      await expect(
+        dispatchAppTestEvent(
+          stallingFramePage,
+          { action: AppTestAction.DRAIN_PENDING_WRITES },
+          { timeoutMs: 25 },
+        ),
+      ).rejects.toThrow(
+        /Timed out after 25 ms waiting for browser animation frame/,
+      );
+      expect(evaluateCalls).toBe(2);
+    });
 
-    const stage = document.createElement('div');
-    stage.id = 'test-stage';
-    const canvas = document.createElement('canvas');
-    canvas.id = 'test-canvas';
-    stage.append(canvas);
-    document.body.append(stage);
-    try {
-      stage.getBoundingClientRect = () =>
-        ({ width: 320.4, height: 480.2 }) as DOMRect;
-      expect(
-        matchesCanvasStageDimensions({
-          stageId: 'test-stage',
-          canvasId: 'test-canvas',
-        }),
-      ).toBe(false);
-      canvas.width = 640;
-      canvas.height = 960;
-      canvas.style.width = '320px';
-      canvas.style.height = '480px';
-      expect(
-        matchesCanvasStageDimensions({
-          stageId: 'test-stage',
-          canvasId: 'test-canvas',
-        }),
-      ).toBe(true);
-      expect(
-        matchesCanvasStageDimensions({
-          stageId: 'test-stage',
-          canvasId: 'test-canvas',
-          targetWidth: 320,
-        }),
-      ).toBe(true);
-      expect(
-        matchesCanvasStageDimensions({
-          stageId: 'test-stage',
-          canvasId: 'test-canvas',
-          targetWidth: 400,
-        }),
-      ).toBe(false);
-    } finally {
-      stage.remove();
-    }
+    it('rejects stalled promises and resolves fast ones in withHostTimeout', async () => {
+      await expect(
+        withHostTimeout(new Promise<void>(() => {}), 20, 'stalled wait'),
+      ).rejects.toThrow(/Timed out after 20 ms waiting for stalled wait/);
+      await expect(
+        withHostTimeout(Promise.resolve(42), 200, 'fast wait'),
+      ).resolves.toBe(42);
+    });
+
+    it('bounds waitForAnimationFrame when a frame stalls', async () => {
+      const stalledFramePage = {
+        evaluate: () => new Promise<void>(() => {}),
+      } as unknown as Page;
+      await expect(waitForAnimationFrame(stalledFramePage, 20)).rejects.toThrow(
+        /Timed out after 20 ms waiting for browser animation frame/,
+      );
+    });
+
+    it('matches canvas CSS and backing dimensions against stage bounds', () => {
+      const stage = document.createElement('div');
+      stage.id = 'test-stage';
+      const canvas = document.createElement('canvas');
+      canvas.id = 'test-canvas';
+      stage.append(canvas);
+      document.body.append(stage);
+      try {
+        stage.getBoundingClientRect = () =>
+          ({ width: 320.4, height: 480.2 }) as DOMRect;
+        expect(
+          matchesCanvasStageDimensions({
+            stageId: 'test-stage',
+            canvasId: 'test-canvas',
+          }),
+        ).toBe(false);
+        canvas.width = 640;
+        canvas.height = 960;
+        canvas.style.width = '320px';
+        canvas.style.height = '480px';
+        expect(
+          matchesCanvasStageDimensions({
+            stageId: 'test-stage',
+            canvasId: 'test-canvas',
+          }),
+        ).toBe(true);
+        expect(
+          matchesCanvasStageDimensions({
+            stageId: 'test-stage',
+            canvasId: 'test-canvas',
+            targetWidth: 320,
+          }),
+        ).toBe(true);
+        expect(
+          matchesCanvasStageDimensions({
+            stageId: 'test-stage',
+            canvasId: 'test-canvas',
+            targetWidth: 400,
+          }),
+        ).toBe(false);
+      } finally {
+        stage.remove();
+      }
+    });
   });
 
   it('computes mean, p50, p95, and max duration statistics and enforces bounds', () => {

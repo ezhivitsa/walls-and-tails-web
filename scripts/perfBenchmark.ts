@@ -28,6 +28,7 @@ import {
   attachAppErrorCollector,
   DEFAULT_APP_TEST_TIMEOUT_MS,
   dispatchAppTestEvent,
+  HOST_TIMEOUT_GRACE_MS,
   matchesCanvasStageDimensions,
   waitForAnimationFrame,
   withHostTimeout,
@@ -97,6 +98,8 @@ const PERSISTENCE_TRIAL_SCORE_STEP = 100;
 const MIN_PERCENTILE_SAMPLES = 20;
 const CALIBRATION_WARMUP_MS = 10;
 const CALIBRATION_THROTTLE_SAMPLES = 3;
+const MAX_CALIBRATION_ITERATIONS = 500_000_000;
+const MAX_CALIBRATION_SCALE_ATTEMPTS = 4;
 const TRACE_CATEGORIES = ['devtools.timeline'];
 const SIGINT_EXIT_CODE = 130;
 const SIGTERM_EXIT_CODE = 143;
@@ -292,14 +295,25 @@ async function waitForContinueButtonEnabled(page: Page): Promise<void> {
   );
 }
 
+interface TimedCalibrationSample {
+  readonly elapsedMs: number;
+  readonly iterations: number;
+  readonly checksum: number;
+}
+
+interface FixedCalibrationSample {
+  readonly elapsedMs: number;
+  readonly checksum: number;
+}
+
 /** Runs a timed main-thread calibration spin inside one `requestAnimationFrame`. */
 function runTimedCalibrationFrame(
   targetMs: number,
-): Promise<{ readonly elapsedMs: number; readonly iterations: number }> {
+): Promise<TimedCalibrationSample> {
   return new Promise((resolveFrame) => {
     requestAnimationFrame(() => {
       const start = performance.now();
-      let sink = 0;
+      let checksum = 0;
       let iterations = 0;
       while (iterations < 500_000_000) {
         if (
@@ -308,13 +322,13 @@ function runTimedCalibrationFrame(
         ) {
           break;
         }
-        sink = (sink + Math.imul(iterations, 2654435761)) | 0;
+        checksum = (checksum + Math.imul(iterations, 2654435761)) | 0;
         iterations += 1;
       }
-      const elapsed = performance.now() - start;
       resolveFrame({
-        elapsedMs: sink === Number.MIN_SAFE_INTEGER ? -elapsed : elapsed,
+        elapsedMs: performance.now() - start,
         iterations,
+        checksum,
       });
     });
   });
@@ -323,7 +337,7 @@ function runTimedCalibrationFrame(
 /** Runs a fixed deterministic loop count inside one `requestAnimationFrame`. */
 function runFixedWorkCalibrationFrame(
   iterations: number,
-): Promise<{ readonly elapsedMs: number; readonly checksum: number }> {
+): Promise<FixedCalibrationSample> {
   return new Promise((resolveFrame) => {
     requestAnimationFrame(() => {
       const start = performance.now();
@@ -344,7 +358,7 @@ function invokeTimedCalibrationFrame(
   page: Page,
   targetMs: number,
   label: string,
-): Promise<{ readonly elapsedMs: number; readonly iterations: number }> {
+): Promise<TimedCalibrationSample> {
   return withHostTimeout(
     page.evaluate(runTimedCalibrationFrame, targetMs),
     UI_READY_TIMEOUT_MS,
@@ -357,7 +371,7 @@ function invokeFixedCalibrationFrame(
   page: Page,
   iterations: number,
   label: string,
-): Promise<{ readonly elapsedMs: number; readonly checksum: number }> {
+): Promise<FixedCalibrationSample> {
   return withHostTimeout(
     page.evaluate(runFixedWorkCalibrationFrame, iterations),
     UI_READY_TIMEOUT_MS,
@@ -365,12 +379,15 @@ function invokeFixedCalibrationFrame(
   );
 }
 
-/** Calibrates real-clock trace alignment on an unthrottled (1x) profile. */
-async function calibrateUnthrottledClock(
+/** Verifies real-clock trace alignment on an isolated 50 ms timed rAF spin. */
+async function calibrateTimedTraceFrame(
   browser: Browser,
   page: Page,
   profileName: string,
-): Promise<ClockCalibrationResult> {
+): Promise<{
+  readonly callbackElapsedMs: number;
+  readonly matchedTraceMs: number;
+}> {
   await invokeTimedCalibrationFrame(
     page,
     CALIBRATION_WARMUP_MS,
@@ -386,19 +403,75 @@ async function calibrateUnthrottledClock(
   const durations = extractAnimationFrameDurationsMs(
     traceBuffer.toString('utf8'),
   );
-  const matchedTraceMs = assertRealClockCalibration(
-    sample.elapsedMs,
-    durations,
-    CALIBRATION_TARGET_MS,
-    profileName,
-  );
-  return {
+  const matchedTraceMs = assertRealClockCalibration({
     callbackElapsedMs: sample.elapsedMs,
-    matchedTraceMs,
-    baselineMedianMs: null,
-    throttledMedianMs: null,
-    observedThrottleRatio: null,
-  };
+    traceDurationsMs: durations,
+    minTargetMs: CALIBRATION_TARGET_MS,
+    profileName,
+  });
+  return { callbackElapsedMs: sample.elapsedMs, matchedTraceMs };
+}
+
+/** Scales fixed-work iterations until the unthrottled loop reaches >= 10 ms. */
+async function scaleFixedWorkIterations(
+  page: Page,
+  initialIterations: number,
+  profileName: string,
+): Promise<{ readonly iterations: number; readonly checksum: number }> {
+  let iterations = Math.min(
+    Math.max(1, initialIterations),
+    MAX_CALIBRATION_ITERATIONS,
+  );
+  let sample = await invokeFixedCalibrationFrame(
+    page,
+    iterations,
+    `${profileName} fixed-work warmup`,
+  );
+  const minBaselineMs = CALIBRATION_THROTTLE_BASE_MS * 0.5;
+  for (
+    let attempt = 0;
+    attempt < MAX_CALIBRATION_SCALE_ATTEMPTS &&
+    sample.elapsedMs < minBaselineMs &&
+    iterations < MAX_CALIBRATION_ITERATIONS;
+    attempt += 1
+  ) {
+    const multiplier = Math.min(
+      8,
+      Math.max(
+        2,
+        Math.ceil(
+          CALIBRATION_THROTTLE_BASE_MS / Math.max(sample.elapsedMs, 0.5),
+        ),
+      ),
+    );
+    iterations = Math.min(iterations * multiplier, MAX_CALIBRATION_ITERATIONS);
+    sample = await invokeFixedCalibrationFrame(
+      page,
+      iterations,
+      `${profileName} fixed-work rescale ${attempt + 1}`,
+    );
+  }
+  return { iterations, checksum: sample.checksum };
+}
+
+/** Restores CDP CPU throttle without masking a primary failure from `try`. */
+async function restoreCpuThrottle(
+  cdp: CDPSession,
+  rate: number,
+  profileName: string,
+  suppressError: boolean,
+): Promise<void> {
+  try {
+    await withHostTimeout(
+      cdp.send('Emulation.setCPUThrottlingRate', { rate }),
+      UI_READY_TIMEOUT_MS,
+      `${profileName} restore CPU throttle`,
+    );
+  } catch (error) {
+    if (!suppressError) {
+      throw error;
+    }
+  }
 }
 
 /** Measures warmed fixed-work baseline samples at 1x and restores CDP throttle. */
@@ -411,6 +484,7 @@ async function measureUnthrottledBaseline(
   readonly baselineMedianMs: number;
   readonly checksum: number;
 }> {
+  let succeeded = false;
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   try {
     await invokeTimedCalibrationFrame(
@@ -433,36 +507,40 @@ async function measureUnthrottledBaseline(
           `(elapsed=${String(probe.elapsedMs)} ms, iterations=${probe.iterations}).`,
       );
     }
-    const warmup = await invokeFixedCalibrationFrame(
+    const { iterations, checksum } = await scaleFixedWorkIterations(
       page,
       probe.iterations,
-      `${profile.name} fixed-work warmup`,
+      profile.name,
     );
     const samples: number[] = [];
     for (let i = 0; i < CALIBRATION_THROTTLE_SAMPLES; i += 1) {
       const sample = await invokeFixedCalibrationFrame(
         page,
-        probe.iterations,
+        iterations,
         `${profile.name} baseline sample ${i + 1}`,
       );
-      if (sample.checksum !== warmup.checksum) {
+      if (sample.checksum !== checksum) {
         throw new Error(`Profile "${profile.name}" baseline checksum drift.`);
       }
       samples.push(sample.elapsedMs);
     }
+    succeeded = true;
     return {
-      iterations: probe.iterations,
+      iterations,
       baselineMedianMs: summarizeDurations(samples).p50Ms,
-      checksum: warmup.checksum,
+      checksum,
     };
   } finally {
-    await cdp.send('Emulation.setCPUThrottlingRate', {
-      rate: profile.cpuThrottleRate,
-    });
+    await restoreCpuThrottle(
+      cdp,
+      profile.cpuThrottleRate,
+      profile.name,
+      !succeeded,
+    );
   }
 }
 
-/** Verifies both CDP CPU throttling slowdown and trace/clock alignment. */
+/** Verifies both CDP CPU throttling slowdown and timed trace/clock alignment. */
 async function calibrateThrottledClock(
   context: TracedProfileBenchmarkContext,
 ): Promise<ClockCalibrationResult> {
@@ -470,7 +548,7 @@ async function calibrateThrottledClock(
   const baseline = await measureUnthrottledBaseline(page, cdp, profile);
   const throttledSamples: number[] = [];
 
-  for (let i = 0; i < CALIBRATION_THROTTLE_SAMPLES - 1; i += 1) {
+  for (let i = 0; i < CALIBRATION_THROTTLE_SAMPLES; i += 1) {
     const sample = await invokeFixedCalibrationFrame(
       page,
       baseline.iterations,
@@ -482,34 +560,21 @@ async function calibrateThrottledClock(
     throttledSamples.push(sample.elapsedMs);
   }
 
-  await browser.startTracing(page, { categories: TRACE_CATEGORIES });
-  const tracedSample = await invokeFixedCalibrationFrame(
-    page,
-    baseline.iterations,
-    `${profile.name} traced calibration frame`,
-  );
-  const traceBuffer = await browser.stopTracing();
-  if (tracedSample.checksum !== baseline.checksum) {
-    throw new Error(`Profile "${profile.name}" traced checksum drift.`);
-  }
-  throttledSamples.push(tracedSample.elapsedMs);
-
   const throttledMedianMs = summarizeDurations(throttledSamples).p50Ms;
-  const observedThrottleRatio = assertObservedThrottleRatio(
-    profile.cpuThrottleRate,
-    baseline.baselineMedianMs,
+  const observedThrottleRatio = assertObservedThrottleRatio({
+    requestedRate: profile.cpuThrottleRate,
+    baselineMedianMs: baseline.baselineMedianMs,
     throttledMedianMs,
-    profile.name,
-  );
-  const matchedTraceMs = assertRealClockCalibration(
-    tracedSample.elapsedMs,
-    extractAnimationFrameDurationsMs(traceBuffer.toString('utf8')),
-    CALIBRATION_THROTTLE_BASE_MS,
+    profileName: profile.name,
+  });
+  const traceCalibration = await calibrateTimedTraceFrame(
+    browser,
+    page,
     profile.name,
   );
   return {
-    callbackElapsedMs: tracedSample.elapsedMs,
-    matchedTraceMs,
+    callbackElapsedMs: traceCalibration.callbackElapsedMs,
+    matchedTraceMs: traceCalibration.matchedTraceMs,
     baselineMedianMs: baseline.baselineMedianMs,
     throttledMedianMs,
     observedThrottleRatio,
@@ -525,11 +590,18 @@ async function calibrateProfileClock(
   if (context.profile.cpuThrottleRate > 1) {
     return calibrateThrottledClock(context);
   }
-  return calibrateUnthrottledClock(
+  const traceCalibration = await calibrateTimedTraceFrame(
     context.browser,
     context.page,
     context.profile.name,
   );
+  return {
+    callbackElapsedMs: traceCalibration.callbackElapsedMs,
+    matchedTraceMs: traceCalibration.matchedTraceMs,
+    baselineMedianMs: null,
+    throttledMedianMs: null,
+    observedThrottleRatio: null,
+  };
 }
 
 /**
@@ -616,26 +688,32 @@ async function measureRestingBoardRender(
   await waitForCanvasStageReady(page);
 
   const runBurst = (): Promise<readonly number[]> =>
-    page.evaluate(
-      ({ canvasId, eventName, payload, iterations }) => {
-        const canvas = document.getElementById(canvasId);
-        if (!(canvas instanceof HTMLCanvasElement)) {
-          throw new Error(`Missing #${canvasId} element.`);
-        }
-        const samples: number[] = [];
-        for (let i = 0; i < iterations; i += 1) {
-          const start = performance.now();
-          canvas.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
-          samples.push(performance.now() - start);
-        }
-        return samples;
-      },
-      {
-        canvasId: GAME_CANVAS_ELEMENT_ID,
-        eventName: BOARD_RENDER_EVENT,
-        payload: scenario.restingBoardState,
-        iterations: RESTING_RENDERS_PER_BURST,
-      },
+    withHostTimeout(
+      page.evaluate(
+        ({ canvasId, eventName, payload, iterations }) => {
+          const canvas = document.getElementById(canvasId);
+          if (!(canvas instanceof HTMLCanvasElement)) {
+            throw new Error(`Missing #${canvasId} element.`);
+          }
+          const samples: number[] = [];
+          for (let i = 0; i < iterations; i += 1) {
+            const start = performance.now();
+            canvas.dispatchEvent(
+              new CustomEvent(eventName, { detail: payload }),
+            );
+            samples.push(performance.now() - start);
+          }
+          return samples;
+        },
+        {
+          canvasId: GAME_CANVAS_ELEMENT_ID,
+          eventName: BOARD_RENDER_EVENT,
+          payload: scenario.restingBoardState,
+          iterations: RESTING_RENDERS_PER_BURST,
+        },
+      ),
+      UI_READY_TIMEOUT_MS,
+      'resting board render burst',
     );
 
   for (let i = 0; i < RESTING_WARMUP_BURSTS; i += 1) {
@@ -695,16 +773,24 @@ function parseLocalStorageRun(raw: string | null): PersistedRunSnapshot | null {
 
 /** Reads persisted active-run snapshots directly from IDB and localStorage. */
 function readPersistedRun(page: Page): Promise<PersistedRunSnapshots> {
-  const localStorageRaw = page.evaluate(
-    (lsKey) => localStorage.getItem(lsKey),
-    LocalStorageKey.GAME_STATE,
+  const localStorageRaw = withHostTimeout(
+    page.evaluate(
+      (lsKey) => localStorage.getItem(lsKey),
+      LocalStorageKey.GAME_STATE,
+    ),
+    UI_READY_TIMEOUT_MS,
+    'localStorage read',
   );
-  const indexedDbRaw = page.evaluate(readBrowserIndexedDbRecord, {
-    dbName: DEFAULT_STORAGE_DB_NAME,
-    storeName: ObjectStoreName.GAME_STATE,
-    activeKey: GameStateRecordKey.ACTIVE,
-    timeoutMs: UI_READY_TIMEOUT_MS,
-  });
+  const indexedDbRaw = withHostTimeout(
+    page.evaluate(readBrowserIndexedDbRecord, {
+      dbName: DEFAULT_STORAGE_DB_NAME,
+      storeName: ObjectStoreName.GAME_STATE,
+      activeKey: GameStateRecordKey.ACTIVE,
+      timeoutMs: UI_READY_TIMEOUT_MS,
+    }),
+    UI_READY_TIMEOUT_MS + HOST_TIMEOUT_GRACE_MS,
+    'IndexedDB read',
+  );
   return Promise.all([localStorageRaw, indexedDbRaw]).then(
     ([lsRaw, idbRaw]) => ({
       localStorage: parseLocalStorageRun(lsRaw),
@@ -905,53 +991,57 @@ async function runSinglePersistenceBurst(
   keyCodes: readonly string[],
 ): Promise<{ readonly hostTotalMs: number; readonly drainMs: number }> {
   const hostStartMs = performance.now();
-  const browserResult = await page.evaluate(
-    ({ codes, eventName, doneEventName, drainAction, timeoutMs }) =>
-      new Promise<{
-        readonly rawDetail: unknown;
-        readonly drainMs: number;
-      }>((resolveBurst, rejectBurst) => {
-        for (const code of codes) {
+  const browserResult = await withHostTimeout(
+    page.evaluate(
+      ({ codes, eventName, doneEventName, drainAction, timeoutMs }) =>
+        new Promise<{
+          readonly rawDetail: unknown;
+          readonly drainMs: number;
+        }>((resolveBurst, rejectBurst) => {
+          for (const code of codes) {
+            window.dispatchEvent(
+              new KeyboardEvent('keydown', {
+                key: code,
+                code,
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+          }
+          const drainStart = performance.now();
+          const onDone = (event: Event): void => {
+            const drainEnd = performance.now();
+            clearTimeout(timerId);
+            resolveBurst({
+              rawDetail: event instanceof CustomEvent ? event.detail : null,
+              drainMs: drainEnd - drainStart,
+            });
+          };
+          const timerId = setTimeout(() => {
+            window.removeEventListener(doneEventName, onDone);
+            rejectBurst(
+              new Error(
+                `Timed out after ${timeoutMs} ms waiting for ${doneEventName} ` +
+                  `(action "${drainAction}"). Ensure the preview bundle was ` +
+                  'built with VITE_ENABLE_TEST_HOOK=true.',
+              ),
+            );
+          }, timeoutMs);
+          window.addEventListener(doneEventName, onDone, { once: true });
           window.dispatchEvent(
-            new KeyboardEvent('keydown', {
-              key: code,
-              code,
-              bubbles: true,
-              cancelable: true,
-            }),
+            new CustomEvent(eventName, { detail: { action: drainAction } }),
           );
-        }
-        const drainStart = performance.now();
-        const onDone = (event: Event): void => {
-          const drainEnd = performance.now();
-          clearTimeout(timerId);
-          resolveBurst({
-            rawDetail: event instanceof CustomEvent ? event.detail : null,
-            drainMs: drainEnd - drainStart,
-          });
-        };
-        const timerId = setTimeout(() => {
-          window.removeEventListener(doneEventName, onDone);
-          rejectBurst(
-            new Error(
-              `Timed out after ${timeoutMs} ms waiting for ${doneEventName} ` +
-                `(action "${drainAction}"). Ensure the preview bundle was ` +
-                'built with VITE_ENABLE_TEST_HOOK=true.',
-            ),
-          );
-        }, timeoutMs);
-        window.addEventListener(doneEventName, onDone, { once: true });
-        window.dispatchEvent(
-          new CustomEvent(eventName, { detail: { action: drainAction } }),
-        );
-      }),
-    {
-      codes: keyCodes,
-      eventName: APP_TEST_EVENT,
-      doneEventName: APP_TEST_DONE_EVENT,
-      drainAction: AppTestAction.DRAIN_PENDING_WRITES,
-      timeoutMs: UI_READY_TIMEOUT_MS,
-    },
+        }),
+      {
+        codes: keyCodes,
+        eventName: APP_TEST_EVENT,
+        doneEventName: APP_TEST_DONE_EVENT,
+        drainAction: AppTestAction.DRAIN_PENDING_WRITES,
+        timeoutMs: UI_READY_TIMEOUT_MS,
+      },
+    ),
+    UI_READY_TIMEOUT_MS + HOST_TIMEOUT_GRACE_MS,
+    'persistence burst drainPendingWrites',
   );
   const hostTotalMs = performance.now() - hostStartMs;
 
@@ -1011,15 +1101,36 @@ async function measureRapidBurstPersistence(
   };
 }
 
+/** Restores reduced-motion emulation without masking a primary failure. */
+async function restoreReducedMotion(
+  page: Page,
+  suppressError: boolean,
+): Promise<void> {
+  try {
+    await withHostTimeout(
+      page.emulateMedia({ reducedMotion: 'no-preference' }),
+      UI_READY_TIMEOUT_MS,
+      'restore reducedMotion media',
+    );
+  } catch (error) {
+    if (!suppressError) {
+      throw error;
+    }
+  }
+}
+
 /** Measures persistence under `reducedMotion: 'reduce'` and restores media. */
 async function measureIsolatedPersistence(
   context: ProfileBenchmarkContext,
 ): Promise<PersistenceBurstSummary> {
+  let succeeded = false;
   await context.page.emulateMedia({ reducedMotion: 'reduce' });
   try {
-    return await measureRapidBurstPersistence(context);
+    const result = await measureRapidBurstPersistence(context);
+    succeeded = true;
+    return result;
   } finally {
-    await context.page.emulateMedia({ reducedMotion: 'no-preference' });
+    await restoreReducedMotion(context.page, !succeeded);
   }
 }
 
