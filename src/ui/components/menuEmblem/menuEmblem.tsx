@@ -1,7 +1,8 @@
 /**
  * Hand-drawn notebook emblem SVG component (`src/ui/components/menuEmblem/`).
- * Keep paths and geometry in sync with `public/favicon.svg` (and regenerate
- * `public/icons/*.png` via `scripts/generatePwaIcons.sh` if changed).
+ * Keep paths and geometry in sync with `public/favicon.svg` and the inline
+ * `#app-loader` SVG in `index.html` (and regenerate `public/icons/*.png` via
+ * `scripts/generatePwaIcons.sh` if changed).
  */
 import styles from './menuEmblem.module.css';
 

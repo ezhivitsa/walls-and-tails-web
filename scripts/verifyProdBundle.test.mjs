@@ -15,9 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'bun:test';
 
-import { APP_LOADER_ELEMENT_ID as DOM_LOADER_ID } from '../src/domIds';
 import {
-  APP_LOADER_ELEMENT_ID,
   parsePngMetadata,
   verifyProdBundle,
   verifyPwaAssets,
@@ -77,7 +75,9 @@ function createFixture(options = {}) {
   writeFileSync(join(distDir, 'assets', 'index.js'), jsBody, 'utf8');
   writeFileSync(
     join(distDir, 'sw.js'),
-    "'use strict';\nconst CACHE_NAME = 'walls-and-tails-cache-test';\n",
+    "'use strict';\n" +
+      'const CACHE_NAME = "walls-and-tails-cache-test";\n' +
+      'const PRECACHE_PATHS = ["assets/index.js", "index.html"];\n',
     'utf8',
   );
   return { root, distDir };
@@ -118,7 +118,6 @@ function editManifest(distDir, mutate) {
 describe('verifyProdBundle', () => {
   it('passes valid production and instrumented bundles', () => {
     const prod = createFixture();
-    expect(APP_LOADER_ELEMENT_ID).toBe(DOM_LOADER_ID);
     expect(() => verifyProdBundle(prod.distDir)).not.toThrow();
     expect(() => verifyPwaAssets(prod.distDir)).not.toThrow();
 
@@ -182,6 +181,44 @@ describe('verifyProdBundle', () => {
     expect(() => verifyProdBundle(leakedSw.distDir)).toThrow(
       /board:render leaked into production output/,
     );
+  });
+
+  it('validates PRECACHE_PATHS in sw.js for index.html, zero CSS entries, and real dist files', () => {
+    const swHeader = "'use strict';\n" + 'const CACHE_NAME = "test";\n';
+    const swCases = [
+      {
+        source: swHeader,
+        pattern: /missing CACHE_NAME or PRECACHE_PATHS/,
+      },
+      {
+        source: `${swHeader}const PRECACHE_PATHS = ["assets/index.js"];\n`,
+        pattern: /PRECACHE_PATHS must include "index\.html"/,
+      },
+      {
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets/index.CSS", "assets/index.js", "index.html"];\n',
+        pattern: /must not precache external \.css file/,
+      },
+      {
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets/missing.js", "index.html"];\n',
+        pattern: /references missing precache file/,
+      },
+      {
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["../package.json", "index.html"];\n',
+        pattern: /precache path escapes or normalizes outside dist/,
+      },
+    ];
+
+    for (const { source, pattern } of swCases) {
+      const { distDir } = createFixture();
+      writeFileSync(join(distDir, 'sw.js'), source, 'utf8');
+      expect(() => verifyProdBundle(distDir)).toThrow(pattern);
+    }
   });
 
   it('still validates PWA assets in --expect-present mode', () => {
@@ -501,6 +538,21 @@ describe('verifyProdBundle', () => {
       },
       {
         content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect FILL="currentColor" /></svg>',
+        pattern: /non-standalone fill paint/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect STROKE="red" /></svg>',
+        pattern: /non-standalone stroke paint/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#faf9f5" FILL="currentColor" /></svg>',
+        pattern: /duplicate attribute "fill"/,
+      },
+      {
+        content:
           '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:#fff" /></svg>',
         pattern: /forbidden inline style attribute/,
       },
@@ -585,6 +637,20 @@ describe('verifyProdBundle', () => {
         pattern: /must not contain external <link rel="stylesheet">/,
       },
       {
+        replace: [
+          '<link rel="manifest" href="./manifest.webmanifest" />',
+          '<link rel="manifest" href="./manifest.webmanifest" /><link rel="preload" as="style" href="./assets/index.css" />',
+        ],
+        pattern: /must not contain external <link rel="preload" as="style">/,
+      },
+      {
+        replace: [
+          '</noscript>',
+          '<link rel="preload" as="style" href="./assets/index.css" /></noscript>',
+        ],
+        pattern: /must not contain external <link rel="preload" as="style">/,
+      },
+      {
         replace: [INLINED_APP_CSS_TAG, '<style>body{color:#232730}</style>'],
         pattern: /missing inlined app stylesheet tokens/,
       },
@@ -597,8 +663,40 @@ describe('verifyProdBundle', () => {
       },
       {
         replace: [
-          '<noscript>\n      <style>\n        .app-loader {\n          display: none;\n        }\n      </style>\n    </noscript>',
-          '',
+          'background-color: #faf9f5;',
+          'background-color: var(--color-paper);',
+        ],
+        pattern: /boot-loader <style> must not read CSS vars via var\(\)/,
+      },
+      {
+        replace: [
+          INLINED_APP_CSS_TAG,
+          `${INLINED_APP_CSS_TAG}<style>.app-loader{display:flex}</style>`,
+        ],
+        pattern: /<noscript><style> must appear after boot-loader <style>/,
+      },
+      {
+        replace: [/<noscript>[\s\S]*?<\/noscript>/, ''],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{display:flex}.other{display:none}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader-hidden{display:none}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>/* .app-loader { display: none; } */</style></noscript>',
         ],
         pattern: /must contain <noscript><style> hiding \.app-loader/,
       },
@@ -617,6 +715,14 @@ describe('verifyProdBundle', () => {
       {
         replace: ['fill="#faf9f5"', 'fill="var(--color-paper)"'],
         pattern: /forbidden non-standalone token "var\("/,
+      },
+      {
+        replace: ['fill="#faf9f5"', 'FILL="currentColor"'],
+        pattern: /non-standalone fill paint/,
+      },
+      {
+        replace: ['fill="#faf9f5"', 'fill="#faf9f5" FILL="currentColor"'],
+        pattern: /duplicate attribute "fill"/,
       },
       {
         replace: ['fill="#faf9f5"', 'fill="url(#grad)"'],
@@ -655,6 +761,18 @@ describe('verifyProdBundle', () => {
     }
   });
 
+  it('ignores tag-shaped text inside inlined CSS strings during HTML verification', () => {
+    const { distDir } = createFixture();
+    const htmlPath = join(distDir, 'index.html');
+    const html = readFileSync(htmlPath, 'utf8').replace(
+      INLINED_APP_CSS_TAG,
+      '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}' +
+        '.doc::after{content:"</head><link rel=\\"stylesheet\\" href=\\"fake.css\\">"}</style>',
+    );
+    writeFileSync(htmlPath, html, 'utf8');
+    expect(() => verifyPwaAssets(distDir)).not.toThrow();
+  });
+
   it('rejects missing inlined CSS, misordered noscript, misplaced loader, and stray CSS files', () => {
     const uninlined = createFixture({ omitInlinedAppCss: true });
     expect(() => verifyPwaAssets(uninlined.distDir)).toThrow(
@@ -663,7 +781,7 @@ describe('verifyProdBundle', () => {
 
     const strayCss = createFixture();
     writeFileSync(
-      join(strayCss.distDir, 'assets', 'stray.css'),
+      join(strayCss.distDir, 'assets', 'stray.CSS'),
       'body{}',
       'utf8',
     );

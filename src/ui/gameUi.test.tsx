@@ -324,14 +324,16 @@ describe('mountReactGameUi and GameUiShell', () => {
       '<rect x="2" y="2" width="68" height="68" fill="#faf9f5" />' +
       '</svg>' +
       '</div>';
-    document.body.append(mountNode);
-    expect(mountNode.querySelector(`#${APP_LOADER_ELEMENT_ID}`)).not.toBeNull();
 
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
     const hostRef: { current: MountedGameUiHost | null } = { current: null };
 
     try {
+      document.body.append(mountNode);
+      expect(
+        mountNode.querySelector(`#${APP_LOADER_ELEMENT_ID}`),
+      ).not.toBeNull();
       act(() => {
         hostRef.current = mountReactGameUi(mountNode);
       });
@@ -341,12 +343,15 @@ describe('mountReactGameUi and GameUiShell', () => {
       expect(errorSpy).not.toHaveBeenCalled();
       expect(warnSpy).not.toHaveBeenCalled();
     } finally {
-      act(() => {
-        hostRef.current?.unmount();
-      });
-      errorSpy.mockRestore();
-      warnSpy.mockRestore();
-      mountNode.remove();
+      try {
+        act(() => {
+          hostRef.current?.unmount();
+        });
+      } finally {
+        errorSpy.mockRestore();
+        warnSpy.mockRestore();
+        mountNode.remove();
+      }
     }
   });
 });

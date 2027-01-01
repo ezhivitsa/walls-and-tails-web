@@ -1,37 +1,18 @@
 /**
  * Unit tests for `scripts/inlineCssPlugin.ts` verifying stylesheet inlining,
- * `$&`/`$'` preservation, `Uint8Array` asset decoding, `buildSwAssetSource`
- * composition, and every fail-fast guard.
+ * `$&`/`$'` preservation, raw-text HTML boundaries, `Uint8Array` asset
+ * decoding, `buildSwAssetSource` composition, and every fail-fast guard.
  */
 import { describe, expect, it } from 'bun:test';
 
 import {
-  inlineCssAssetsInBundle,
   inlineCssPlugin,
   type MutableEmittedBundleLike,
+  TEST_ONLY,
 } from './inlineCssPlugin';
-import { buildSwAssetSource } from './pwaPrecachePlugin';
+import { buildSwAssetSource, parseGeneratedSw } from './pwaPrecachePlugin';
 
-/** Extracts `CACHE_NAME` and `PRECACHE_PATHS` from generated `sw.js` source. */
-function parseGeneratedSw(source: string): {
-  readonly cacheName: string;
-  readonly precachePaths: readonly string[];
-} {
-  const cacheMatch = /const CACHE_NAME = ("[^"]+");/.exec(source);
-  const pathsMatch = /const PRECACHE_PATHS = (\[[\s\S]*?\]);/.exec(source);
-  if (!cacheMatch?.[1] || !pathsMatch?.[1]) {
-    throw new Error('Generated sw.js is missing CACHE_NAME or PRECACHE_PATHS.');
-  }
-  const cacheName: unknown = JSON.parse(cacheMatch[1]);
-  const precachePaths: unknown = JSON.parse(pathsMatch[1]);
-  if (typeof cacheName !== 'string' || !Array.isArray(precachePaths)) {
-    throw new Error('Unexpected CACHE_NAME or PRECACHE_PATHS JSON types.');
-  }
-  return {
-    cacheName,
-    precachePaths: precachePaths.map((entry: unknown) => String(entry)),
-  };
-}
+const { inlineCssAssetsInBundle } = TEST_ONLY;
 
 /** Invokes `inlineCssPlugin().generateBundle` against a synthetic bundle. */
 function runInlinePlugin(bundle: MutableEmittedBundleLike): void {
@@ -50,6 +31,17 @@ function runInlinePlugin(bundle: MutableEmittedBundleLike): void {
     bundle as never,
     /* isWrite= */ true,
   );
+}
+
+/** Returns the emitted `index.html` asset source or throws if missing. */
+function readIndexHtml(bundle: MutableEmittedBundleLike): string | Uint8Array {
+  const entry = bundle['index.html'];
+  if (entry?.type !== 'asset') {
+    throw new Error(
+      `Expected index.html asset, got ${entry?.type ?? 'missing'}.`,
+    );
+  }
+  return entry.source;
 }
 
 describe('inlineCssPlugin', () => {
@@ -86,9 +78,7 @@ describe('inlineCssPlugin', () => {
 
     runInlinePlugin(bundle);
 
-    const htmlAsset = bundle['index.html'];
-    expect(htmlAsset?.type).toBe('asset');
-    const html = htmlAsset?.type === 'asset' ? htmlAsset.source : '';
+    const html = readIndexHtml(bundle);
     expect(html).toContain(
       '<link rel="manifest" href="./manifest.webmanifest" />',
     );
@@ -103,7 +93,7 @@ describe('inlineCssPlugin', () => {
     expect(bundle['assets/index-abc.js']).toBeDefined();
   });
 
-  it("inlines multiple stylesheets in order and preserves $&, $', $`, $$, and $1 literally", () => {
+  it("inlines multiple stylesheets in order, shares path normalization, and preserves $&, $', $`, $$, $1", () => {
     const trickyCss = `.badge::after{content:"$& $' $\` $$ $1";}`;
     const bundle: MutableEmittedBundleLike = {
       'index.html': {
@@ -114,19 +104,41 @@ describe('inlineCssPlugin', () => {
           '<link href="assets/theme.css" rel="stylesheet">' +
           '</head>',
       },
-      'assets/base.css': { type: 'asset', source: 'html{margin:0}' },
+      './assets\\base.css': { type: 'asset', source: 'html{margin:0}' },
       'assets/theme.css': { type: 'asset', source: trickyCss },
     };
 
     inlineCssAssetsInBundle(bundle);
 
-    const html =
-      bundle['index.html']?.type === 'asset' ? bundle['index.html'].source : '';
-    expect(html).toBe(
+    expect(readIndexHtml(bundle)).toBe(
       `<head><style>html{margin:0}</style><style>${trickyCss}</style></head>`,
     );
-    expect(bundle['assets/base.css']).toBeUndefined();
+    expect(bundle['./assets\\base.css']).toBeUndefined();
     expect(bundle['assets/theme.css']).toBeUndefined();
+  });
+
+  it('leaves tag-like text inside style and script blocks untouched while inlining real links', () => {
+    const styleLiteral =
+      '<style>.doc::after{content:"</head><link rel=\\"stylesheet\\" href=\\"./fake.css\\">"}</style>';
+    const scriptLiteral =
+      '<script>const example = "<link rel=\\"stylesheet\\" href=\\"./js-fake.css\\">";</script>';
+    const bundle: MutableEmittedBundleLike = {
+      'index.html': {
+        type: 'asset',
+        source:
+          `<head>${styleLiteral}` +
+          '<link rel="stylesheet" href="./assets/real.css" />' +
+          `</head><body>${scriptLiteral}</body>`,
+      },
+      'assets/real.css': { type: 'asset', source: 'body{margin:0}' },
+    };
+
+    inlineCssAssetsInBundle(bundle);
+
+    expect(readIndexHtml(bundle)).toBe(
+      `<head>${styleLiteral}<style>body{margin:0}</style></head><body>${scriptLiteral}</body>`,
+    );
+    expect(bundle['assets/real.css']).toBeUndefined();
   });
 
   it('decodes Uint8Array index.html and CSS asset sources cleanly', () => {
@@ -142,9 +154,7 @@ describe('inlineCssPlugin', () => {
 
     inlineCssAssetsInBundle(bundle);
 
-    const html =
-      bundle['index.html']?.type === 'asset' ? bundle['index.html'].source : '';
-    expect(html).toBe(
+    expect(readIndexHtml(bundle)).toBe(
       '<head><style>.streak::before{content:"×";}</style></head>',
     );
     expect(bundle['assets/ui.css']).toBeUndefined();
@@ -179,12 +189,23 @@ describe('inlineCssPlugin', () => {
     expect(swV1.cacheName).not.toBe(swV2.cacheName);
   });
 
-  it('fails fast on missing index.html, zero stylesheets, missing assets, or leftover CSS', () => {
+  it('fails fast on missing index.html, sw.js ordering, zero stylesheets, missing assets, or leftover CSS', () => {
     expect(() =>
       inlineCssAssetsInBundle({
         'assets/app.css': { type: 'asset', source: 'body{}' },
       }),
     ).toThrow(/requires index\.html/);
+
+    expect(() =>
+      inlineCssAssetsInBundle({
+        'index.html': {
+          type: 'asset',
+          source: '<head><link rel="stylesheet" href="./assets/a.css"></head>',
+        },
+        'assets/a.css': { type: 'asset', source: 'body{}' },
+        'sw.js': { type: 'asset', source: '/* already emitted */' },
+      }),
+    ).toThrow(/must run before pwaPrecachePlugin/);
 
     expect(() =>
       inlineCssAssetsInBundle({
@@ -229,53 +250,99 @@ describe('inlineCssPlugin', () => {
     ).toThrow(/Uninlined CSS asset\(s\) remain.*assets\/extra\.CSS/);
   });
 
-  it('fails fast on unsupported media attributes, duplicate attrs, </style, and url()', () => {
-    expect(() =>
-      inlineCssAssetsInBundle({
-        'index.html': {
-          type: 'asset',
-          source:
-            '<head><link rel="stylesheet" media="print" href="./assets/a.css"></head>',
-        },
-        'assets/a.css': { type: 'asset', source: 'body{}' },
-      }),
-    ).toThrow(/Unsupported media attribute/);
+  it('fails closed before deletion on unsupported link semantics, non-CSS targets, duplicates, and preload-as-style', () => {
+    const cases: readonly {
+      readonly html: string;
+      readonly pattern: RegExp;
+    }[] = [
+      {
+        html: '<head><link rel="stylesheet" media="print" href="./assets/a.css"></head>',
+        pattern: /Unsupported media attribute/,
+      },
+      {
+        html: '<head><link rel="alternate stylesheet" href="./assets/a.css"></head>',
+        pattern: /Unsupported rel="alternate stylesheet"/,
+      },
+      {
+        html: '<head><link rel="stylesheet" disabled href="./assets/a.css"></head>',
+        pattern: /Unsupported disabled attribute/,
+      },
+      {
+        html: '<head><link rel="stylesheet" title="Alt" href="./assets/a.css"></head>',
+        pattern: /Unsupported title attribute/,
+      },
+      {
+        html: '<head><link rel="preload" as="style" href="./assets/a.css"><link rel="stylesheet" href="./assets/a.css"></head>',
+        pattern: /Unsupported <link rel="preload" as="style">/,
+      },
+      {
+        html: '<head><link rel="stylesheet" href="./assets/data.json"></head>',
+        pattern: /must target a \.css asset/,
+      },
+      {
+        html: '<head><link rel="stylesheet" href="./assets/a.css"><link rel="stylesheet" href="assets/a.css"></head>',
+        pattern:
+          /Duplicate stylesheet <link> referencing CSS asset "assets\/a\.css"/,
+      },
+      {
+        html: '<head><link rel="stylesheet" rel="icon" href="./assets/a.css"></head>',
+        pattern: /Duplicate <link> attribute "rel"/,
+      },
+    ];
 
-    expect(() =>
-      inlineCssAssetsInBundle({
-        'index.html': {
-          type: 'asset',
-          source:
-            '<head><link rel="stylesheet" rel="icon" href="./assets/a.css"></head>',
-        },
+    for (const { html, pattern } of cases) {
+      const bundle: MutableEmittedBundleLike = {
+        'index.html': { type: 'asset', source: html },
         'assets/a.css': { type: 'asset', source: 'body{}' },
-      }),
-    ).toThrow(/Duplicate <link> attribute "rel"/);
+        'assets/data.json': { type: 'asset', source: '{}' },
+      };
+      expect(() => inlineCssAssetsInBundle(bundle)).toThrow(pattern);
+      expect(bundle['assets/a.css']).toBeDefined();
+      expect(bundle['assets/data.json']).toBeDefined();
+    }
+  });
 
-    expect(() =>
-      inlineCssAssetsInBundle({
+  it('fails fast on </style, url(), quoted or minified @import, and image-set()', () => {
+    const cssCases: readonly {
+      readonly css: string;
+      readonly pattern: RegExp;
+    }[] = [
+      {
+        css: '/* </STYLE> */ body{margin:0}',
+        pattern: /forbidden "<\/style" sequence/,
+      },
+      {
+        css: 'body{background:URL (./bg.png)}',
+        pattern: /unsupported "url\(" reference/,
+      },
+      {
+        css: '@import "https://example.com/theme"; body{margin:0}',
+        pattern: /unsupported "@import" rule/,
+      },
+      {
+        css: "@IMPORT'https://example.com/theme';body{margin:0}",
+        pattern: /unsupported "@import" rule/,
+      },
+      {
+        css: 'body{background-image:image-set("a.png" 1x)}',
+        pattern: /unsupported "image-set\(" reference/,
+      },
+      {
+        css: 'body{background-image:-webkit-image-set("a.png" 1x)}',
+        pattern: /unsupported "image-set\(" reference/,
+      },
+    ];
+
+    for (const { css, pattern } of cssCases) {
+      const bundle: MutableEmittedBundleLike = {
         'index.html': {
           type: 'asset',
           source: '<head><link rel="stylesheet" href="./assets/a.css"></head>',
         },
-        'assets/a.css': {
-          type: 'asset',
-          source: '/* </STYLE> */ body{margin:0}',
-        },
-      }),
-    ).toThrow(/forbidden "<\/style" sequence/);
-
-    expect(() =>
-      inlineCssAssetsInBundle({
-        'index.html': {
-          type: 'asset',
-          source: '<head><link rel="stylesheet" href="./assets/a.css"></head>',
-        },
-        'assets/a.css': {
-          type: 'asset',
-          source: 'body{background:URL (./bg.png)}',
-        },
-      }),
-    ).toThrow(/unsupported "url\(" reference/);
+        'assets/a.css': { type: 'asset', source: css },
+      };
+      expect(() => inlineCssAssetsInBundle(bundle)).toThrow(pattern);
+      expect(bundle['assets/a.css']).toBeDefined();
+    }
   });
 });

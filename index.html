@@ -50,6 +50,7 @@
           rgb(250 249 245 / 92%) 30%,
           rgb(236 232 220 / 96%)
         );
+        visibility: hidden;
         opacity: 0;
         animation: app-loader-reveal 180ms ease-out 200ms forwards;
       }
@@ -73,10 +74,12 @@
 
       @keyframes app-loader-reveal {
         from {
+          visibility: visible;
           opacity: 0;
         }
 
         to {
+          visibility: visible;
           opacity: 1;
         }
       }
@@ -134,6 +137,7 @@
         role="status"
         aria-label="Loading"
       >
+        <!-- Keep geometry in sync with public/favicon.svg and menuEmblem.tsx. -->
         <svg
           class="app-loader__mark"
           xmlns="http://www.w3.org/2000/svg"

@@ -326,15 +326,17 @@ compatible with both root hosting and GitHub Pages subpaths
 - **Inline SVG boot loader & build-time CSS inlining (`index.html`,
   `scripts/inlineCssPlugin.ts`):** `index.html` paints `#faf9f5` immediately and
   renders a standalone hand-drawn 2x2 notebook `<svg>` inside `#app-loader`
-  (nested in `#app-root`) after a `200 ms` anti-flash delay—animating inner
-  vector strokes/ring via non-opacity properties (`stroke-dashoffset` /
-  `transform`), snapping statically under `prefers-reduced-motion: reduce`,
-  hiding via `<head><noscript><style>` when JS is disabled, and clearing
-  automatically when React 19 `createRoot` or `mountBoardOnlyStage` mounts. In
-  `vite.config.ts`, build-only `inlineCssPlugin()` runs immediately before
-  `pwaPrecachePlugin()` to inline emitted `.css` bundles directly into
-  `dist/index.html` (failing fast on missing/leftover CSS, unsupported `media`
-  attributes, `</style`, or `url(`) so cold boots paint the loader without an
+  (nested in `#app-root`) after a `200 ms` anti-flash delay (`visibility:
+  hidden` + `opacity: 0`)—animating inner vector strokes/ring via non-opacity
+  properties (`stroke-dashoffset` / `transform`), snapping statically under
+  `prefers-reduced-motion: reduce`, hiding via `<head><noscript><style>` when JS
+  is disabled, and clearing automatically when React 19 `createRoot` or
+  `mountBoardOnlyStage` mounts. In `vite.config.ts`, build-only
+  `inlineCssPlugin()` runs immediately before `pwaPrecachePlugin()` to inline
+  emitted `.css` bundles directly into `dist/index.html` (failing fast on
+  missing/leftover/duplicate CSS, non-`.css` targets, unsupported
+  `media`/`disabled`/`title`/`alternate`/`preload as="style"` links, `</style`,
+  `url(`, `@import`, or `image-set(`) so cold boots paint the loader without an
   external stylesheet round-trip and `dist/sw.js` hashes the final HTML with
   zero stray `.css` assets.
 - **Build-time precaching (`scripts/pwaPrecachePlugin.ts` + `src/pwa/`):**
@@ -354,18 +356,21 @@ compatible with both root hosting and GitHub Pages subpaths
   offline reloads for both `/` and `/?source=pwa` while IndexedDB/`localStorage`
   keep game saves intact.
 - **Verification:** `bun run verify:prod-bundle` requires `dist/sw.js` alongside
-  an application JS bundle, checks manifest/icon/HTML invariants, validates the
-  standalone `#app-loader` `<svg>`, `<head><noscript><style>` order, inlined app
-  CSS (`>= 2` `<style>` blocks, zero `<link rel="stylesheet">`, zero stray
+  an application JS bundle, verifies `dist/sw.js` `PRECACHE_PATHS` (including
+  `index.html`, zero `.css` entries, and existing files inside `dist/`), checks
+  manifest/icon/HTML invariants, validates the standalone `#app-loader` `<svg>`,
+  `<head><noscript><style>` rule/order, inlined app CSS (`>= 2` `<style>`
+  blocks, zero `<link rel="stylesheet">` or `preload as="style"`, zero stray
   `.css` files), and ensures zero leaked E2E markers across `dist/` (including
-  `dist/sw.js`); `scripts/inlineCssPlugin.test.ts` and
-  `scripts/pwaPrecachePlugin.test.ts` unit-test CSS inlining, SW build guards,
-  exclusions, and hash rotation; `e2e/bootLoader.spec.ts` verifies held-JS
-  normal and reduced-motion boot loader reveal, zero `.css` requests, no-JS
-  hiding, and `?e2e=board` teardown; and `e2e/pwaOffline.spec.ts` verifies
-  manifest/icon HTTP 200, SW activation and `CacheStorage`, inlined CSS offline
-  reloads, offline gameplay persistence, and `?e2e=board` isolation across all
-  three Playwright viewports.
+  `dist/sw.js`); `scripts/htmlTokens.test.ts`, `scripts/inlineCssPlugin.test.ts`,
+  and `scripts/pwaPrecachePlugin.test.ts` unit-test HTML tokenization, CSS
+  inlining, SW build guards, exclusions, and hash rotation;
+  `e2e/bootLoader.spec.ts` verifies held-JS normal and reduced-motion boot
+  loader reveal (`200 ms` anti-flash delay, visibility, animation names/stroke
+  reset), zero stylesheet requests, no-JS hiding, and `?e2e=board` teardown; and
+  `e2e/pwaOffline.spec.ts` verifies manifest/icon HTTP 200, SW activation and
+  `CacheStorage`, inlined CSS offline reloads, offline gameplay persistence, and
+  `?e2e=board` isolation across all three Playwright viewports.
 
 ## Development Commands
 

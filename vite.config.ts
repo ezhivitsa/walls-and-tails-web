@@ -15,6 +15,8 @@ export default defineConfig({
       exportMode: 'default',
       declarationMap: true,
     }),
+    // Keep inlineCssPlugin() immediately ahead of pwaPrecachePlugin() so sw.js
+    // hashes the inlined index.html and precaches zero deleted .css assets.
     inlineCssPlugin(),
     pwaPrecachePlugin(),
   ],

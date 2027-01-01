@@ -1,16 +1,25 @@
 /**
- * Verifies that production JS, CSS, HTML, and static PWA assets under `dist/`
- * exist, satisfy manifest/icon/HTML invariants, and contain none of the
- * quarantined E2E markers (or, with `--expect-present`, verifies every marker
- * appears in an instrumented E2E build while still validating PWA assets).
+ * Verifies that production JS, HTML, and static PWA assets under `dist/` exist,
+ * that app CSS is inlined with no stray `.css` files or `.css` SW precache
+ * entries, and that outputs satisfy manifest/icon/HTML/boot-loader invariants
+ * and contain none of the quarantined E2E markers (or, with `--expect-present`,
+ * verifies every marker appears in an instrumented E2E build while still
+ * validating PWA assets).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+import { APP_LOADER_ELEMENT_ID, APP_ROOT_ELEMENT_ID } from '../src/domIds';
+import {
+  isPreloadStyleLink,
+  isStylesheetLink,
+  parseTagAttributes,
+  tokenizeHtml,
+} from './htmlTokens';
+import { parseGeneratedSw, SERVICE_WORKER_FILE } from './pwaPrecachePlugin';
+
 const DIST_DIR = 'dist';
-const SERVICE_WORKER_FILE = 'sw.js';
-const APP_ROOT_ELEMENT_ID = 'app-root';
-export const APP_LOADER_ELEMENT_ID = 'app-loader';
+const INDEX_HTML_FILE = 'index.html';
 const EXPECT_PRESENT_FLAG = '--expect-present';
 const FORBIDDEN_MARKERS = [
   'board:render',
@@ -58,6 +67,10 @@ const FORBIDDEN_SVG_TOKENS = [
   'oklch(',
 ];
 const CSS_CUSTOM_PROP_DECL_RE = /--[a-z0-9-]+\s*:/i;
+const CSS_VAR_READ_RE = /\bvar\s*\(/i;
+const APP_LOADER_CLASS_RE = /\.app-loader(?![\w-])/;
+const APP_LOADER_SELECTOR_RE = /^(?:[^,]*[\s>+~])?\.app-loader$/i;
+const DISPLAY_NONE_DECL_RE = /^display\s*:\s*none(?:\s*!important)?$/i;
 const REQUIRED_APP_CSS_TOKENS = ['--color-paper', '--board-max-width'];
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
@@ -132,42 +145,22 @@ function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Decodes basic HTML entities inside attribute values. */
-function decodeHtmlEntities(value) {
-  return value
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&');
+/** Strips CSS block comments before inspecting selectors or declarations. */
+function stripCssComments(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-/** Parses HTML/XML tag attributes, rejecting duplicate attribute names. */
-function parseTagAttributes(attrSource, lowercase = true) {
-  const attrs = new Map();
-  const attrRe =
-    /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
-  for (const match of attrSource.matchAll(attrRe)) {
-    const name = lowercase ? match[1].toLowerCase() : match[1];
-    if (attrs.has(name)) {
-      fail(`duplicate attribute "${name}"`);
+/** Collects parsed attribute maps for real start-tag tokens matching `name`. */
+function collectTagAttributes(tokens, tagName) {
+  const result = [];
+  for (const token of tokens) {
+    if (token.kind === 'startTag' && token.tagName === tagName) {
+      result.push(
+        parseTagAttributes(token.attrSource, { decodeEntities: true }),
+      );
     }
-    const rawValue = match[2] ?? match[3] ?? match[4] ?? '';
-    attrs.set(name, decodeHtmlEntities(rawValue));
   }
-  return attrs;
-}
-
-/** Collects parsed attribute maps for every non-comment tag matching `name`. */
-function collectTagAttributes(source, tagName) {
-  const cleaned = source.replace(/<!--[\s\S]*?-->/g, '');
-  const tagRe = new RegExp(
-    `<${tagName}\\b((?:"[^"]*"|'[^']*'|[^>"'])*)\\/?>`,
-    'gi',
-  );
-  return Array.from(cleaned.matchAll(tagRe), (match) =>
-    parseTagAttributes(match[1]),
-  );
+  return result;
 }
 
 /** Recursively collects emitted JS/CSS/HTML file paths inside a directory. */
@@ -333,18 +326,26 @@ function normalizeRelativeIconSrc(manifestPath, src) {
   return normalized;
 }
 
-/** Resolves a manifest icon `src` strictly to a file inside `distDir`. */
-function resolveManifestIconPath(distDir, manifestPath, src) {
-  const normalized = normalizeRelativeIconSrc(manifestPath, src);
+/** Resolves a normalized relative path strictly to an existing file in `distDir`. */
+function assertExistingDistFile(distDir, normalized, rawPath, context) {
   const distRoot = resolve(distDir);
   const resolved = resolve(distRoot, normalized);
   const rel = relative(distRoot, resolved).split(sep).join('/');
   if (!rel || rel.startsWith('..') || isAbsolute(rel) || rel !== normalized) {
-    fail(`${manifestPath} icon src escapes or normalizes outside dist: ${src}`);
+    fail(`${context.escapePrefix}: ${rawPath}`);
   }
   if (!existsSync(resolved) || !statSync(resolved).isFile()) {
-    fail(`${manifestPath} references missing icon file ${resolved}`);
+    fail(`${context.missingPrefix} ${resolved}`);
   }
+}
+
+/** Resolves a manifest icon `src` strictly to a file inside `distDir`. */
+function resolveManifestIconPath(distDir, manifestPath, src) {
+  const normalized = normalizeRelativeIconSrc(manifestPath, src);
+  assertExistingDistFile(distDir, normalized, src, {
+    escapePrefix: `${manifestPath} icon src escapes or normalizes outside dist`,
+    missingPrefix: `${manifestPath} references missing icon file`,
+  });
   return normalized;
 }
 
@@ -434,25 +435,35 @@ function verifyManifest(distDir) {
   verifyManifestIcons(distDir, manifestPath, manifest.icons);
 }
 
+/** Validates one SVG attribute name/value pair case-insensitively. */
+function assertSvgAttribute(svgLabel, attrName, lowerAttr, value) {
+  if (lowerAttr === 'style') {
+    fail(`${svgLabel} contains forbidden inline style attribute`);
+  }
+  if (FORBIDDEN_SVG_REF_ATTRS.has(lowerAttr)) {
+    fail(`${svgLabel} contains forbidden reference attribute "${attrName}"`);
+  }
+  if (
+    (lowerAttr === 'fill' || lowerAttr === 'stroke') &&
+    !HEX_OR_NONE_PAINT_RE.test(value)
+  ) {
+    fail(`${svgLabel} has non-standalone ${lowerAttr} paint "${value}"`);
+  }
+}
+
 /** Verifies one SVG element tag name and its paint/style/ref attributes. */
 function verifySvgElement(svgLabel, tagName, attrs) {
   if (!ALLOWED_SVG_TAGS.has(tagName)) {
     fail(`${svgLabel} contains unsupported SVG element <${tagName}>`);
   }
-  for (const attrName of attrs.keys()) {
+  const seenLowerAttrs = new Set();
+  for (const [attrName, value] of attrs.entries()) {
     const lowerAttr = attrName.toLowerCase();
-    if (lowerAttr === 'style') {
-      fail(`${svgLabel} contains forbidden inline style attribute`);
+    if (seenLowerAttrs.has(lowerAttr)) {
+      fail(`${svgLabel} contains duplicate attribute "${lowerAttr}"`);
     }
-    if (FORBIDDEN_SVG_REF_ATTRS.has(lowerAttr)) {
-      fail(`${svgLabel} contains forbidden reference attribute "${attrName}"`);
-    }
-  }
-  for (const paintAttr of ['fill', 'stroke']) {
-    const value = attrs.get(paintAttr);
-    if (value !== undefined && !HEX_OR_NONE_PAINT_RE.test(value)) {
-      fail(`${svgLabel} has non-standalone ${paintAttr} paint "${value}"`);
-    }
+    seenLowerAttrs.add(lowerAttr);
+    assertSvgAttribute(svgLabel, attrName, lowerAttr, value);
   }
 }
 
@@ -471,7 +482,10 @@ function verifyStandaloneSvg(svgLabel, rawSvg) {
   const tagRe = /<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)\/?>/g;
   const tags = Array.from(cleaned.matchAll(tagRe), (match) => ({
     name: match[1],
-    attrs: parseTagAttributes(match[2], false),
+    attrs: parseTagAttributes(match[2], {
+      lowercase: false,
+      decodeEntities: true,
+    }),
   }));
   const svgTags = tags.filter((tag) => tag.name === 'svg');
   if (svgTags.length !== 1 || svgTags[0].attrs.get('xmlns') !== SVG_NAMESPACE) {
@@ -544,92 +558,154 @@ function assertRequiredLinkTags(htmlPath, links) {
   }
 }
 
-/** Extracts the inner HTML of a unique container tag such as `head`/`body`. */
-function extractUniqueSection(htmlPath, cleanedHtml, tagName) {
-  const sectionRe = new RegExp(
-    `<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}>`,
-    'gi',
-  );
-  const matches = Array.from(cleanedHtml.matchAll(sectionRe));
-  if (matches.length !== 1) {
+/** Extracts the inner HTML of a unique section (`head`/`body`) using tokens. */
+function extractUniqueSection(htmlPath, tokens, html, tagName) {
+  const sections = [];
+  let depth = 0;
+  let innerStart = -1;
+  for (const token of tokens) {
+    if (token.kind === 'startTag' && token.tagName === tagName) {
+      if (depth === 0) {
+        innerStart = token.end;
+      }
+      depth += 1;
+    } else if (
+      token.kind === 'endTag' &&
+      token.tagName === tagName &&
+      depth > 0
+    ) {
+      depth -= 1;
+      if (depth === 0) {
+        sections.push(html.slice(innerStart, token.start));
+      }
+    }
+  }
+  if (depth !== 0 || sections.length !== 1) {
     fail(`${htmlPath} must contain exactly one <${tagName}> section`);
   }
-  return matches[0][1];
+  return sections[0];
 }
 
 /** Extracts a balanced `<div>` element's attributes and inner HTML by `id`. */
 function extractDivById(htmlPath, source, targetId) {
-  const divTokenRe = /<div\b((?:"[^"]*"|'[^']*'|[^>"'])*)>|<\/div\s*>/gi;
+  const tokens = tokenizeHtml(source);
   let matchStart = -1;
   let matchedAttrs = null;
   let depth = 0;
-
-  for (const token of source.matchAll(divTokenRe)) {
-    const isClosing = token[0].startsWith('</');
+  for (const token of tokens) {
+    if (token.kind === 'comment' || token.tagName !== 'div') {
+      continue;
+    }
     if (depth === 0) {
-      if (isClosing) {
+      if (token.kind !== 'startTag') {
         continue;
       }
-      const attrs = parseTagAttributes(token[1]);
+      const attrs = parseTagAttributes(token.attrSource, {
+        decodeEntities: true,
+      });
       if (attrs.get('id') === targetId) {
         matchedAttrs = attrs;
-        matchStart = token.index + token[0].length;
+        matchStart = token.end;
         depth = 1;
       }
       continue;
     }
-    depth += isClosing ? -1 : 1;
+    depth += token.kind === 'endTag' ? -1 : 1;
     if (depth === 0) {
       return {
         attrs: matchedAttrs,
-        innerHtml: source.slice(matchStart, token.index),
+        innerHtml: source.slice(matchStart, token.start),
       };
     }
   }
   fail(`${htmlPath} is missing balanced <div id="${targetId}"> element`);
 }
 
-/** Verifies `dist/index.html` contains zero external `<link rel="stylesheet">`. */
+/** Verifies zero external `<link rel="stylesheet">` or preload-as-style tags. */
 function assertNoExternalStylesheetLinks(htmlPath, links) {
-  const hasStylesheet = links.some((attrs) =>
-    (attrs.get('rel') ?? '')
-      .toLowerCase()
-      .trim()
-      .split(/\s+/)
-      .includes('stylesheet'),
-  );
-  if (hasStylesheet) {
+  if (links.some(isStylesheetLink)) {
     fail(`${htmlPath} must not contain external <link rel="stylesheet"> tags`);
+  }
+  if (links.some(isPreloadStyleLink)) {
+    fail(
+      `${htmlPath} must not contain external <link rel="preload" as="style"> tags`,
+    );
   }
 }
 
-/** Finds `<noscript>` blocks inside `<head>` that hide `.app-loader`. */
-function findLoaderNoscriptIndex(htmlPath, headHtml) {
-  const noscriptRe = /<noscript\b[^>]*>([\s\S]*?)<\/noscript>/gi;
-  const loaderHideRe =
-    /<style\b[^>]*>[\s\S]*?\.app-loader\b[\s\S]*?display\s*:\s*none[\s\S]*?<\/style>/i;
-  for (const match of headHtml.matchAll(noscriptRe)) {
-    if (loaderHideRe.test(match[1])) {
-      return match.index;
+/** Reports whether CSS contains a `.app-loader` rule setting `display: none`. */
+function hasAppLoaderDisplayNoneRule(css) {
+  const cleanCss = stripCssComments(css);
+  for (const match of cleanCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = match[1].split(',').map((part) => part.trim());
+    if (!selectors.some((sel) => APP_LOADER_SELECTOR_RE.test(sel))) {
+      continue;
+    }
+    const declarations = match[2].split(';').map((part) => part.trim());
+    if (declarations.some((decl) => DISPLAY_NONE_DECL_RE.test(decl))) {
+      return true;
     }
   }
-  fail(`${htmlPath} <head> must contain <noscript><style> hiding .app-loader`);
+  return false;
+}
+
+/** Inspects `<head>` `<noscript>` blocks in no-script mode and finds the loader rule. */
+function findLoaderNoscriptIndex(htmlPath, headTokens) {
+  let foundIndex = -1;
+  for (const token of headTokens) {
+    if (token.kind !== 'rawElement' || token.tagName !== 'noscript') {
+      continue;
+    }
+    const innerTokens = tokenizeHtml(token.innerHtml, {
+      noscriptAsRawText: false,
+    });
+    assertNoExternalStylesheetLinks(
+      htmlPath,
+      collectTagAttributes(innerTokens, 'link'),
+    );
+    const hidesLoader = innerTokens.some(
+      (inner) =>
+        inner.kind === 'rawElement' &&
+        inner.tagName === 'style' &&
+        hasAppLoaderDisplayNoneRule(inner.innerHtml),
+    );
+    if (hidesLoader && foundIndex === -1) {
+      foundIndex = token.start;
+    }
+  }
+  if (foundIndex === -1) {
+    fail(
+      `${htmlPath} <head> must contain <noscript><style> hiding .app-loader`,
+    );
+  }
+  return foundIndex;
+}
+
+/** Validates every `.app-loader` `<style>` block for standalone CSS & order. */
+function assertBootLoaderStyles(htmlPath, loaderStyles, noscriptStart) {
+  for (const entry of loaderStyles) {
+    const cleanCss = stripCssComments(entry.innerHtml);
+    if (CSS_CUSTOM_PROP_DECL_RE.test(cleanCss)) {
+      fail(`${htmlPath} boot-loader <style> must not declare CSS custom props`);
+    }
+    if (CSS_VAR_READ_RE.test(cleanCss)) {
+      fail(`${htmlPath} boot-loader <style> must not read CSS vars via var()`);
+    }
+    if (noscriptStart < entry.end) {
+      fail(
+        `${htmlPath} <head> <noscript><style> must appear after boot-loader ` +
+          '<style>',
+      );
+    }
+  }
 }
 
 /** Verifies `<head>` has boot-loader CSS, ordered `<noscript>`, & app CSS. */
-function assertHeadStylesAndNoscript(htmlPath, cleanedHtml) {
-  const headHtml = extractUniqueSection(htmlPath, cleanedHtml, 'head');
-  const noscriptStart = findLoaderNoscriptIndex(htmlPath, headHtml);
-  const headWithoutNoscript = headHtml.replace(
-    /<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi,
-    (match) => ' '.repeat(match.length),
-  );
-  const styles = Array.from(
-    headWithoutNoscript.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi),
-    (match) => ({
-      endIndex: match.index + match[0].length,
-      css: match[1],
-    }),
+function assertHeadStylesAndNoscript(htmlPath, headHtml) {
+  const headTokens = tokenizeHtml(headHtml);
+  const noscriptStart = findLoaderNoscriptIndex(htmlPath, headTokens);
+  const styles = headTokens.filter(
+    (token) => token.kind === 'rawElement' && token.tagName === 'style',
   );
   if (styles.length < 2) {
     fail(
@@ -637,23 +713,17 @@ function assertHeadStylesAndNoscript(htmlPath, cleanedHtml) {
         '(boot-loader CSS and inlined app CSS)',
     );
   }
-  const loaderStyle = styles.find((entry) => /\.app-loader\b/.test(entry.css));
-  if (!loaderStyle) {
+  const loaderStyles = styles.filter((entry) =>
+    APP_LOADER_CLASS_RE.test(stripCssComments(entry.innerHtml)),
+  );
+  if (loaderStyles.length === 0) {
     fail(`${htmlPath} <head> is missing boot-loader <style> for .app-loader`);
   }
-  if (CSS_CUSTOM_PROP_DECL_RE.test(loaderStyle.css)) {
-    fail(`${htmlPath} boot-loader <style> must not declare CSS custom props`);
-  }
-  if (noscriptStart < loaderStyle.endIndex) {
-    fail(
-      `${htmlPath} <head> <noscript><style> must appear after boot-loader ` +
-        '<style>',
-    );
-  }
+  assertBootLoaderStyles(htmlPath, loaderStyles, noscriptStart);
   const hasInlinedAppCss = styles.some(
     (entry) =>
-      entry !== loaderStyle &&
-      REQUIRED_APP_CSS_TOKENS.every((token) => entry.css.includes(token)),
+      !loaderStyles.includes(entry) &&
+      REQUIRED_APP_CSS_TOKENS.every((token) => entry.innerHtml.includes(token)),
   );
   if (!hasInlinedAppCss) {
     fail(`${htmlPath} <head> is missing inlined app stylesheet tokens`);
@@ -661,8 +731,7 @@ function assertHeadStylesAndNoscript(htmlPath, cleanedHtml) {
 }
 
 /** Verifies `#app-loader` lives inside `#app-root` with a standalone `<svg>`. */
-function assertInlineBootLoader(htmlPath, cleanedHtml) {
-  const bodyHtml = extractUniqueSection(htmlPath, cleanedHtml, 'body');
+function assertInlineBootLoader(htmlPath, bodyHtml) {
   const appRoot = extractDivById(htmlPath, bodyHtml, APP_ROOT_ELEMENT_ID);
   const appLoader = extractDivById(
     htmlPath,
@@ -678,8 +747,9 @@ function assertInlineBootLoader(htmlPath, cleanedHtml) {
         'aria-label',
     );
   }
+  const cleanedLoaderHtml = appLoader.innerHtml.replace(/<!--[\s\S]*?-->/g, '');
   const svgs = Array.from(
-    appLoader.innerHtml.matchAll(/<svg\b[\s\S]*?<\/svg>/gi),
+    cleanedLoaderHtml.matchAll(/<svg\b[\s\S]*?<\/svg>/gi),
     (match) => match[0],
   );
   if (svgs.length !== 1) {
@@ -688,7 +758,7 @@ function assertInlineBootLoader(htmlPath, cleanedHtml) {
         '<svg>',
     );
   }
-  const outsideSvgText = appLoader.innerHtml
+  const outsideSvgText = cleanedLoaderHtml
     .replace(/<svg\b[\s\S]*?<\/svg>/gi, '')
     .replace(/<[^>]+>/g, '')
     .trim();
@@ -700,20 +770,46 @@ function assertInlineBootLoader(htmlPath, cleanedHtml) {
 
 /** Verifies `dist/index.html` PWA tags, inlined CSS, and inline boot loader. */
 function verifyIndexHtml(distDir) {
-  const htmlPath = join(distDir, 'index.html');
+  const htmlPath = join(distDir, INDEX_HTML_FILE);
   if (!existsSync(htmlPath)) {
     fail(`missing ${htmlPath}`);
   }
   const html = readFileSync(htmlPath, 'utf8');
-  const cleanedHtml = html.replace(/<!--[\s\S]*?-->/g, '');
-  const metas = collectTagAttributes(html, 'meta');
-  const links = collectTagAttributes(html, 'link');
+  const tokens = tokenizeHtml(html);
+  const metas = collectTagAttributes(tokens, 'meta');
+  const links = collectTagAttributes(tokens, 'link');
   assertViewportAndThemeMeta(htmlPath, metas);
   assertExactMetaTags(htmlPath, metas);
   assertRequiredLinkTags(htmlPath, links);
   assertNoExternalStylesheetLinks(htmlPath, links);
-  assertHeadStylesAndNoscript(htmlPath, cleanedHtml);
-  assertInlineBootLoader(htmlPath, cleanedHtml);
+  const headHtml = extractUniqueSection(htmlPath, tokens, html, 'head');
+  const bodyHtml = extractUniqueSection(htmlPath, tokens, html, 'body');
+  assertHeadStylesAndNoscript(htmlPath, headHtml);
+  assertInlineBootLoader(htmlPath, bodyHtml);
+}
+
+/** Verifies `dist/sw.js` `PRECACHE_PATHS` contains `index.html`, no `.css`, and real files. */
+function verifyServiceWorkerPrecache(distDir, swPath) {
+  const { precachePaths } = parseGeneratedSw(readFileSync(swPath, 'utf8'));
+  if (!precachePaths.includes(INDEX_HTML_FILE)) {
+    fail(`${swPath} PRECACHE_PATHS must include "${INDEX_HTML_FILE}"`);
+  }
+  for (const entry of precachePaths) {
+    if (entry.toLowerCase().endsWith('.css')) {
+      fail(`${swPath} must not precache external .css file "${entry}"`);
+    }
+    if (
+      entry.length === 0 ||
+      entry.startsWith('/') ||
+      URL_SCHEME_RE.test(entry)
+    ) {
+      fail(`${swPath} precache path must be relative: "${entry}"`);
+    }
+    assertExistingDistFile(distDir, entry, entry, {
+      escapePrefix: `${swPath} precache path escapes or normalizes outside dist`,
+      missingPrefix: `${swPath} references missing precache file`,
+    });
+  }
 }
 
 /** Verifies all static PWA assets and HTML installability links in `distDir`. */
@@ -726,7 +822,7 @@ export function verifyPwaAssets(distDir = DIST_DIR) {
   }
 }
 
-/** Verifies E2E marker hygiene and PWA assets for a built `distDir`. */
+/** Verifies E2E marker hygiene, SW precache, and PWA assets for `distDir`. */
 export function verifyProdBundle(
   distDir = DIST_DIR,
   options = { expectPresent: false },
@@ -765,6 +861,7 @@ export function verifyProdBundle(
   } else {
     assertMarkersAbsent(fileContents);
   }
+  verifyServiceWorkerPrecache(distDir, swPath);
   verifyPwaAssets(distDir);
 }
 

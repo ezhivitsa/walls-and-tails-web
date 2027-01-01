@@ -49,8 +49,35 @@ export interface EmittedBundleLike {
 export type BuildSwSourceFn = (options: ServiceWorkerSourceOptions) => string;
 
 /** Normalizes a relative asset path to POSIX `/` separators without `./`. */
-function normalizePosixPath(filePath: string): string {
+export function normalizePosixPath(filePath: string): string {
   return filePath.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '');
+}
+
+/** Reports whether `value` is a JSON array containing only strings. */
+function isStringArray(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) && value.every((entry) => typeof entry === 'string')
+  );
+}
+
+/** Extracts `CACHE_NAME` and `PRECACHE_PATHS` from generated `sw.js` source. */
+export function parseGeneratedSw(source: string): {
+  readonly cacheName: string;
+  readonly precachePaths: readonly string[];
+} {
+  const cacheMatch = /^const CACHE_NAME = ("[^"]+");$/m.exec(source);
+  const pathsMatch = /^const PRECACHE_PATHS = (\[[\s\S]*?\]);$/m.exec(source);
+  const rawCache = cacheMatch?.[1];
+  const rawPaths = pathsMatch?.[1];
+  if (!rawCache || !rawPaths) {
+    throw new Error('Generated sw.js is missing CACHE_NAME or PRECACHE_PATHS.');
+  }
+  const cacheName: unknown = JSON.parse(rawCache);
+  const precachePaths: unknown = JSON.parse(rawPaths);
+  if (typeof cacheName !== 'string' || !isStringArray(precachePaths)) {
+    throw new Error('Unexpected CACHE_NAME or PRECACHE_PATHS JSON types.');
+  }
+  return { cacheName, precachePaths };
 }
 
 /** Returns true for dotfiles and OS thumbnail metadata segments. */

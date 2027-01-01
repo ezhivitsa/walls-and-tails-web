@@ -8,15 +8,26 @@
  */
 import type { Plugin } from 'vite';
 
-import type { EmittedChunkLike } from './pwaPrecachePlugin';
+import {
+  type HtmlToken,
+  isPreloadStyleLink,
+  isStylesheetLink,
+  parseRelTokens,
+  parseTagAttributes,
+  tokenizeHtml,
+} from './htmlTokens';
+import {
+  type EmittedChunkLike,
+  normalizePosixPath,
+  SERVICE_WORKER_FILE,
+} from './pwaPrecachePlugin';
 
 const INDEX_HTML_FILE = 'index.html';
-const LINK_OR_COMMENT_RE =
-  /<!--[\s\S]*?-->|<link\b((?:"[^"]*"|'[^']*'|[^>"'])*)\/?>/gi;
-const ATTR_RE =
-  /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const CLOSING_STYLE_TAG_RE = /<\/style/i;
 const CSS_URL_FUNCTION_RE = /url\s*\(/i;
+const CSS_IMPORT_RE = /@import(?=\s|['"(])/i;
+const CSS_IMAGE_SET_RE = /(?:^|[^a-z0-9_-])(?:-webkit-)?image-set\s*\(/i;
+const UNSUPPORTED_LINK_ATTRS: readonly string[] = ['disabled', 'title'];
 
 /** Mutable Rollup/Rolldown static asset entry updated during CSS inlining. */
 export interface MutableEmittedAssetLike {
@@ -33,9 +44,10 @@ export interface MutableEmittedBundleLike {
   [fileName: string]: MutableEmittedBundleItemLike;
 }
 
-/** Normalizes a relative POSIX bundle path by stripping leading `./` prefixes. */
-function normalizeBundleKey(filePath: string): string {
-  return filePath.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '');
+interface SpanReplacement {
+  readonly start: number;
+  readonly end: number;
+  readonly replacement: string;
 }
 
 /** Decodes a Rollup asset `string | Uint8Array` source into a UTF-8 string. */
@@ -45,52 +57,40 @@ function decodeAssetSource(source: string | Uint8Array): string {
     : Buffer.from(source).toString('utf8');
 }
 
-/** Decodes basic HTML entities inside a `<link>` attribute value. */
-function decodeHtmlEntities(value: string): string {
-  return value
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&');
-}
-
-/** Parses HTML `<link>` tag attributes order-independently, rejecting dupes. */
-function parseLinkAttributes(attrSource: string): ReadonlyMap<string, string> {
-  const attrs = new Map<string, string>();
-  for (const match of attrSource.matchAll(ATTR_RE)) {
-    const rawName = match[1];
-    if (!rawName) {
-      continue;
-    }
-    const name = rawName.toLowerCase();
-    if (attrs.has(name)) {
-      throw new Error(`Duplicate <link> attribute "${name}" in index.html`);
-    }
-    const rawValue = match[2] ?? match[3] ?? match[4] ?? '';
-    attrs.set(name, decodeHtmlEntities(rawValue));
-  }
-  return attrs;
-}
-
-/** Reports whether a parsed `<link>` tag declares `rel="stylesheet"`. */
-function isStylesheetLink(attrs: ReadonlyMap<string, string>): boolean {
-  const rel = attrs.get('rel') ?? '';
-  return rel.toLowerCase().trim().split(/\s+/).includes('stylesheet');
-}
-
 /** Builds a normalized-key to original-bundle-key lookup map. */
 function buildBundleKeyMap(
   bundle: MutableEmittedBundleLike,
 ): ReadonlyMap<string, string> {
   const keyMap = new Map<string, string>();
   for (const key of Object.keys(bundle)) {
-    keyMap.set(normalizeBundleKey(key), key);
+    keyMap.set(normalizePosixPath(key), key);
   }
   return keyMap;
 }
 
-/** Validates inlined CSS for premature `</style` tags and relative `url()`. */
+/** Rejects stylesheet `<link>` attributes that cannot become a plain `<style>`. */
+function assertSupportedStylesheetAttrs(
+  attrs: ReadonlyMap<string, string>,
+): void {
+  if (parseRelTokens(attrs).includes('alternate')) {
+    throw new Error(
+      'Unsupported rel="alternate stylesheet" on stylesheet <link>',
+    );
+  }
+  const media = attrs.get('media');
+  if (media !== undefined) {
+    throw new Error(
+      `Unsupported media attribute on stylesheet <link>: "${media}"`,
+    );
+  }
+  for (const attrName of UNSUPPORTED_LINK_ATTRS) {
+    if (attrs.has(attrName)) {
+      throw new Error(`Unsupported ${attrName} attribute on stylesheet <link>`);
+    }
+  }
+}
+
+/** Validates inlined CSS for premature `</style` tags and external/relative refs. */
 function assertSafeInlinedCss(cssKey: string, css: string): void {
   if (CLOSING_STYLE_TAG_RE.test(css)) {
     throw new Error(
@@ -100,6 +100,16 @@ function assertSafeInlinedCss(cssKey: string, css: string): void {
   if (CSS_URL_FUNCTION_RE.test(css)) {
     throw new Error(
       `Cannot inline CSS asset "${cssKey}": contains unsupported "url(" reference`,
+    );
+  }
+  if (CSS_IMPORT_RE.test(css)) {
+    throw new Error(
+      `Cannot inline CSS asset "${cssKey}": contains unsupported "@import" rule`,
+    );
+  }
+  if (CSS_IMAGE_SET_RE.test(css)) {
+    throw new Error(
+      `Cannot inline CSS asset "${cssKey}": contains unsupported "image-set(" reference`,
     );
   }
 }
@@ -128,18 +138,17 @@ function resolveStylesheetAsset(
   bundle: MutableEmittedBundleLike,
   keyMap: ReadonlyMap<string, string>,
 ): { readonly bundleKey: string; readonly css: string } {
-  const media = attrs.get('media');
-  if (media !== undefined) {
-    throw new Error(
-      `Unsupported media attribute on stylesheet <link>: "${media}"`,
-    );
-  }
-  const rawHref = attrs.get('href');
-  const href = rawHref === undefined ? '' : rawHref.trim();
+  assertSupportedStylesheetAttrs(attrs);
+  const href = (attrs.get('href') ?? '').trim();
   if (href.length === 0) {
     throw new Error('Stylesheet <link> in index.html is missing href');
   }
-  const normalizedHref = normalizeBundleKey(href);
+  const normalizedHref = normalizePosixPath(href);
+  if (!normalizedHref.toLowerCase().endsWith('.css')) {
+    throw new Error(
+      `Stylesheet <link href="${href}"> must target a .css asset`,
+    );
+  }
   const { bundleKey, item } = findRequiredAsset(
     bundle,
     keyMap,
@@ -149,6 +158,63 @@ function resolveStylesheetAsset(
   const css = decodeAssetSource(item.source);
   assertSafeInlinedCss(bundleKey, css);
   return { bundleKey, css };
+}
+
+/** Validates `<link>` tokens and plans ordered span replacements into `<style>`. */
+function collectStylesheetReplacements(
+  tokens: readonly HtmlToken[],
+  bundle: MutableEmittedBundleLike,
+  keyMap: ReadonlyMap<string, string>,
+): {
+  readonly replacements: readonly SpanReplacement[];
+  readonly inlinedBundleKeys: ReadonlySet<string>;
+} {
+  const replacements: SpanReplacement[] = [];
+  const inlinedBundleKeys = new Set<string>();
+  for (const token of tokens) {
+    if (token.kind !== 'startTag' || token.tagName !== 'link') {
+      continue;
+    }
+    const attrs = parseTagAttributes(token.attrSource, {
+      duplicateLabel: '<link>',
+    });
+    if (isPreloadStyleLink(attrs)) {
+      throw new Error(
+        'Unsupported <link rel="preload" as="style"> in index.html',
+      );
+    }
+    if (!isStylesheetLink(attrs)) {
+      continue;
+    }
+    const { bundleKey, css } = resolveStylesheetAsset(attrs, bundle, keyMap);
+    if (inlinedBundleKeys.has(bundleKey)) {
+      throw new Error(
+        `Duplicate stylesheet <link> referencing CSS asset "${bundleKey}"`,
+      );
+    }
+    inlinedBundleKeys.add(bundleKey);
+    replacements.push({
+      start: token.start,
+      end: token.end,
+      replacement: `<style>${css}</style>`,
+    });
+  }
+  return { replacements, inlinedBundleKeys };
+}
+
+/** Splices non-overlapping ordered span replacements verbatim without regex `$` hazards. */
+function applySpanReplacements(
+  html: string,
+  replacements: readonly SpanReplacement[],
+): string {
+  const chunks: string[] = [];
+  let cursor = 0;
+  for (const span of replacements) {
+    chunks.push(html.slice(cursor, span.start), span.replacement);
+    cursor = span.end;
+  }
+  chunks.push(html.slice(cursor));
+  return chunks.join('');
 }
 
 /** Fails fast when any uninlined `.css` asset remains in the Rollup bundle. */
@@ -167,10 +233,13 @@ function assertNoLeftoverCssAssets(bundle: MutableEmittedBundleLike): void {
  * Inlines every `<link rel="stylesheet">` asset into `bundle['index.html']`
  * and removes the inlined `.css` entries from `bundle`.
  */
-export function inlineCssAssetsInBundle(
-  bundle: MutableEmittedBundleLike,
-): void {
+function inlineCssAssetsInBundle(bundle: MutableEmittedBundleLike): void {
   const keyMap = buildBundleKeyMap(bundle);
+  if (keyMap.has(SERVICE_WORKER_FILE)) {
+    throw new Error(
+      'inlineCssPlugin must run before pwaPrecachePlugin (sw.js already in bundle)',
+    );
+  }
   const { item: indexItem } = findRequiredAsset(
     bundle,
     keyMap,
@@ -179,32 +248,19 @@ export function inlineCssAssetsInBundle(
   );
 
   const html = decodeAssetSource(indexItem.source);
-  const inlinedBundleKeys = new Set<string>();
-  let inlinedCount = 0;
-
-  // Function replacer avoids `$&`/`$'` substitution corruption in CSS text.
-  const nextHtml = html.replace(
-    LINK_OR_COMMENT_RE,
-    (fullMatch: string, attrSource: string | undefined): string => {
-      if (fullMatch.startsWith('<!--') || attrSource === undefined) {
-        return fullMatch;
-      }
-      const attrs = parseLinkAttributes(attrSource);
-      if (!isStylesheetLink(attrs)) {
-        return fullMatch;
-      }
-      const { bundleKey, css } = resolveStylesheetAsset(attrs, bundle, keyMap);
-      inlinedBundleKeys.add(bundleKey);
-      inlinedCount += 1;
-      return `<style>${css}</style>`;
-    },
+  const tokens = tokenizeHtml(html);
+  const { replacements, inlinedBundleKeys } = collectStylesheetReplacements(
+    tokens,
+    bundle,
+    keyMap,
   );
 
-  if (inlinedCount === 0) {
+  if (inlinedBundleKeys.size === 0) {
     throw new Error(
       'inlineCssPlugin found 0 stylesheet <link> tags in index.html',
     );
   }
+  const nextHtml = applySpanReplacements(html, replacements);
   for (const cssKey of inlinedBundleKeys) {
     delete bundle[cssKey];
   }
@@ -212,7 +268,7 @@ export function inlineCssAssetsInBundle(
   indexItem.source = nextHtml;
 }
 
-/** Build-only Vite plugin inlining emitted CSS bundles into `index.html`. */
+/** Returns a build-only Vite plugin that inlines CSS into `index.html`. */
 export function inlineCssPlugin(): Plugin {
   return {
     name: 'inline-css',
@@ -226,3 +282,6 @@ export function inlineCssPlugin(): Plugin {
     },
   };
 }
+
+/** Internal helpers exposed solely for unit tests. */
+export const TEST_ONLY = { inlineCssAssetsInBundle };

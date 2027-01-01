@@ -1,11 +1,13 @@
 /**
  * Playwright end-to-end tests verifying the built-in HTML SVG boot loader,
- * build-time CSS inlining (zero external `.css` requests), `200ms` anti-flash
- * reveal, `prefers-reduced-motion: reduce` static reveal, `<noscript>` hiding
- * with JS disabled, and clean teardown on React mount and `?e2e=board`.
+ * build-time CSS inlining (zero external stylesheet requests), `200ms`
+ * anti-flash reveal (`opacity` + `visibility`), `prefers-reduced-motion:
+ * reduce` static snap, `<noscript>` hiding with JS disabled, and clean
+ * teardown on React mount and `?e2e=board`.
  */
 import {
   expect,
+  type Locator,
   type Page,
   type Request,
   type Route,
@@ -47,6 +49,72 @@ function attachStrictConsoleCollector(page: Page): string[] {
   return issues;
 }
 
+/** Reports whether a network request fetches an external CSS stylesheet. */
+function isExternalStylesheetRequest(request: Request): boolean {
+  return (
+    request.resourceType() === 'stylesheet' ||
+    new URL(request.url()).pathname.toLowerCase().endsWith('.css')
+  );
+}
+
+/** Scrubs `app-loader-reveal` to 100 ms to verify pre-reveal anti-flash hiding. */
+async function probeDelayedRevealState(
+  loader: Locator,
+): Promise<{ readonly opacity: string; readonly visibility: string } | null> {
+  return loader.evaluate((el: HTMLElement) => {
+    const reveal = el
+      .getAnimations()
+      .find(
+        (animation) =>
+          animation instanceof CSSAnimation &&
+          animation.animationName === 'app-loader-reveal',
+      );
+    if (!reveal) {
+      return null;
+    }
+    reveal.pause();
+    reveal.currentTime = 100;
+    const { opacity, visibility } = getComputedStyle(el);
+    reveal.play();
+    return { opacity, visibility };
+  });
+}
+
+/** Verifies inner SVG animation names and reduced-motion wall stroke state. */
+async function assertInnerMotionState(
+  loader: Locator,
+  expectMotion: boolean,
+): Promise<void> {
+  const motionState = await loader.evaluate((el: HTMLElement) => {
+    const wall = el.querySelector('.app-loader__wall');
+    const targetRing = el.querySelector('.app-loader__target-ring');
+    const wallStyle = wall ? getComputedStyle(wall) : null;
+    const ringStyle = targetRing ? getComputedStyle(targetRing) : null;
+    return {
+      wallAnimation: wallStyle?.animationName ?? null,
+      ringAnimation: ringStyle?.animationName ?? null,
+      wallDasharray: wallStyle?.strokeDasharray ?? null,
+      wallDashoffset: wallStyle?.strokeDashoffset ?? null,
+    };
+  });
+  if (expectMotion) {
+    expect({
+      wallAnimation: motionState.wallAnimation,
+      ringAnimation: motionState.ringAnimation,
+    }).toEqual({
+      wallAnimation: 'app-loader-draw',
+      ringAnimation: 'app-loader-pulse',
+    });
+    return;
+  }
+  expect(motionState).toEqual({
+    wallAnimation: 'none',
+    ringAnimation: 'none',
+    wallDasharray: 'none',
+    wallDashoffset: '0px',
+  });
+}
+
 /** Verifies `#app-loader` while JS is held and confirms clean teardown after. */
 async function runHeldJsBootCheck(
   page: Page,
@@ -55,19 +123,29 @@ async function runHeldJsBootCheck(
   const strictIssues = attachStrictConsoleCollector(page);
   const cssRequests: string[] = [];
   const onRequest = (request: Request): void => {
-    if (new URL(request.url()).pathname.toLowerCase().endsWith('.css')) {
+    if (isExternalStylesheetRequest(request)) {
       cssRequests.push(request.url());
     }
   };
   page.on('request', onRequest);
 
+  let tearingDown = false;
   let releaseJs!: () => void;
   const jsGate = new Promise<void>((resolve) => {
     releaseJs = resolve;
   });
   const routeHandler = async (route: Route): Promise<void> => {
     await jsGate;
-    await route.continue();
+    if (tearingDown && page.isClosed()) {
+      return;
+    }
+    try {
+      await (tearingDown ? route.abort() : route.continue());
+    } catch (error) {
+      if (!tearingDown) {
+        throw error;
+      }
+    }
   };
   await page.route(JS_ROUTE_GLOB, routeHandler);
 
@@ -82,47 +160,45 @@ async function runHeldJsBootCheck(
       const loaderStyle = getComputedStyle(el);
       return {
         bodyBg: getComputedStyle(document.body).backgroundColor,
+        animationName: loaderStyle.animationName,
         animationDelay: loaderStyle.animationDelay,
+        animationDuration: loaderStyle.animationDuration,
         animationFillMode: loaderStyle.animationFillMode,
       };
     });
-    expect(shellStyles.bodyBg).toBe(PAPER_RGB);
-    expect(shellStyles.animationDelay).toBe('0.2s');
-    expect(shellStyles.animationFillMode).toBe('forwards');
+    expect(shellStyles).toEqual({
+      bodyBg: PAPER_RGB,
+      animationName: 'app-loader-reveal',
+      animationDelay: '0.2s',
+      animationDuration: options.expectMotion ? '0.18s' : '0s',
+      animationFillMode: 'forwards',
+    });
 
     await expect
       .poll(() =>
         loader.evaluate((el: HTMLElement) => getComputedStyle(el).opacity),
       )
       .toBe('1');
-
-    const motionState = await loader.evaluate((el: HTMLElement) => {
-      const wall = el.querySelector('.app-loader__wall');
-      const targetRing = el.querySelector('.app-loader__target-ring');
-      return {
-        wallAnimation: wall ? getComputedStyle(wall).animationName : null,
-        ringAnimation: targetRing
-          ? getComputedStyle(targetRing).animationName
-          : null,
-      };
+    await expect(loader).toHaveCSS('visibility', 'visible');
+    expect(await probeDelayedRevealState(loader)).toEqual({
+      opacity: '0',
+      visibility: 'hidden',
     });
-    if (options.expectMotion) {
-      expect(motionState.wallAnimation).not.toBe('none');
-      expect(motionState.ringAnimation).not.toBe('none');
-    } else {
-      expect(motionState.wallAnimation).toBe('none');
-      expect(motionState.ringAnimation).toBe('none');
-    }
+    await assertInnerMotionState(loader, options.expectMotion);
     expect(cssRequests).toEqual([]);
 
     releaseJs();
     await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
     await expect(loader).toHaveCount(0);
+    await page.waitForLoadState('load');
     expect(cssRequests).toEqual([]);
     expect(strictIssues).toEqual([]);
   } finally {
+    tearingDown = true;
     releaseJs();
-    await page.unroute(JS_ROUTE_GLOB, routeHandler);
+    if (!page.isClosed()) {
+      await page.unroute(JS_ROUTE_GLOB, routeHandler);
+    }
     page.off('request', onRequest);
   }
 }
@@ -137,7 +213,7 @@ test.describe('Boot loader (normal motion)', () => {
   });
 });
 
-test.describe('Boot loader (reduced motion & board-only E2E)', () => {
+test.describe('Boot loader (reduced motion)', () => {
   test.use({ reducedMotion: 'reduce' });
 
   test('reveals static SVG loader without continuous motion under reduced motion', async ({
@@ -145,7 +221,9 @@ test.describe('Boot loader (reduced motion & board-only E2E)', () => {
   }) => {
     await runHeldJsBootCheck(page, { expectMotion: false });
   });
+});
 
+test.describe('Boot loader (board-only E2E)', () => {
   test('removes #app-loader cleanly in bare ?e2e=board mode', async ({
     page,
   }) => {
