@@ -8,8 +8,9 @@
  */
 import {
   createEmptyStoreData,
+  createStagedTransactionRunner,
   type MutableStoreData,
-  runStagedTransaction,
+  type StagedTransactionRunner,
   toMutableStoreData,
   toStoreSnapshot,
 } from '../stagedTransaction';
@@ -25,34 +26,32 @@ import {
 /** In-memory Map-backed implementation of `ManagedDatabase` (last resort). */
 export class MemoryDatabase implements ManagedDatabase {
   private readonly stores = new Map<ObjectStoreName, MutableStoreData>();
+  private readonly runTransaction: StagedTransactionRunner;
 
   /** Initializes empty backing stores for all logical ObjectStoreName keys. */
   constructor() {
     for (const storeName of ALL_OBJECT_STORES) {
       this.stores.set(storeName, createEmptyStoreData());
     }
+    this.runTransaction = createStagedTransactionRunner({
+      readStore: (name) => {
+        const current = this.stores.get(name) ?? createEmptyStoreData();
+        return toMutableStoreData(current);
+      },
+      commitStores: (dirty) => {
+        for (const [name, data] of dirty.entries()) {
+          this.stores.set(name, toMutableStoreData(data));
+        }
+      },
+    });
   }
 
-  /** Executes `work(tx)` with copy-on-write staging and rollback on error. */
+  /** Runs `work(tx)` FIFO with copy-on-write staging and rollback on error. */
   transaction<T>(
     options: DatabaseTransactionOptions,
     work: (tx: DatabaseTransaction) => Promise<T> | T,
   ): Promise<T> {
-    return runStagedTransaction(
-      options,
-      {
-        readStore: (name) => {
-          const current = this.stores.get(name) ?? createEmptyStoreData();
-          return toMutableStoreData(current);
-        },
-        commitStores: (dirty) => {
-          for (const [name, data] of dirty.entries()) {
-            this.stores.set(name, toMutableStoreData(data));
-          }
-        },
-      },
-      work,
-    );
+    return this.runTransaction(options, work);
   }
 
   /** Captures a defensive snapshot of all in-memory object stores. */

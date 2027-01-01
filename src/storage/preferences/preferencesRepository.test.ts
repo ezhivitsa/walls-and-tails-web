@@ -70,6 +70,14 @@ describe('DatabasePreferencesRepository', () => {
 
         expect(await prefs.getLocale()).toBe(Locale.EN);
         expect(await prefs.getSoundEnabled()).toBe(true);
+
+        // Concurrent writes on the same GAME_STATE store must not clobber.
+        await Promise.all([
+          prefs.setSoundEnabled(false),
+          prefs.setLocale(Locale.RU),
+        ]);
+        expect(await prefs.getSoundEnabled()).toBe(false);
+        expect(await prefs.getLocale()).toBe(Locale.RU);
       } finally {
         db.close();
       }

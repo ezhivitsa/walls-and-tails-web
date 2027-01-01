@@ -195,3 +195,31 @@ export async function runStagedTransaction<T>(
   commitDirtyStores(dirtyNames, staged, adapter);
   return result;
 }
+
+/** FIFO-serialized transaction runner over a `StagedTransactionAdapter`. */
+export type StagedTransactionRunner = <T>(
+  options: DatabaseTransactionOptions,
+  work: (tx: DatabaseTransaction) => Promise<T> | T,
+) => Promise<T>;
+
+/**
+ * Returns a FIFO-serialized transaction runner over `adapter` so concurrent
+ * `READ_WRITE` transactions on `MemoryDatabase` and `LocalStorageDatabase`
+ * never clobber sibling keys with stale snapshots (matching IndexedDB).
+ */
+export function createStagedTransactionRunner(
+  adapter: StagedTransactionAdapter,
+): StagedTransactionRunner {
+  let queue: Promise<void> = Promise.resolve();
+  return <T>(
+    options: DatabaseTransactionOptions,
+    work: (tx: DatabaseTransaction) => Promise<T> | T,
+  ): Promise<T> => {
+    const run = queue.then(() => runStagedTransaction(options, adapter, work));
+    queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+}
