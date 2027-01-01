@@ -30,6 +30,10 @@ export {
   type SettingsDialogProps,
   SettingsScreen,
 } from './settings';
+export {
+  SettingsControls,
+  type SettingsControlsProps,
+} from './settingsControls';
 export { GameUiShell, type GameUiShellProps } from './shell';
 export { TargetGlyphIcon, type TargetGlyphIconProps } from './targetGlyphIcon';
 export { TutorialChrome } from './tutorial';

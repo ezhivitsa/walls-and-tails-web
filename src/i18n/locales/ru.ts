@@ -14,7 +14,6 @@ import {
   TargetType,
 } from 'src/game';
 
-import { getLocaleAutonym } from '../localeMetadata';
 import { selectPluralForm } from '../plural';
 import {
   type ActiveTargetDescriptionParams,
@@ -128,16 +127,6 @@ function formatCapturableRange(maxStep: number): string {
     return '2 или 1';
   }
   return `1–${maxStep}`;
-}
-
-/** Formats Russian accessible switcher copy announcing current and next locales. */
-function formatLanguageButtonAriaLabel(
-  currentLocale: Locale,
-  nextLocale: Locale,
-): string {
-  const current = getLocaleAutonym(currentLocale);
-  const next = getLocaleAutonym(nextLocale);
-  return `Язык: ${current}. Переключить на ${next}`;
 }
 
 /** Formats Russian HUD streak badge accessible label (`Серия: 2 цели`). */
@@ -521,7 +510,6 @@ export const RU_MESSAGES: MessageCatalog = {
     ariaLabel: 'Игровое поле Walls and Tails',
   },
   sound: {
-    toggleLabel: 'Звуковые эффекты',
     announcementOn: 'Звуковые эффекты включены',
     announcementOff: 'Звуковые эффекты выключены',
   },
@@ -535,7 +523,6 @@ export const RU_MESSAGES: MessageCatalog = {
     leaderboard: 'Рекорды',
     howToPlay: 'Как играть',
     settings: 'Настройки',
-    formatLanguageButtonAriaLabel,
   },
   hud: {
     scoreLabel: 'Счёт:',

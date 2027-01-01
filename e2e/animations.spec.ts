@@ -102,9 +102,9 @@ const ALL_CANONICAL_WALLS: readonly WallEdge[] = Array.from(
 
 test.use({ reducedMotion: 'no-preference' });
 
-/** Window shape storing `#menu-sound` `aria-pressed` history in E2E. */
+/** Window shape storing `#settings-screen-sound` `aria-checked` history. */
 declare interface SoundFlashWindow {
-  __soundPressedHistory?: string[];
+  __soundCheckedHistory?: string[];
 }
 
 /**
@@ -139,7 +139,7 @@ async function installSoundFlashObserver(page: Page): Promise<void> {
         const button = document.getElementById(buttonId);
         pushValue(button?.getAttribute('aria-checked'));
       };
-      (window as Window & SoundFlashWindow).__soundPressedHistory = seen;
+      (window as Window & SoundFlashWindow).__soundCheckedHistory = seen;
       const observer = new MutationObserver((mutations) => {
         for (const mutation of mutations) {
           if (
@@ -167,12 +167,12 @@ async function installSoundFlashObserver(page: Page): Promise<void> {
 
 const SOUND_STORAGE_KEY = 'walls_and_tails:sound';
 
-/** Reads the `aria-pressed` values captured by `installSoundFlashObserver`. */
+/** Reads the `aria-checked` values captured by `installSoundFlashObserver`. */
 function readSoundFlashHistory(
   page: Page,
 ): Promise<readonly string[] | undefined> {
   return page.evaluate(
-    () => (window as Window & SoundFlashWindow).__soundPressedHistory,
+    () => (window as Window & SoundFlashWindow).__soundCheckedHistory,
   );
 }
 

@@ -454,6 +454,10 @@ describe('createInputController', () => {
       code: 'KeyM',
       target: createElementTarget('INPUT'),
     });
+    const selectMute = createKeyboardEvent({
+      code: 'KeyM',
+      target: createElementTarget('SELECT'),
+    });
     const editableMute = createKeyboardEvent({
       code: 'KeyM',
       target: createElementTarget('DIV', /* isContentEditable= */ true),
@@ -462,14 +466,77 @@ describe('createInputController', () => {
     harness.pressKey(metaMute);
     harness.pressKey(altMute);
     harness.pressKey(inputMute);
+    harness.pressKey(selectMute);
     harness.pressKey(editableMute);
 
     expect(ctrlMute.defaultPrevented).toBe(false);
     expect(metaMute.defaultPrevented).toBe(false);
     expect(altMute.defaultPrevented).toBe(false);
     expect(inputMute.defaultPrevented).toBe(false);
+    expect(selectMute.defaultPrevented).toBe(false);
     expect(editableMute.defaultPrevented).toBe(false);
     expect(harness.getToggleSoundCount()).toBe(1);
+  });
+
+  it('allows Escape on a closed SELECT while blocking open pickers and INPUT Escape', () => {
+    const harness = createInputTestHarness({
+      initialMoveEnabled: false,
+      initialEscapeEnabled: true,
+    });
+
+    const closedSelectEscape = createKeyboardEvent({
+      code: 'Escape',
+      target: createElementTarget('SELECT'),
+    });
+    harness.pressKey(closedSelectEscape);
+    expect(closedSelectEscape.defaultPrevented).toBe(true);
+    expect(harness.getEscapeCount()).toBe(1);
+
+    // Open native picker (`:open`) must consume Escape without closing screen.
+    const openSelectTarget = Object.assign(createElementTarget('SELECT'), {
+      matches: (selector: string) => selector === ':open',
+    });
+    const openSelectEscape = createKeyboardEvent({
+      code: 'Escape',
+      target: openSelectTarget,
+    });
+    harness.pressKey(openSelectEscape);
+    expect(openSelectEscape.defaultPrevented).toBe(false);
+    expect(harness.getEscapeCount()).toBe(1);
+
+    // Older browsers throwing SyntaxError on `:open` fall back safely.
+    const legacySelectTarget = Object.assign(createElementTarget('SELECT'), {
+      matches: () => {
+        throw new SyntaxError('Unsupported pseudo-class :open');
+      },
+    });
+    const legacySelectEscape = createKeyboardEvent({
+      code: 'Escape',
+      target: legacySelectTarget,
+    });
+    harness.pressKey(legacySelectEscape);
+    expect(legacySelectEscape.defaultPrevented).toBe(true);
+    expect(harness.getEscapeCount()).toBe(2);
+
+    // Modal state (`escapeEnabled: false`) leaves Escape to native `<dialog>`.
+    harness.setEscapeEnabled(false);
+    const modalSelectEscape = createKeyboardEvent({
+      code: 'Escape',
+      target: createElementTarget('SELECT'),
+    });
+    harness.pressKey(modalSelectEscape);
+    expect(modalSelectEscape.defaultPrevented).toBe(false);
+    expect(harness.getEscapeCount()).toBe(2);
+
+    // Text inputs still suppress Escape.
+    harness.setEscapeEnabled(true);
+    const inputEscape = createKeyboardEvent({
+      code: 'Escape',
+      target: createElementTarget('INPUT'),
+    });
+    harness.pressKey(inputEscape);
+    expect(inputEscape.defaultPrevented).toBe(false);
+    expect(harness.getEscapeCount()).toBe(2);
   });
 
   it('preserves an in-flight touch swipe and modality when KeyM toggles sound', () => {

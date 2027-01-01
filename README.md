@@ -92,101 +92,103 @@ visible from either side.
 
 ## Codebase Map
 
-| Path                                 | Responsibility                                                          |
-| ------------------------------------ | ----------------------------------------------------------------------- |
-| `src/game/index.ts`                  | Public API for renderer, input, storage, tutorial, UI, app, and E2E.    |
-| `src/game/types.ts`                  | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).        |
-| `src/game/grid/`                     | 6x6 torus coordinates, stepping, and Manhattan distance.                |
-| `src/game/walls/`                    | 72-edge wall graph, degree-2 & 30-wall caps, Tarjan 2VC, add/remove.    |
-| `src/game/targets/`                  | Target effects, `[2, 18, 24, 30]` curve, pressure valve, and spawning.  |
-| `src/game/scoring/`                  | Pure `+10` base, streak (`+0..+3`), and affine step-scaled par scoring. |
-| `src/game/engine/`                   | Pure move primitives, `canContinueSavedGame`, `resolveMove`, & `move`.  |
-| `src/tutorial/`                      | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
-| `src/i18n/index.ts`                  | Public barrel for typed `en`/`ru` catalogs, plurals, & locale matching. |
-| `src/i18n/locales/`                  | Static compile-time-checked English (`en`) and Russian (`ru`) catalogs. |
-| `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade, animations, & layout. |
-| `src/renderer/animation/`            | Keyed animation timeline, generic track pools, and easing curves.       |
-| `src/renderer/animationDriver.ts`    | On-demand `rAF`, `prefers-reduced-motion`, and visibility clock driver. |
-| `src/renderer/theme.ts`              | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
-| `src/renderer/viewport.ts`           | Responsive square 6x6 layout math, offscreen surface, & ResizeObserver. |
-| `src/renderer/backdropCache.ts`      | Static physical-pixel offscreen bitmap cache for paper grain & grid.    |
-| `src/renderer/wallGeometry.ts`       | Shared canonical and mirrored torus wrap wall segment geometry.         |
-| `src/renderer/boardRenderer.ts`      | Z-order orchestrator (grid, walls, target, tail, tracks, & overlays).   |
-| `src/renderer/entities/grid/`        | Paper grain backdrop and 5+5 blue interior lines of the 6x6 grid.       |
-| `src/renderer/entities/wall/`        | Red walls, deduplication, clip draw-in, fade-out, & stroke seeds.       |
-| `src/renderer/entities/target/`      | Green target ring, 4 glyphs, capture pop, spawn sweep, and seeds.       |
-| `src/renderer/entities/tail/`        | Numbered tail circles, gliding/recoil head, fading trail, and seeds.    |
-| `src/renderer/entities/overlay/`     | Static wall spotlights, interior/wrap path arrows, & cell focus rings.  |
-| `src/renderer/sketch/noise/`         | Mulberry32 PRNG, smooth cosine noise, taper, and ink profile.           |
-| `src/renderer/sketch/line/`          | Multi-pass crooked line stroke generator.                               |
-| `src/renderer/sketch/circle/`        | Multi-pass wobbly solid and dashed circle stroke generators.            |
-| `src/renderer/sketch/pen/`           | Canvas2D ink ribbons, alpha/clip scopes, bitmap blit, tint, & text.     |
-| `src/input/index.ts`                 | Public `createInputController` facade and capability-gated contracts.   |
-| `src/input/types.ts`                 | Input event enum and narrow pointer, keyboard, and capability types.    |
-| `src/input/inputController.ts`       | DOM listener lifecycle (`attach`/`detach`) and capability gating.       |
-| `src/input/swipe/`                   | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
-| `src/input/keyboard/`                | Arrow/WASD movement, `Escape`, `KeyM` sound toggle, & modifier filters. |
-| `src/storage/index.ts`               | Public CQRS `createGameStorage`, databases, repositories, and types.    |
-| `src/storage/types.ts`               | Shared persistence types, enums, and `LeaderboardEntry`.                |
-| `src/storage/guards.ts`              | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
-| `src/storage/gameStorage.ts`         | Composition root wiring `Database`, repositories, and CQRS buses.       |
-| `src/storage/commands/`              | CQRS write side: `CommandType`, `CommandBus`, and `handlers/` files.    |
-| `src/storage/queries/`               | CQRS read side: `QueryType`, `QueryBus`, and read-only `handlers/`.     |
-| `src/storage/db/`                    | Unified `Database` interface and transparent `FallbackDatabase`.        |
-| `src/storage/db/indexedDb/`          | IndexedDB engine (v1 stores, `by_score` index, atomic transactions).    |
-| `src/storage/db/localStorage/`       | `localStorage` engine (versioned JSON envelopes, staged rollback).      |
-| `src/storage/db/memory/`             | In-memory last-resort database engine (Map-backed, staged rollback).    |
-| `src/storage/gameState/`             | `GameStateRepository`, tutorial dismissal flag, & wall-graph validator. |
-| `src/storage/leaderboard/`           | `LeaderboardRepository` and Top-10 stable ranking rules.                |
-| `src/storage/preferences/`           | `PreferencesRepository` for persisted `locale` and `sound` settings.    |
-| `src/ui/index.ts`                    | Public React UI host (`mountReactGameUi`), view contracts, and DTOs.    |
-| `src/ui/types.ts`                    | `BaseScreen`, `ActiveModal`, `GameUi`, `LeaderboardEntryDto`, & views.  |
-| `src/ui/context/`                    | React `UiCallbacksProvider`, `useUiCallbacks`, and callback bridge.     |
-| `src/ui/components/`                 | React UI components with colocated typed `*.module.css` modules.        |
-| `src/ui/components/boardGuide/`      | Contextual Board Guide modal `<dialog>` (`?`) and scoped CSS Module.    |
-| `src/ui/components/button/`          | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
-| `src/ui/components/dialog/`          | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
-| `src/ui/components/hud/`             | React Game HUD (`Score`, `×N` streak, Settings, `?`, Menu, & Reload).   |
-| `src/ui/components/menu/`            | React Main Menu (game, `Leaderboard`, `How to Play`, & Settings).       |
-| `src/ui/components/menuEmblem/`      | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
-| `src/ui/components/gameOver/`        | React modal `<dialog>` Game Over overlay (`Targets` & `Best streak`).   |
-| `src/ui/components/leaderboard/`     | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
-| `src/ui/components/scoreNotice/`     | Out-of-flow turn-driven capture breakdown pill & polite live region.    |
-| `src/ui/components/settings/`        | Full-screen `SettingsScreen` & modal `SettingsDialog` (Sound/Language). |
-| `src/ui/components/tutorial/`        | Slot-substituted `TutorialChrome` banner/sidebar and scoped CSS Module. |
-| `src/ui/components/shell/`           | Root `GameUiShell`, polite status region, & CSS Module around canvas.   |
-| `src/ui/components/icons/`           | Hand-drawn SVGs (Back, Hint, Menu, Reload, Settings, & Sound icons).    |
-| `src/ui/components/targetGlyphIcon/` | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
-| `src/ui/state/`                      | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
-| `src/ui/utils/`                      | Pure date, leaderboard, score, sound, tutorial, & Board Guide helpers.  |
-| `src/app/index.ts`                   | Public `createGameApp` router, `GameClock`, & `AppLifecycle` types.     |
-| `src/app/preferenceWriteQueue.ts`    | Generic coalescing async write queue shared by `sound` & `locale` sync. |
-| `src/app/screenHandlers.ts`          | Exhaustive per-`BaseScreen` scene handlers (capabilities, exit, moves). |
-| `src/app/moveSound.ts`               | Shared storage-blind mapping from `MoveOutcome` to `SoundPlayer` SFX.   |
-| `src/app/playSession.ts`             | Live run controller, round par timer, CAS writes, & lifecycle hooks.    |
-| `src/app/playSessionListeners.ts`    | Synchronous move-SFX and HUD score/notice listeners for play sessions.  |
-| `src/app/tutorialController.ts`      | Storage-blind 3-board tutorial controller, animations, SFX, & overlays. |
-| `src/pwa/index.ts`                   | Public barrel for SW registration and `sw.js` source generation.        |
-| `src/pwa/registerServiceWorker.ts`   | Pure, DOM-free Service Worker registration helper (`updateViaCache`).   |
-| `src/pwa/serviceWorkerSource.ts`     | Deterministic precaching `sw.js` generator with repo-scoped caches.     |
-| `src/audio/index.ts`                 | Narrow public barrel for browser SFX, gesture unlock, and audio API.    |
-| `src/audio/types.ts`                 | `SoundPlayer`, `SoundEvent` union, `SoundEventType` enum, and ports.    |
-| `src/audio/soundRecipes.ts`          | Pure stationery SFX recipes, cooldowns, & pink/brown noise synthesis.   |
-| `src/audio/webAudioSoundPlayer.ts`   | Zero-asset Web Audio player with iOS unlock, limiter, & voice cap.      |
-| `src/audio/gestureUnlock.ts`         | Pure capture-phase `pointerdown`/`keydown`/`click` unlock decorator.    |
-| `src/audio/browserAudioAdapter.ts`   | Narrow browser adapter for `AudioContext`, `audioSession`, & document.  |
-| `src/styles/main.css`                | Global paper palette tokens (`:root`) and viewport resets only.         |
-| `src/dev/index.ts`                   | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
-| `src/dev/boardTestHook.ts`           | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
-| `src/dev/appTestHook.ts`             | Quarantined E2E `app:test` bridge (tree-shaken in prod).                |
-| `src/domIds.ts`                      | Shared DOM element IDs and `data-testid` constants across UI and E2E.   |
-| `src/main.ts`                        | Browser bootstrap mounting `createGameApp` (or bare board E2E mode).    |
-| `tests/`                             | Bun test preloads registering Happy DOM and Testing Library cleanup.    |
-| `public/`                            | Static PWA manifest, SVG favicon, and deterministic PNG icons.          |
-| `scripts/generatePwaIcons.sh`        | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
-| `scripts/pwaPrecachePlugin.ts`       | Vite build-time plugin hashing assets & emitting versioned `sw.js`.     |
-| `scripts/verifyProdBundle.mjs`       | Verifies `dist/sw.js`, E2E markers, and static PWA manifest/icon tags.  |
-| `e2e/`                               | Playwright visual, UI, `page.clock` animation, & offline PWA E2E tests. |
+| Path                                  | Responsibility                                                          |
+| ------------------------------------- | ----------------------------------------------------------------------- |
+| `src/game/index.ts`                   | Public API for renderer, input, storage, tutorial, UI, app, and E2E.    |
+| `src/game/types.ts`                   | Core domain types, enums, and `FIELD_ROWS` / `FIELD_COLS` (`6`).        |
+| `src/game/grid/`                      | 6x6 torus coordinates, stepping, and Manhattan distance.                |
+| `src/game/walls/`                     | 72-edge wall graph, degree-2 & 30-wall caps, Tarjan 2VC, add/remove.    |
+| `src/game/targets/`                   | Target effects, `[2, 18, 24, 30]` curve, pressure valve, and spawning.  |
+| `src/game/scoring/`                   | Pure `+10` base, streak (`+0..+3`), and affine step-scaled par scoring. |
+| `src/game/engine/`                    | Pure move primitives, `canContinueSavedGame`, `resolveMove`, & `move`.  |
+| `src/tutorial/`                       | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
+| `src/i18n/index.ts`                   | Public barrel for typed `en`/`ru` catalogs, plurals, & locale matching. |
+| `src/i18n/locales/`                   | Static compile-time-checked English (`en`) and Russian (`ru`) catalogs. |
+| `src/renderer/index.ts`               | Public `createBoardCanvas(canvas, stage)` facade, animations, & layout. |
+| `src/renderer/animation/`             | Keyed animation timeline, generic track pools, and easing curves.       |
+| `src/renderer/animationDriver.ts`     | On-demand `rAF`, `prefers-reduced-motion`, and visibility clock driver. |
+| `src/renderer/theme.ts`               | Hand-drawn color palette (`BOARD_THEME`) and `SEED_NAMESPACE`.          |
+| `src/renderer/viewport.ts`            | Responsive square 6x6 layout math, offscreen surface, & ResizeObserver. |
+| `src/renderer/backdropCache.ts`       | Static physical-pixel offscreen bitmap cache for paper grain & grid.    |
+| `src/renderer/wallGeometry.ts`        | Shared canonical and mirrored torus wrap wall segment geometry.         |
+| `src/renderer/boardRenderer.ts`       | Z-order orchestrator (grid, walls, target, tail, tracks, & overlays).   |
+| `src/renderer/entities/grid/`         | Paper grain backdrop and 5+5 blue interior lines of the 6x6 grid.       |
+| `src/renderer/entities/wall/`         | Red walls, deduplication, clip draw-in, fade-out, & stroke seeds.       |
+| `src/renderer/entities/target/`       | Green target ring, 4 glyphs, capture pop, spawn sweep, and seeds.       |
+| `src/renderer/entities/tail/`         | Numbered tail circles, gliding/recoil head, fading trail, and seeds.    |
+| `src/renderer/entities/overlay/`      | Static wall spotlights, interior/wrap path arrows, & cell focus rings.  |
+| `src/renderer/sketch/noise/`          | Mulberry32 PRNG, smooth cosine noise, taper, and ink profile.           |
+| `src/renderer/sketch/line/`           | Multi-pass crooked line stroke generator.                               |
+| `src/renderer/sketch/circle/`         | Multi-pass wobbly solid and dashed circle stroke generators.            |
+| `src/renderer/sketch/pen/`            | Canvas2D ink ribbons, alpha/clip scopes, bitmap blit, tint, & text.     |
+| `src/input/index.ts`                  | Public `createInputController` facade and capability-gated contracts.   |
+| `src/input/types.ts`                  | Input event enum and narrow pointer, keyboard, and capability types.    |
+| `src/input/inputController.ts`        | DOM listener lifecycle (`attach`/`detach`) and capability gating.       |
+| `src/input/swipe/`                    | CSS-pixel swipe classification, edge guard, and single-pointer tracker. |
+| `src/input/keyboard/`                 | Arrow/WASD movement, `Escape`, `KeyM` sound toggle, & modifier filters. |
+| `src/storage/index.ts`                | Public CQRS `createGameStorage`, databases, repositories, and types.    |
+| `src/storage/types.ts`                | Shared persistence types, enums, and `LeaderboardEntry`.                |
+| `src/storage/guards.ts`               | Shared safe-integer, plain-object, and ISO-8601 UTC timestamp guards.   |
+| `src/storage/gameStorage.ts`          | Composition root wiring `Database`, repositories, and CQRS buses.       |
+| `src/storage/commands/`               | CQRS write side: `CommandType`, `CommandBus`, and `handlers/` files.    |
+| `src/storage/queries/`                | CQRS read side: `QueryType`, `QueryBus`, and read-only `handlers/`.     |
+| `src/storage/db/`                     | Unified `Database` interface and transparent `FallbackDatabase`.        |
+| `src/storage/db/indexedDb/`           | IndexedDB engine (v1 stores, `by_score` index, atomic transactions).    |
+| `src/storage/db/localStorage/`        | `localStorage` engine (versioned JSON envelopes, staged rollback).      |
+| `src/storage/db/memory/`              | In-memory last-resort database engine (Map-backed, staged rollback).    |
+| `src/storage/gameState/`              | `GameStateRepository`, tutorial dismissal flag, & wall-graph validator. |
+| `src/storage/leaderboard/`            | `LeaderboardRepository` and Top-10 stable ranking rules.                |
+| `src/storage/preferences/`            | `PreferencesRepository` for persisted `locale` and `sound` settings.    |
+| `src/ui/index.ts`                     | Public React UI host (`mountReactGameUi`), view contracts, and DTOs.    |
+| `src/ui/types.ts`                     | `BaseScreen`, `ActiveModal`, `GameUi`, `LeaderboardEntryDto`, & views.  |
+| `src/ui/context/`                     | React `UiCallbacksProvider`, `useUiCallbacks`, and callback bridge.     |
+| `src/ui/components/`                  | React UI components with colocated typed `*.module.css` modules.        |
+| `src/ui/components/boardGuide/`       | Contextual Board Guide modal `<dialog>` (`?`) and scoped CSS Module.    |
+| `src/ui/components/button/`           | Shared hand-drawn `SketchButton` component and scoped CSS Module.       |
+| `src/ui/components/dialog/`           | Shared hand-drawn `SketchDialog` modal `<dialog>` wrapper + CSS Module. |
+| `src/ui/components/hud/`              | React Game HUD (`Score`, `×N` streak, Settings, `?`, Menu, & Reload).   |
+| `src/ui/components/menu/`             | React Main Menu (game, `Leaderboard`, `How to Play`, & Settings).       |
+| `src/ui/components/menuEmblem/`       | Hand-drawn 2x2 SVG emblem rendered inside Main Menu + CSS Module.       |
+| `src/ui/components/gameOver/`         | React modal `<dialog>` Game Over overlay (`Targets` & `Best streak`).   |
+| `src/ui/components/leaderboard/`      | React Top-10 Leaderboard (10 rows + Back) and colocated CSS Module.     |
+| `src/ui/components/scoreNotice/`      | Out-of-flow turn-driven capture breakdown pill & polite live region.    |
+| `src/ui/components/settings/`         | Full-screen `SettingsScreen` & modal `SettingsDialog` shells.           |
+| `src/ui/components/settingsControls/` | Pure leaf instant-apply Sound switch & Language `<select>` controls.    |
+| `src/ui/components/tutorial/`         | Slot-substituted `TutorialChrome` banner/sidebar and scoped CSS Module. |
+| `src/ui/components/shell/`            | Root `GameUiShell`, polite status region, & CSS Module around canvas.   |
+| `src/ui/components/icons/`            | Hand-drawn SVGs (Back, Hint, Menu, Reload, Settings, & Sound icons).    |
+| `src/ui/components/targetGlyphIcon/`  | Hand-drawn SVG target glyph badges (`+`, `-`, `-+`, `+ / --`).          |
+| `src/ui/hooks/`                       | Shared React UI hooks (`useScreenFocus` one-shot screen focus).         |
+| `src/ui/state/`                       | Redux Toolkit UI slice, derived selectors, and `GameUi` dispatch API.   |
+| `src/ui/utils/`                       | Pure date, leaderboard, score, sound, tutorial, & Board Guide helpers.  |
+| `src/app/index.ts`                    | Public `createGameApp` router, `GameClock`, & `AppLifecycle` types.     |
+| `src/app/preferenceWriteQueue.ts`     | Generic coalescing async write queue shared by `sound` & `locale` sync. |
+| `src/app/screenHandlers.ts`           | Exhaustive per-`BaseScreen` scene handlers (capabilities, exit, moves). |
+| `src/app/moveSound.ts`                | Shared storage-blind mapping from `MoveOutcome` to `SoundPlayer` SFX.   |
+| `src/app/playSession.ts`              | Live run controller, round par timer, CAS writes, & lifecycle hooks.    |
+| `src/app/playSessionListeners.ts`     | Synchronous move-SFX and HUD score/notice listeners for play sessions.  |
+| `src/app/tutorialController.ts`       | Storage-blind 3-board tutorial controller, animations, SFX, & overlays. |
+| `src/pwa/index.ts`                    | Public barrel for SW registration and `sw.js` source generation.        |
+| `src/pwa/registerServiceWorker.ts`    | Pure, DOM-free Service Worker registration helper (`updateViaCache`).   |
+| `src/pwa/serviceWorkerSource.ts`      | Deterministic precaching `sw.js` generator with repo-scoped caches.     |
+| `src/audio/index.ts`                  | Narrow public barrel for browser SFX, gesture unlock, and audio API.    |
+| `src/audio/types.ts`                  | `SoundPlayer`, `SoundEvent` union, `SoundEventType` enum, and ports.    |
+| `src/audio/soundRecipes.ts`           | Pure stationery SFX recipes, cooldowns, & pink/brown noise synthesis.   |
+| `src/audio/webAudioSoundPlayer.ts`    | Zero-asset Web Audio player with iOS unlock, limiter, & voice cap.      |
+| `src/audio/gestureUnlock.ts`          | Pure capture-phase `pointerdown`/`keydown`/`click` unlock decorator.    |
+| `src/audio/browserAudioAdapter.ts`    | Narrow browser adapter for `AudioContext`, `audioSession`, & document.  |
+| `src/styles/main.css`                 | Global paper palette tokens (`:root`) and viewport resets only.         |
+| `src/dev/index.ts`                    | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
+| `src/dev/boardTestHook.ts`            | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
+| `src/dev/appTestHook.ts`              | Quarantined E2E `app:test` bridge (tree-shaken in prod).                |
+| `src/domIds.ts`                       | Shared DOM element IDs and `data-testid` constants across UI and E2E.   |
+| `src/main.ts`                         | Browser bootstrap mounting `createGameApp` (or bare board E2E mode).    |
+| `tests/`                              | Bun test preloads registering Happy DOM and Testing Library cleanup.    |
+| `public/`                             | Static PWA manifest, SVG favicon, and deterministic PNG icons.          |
+| `scripts/generatePwaIcons.sh`         | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
+| `scripts/pwaPrecachePlugin.ts`        | Vite build-time plugin hashing assets & emitting versioned `sw.js`.     |
+| `scripts/verifyProdBundle.mjs`        | Verifies `dist/sw.js`, E2E markers, and static PWA manifest/icon tags.  |
+| `e2e/`                                | Playwright visual, UI, `page.clock` animation, & offline PWA E2E tests. |
 
 ## Localization (`src/i18n/`)
 
@@ -292,12 +294,12 @@ synchronous resting `board.render(state)`:
   (`role="switch"`, distinguishing ON waves vs. OFF bold slash by geometry plus
   `On`/`Off` text) and Language dropdown apply immediately without a Save button.
   Pressing the physical `M` key (`event.code === 'KeyM'`, layout-independent and
-  ignored inside editable fields including `<select>` or with modifiers) still
-  toggles sound optimistically across every screen and modal without locking
-  transitions or interrupting swipes, updating a visually-hidden polite
-  `role="status"` live region in `GameUiShell` or inside the open top-layer
-  `<dialog>` (deferred until `busy` clears during async transitions, and
-  suppressed on initial mount).
+  ignored in editable fields such as `<select>` or with `Ctrl`, `Meta`, or
+  `Alt`) still toggles sound optimistically across every screen and modal
+  without locking transitions or interrupting swipes, updating a visually-hidden
+  polite `role="status"` live region in `GameUiShell` or inside the open
+  top-layer `<dialog>` (deferred until `busy` clears during async transitions,
+  and suppressed on initial mount).
 - **Deterministic Playwright E2E (`e2e/`):** Static visual and offline specs
   (`e2e/uiScreens.spec.ts`, `e2e/boardEntities.spec.ts`,
   `e2e/pwaOffline.spec.ts`) run with `test.use({ reducedMotion: 'reduce' })`

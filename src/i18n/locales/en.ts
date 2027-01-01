@@ -12,7 +12,6 @@ import {
   TargetType,
 } from 'src/game';
 
-import { getLocaleAutonym } from '../localeMetadata';
 import { selectPluralForm } from '../plural';
 import {
   type ActiveTargetDescriptionParams,
@@ -76,16 +75,6 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
     return `a ${color}wall`;
   }
   return `${count} ${color}${pluralizeWalls(count)}`;
-}
-
-/** Formats English accessible switcher copy announcing current and next locales. */
-function formatLanguageButtonAriaLabel(
-  currentLocale: Locale,
-  nextLocale: Locale,
-): string {
-  const current = getLocaleAutonym(currentLocale);
-  const next = getLocaleAutonym(nextLocale);
-  return `Language: ${current}. Switch to ${next}`;
 }
 
 /** Formats English HUD streak badge accessible label (`2 target streak`). */
@@ -454,7 +443,6 @@ export const EN_MESSAGES: MessageCatalog = {
     ariaLabel: 'Walls and Tails game field',
   },
   sound: {
-    toggleLabel: 'Sound effects',
     announcementOn: 'Sound effects on',
     announcementOff: 'Sound effects off',
   },
@@ -468,7 +456,6 @@ export const EN_MESSAGES: MessageCatalog = {
     leaderboard: 'Leaderboard',
     howToPlay: 'How to Play',
     settings: 'Settings',
-    formatLanguageButtonAriaLabel,
   },
   hud: {
     scoreLabel: 'Score:',

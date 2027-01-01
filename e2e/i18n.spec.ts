@@ -174,6 +174,30 @@ async function assertNoOverflowBothAxes(page: Page, id: string): Promise<void> {
   );
 }
 
+/** Asserts both an overlay container and its inner scrollable card fit cleanly. */
+async function assertNoCardOverflowBothAxes(
+  page: Page,
+  containerId: string,
+): Promise<void> {
+  await assertNoOverflowBothAxes(page, containerId);
+  const card = await page
+    .locator(`#${containerId} > div`)
+    .evaluate((el: HTMLElement) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+  expect(
+    card.scrollWidth,
+    `#${containerId} card overflow-x`,
+  ).toBeLessThanOrEqual(card.clientWidth);
+  expect(
+    card.scrollHeight,
+    `#${containerId} card overflow-y`,
+  ).toBeLessThanOrEqual(card.clientHeight);
+}
+
 /** Asserts two page-space rectangles do not overlap beyond 1px rounding. */
 function assertBoxesDisjoint(a: BoxRect, b: BoxRect, label: string): void {
   const separated =
@@ -689,7 +713,7 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
     .locator(`#${SETTINGS_SCREEN_LANGUAGE_SELECT_ID}`)
     .selectOption(Locale.RU);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
-  await assertNoOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
+  await assertNoCardOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
   await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 
@@ -715,7 +739,7 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
   const settingsDialog = page.locator(`#${SETTINGS_DIALOG_ELEMENT_ID}`);
   await expect(settingsDialog).toBeVisible();
-  await assertNoHorizontalOverflow(page, SETTINGS_DIALOG_ELEMENT_ID);
+  await assertNoCardOverflowBothAxes(page, SETTINGS_DIALOG_ELEMENT_ID);
   await page.locator(`#${SETTINGS_CLOSE_BUTTON_ID}`).click();
   await expect(settingsDialog).toBeHidden();
 
@@ -734,10 +758,24 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
 
-  // Explicit 360x640 narrow portrait HUD check in Russian.
+  // Explicit 360x640 narrow portrait HUD and Settings check in Russian.
   await page.setViewportSize(NARROW_HUD_VIEWPORT);
   await waitForCanvasStageMatch(page);
   await assertRussianHudLayoutClean(page, '360x640');
+
+  await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
+  await expect(settingsDialog).toBeVisible();
+  await assertNoCardOverflowBothAxes(page, SETTINGS_DIALOG_ELEMENT_ID);
+  await page.locator(`#${SETTINGS_CLOSE_BUTTON_ID}`).click();
+  await expect(settingsDialog).toBeHidden();
+
+  await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`)).toBeVisible();
+  await assertNoCardOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
+  await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
   expect(appErrors).toEqual([]);
 });
 

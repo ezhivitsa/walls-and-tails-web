@@ -55,12 +55,14 @@ export const LEADERBOARD_DATE_TEST_ID = 'leaderboard-date';
 
 export const SETTINGS_SCREEN_ELEMENT_ID = 'settings-screen';
 export const SETTINGS_SCREEN_HEADING_ID = 'settings-screen-heading';
+export const SETTINGS_SCREEN_SOUND_LABEL_ID = 'settings-screen-sound-label';
 export const SETTINGS_SCREEN_SOUND_TOGGLE_ID = 'settings-screen-sound';
 export const SETTINGS_SCREEN_LANGUAGE_SELECT_ID = 'settings-screen-language';
 export const SETTINGS_BACK_BUTTON_ID = 'settings-back';
 
 export const SETTINGS_DIALOG_ELEMENT_ID = 'settings-dialog';
 export const SETTINGS_DIALOG_HEADING_ID = 'settings-dialog-heading';
+export const SETTINGS_DIALOG_SOUND_LABEL_ID = 'settings-dialog-sound-label';
 export const SETTINGS_DIALOG_SOUND_TOGGLE_ID = 'settings-dialog-sound';
 export const SETTINGS_DIALOG_LANGUAGE_SELECT_ID = 'settings-dialog-language';
 export const SETTINGS_CLOSE_BUTTON_ID = 'settings-close';

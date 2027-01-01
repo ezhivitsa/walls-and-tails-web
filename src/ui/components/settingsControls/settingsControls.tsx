@@ -1,7 +1,7 @@
 /**
- * Shared live-applied Settings controls (Sound toggle + Language dropdown)
+ * Shared pure leaf Settings controls (Sound toggle + Language dropdown)
  * rendered inside both `SettingsScreen` and `SettingsDialog`
- * (`src/ui/components/settings/`).
+ * (`src/ui/components/settingsControls/`).
  */
 import type { ChangeEvent, ReactElement, RefObject } from 'react';
 
@@ -13,9 +13,9 @@ import {
   SUPPORTED_LOCALES,
 } from 'src/i18n';
 
-import { SketchButton } from '../button';
+import { SketchButton, SketchButtonVariant } from '../button';
 import { SoundIcon } from '../icons';
-import styles from './settings.module.css';
+import styles from './settingsControls.module.css';
 
 /** Props accepted by the shared `SettingsControls` form body. */
 export interface SettingsControlsProps {
@@ -43,7 +43,7 @@ export interface SettingsControlsProps {
 function SelectChevron(): ReactElement {
   return (
     <svg
-      className={styles['settings__select-chevron']}
+      className={styles['settings-controls__select-chevron']}
       viewBox="0 0 20 20"
       fill="none"
       aria-hidden="true"
@@ -71,10 +71,6 @@ export function SettingsControls({
   onToggleSound,
   onChangeLocale,
 }: SettingsControlsProps): ReactElement {
-  const toggleClass = soundEnabled
-    ? `${styles.settings__toggle} ${styles['settings__toggle--on']}`
-    : styles.settings__toggle;
-
   const handleLanguageChange = (
     event: ChangeEvent<HTMLSelectElement>,
   ): void => {
@@ -85,9 +81,9 @@ export function SettingsControls({
   };
 
   return (
-    <div className={styles.settings__list}>
-      <div className={styles.settings__row}>
-        <span id={soundLabelId} className={styles.settings__label}>
+    <div className={styles['settings-controls']}>
+      <div className={styles['settings-controls__row']}>
+        <span id={soundLabelId} className={styles['settings-controls__label']}>
           {messages.soundLabel}
         </span>
         <SketchButton
@@ -96,28 +92,40 @@ export function SettingsControls({
           role="switch"
           aria-checked={soundEnabled}
           aria-labelledby={soundLabelId}
-          className={toggleClass}
+          variant={
+            soundEnabled
+              ? SketchButtonVariant.PRIMARY
+              : SketchButtonVariant.DEFAULT
+          }
+          className={styles['settings-controls__toggle']}
           onClick={onToggleSound}
         >
           <SoundIcon enabled={soundEnabled} />
-          <span className={styles['settings__toggle-text']}>
+          <span className={styles['settings-controls__toggle-text']}>
             {soundEnabled ? messages.soundOn : messages.soundOff}
           </span>
         </SketchButton>
       </div>
-      <div className={styles.settings__row}>
-        <label htmlFor={languageSelectId} className={styles.settings__label}>
+      <div className={styles['settings-controls__row']}>
+        <label
+          htmlFor={languageSelectId}
+          className={styles['settings-controls__label']}
+        >
           {messages.languageLabel}
         </label>
-        <div className={styles['settings__select-wrap']}>
+        <div className={styles['settings-controls__select-wrap']}>
           <select
             id={languageSelectId}
-            className={styles.settings__select}
+            className={styles['settings-controls__select']}
             value={locale}
             onChange={handleLanguageChange}
           >
             {SUPPORTED_LOCALES.map((optionLocale) => (
-              <option key={optionLocale} value={optionLocale}>
+              <option
+                key={optionLocale}
+                value={optionLocale}
+                lang={optionLocale}
+              >
                 {LOCALE_AUTONYMS[optionLocale]}
               </option>
             ))}

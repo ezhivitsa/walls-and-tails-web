@@ -19,11 +19,9 @@ import {
 import {
   DEFAULT_LOCALE,
   getMessages,
-  getNextLocale,
   Locale,
   LOCALE_AUTONYMS,
   LOCALE_INTL_TAGS,
-  LOCALE_SHORT_LABELS,
   parseLocale,
   SUPPORTED_LOCALES,
 } from './index';
@@ -137,7 +135,7 @@ function collectEnglishBoardGuideDynamicSamples(): string[] {
 }
 
 describe('localeMetadata and catalog registry', () => {
-  it('defines exhaustive unique metadata and rotation order for every Locale enum member', () => {
+  it('defines exhaustive unique metadata for every Locale enum member', () => {
     expect(DEFAULT_LOCALE).toBe(Locale.EN);
     expect(SUPPORTED_LOCALES).toEqual([Locale.EN, Locale.RU]);
     expect(new Set(SUPPORTED_LOCALES)).toEqual(new Set(ALL_ENUM_LOCALES));
@@ -146,22 +144,15 @@ describe('localeMetadata and catalog registry', () => {
       [Locale.EN]: 'en-US',
       [Locale.RU]: 'ru-RU',
     });
-    expect(LOCALE_SHORT_LABELS).toEqual({
-      [Locale.EN]: 'EN',
-      [Locale.RU]: 'RU',
-    });
     expect(LOCALE_AUTONYMS).toEqual({
       [Locale.EN]: 'English',
       [Locale.RU]: 'Русский',
     });
-    expect(getNextLocale(Locale.EN)).toBe(Locale.RU);
-    expect(getNextLocale(Locale.RU)).toBe(Locale.EN);
   });
 
   for (const locale of ALL_ENUM_LOCALES) {
-    it(`round-trips enum member ${locale} through parseLocale, getNextLocale, and getMessages`, () => {
+    it(`round-trips enum member ${locale} through parseLocale and getMessages`, () => {
       expect(parseLocale(locale)).toBe(locale);
-      expect(ALL_ENUM_LOCALES).toContain(getNextLocale(locale));
       expect(getMessages(locale).menu.brandTitle).toBe('Walls and Tails');
     });
 
@@ -220,9 +211,8 @@ describe('localeMetadata and catalog registry', () => {
   }
 
   for (const invalid of ['fr', '', 'toString', 'constructor']) {
-    it(`rejects invalid locale ${JSON.stringify(invalid)} in getMessages and getNextLocale`, () => {
+    it(`rejects invalid locale ${JSON.stringify(invalid)} in getMessages`, () => {
       expect(() => getMessages(invalid as Locale)).toThrow(RangeError);
-      expect(() => getNextLocale(invalid as Locale)).toThrow(RangeError);
     });
   }
 });
@@ -234,15 +224,11 @@ describe('English catalog parity with baseline UI copy', () => {
     expect(en.document.title).toBe('Walls and Tails');
     expect(en.canvas.ariaLabel).toBe('Walls and Tails game field');
     expect(en.sound).toEqual({
-      toggleLabel: 'Sound effects',
       announcementOn: 'Sound effects on',
       announcementOff: 'Sound effects off',
     });
     expect(en.menu.subtitle).toBe('6×6 Torus Puzzle');
     expect(en.menu.settings).toBe('Settings');
-    expect(en.menu.formatLanguageButtonAriaLabel(Locale.EN, Locale.RU)).toBe(
-      'Language: English. Switch to Русский',
-    );
     expect(en.hud.scoreLabel).toBe('Score:');
     expect(en.hud.openSettingsLabel).toBe('Open settings');
     expect(en.hud.settingsTitle).toBe('Settings');
@@ -977,7 +963,7 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
     ).toBe('Плюс 15 очков, серия 4, бонус за скорость');
   });
 
-  it('uses DD.MM.YYYY placeholder, Russian switcher copy, and Game Over button labels', () => {
+  it('uses DD.MM.YYYY placeholder, Russian settings copy, and Game Over button labels', () => {
     expect(ru.leaderboard.datePlaceholder).toBe('--.--.----');
     expect(ru.menu.settings).toBe('Настройки');
     expect(ru.hud.openSettingsLabel).toBe('Открыть настройки');
@@ -992,9 +978,6 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
       backToMenu: 'Главное меню',
       closeButton: 'Закрыть',
     });
-    expect(ru.menu.formatLanguageButtonAriaLabel(Locale.RU, Locale.EN)).toBe(
-      'Язык: Русский. Переключить на English',
-    );
     expect(ru.gameOver.tryAgain).toBe('Попробовать снова');
     expect(ru.gameOver.goToMenu).toBe('Главное меню');
     expect(

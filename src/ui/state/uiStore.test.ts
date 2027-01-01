@@ -285,6 +285,28 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     tutorialCoveredWhenLoaded: false,
   },
   {
+    label: 'SETTINGS + BOARD_GUIDE modal',
+    baseScreen: BaseScreen.SETTINGS,
+    activeModal: ActiveModal.BOARD_GUIDE,
+    hasActiveModal: true,
+    playingLayout: false,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: false,
+    menuCovered: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    leaderboardCovered: false,
+    settingsScreenVisible: true,
+    settingsScreenCovered: true,
+    settingsDialogVisible: false,
+    hintVisible: true,
+    tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
+  },
+  {
     label: 'PLAYING + SETTINGS modal',
     baseScreen: BaseScreen.PLAYING,
     activeModal: ActiveModal.SETTINGS,
@@ -603,6 +625,10 @@ describe('Redux Toolkit UI store', () => {
       expect(selectLeaderboardInert(busyState)).toBe(true);
       expect(selectLeaderboardCovered(busyState)).toBe(
         expected.leaderboardCovered,
+      );
+      expect(selectSettingsScreenInert(busyState)).toBe(true);
+      expect(selectSettingsScreenCovered(busyState)).toBe(
+        expected.settingsScreenCovered ?? false,
       );
       expect(selectTutorialInert(busyState)).toBe(true);
       expect(selectTutorialCovered(busyState)).toBe(

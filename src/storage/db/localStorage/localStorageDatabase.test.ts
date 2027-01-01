@@ -787,4 +787,87 @@ describe('LocalStorageDatabase', () => {
       },
     });
   });
+
+  it('serializes queued reads behind writes and recovers queued followers after rejection', async () => {
+    const db = new LocalStorageDatabase(createTestLocalStorage());
+    let releaseFirstWrite!: () => void;
+    const firstWriteGate = new Promise<void>((resolve) => {
+      releaseFirstWrite = resolve;
+    });
+
+    const firstWrite = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 42 }, GameStateRecordKey.ACTIVE);
+        await firstWriteGate;
+      },
+    );
+    const queuedRead = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+    );
+
+    releaseFirstWrite();
+    await firstWrite;
+    expect(await queuedRead).toEqual({ score: 42 });
+
+    let releaseFailingWrite!: () => void;
+    const failingWriteGate = new Promise<void>((resolve) => {
+      releaseFailingWrite = resolve;
+    });
+
+    const failingWrite = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 99 }, GameStateRecordKey.ACTIVE);
+        await failingWriteGate;
+        throw new RangeError('Queued localStorage tx abort');
+      },
+    );
+    const followerWrite = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ version: 1, locale: 'ru' }, GameStateRecordKey.LOCALE),
+    );
+    const followerRead = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        return {
+          active: await store.get(GameStateRecordKey.ACTIVE),
+          locale: await store.get(GameStateRecordKey.LOCALE),
+        };
+      },
+    );
+
+    releaseFailingWrite();
+    await expect(failingWrite).rejects.toThrow(RangeError);
+    await followerWrite;
+    expect(await followerRead).toEqual({
+      active: { score: 42 },
+      locale: { version: 1, locale: 'ru' },
+    });
+  });
 });

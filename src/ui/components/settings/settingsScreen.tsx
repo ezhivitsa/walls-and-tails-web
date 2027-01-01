@@ -3,7 +3,7 @@
  * (`BaseScreen.SETTINGS`), hosting live-applied Sound and Language controls
  * (`src/ui/components/settings/`).
  */
-import { type ReactElement, type RefObject, useEffect, useRef } from 'react';
+import { type ReactElement, useRef } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -11,10 +11,12 @@ import {
   SETTINGS_SCREEN_ELEMENT_ID,
   SETTINGS_SCREEN_HEADING_ID,
   SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
+  SETTINGS_SCREEN_SOUND_LABEL_ID,
   SETTINGS_SCREEN_SOUND_TOGGLE_ID,
 } from 'src/domIds';
 import { getMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
+import { useScreenFocus } from 'src/ui/hooks';
 import {
   selectLocale,
   selectSettingsFocusToken,
@@ -26,31 +28,8 @@ import {
 
 import { SketchButton } from '../button';
 import { BackArrowIcon } from '../icons';
+import { SettingsControls } from '../settingsControls';
 import styles from './settings.module.css';
-import { SettingsControls } from './settingsControls';
-
-const SETTINGS_SCREEN_SOUND_LABEL_ID = 'settings-screen-sound-label';
-
-interface SettingsFocusOptions {
-  readonly visible: boolean;
-  readonly inert: boolean;
-  readonly focusToken: number;
-  readonly primaryRef: RefObject<HTMLButtonElement | null>;
-}
-
-/** Focuses the primary Settings control once the screen is visible & idle. */
-function useSettingsFocus(options: SettingsFocusOptions): void {
-  const { visible, inert, focusToken, primaryRef } = options;
-  const lastFocusTokenRef = useRef(0);
-
-  useEffect(() => {
-    if (focusToken <= lastFocusTokenRef.current || !visible || inert) {
-      return;
-    }
-    lastFocusTokenRef.current = focusToken;
-    primaryRef.current?.focus();
-  }, [focusToken, visible, inert, primaryRef]);
-}
 
 /** Builds BEM class names for the outer full-viewport Settings overlay. */
 function buildSettingsClass(visible: boolean): string {
@@ -71,11 +50,11 @@ export function SettingsScreen(): ReactElement {
   const { onToggleSound, onChangeLocale, onBackToMenu } = useUiCallbacks();
   const soundToggleRef = useRef<HTMLButtonElement>(null);
 
-  useSettingsFocus({
+  useScreenFocus({
     visible,
     inert,
     focusToken,
-    primaryRef: soundToggleRef,
+    targetRef: soundToggleRef,
   });
 
   return (

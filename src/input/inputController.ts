@@ -24,9 +24,51 @@ import {
 
 const EDITABLE_TAG_NAMES = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
+interface MatchesSelectorTarget {
+  matches(selector: string): boolean;
+}
+
 /** Checks whether value is a non-null, non-array plain object. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Checks whether a target object exposes a DOM `matches(selector)` method. */
+function hasMatchesMethod(
+  target: Record<string, unknown>,
+): target is Record<string, unknown> & MatchesSelectorTarget {
+  return typeof target.matches === 'function';
+}
+
+/** Returns true when a `<select>` reports its native picker `:open`. */
+function isSelectOpen(target: Record<string, unknown>): boolean {
+  if (!hasMatchesMethod(target)) {
+    return false;
+  }
+  try {
+    return target.matches(':open');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns true for `Escape` on a closed `<select>`, letting screen-level
+ * `Escape` work after selecting a language while keeping open pickers and
+ * all other keys (`KeyM`, arrows, typeahead) untouched.
+ */
+function isClosedSelectEscape(event: KeyboardEventLike): boolean {
+  const { code, target } = event;
+  if (code !== 'Escape' || !isRecord(target)) {
+    return false;
+  }
+  if (
+    typeof target.tagName !== 'string' ||
+    target.tagName.toUpperCase() !== 'SELECT'
+  ) {
+    return false;
+  }
+  return !isSelectOpen(target);
 }
 
 /** Returns true when keyboard focus resides inside an editable form field. */
@@ -146,7 +188,7 @@ class DomInputController implements InputController {
 
   /** Routes gated Arrow/WASD and Escape keys plus the ungated `KeyM` toggle. */
   private readonly onKeyDown = (event: KeyboardEventLike): void => {
-    if (isEditableTarget(event.target)) {
+    if (isEditableTarget(event.target) && !isClosedSelectEscape(event)) {
       return;
     }
 

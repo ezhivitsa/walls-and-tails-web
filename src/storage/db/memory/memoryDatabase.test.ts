@@ -129,4 +129,87 @@ describe('MemoryDatabase', () => {
     expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({});
     expect(snapshot[ObjectStoreName.LEADERBOARD].rows).toEqual([{ score: 10 }]);
   });
+
+  it('serializes queued reads behind writes and recovers queued followers after rejection', async () => {
+    const db = new MemoryDatabase();
+    let releaseFirstWrite!: () => void;
+    const firstWriteGate = new Promise<void>((resolve) => {
+      releaseFirstWrite = resolve;
+    });
+
+    const firstWrite = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 42 }, GameStateRecordKey.ACTIVE);
+        await firstWriteGate;
+      },
+    );
+    const queuedRead = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).get(GameStateRecordKey.ACTIVE),
+    );
+
+    releaseFirstWrite();
+    await firstWrite;
+    expect(await queuedRead).toEqual({ score: 42 });
+
+    let releaseFailingWrite!: () => void;
+    const failingWriteGate = new Promise<void>((resolve) => {
+      releaseFailingWrite = resolve;
+    });
+
+    const failingWrite = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 99 }, GameStateRecordKey.ACTIVE);
+        await failingWriteGate;
+        throw new RangeError('Queued tx abort');
+      },
+    );
+    const followerWrite = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ version: 1, enabled: false }, GameStateRecordKey.SOUND),
+    );
+    const followerRead = db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        return {
+          active: await store.get(GameStateRecordKey.ACTIVE),
+          sound: await store.get(GameStateRecordKey.SOUND),
+        };
+      },
+    );
+
+    releaseFailingWrite();
+    await expect(failingWrite).rejects.toThrow(RangeError);
+    await followerWrite;
+    expect(await followerRead).toEqual({
+      active: { score: 42 },
+      sound: { version: 1, enabled: false },
+    });
+  });
 });

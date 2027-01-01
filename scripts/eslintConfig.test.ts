@@ -680,6 +680,26 @@ describe('eslint.config.js architectural invariants', () => {
       "import { MenuIcon } from '../icons';\nexport const I = MenuIcon;\n",
       'no-restricted-imports',
     );
+
+    const settingsControlsPath =
+      'src/ui/components/settingsControls/settingsControls.tsx';
+    await expectRuleError(
+      settingsControlsPath,
+      "import { useSelector } from 'react-redux';\nexport const hook = useSelector;\n",
+      'no-restricted-imports',
+      'Redux',
+    );
+    await expectRuleError(
+      settingsControlsPath,
+      "import { SETTINGS_SCREEN_ELEMENT_ID } from 'src/domIds';\nexport const id = SETTINGS_SCREEN_ELEMENT_ID;\n",
+      'no-restricted-imports',
+      'domIds',
+    );
+    await expectRuleClean(
+      settingsControlsPath,
+      "import { SketchButton } from '../button';\nexport const B = SketchButton;\n",
+      'no-restricted-imports',
+    );
   });
 
   it('fails closed on flat UI component files, new UI folders, and pure UI test helpers', async () => {

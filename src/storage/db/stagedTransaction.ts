@@ -152,7 +152,7 @@ function commitDirtyStores(
  * modified stores only if `work(tx)` succeeds (rolling back automatically if
  * `work(tx)` throws or rejects).
  */
-export async function runStagedTransaction<T>(
+async function runStagedTransaction<T>(
   options: DatabaseTransactionOptions,
   adapter: StagedTransactionAdapter,
   work: (tx: DatabaseTransaction) => Promise<T> | T,
@@ -203,9 +203,14 @@ export type StagedTransactionRunner = <T>(
 ) => Promise<T>;
 
 /**
- * Returns a FIFO-serialized transaction runner over `adapter` so concurrent
- * `READ_WRITE` transactions on `MemoryDatabase` and `LocalStorageDatabase`
- * never clobber sibling keys with stale snapshots (matching IndexedDB).
+ * Returns a per-instance FIFO transaction runner over `adapter` so concurrent
+ * transactions on the same `MemoryDatabase` or `LocalStorageDatabase` handle
+ * never clobber sibling keys with stale snapshots.
+ *
+ * Serialization applies strictly to calls through the returned runner (not
+ * across separate storage handles or browser tabs), and transactions are
+ * non-reentrant: awaiting a nested transaction on the same runner deadlocks,
+ * so callbacks must reuse the supplied `tx`.
  */
 export function createStagedTransactionRunner(
   adapter: StagedTransactionAdapter,

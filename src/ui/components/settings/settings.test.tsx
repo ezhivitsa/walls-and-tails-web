@@ -13,10 +13,12 @@ import {
   SETTINGS_DIALOG_ELEMENT_ID,
   SETTINGS_DIALOG_HEADING_ID,
   SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
+  SETTINGS_DIALOG_SOUND_LABEL_ID,
   SETTINGS_DIALOG_SOUND_TOGGLE_ID,
   SETTINGS_SCREEN_ELEMENT_ID,
   SETTINGS_SCREEN_HEADING_ID,
   SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
+  SETTINGS_SCREEN_SOUND_LABEL_ID,
   SETTINGS_SCREEN_SOUND_TOGGLE_ID,
 } from 'src/domIds';
 import { Locale, LOCALE_AUTONYMS, SUPPORTED_LOCALES } from 'src/i18n';
@@ -91,16 +93,23 @@ describe('SettingsScreen', () => {
 
     expect(soundToggle.getAttribute('role')).toBe('switch');
     expect(soundToggle.getAttribute('aria-checked')).toBe('true');
+    expect(soundToggle.getAttribute('aria-labelledby')).toBe(
+      SETTINGS_SCREEN_SOUND_LABEL_ID,
+    );
     expect(soundToggle.textContent).toBe('On');
     expect(soundToggle.querySelector(WAVES_SELECTOR)).not.toBeNull();
 
     const optionValues = Array.from(languageSelect.options).map(
       (option) => option.value,
     );
+    const optionLangs = Array.from(languageSelect.options).map(
+      (option) => option.lang,
+    );
     const optionLabels = Array.from(languageSelect.options).map(
       (option) => option.textContent,
     );
     expect(optionValues).toEqual([...SUPPORTED_LOCALES]);
+    expect(optionLangs).toEqual([...SUPPORTED_LOCALES]);
     expect(optionLabels).toEqual(
       SUPPORTED_LOCALES.map((loc) => LOCALE_AUTONYMS[loc]),
     );
@@ -288,5 +297,12 @@ describe('SettingsDialog', () => {
       (el) => el.id,
     );
     expect(new Set(ids).size).toBe(ids.length);
+    const dialogSound = getRequiredElement(
+      container,
+      SETTINGS_DIALOG_SOUND_TOGGLE_ID,
+    );
+    expect(dialogSound.getAttribute('aria-labelledby')).toBe(
+      SETTINGS_DIALOG_SOUND_LABEL_ID,
+    );
   });
 });

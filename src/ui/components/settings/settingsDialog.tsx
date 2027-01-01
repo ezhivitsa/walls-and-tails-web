@@ -12,6 +12,7 @@ import {
   SETTINGS_DIALOG_ELEMENT_ID,
   SETTINGS_DIALOG_HEADING_ID,
   SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
+  SETTINGS_DIALOG_SOUND_LABEL_ID,
   SETTINGS_DIALOG_SOUND_TOGGLE_ID,
 } from 'src/domIds';
 import { getMessages } from 'src/i18n';
@@ -27,10 +28,8 @@ import { formatSoundAnnouncement } from 'src/ui/utils';
 
 import { SketchButton, SketchButtonVariant } from '../button';
 import { SketchDialog } from '../dialog';
+import { SettingsControls } from '../settingsControls';
 import styles from './settings.module.css';
-import { SettingsControls } from './settingsControls';
-
-const SETTINGS_DIALOG_SOUND_LABEL_ID = 'settings-dialog-sound-label';
 
 /** Props accepted by the modal `SettingsDialog` component. */
 export interface SettingsDialogProps {
