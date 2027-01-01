@@ -8,7 +8,6 @@
  * remain free of hardcoded copy strings.
  */
 import {
-  assertSupportedLocale,
   DEFAULT_LOCALE,
   getMessages,
   type Locale,
@@ -40,8 +39,8 @@ export interface TutorialCopyViewModel {
   readonly proceedLabel: string;
 }
 
-/** Resolves the localized lesson title using a pre-resolved message group. */
-function formatTutorialTitleWithMessages(
+/** Resolves the concise localized lesson title for a tutorial board id. */
+function formatTutorialTitle(
   boardId: TutorialBoardId,
   tutorial: TutorialMessages,
 ): string {
@@ -61,17 +60,8 @@ function formatTutorialTitleWithMessages(
   }
 }
 
-/** Resolves the concise localized lesson title for a tutorial board id. */
-function formatTutorialTitle(
-  boardId: TutorialBoardId,
-  locale: Locale = DEFAULT_LOCALE,
-): string {
-  assertSupportedLocale(locale);
-  return formatTutorialTitleWithMessages(boardId, getMessages(locale).tutorial);
-}
-
-/** Resolves a typed `TutorialPrompt` using a pre-resolved message group. */
-function formatTutorialPromptWithMessages(
+/** Resolves a typed `TutorialPrompt` descriptor into localized copy. */
+function formatTutorialPrompt(
   prompt: TutorialPrompt,
   tutorial: TutorialMessages,
 ): string {
@@ -104,15 +94,6 @@ function formatTutorialPromptWithMessages(
       );
     }
   }
-}
-
-/** Resolves a typed `TutorialPrompt` descriptor into localized copy. */
-function formatTutorialPrompt(
-  prompt: TutorialPrompt,
-  locale: Locale = DEFAULT_LOCALE,
-): string {
-  assertSupportedLocale(locale);
-  return formatTutorialPromptWithMessages(prompt, getMessages(locale).tutorial);
 }
 
 /** Resolves an off-path directional hint key into localized guidance. */
@@ -159,8 +140,8 @@ function formatCompletedPhaseFeedback(
   }
 }
 
-/** Resolves a typed `TutorialFeedback` using a pre-resolved message group. */
-function formatTutorialFeedbackWithMessages(
+/** Resolves a typed `TutorialFeedback` descriptor into localized text. */
+function formatTutorialFeedback(
   feedback: TutorialFeedback,
   tutorial: TutorialMessages,
 ): string {
@@ -190,18 +171,6 @@ function formatTutorialFeedbackWithMessages(
   }
 }
 
-/** Resolves a typed `TutorialFeedback` descriptor into localized text. */
-function formatTutorialFeedback(
-  feedback: TutorialFeedback,
-  locale: Locale = DEFAULT_LOCALE,
-): string {
-  assertSupportedLocale(locale);
-  return formatTutorialFeedbackWithMessages(
-    feedback,
-    getMessages(locale).tutorial,
-  );
-}
-
 /** Maps a semantic `TutorialFeedbackCode` to its UI presentation tone. */
 function resolveTutorialFeedbackTone(
   code: TutorialFeedbackCode,
@@ -223,8 +192,8 @@ function resolveTutorialFeedbackTone(
   }
 }
 
-/** Resolves the CTA label for a proceed action using pre-resolved messages. */
-function formatTutorialProceedLabelWithMessages(
+/** Resolves the primary CTA label for a semantic `TutorialProceedAction`. */
+function formatTutorialProceedLabel(
   action: TutorialProceedAction,
   tutorial: TutorialMessages,
 ): string {
@@ -244,40 +213,24 @@ function formatTutorialProceedLabelWithMessages(
   }
 }
 
-/** Resolves the primary CTA label for a semantic `TutorialProceedAction`. */
-function formatTutorialProceedLabel(
-  action: TutorialProceedAction,
-  locale: Locale = DEFAULT_LOCALE,
-): string {
-  assertSupportedLocale(locale);
-  return formatTutorialProceedLabelWithMessages(
-    action,
-    getMessages(locale).tutorial,
-  );
-}
-
 /** Projects a semantic `TutorialViewState` into resolved localized copy. */
 export function projectTutorialCopy(
   state: TutorialViewState,
   locale: Locale = DEFAULT_LOCALE,
 ): TutorialCopyViewModel {
-  assertSupportedLocale(locale);
   const { tutorial } = getMessages(locale);
   return {
-    title: formatTutorialTitleWithMessages(state.boardId, tutorial),
-    prompt: formatTutorialPromptWithMessages(state.prompt, tutorial),
+    title: formatTutorialTitle(state.boardId, tutorial),
+    prompt: formatTutorialPrompt(state.prompt, tutorial),
     feedbackMessage:
       state.feedback !== null
-        ? formatTutorialFeedbackWithMessages(state.feedback, tutorial)
+        ? formatTutorialFeedback(state.feedback, tutorial)
         : null,
     feedbackTone:
       state.feedback !== null
         ? resolveTutorialFeedbackTone(state.feedback.code)
         : null,
-    proceedLabel: formatTutorialProceedLabelWithMessages(
-      state.proceedAction,
-      tutorial,
-    ),
+    proceedLabel: formatTutorialProceedLabel(state.proceedAction, tutorial),
   };
 }
 

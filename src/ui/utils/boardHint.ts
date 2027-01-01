@@ -19,10 +19,9 @@ import {
   MIN_VALID_START_STEPS,
   StepPhase,
   TARGET_TYPES,
-  TargetType,
+  type TargetType,
 } from 'src/game';
 import {
-  assertSupportedLocale,
   type BoardGuideMessages,
   DEFAULT_LOCALE,
   type EffectiveTargetSummaryParams,
@@ -199,18 +198,14 @@ export function describeTargetType(
   targetType: TargetType,
   locale: Locale = DEFAULT_LOCALE,
 ): TargetLegendEntry {
-  assertSupportedLocale(locale);
-  return describeTargetTypeWithMessages(
-    targetType,
-    getMessages(locale).boardGuide,
-  );
+  const { boardGuide } = getMessages(locale);
+  return describeTargetTypeWithMessages(targetType, boardGuide);
 }
 
 /** Builds the ordered 4-glyph legend covering every `TargetType` for `locale`. */
 export function buildTargetLegend(
   locale: Locale = DEFAULT_LOCALE,
 ): readonly TargetLegendEntry[] {
-  assertSupportedLocale(locale);
   return buildTargetLegendWithMessages(getMessages(locale).boardGuide);
 }
 
@@ -222,9 +217,8 @@ export function projectBoardHint(
   context: BoardHintContext,
   locale: Locale = DEFAULT_LOCALE,
 ): BoardHintViewModel {
-  assertSupportedLocale(locale);
-  assertValidContext(context);
   const { boardGuide } = getMessages(locale);
+  assertValidContext(context);
   return {
     stepPhase: projectStepPhase(context, boardGuide),
     activeTarget: projectActiveTarget(context, boardGuide),

@@ -28,17 +28,26 @@ describe('formatSoundAnnouncement', () => {
     );
   });
 
-  it('rejects unsupported locales upfront across null, ON, and OFF', () => {
+  it('rejects unsupported locales upfront across null, ON, OFF, and unknown kind', () => {
     const invalidLocale = 'fr' as Locale;
     expect(() => formatSoundAnnouncement(null, invalidLocale)).toThrow(
       RangeError,
     );
+    expect(() => formatSoundAnnouncement(null, invalidLocale)).toThrow(
+      /Unsupported locale/,
+    );
     expect(() =>
       formatSoundAnnouncement(SoundAnnouncementKind.ON, invalidLocale),
-    ).toThrow(RangeError);
+    ).toThrow(/Unsupported locale/);
     expect(() =>
       formatSoundAnnouncement(SoundAnnouncementKind.OFF, invalidLocale),
+    ).toThrow(/Unsupported locale/);
+    expect(() =>
+      formatSoundAnnouncement('muted' as SoundAnnouncementKind, invalidLocale),
     ).toThrow(RangeError);
+    expect(() =>
+      formatSoundAnnouncement('muted' as SoundAnnouncementKind, invalidLocale),
+    ).toThrow(/Unsupported locale/);
   });
 
   it('rejects unknown SoundAnnouncementKind values with RangeError', () => {

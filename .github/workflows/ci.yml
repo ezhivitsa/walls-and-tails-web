@@ -55,6 +55,11 @@ jobs:
       - name: Run unit tests
         run: bun run test
 
+      - name: Verify UTC date formatting under non-UTC timezones
+        run: |
+          TZ=America/Los_Angeles bun test src/ui/utils/formatDate.test.ts
+          TZ=Asia/Tokyo bun test src/ui/utils/formatDate.test.ts
+
   screenshot-tests:
     runs-on: ubuntu-latest
     needs: [check, unit-tests]

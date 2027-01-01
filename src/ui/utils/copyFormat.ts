@@ -1,6 +1,7 @@
 /**
  * Shared integer-bound validation helper for sibling pure UI copy projectors
- * (`src/ui/utils/boardHint.ts` and `src/ui/utils/tutorialCopy.ts`).
+ * (`src/ui/utils/boardHint.ts`, `src/ui/utils/scoreNotice.ts`, and
+ * `src/ui/utils/tutorialCopy.ts`).
  *
  * Kept out of the public `src/ui/utils/index.ts` barrel because only internal
  * projectors within `src/ui/utils/` consume this primitive.

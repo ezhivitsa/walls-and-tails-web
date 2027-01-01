@@ -6,7 +6,10 @@ import { describe, expect, it } from 'bun:test';
 
 import { Locale } from 'src/i18n';
 
-import { UI_LEADERBOARD_ENTRIES } from '../testing/testData';
+import {
+  UI_INVALID_DATE_LEADERBOARD_ENTRY,
+  UI_LEADERBOARD_ENTRIES,
+} from '../testing/testData';
 import { DATE_PLACEHOLDER, getDatePlaceholder } from './formatDate';
 import {
   LEADERBOARD_ROW_COUNT,
@@ -64,14 +67,17 @@ describe('projectLeaderboardRows', () => {
     expect(rows[3]?.dateText).toBe(DATE_PLACEHOLDER);
   });
 
-  it('formats dates and unfilled placeholders in Locale.RU', () => {
+  it('projects an empty list into 10 Russian placeholder rows', () => {
     const ruPlaceholder = getDatePlaceholder(Locale.RU);
     expect(ruPlaceholder).toBe('--.--.----');
 
     const emptyRows = projectLeaderboardRows([], Locale.RU);
     expect(emptyRows).toHaveLength(LEADERBOARD_ROW_COUNT);
     expect(emptyRows.every((row) => row.dateText === ruPlaceholder)).toBe(true);
+  });
 
+  it('formats leading Russian dates and pads remaining slots', () => {
+    const ruPlaceholder = getDatePlaceholder(Locale.RU);
     const rows = projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, Locale.RU);
     expect(rows[0]).toEqual({
       rank: 1,
@@ -99,7 +105,7 @@ describe('projectLeaderboardRows', () => {
   });
 
   it('uses the localized placeholder when an entry has a malformed timestamp', () => {
-    const malformed = [{ score: 15, endedAt: 'invalid-timestamp' }];
+    const malformed = [UI_INVALID_DATE_LEADERBOARD_ENTRY];
     expect(projectLeaderboardRows(malformed, Locale.EN)[0]?.dateText).toBe(
       '--/--/----',
     );
@@ -123,8 +129,14 @@ describe('projectLeaderboardRows', () => {
     expect(() => projectLeaderboardRows([], 'fr' as Locale)).toThrow(
       RangeError,
     );
+    expect(() => projectLeaderboardRows([], 'fr' as Locale)).toThrow(
+      /Unsupported locale/,
+    );
     expect(() =>
       projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, 'fr' as Locale),
     ).toThrow(RangeError);
+    expect(() =>
+      projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, 'fr' as Locale),
+    ).toThrow(/Unsupported locale/);
   });
 });

@@ -34,6 +34,22 @@ const RU_POINT_PLURAL_CASES: readonly {
   { total: 22, expected: 'Плюс 22 очка' },
 ];
 
+const BAD_TOTAL_VALUES = [
+  -1,
+  1.5,
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
+] as const;
+
+const BAD_STREAK_VALUES = [
+  0,
+  -1,
+  1.5,
+  2.5,
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
+] as const;
+
 /** Builds a `CaptureNoticeInput` by overriding `UI_CAPTURE_NOTICE_BASE`. */
 function makeNotice(
   patch: Partial<CaptureNoticeInput> = {},
@@ -104,7 +120,7 @@ describe('scoreNotice formatting helpers', () => {
     );
   });
 
-  it('formats Russian announcements with bonus clauses and Slavic 3-form plurals', () => {
+  it('formats Russian announcements with bonus clauses', () => {
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_BASE, Locale.RU),
     ).toBe('Плюс 10 очков');
@@ -117,13 +133,15 @@ describe('scoreNotice formatting helpers', () => {
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.RU),
     ).toBe('Плюс 15 очков, серия 4, бонус за скорость');
+  });
 
-    for (const { total, expected } of RU_POINT_PLURAL_CASES) {
+  for (const { total, expected } of RU_POINT_PLURAL_CASES) {
+    it(`formats Russian total of ${total} as "${expected}"`, () => {
       expect(
         formatCaptureNoticeAnnouncement(makeNotice({ total }), Locale.RU),
       ).toBe(expected);
-    }
-  });
+    });
+  }
 
   it('omits streak text from announcements when streakBonus is zero or streak is below 2', () => {
     expect(formatCaptureNoticeAnnouncement(makeNotice({ streak: 3 }))).toBe(
@@ -136,44 +154,80 @@ describe('scoreNotice formatting helpers', () => {
     ).toBe('Plus 12 points');
   });
 
-  it('rejects unsupported locales upfront even when timeBonus is zero', () => {
+  it('rejects unsupported locales upfront even when timeBonus is zero or notice is invalid', () => {
     const invalidLocale = 'fr' as Locale;
+    const invalidNotice = makeNotice({ total: -1, streak: 0 });
     expect(() =>
       formatCaptureNoticeText(UI_CAPTURE_NOTICE_BASE, invalidLocale),
     ).toThrow(RangeError);
     expect(() =>
+      formatCaptureNoticeText(UI_CAPTURE_NOTICE_BASE, invalidLocale),
+    ).toThrow(/Unsupported locale/);
+    expect(() =>
       formatCaptureNoticeText(UI_CAPTURE_NOTICE_FAST, invalidLocale),
-    ).toThrow(RangeError);
+    ).toThrow(/Unsupported locale/);
+    expect(() => formatCaptureNoticeText(invalidNotice, invalidLocale)).toThrow(
+      RangeError,
+    );
+    expect(() => formatCaptureNoticeText(invalidNotice, invalidLocale)).toThrow(
+      /Unsupported locale/,
+    );
     expect(() =>
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_BASE, invalidLocale),
     ).toThrow(RangeError);
+    expect(() =>
+      formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_BASE, invalidLocale),
+    ).toThrow(/Unsupported locale/);
+    expect(() =>
+      formatCaptureNoticeAnnouncement(invalidNotice, invalidLocale),
+    ).toThrow(RangeError);
+    expect(() =>
+      formatCaptureNoticeAnnouncement(invalidNotice, invalidLocale),
+    ).toThrow(/Unsupported locale/);
   });
 
-  it('rejects invalid total and visible streak values with RangeError', () => {
-    for (const badTotal of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(() =>
-        formatCaptureNoticeAnnouncement(makeNotice({ total: badTotal })),
-      ).toThrow(RangeError);
-      expect(() =>
-        formatCaptureNoticeAnnouncement(
-          makeNotice({ total: badTotal }),
-          Locale.RU,
-        ),
-      ).toThrow(RangeError);
-    }
+  for (const badTotal of BAD_TOTAL_VALUES) {
+    it(`rejects invalid total ${badTotal} with RangeError in text and announcement`, () => {
+      const notice = makeNotice({ total: badTotal });
+      expect(() => formatCaptureNoticeText(notice)).toThrow(RangeError);
+      expect(() => formatCaptureNoticeText(notice, Locale.RU)).toThrow(
+        RangeError,
+      );
+      expect(() => formatCaptureNoticeAnnouncement(notice)).toThrow(RangeError);
+      expect(() => formatCaptureNoticeAnnouncement(notice, Locale.RU)).toThrow(
+        RangeError,
+      );
+    });
+  }
 
-    for (const badStreak of [2.5, Number.POSITIVE_INFINITY]) {
+  for (const badStreak of BAD_STREAK_VALUES) {
+    it(`rejects invalid streak ${badStreak} with RangeError for hidden and visible notices`, () => {
+      const hiddenNotice = makeNotice({ streakBonus: 0, streak: badStreak });
+      const visibleNotice = makeNotice({
+        total: 12,
+        streakBonus: 2,
+        streak: badStreak,
+      });
+      expect(() => formatCaptureNoticeText(hiddenNotice)).toThrow(RangeError);
+      expect(() => formatCaptureNoticeText(hiddenNotice, Locale.RU)).toThrow(
+        RangeError,
+      );
+      expect(() => formatCaptureNoticeText(visibleNotice)).toThrow(RangeError);
+      expect(() => formatCaptureNoticeText(visibleNotice, Locale.RU)).toThrow(
+        RangeError,
+      );
+      expect(() => formatCaptureNoticeAnnouncement(hiddenNotice)).toThrow(
+        RangeError,
+      );
       expect(() =>
-        formatCaptureNoticeAnnouncement(
-          makeNotice({ total: 12, streakBonus: 2, streak: badStreak }),
-        ),
+        formatCaptureNoticeAnnouncement(hiddenNotice, Locale.RU),
       ).toThrow(RangeError);
+      expect(() => formatCaptureNoticeAnnouncement(visibleNotice)).toThrow(
+        RangeError,
+      );
       expect(() =>
-        formatCaptureNoticeAnnouncement(
-          makeNotice({ total: 12, streakBonus: 2, streak: badStreak }),
-          Locale.RU,
-        ),
+        formatCaptureNoticeAnnouncement(visibleNotice, Locale.RU),
       ).toThrow(RangeError);
-    }
-  });
+    });
+  }
 });

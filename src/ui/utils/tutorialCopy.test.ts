@@ -11,7 +11,12 @@ import {
   INITIAL_START_STEPS,
   MAX_SEIZABLE_STEP,
 } from 'src/game';
-import { Locale, SUPPORTED_LOCALES } from 'src/i18n';
+import {
+  DEFAULT_LOCALE,
+  getMessages,
+  Locale,
+  SUPPORTED_LOCALES,
+} from 'src/i18n';
 import {
   applyTutorialMove,
   createTutorialSession,
@@ -36,17 +41,49 @@ import {
 import { TutorialFeedbackTone, TutorialProceedAction } from '../types';
 import { projectTutorialCopy, TEST_ONLY } from './tutorialCopy';
 
-const {
-  formatTutorialFeedback,
-  formatTutorialProceedLabel,
-  formatTutorialPrompt,
-  formatTutorialTitle,
-  resolveTutorialFeedbackTone,
-} = TEST_ONLY;
+const { resolveTutorialFeedbackTone } = TEST_ONLY;
+
+/** Adapts `TEST_ONLY.formatTutorialTitle` to accept an optional `Locale`. */
+function formatTutorialTitle(
+  boardId: TutorialBoardId,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return TEST_ONLY.formatTutorialTitle(boardId, getMessages(locale).tutorial);
+}
+
+/** Adapts `TEST_ONLY.formatTutorialPrompt` to accept an optional `Locale`. */
+function formatTutorialPrompt(
+  prompt: TutorialPrompt,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return TEST_ONLY.formatTutorialPrompt(prompt, getMessages(locale).tutorial);
+}
+
+/** Adapts `TEST_ONLY.formatTutorialFeedback` to accept an optional `Locale`. */
+function formatTutorialFeedback(
+  feedback: TutorialFeedback,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return TEST_ONLY.formatTutorialFeedback(
+    feedback,
+    getMessages(locale).tutorial,
+  );
+}
+
+/** Adapts `TEST_ONLY.formatTutorialProceedLabel` to accept an optional `Locale`. */
+function formatTutorialProceedLabel(
+  action: TutorialProceedAction,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return TEST_ONLY.formatTutorialProceedLabel(
+    action,
+    getMessages(locale).tutorial,
+  );
+}
 
 const FORBIDDEN_COPY_PATTERNS = [
   /\btorus\b/i,
-  /(?:^|[^\p{L}])тор(?:е|а|у|ом|ус)?(?=$|[^\p{L}])/iu,
+  /(?:^|[^\p{L}])тор(?:е|а|у|ом|ус\p{L}*|оид\p{L}*)?(?=$|[^\p{L}])/iu,
   /\bAddTail/i,
   /\bRemoveTail/i,
   /\bAddWall\b/,
@@ -502,7 +539,7 @@ describe('tutorialCopy', () => {
   });
 
   describe('Locale.RU projections', () => {
-    it('formats Russian titles, proceed labels, and Slavic 3-form capture plurals', () => {
+    it('formats Russian titles and proceed labels', () => {
       expect(
         formatTutorialTitle(TutorialBoardId.WRAP_AND_CAPTURE, Locale.RU),
       ).toBe('Края поля и цель');
@@ -528,18 +565,20 @@ describe('tutorialCopy', () => {
           Locale.RU,
         ),
       ).toBe('В меню');
+    });
 
-      for (const { points, expectedFragment } of RU_CAPTURE_PLURAL_CASES) {
+    for (const { points, expectedFragment } of RU_CAPTURE_PLURAL_CASES) {
+      it(`formats Russian capture points plural for ${points} as "${expectedFragment}"`, () => {
         expect(
           formatTutorialPrompt(
             { key: TutorialPromptKey.WRAP_COMPLETE, points },
             Locale.RU,
           ),
         ).toContain(expectedFragment);
-      }
-    });
+      });
+    }
 
-    it('formats Russian prompts, feedback variants, and full TutorialViewState snapshots', () => {
+    it('formats Russian numeric prompts', () => {
       expect(
         formatTutorialPrompt(
           { key: TutorialPromptKey.WRAP_COUNTDOWN, maxSeizableStep: 4 },
@@ -562,7 +601,9 @@ describe('tutorialCopy', () => {
           Locale.RU,
         ),
       ).toContain('стартовое число — 4');
+    });
 
+    it('formats Russian wall and completion feedback variants', () => {
       expect(
         formatTutorialFeedback(
           { code: TutorialFeedbackCode.BLOCKED_BY_WALL, headNumber: 0 },
@@ -593,7 +634,9 @@ describe('tutorialCopy', () => {
           Locale.RU,
         ),
       ).toBe('Обучение завершено — больше ходов не требуется.');
+    });
 
+    it('projects complete Russian TutorialViewState snapshots', () => {
       expect(
         projectTutorialCopy(UI_TUTORIAL_AWAITING_STATE, Locale.RU),
       ).toEqual({
@@ -653,32 +696,24 @@ describe('tutorialCopy', () => {
     });
   }
 
-  it('rejects unsupported locales upfront with RangeError across all formatters', () => {
+  it('rejects unsupported locales upfront with RangeError in projectTutorialCopy', () => {
     const invalidLocale = 'fr' as Locale;
+    const invalidBoardState = {
+      ...UI_TUTORIAL_AWAITING_STATE,
+      boardId: 'unknown' as TutorialBoardId,
+    };
     expect(() =>
       projectTutorialCopy(UI_TUTORIAL_AWAITING_STATE, invalidLocale),
     ).toThrow(RangeError);
     expect(() =>
-      formatTutorialTitle(TutorialBoardId.WRAP_AND_CAPTURE, invalidLocale),
-    ).toThrow(RangeError);
-    expect(() =>
-      formatTutorialPrompt(
-        { key: TutorialPromptKey.WRAP_CAPTURE },
-        invalidLocale,
-      ),
-    ).toThrow(RangeError);
-    expect(() =>
-      formatTutorialFeedback(
-        { code: TutorialFeedbackCode.BLOCKED_BY_TAIL },
-        invalidLocale,
-      ),
-    ).toThrow(RangeError);
-    expect(() =>
-      formatTutorialProceedLabel(
-        TutorialProceedAction.NEXT_BOARD,
-        invalidLocale,
-      ),
-    ).toThrow(RangeError);
+      projectTutorialCopy(UI_TUTORIAL_AWAITING_STATE, invalidLocale),
+    ).toThrow(/Unsupported locale/);
+    expect(() => projectTutorialCopy(invalidBoardState, invalidLocale)).toThrow(
+      RangeError,
+    );
+    expect(() => projectTutorialCopy(invalidBoardState, invalidLocale)).toThrow(
+      /Unsupported locale/,
+    );
   });
 
   it('rejects unknown semantic enum values (including prototype keys) with RangeError', () => {

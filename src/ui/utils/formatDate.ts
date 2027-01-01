@@ -41,17 +41,16 @@ export const DATE_PLACEHOLDER = getDatePlaceholder(Locale.EN);
  * date slots (`--/--/----` for `en`, `--.--.----` for `ru`).
  */
 export function getDatePlaceholder(locale: Locale = DEFAULT_LOCALE): string {
-  assertSupportedLocale(locale);
   return getMessages(locale).leaderboard.datePlaceholder;
 }
 
 /** Returns the cached UTC `Intl.DateTimeFormat` instance for a valid `Locale`. */
 function getDateFormatter(locale: Locale): Intl.DateTimeFormat {
-  assertSupportedLocale(locale);
   const cached = dateFormatterCache.get(locale);
   if (cached !== undefined) {
     return cached;
   }
+  assertSupportedLocale(locale);
   const created = new Intl.DateTimeFormat(
     LOCALE_INTL_TAGS[locale],
     COMPACT_UTC_DATE_OPTIONS,
@@ -107,18 +106,19 @@ export function formatIsoDate(
   isoTimestamp: string,
   locale: Locale = DEFAULT_LOCALE,
 ): string {
-  assertSupportedLocale(locale);
+  const placeholder = getDatePlaceholder(locale);
   const parsed = parseValidIsoUtcTimestamp(isoTimestamp);
   if (parsed === null) {
-    return getDatePlaceholder(locale);
+    return placeholder;
   }
   return formatCompactUtcDate(parsed, locale);
 }
 
 /**
- * Compatibility wrapper formatting a calendar-valid ISO-8601 UTC timestamp as
- * `MM/dd/yyyy` (`Locale.EN`), returning `DATE_PLACEHOLDER` (`--/--/----`) for
- * non-ISO or rolled-over dates.
+ * Formats a calendar-valid ISO-8601 UTC timestamp as `MM/dd/yyyy`
+ * (`Locale.EN`) for compatibility callers, returning `DATE_PLACEHOLDER`
+ * (`--/--/----`) for non-ISO or rolled-over dates. Prefer
+ * `formatIsoDate(isoTimestamp, locale)` for localized UI.
  */
 export function formatIsoDateMmDdYyyy(isoTimestamp: string): string {
   return formatIsoDate(isoTimestamp, Locale.EN);

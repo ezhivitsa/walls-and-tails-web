@@ -3,7 +3,7 @@
  * (`1.` through `10.`) with localized UTC dates and explicit placeholders for
  * unfilled slots (`src/ui/utils/`).
  */
-import { assertSupportedLocale, DEFAULT_LOCALE, type Locale } from 'src/i18n';
+import { DEFAULT_LOCALE, type Locale } from 'src/i18n';
 
 import type { LeaderboardEntryDto } from '../types';
 import { formatIsoDate, getDatePlaceholder } from './formatDate';
@@ -35,7 +35,6 @@ export function projectLeaderboardRows(
   entries: readonly LeaderboardEntryDto[],
   locale: Locale = DEFAULT_LOCALE,
 ): readonly LeaderboardRowViewModel[] {
-  assertSupportedLocale(locale);
   const datePlaceholder = getDatePlaceholder(locale);
   const rows: LeaderboardRowViewModel[] = [];
   for (let index = 0; index < LEADERBOARD_ROW_COUNT; index += 1) {

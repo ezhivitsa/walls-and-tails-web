@@ -33,7 +33,7 @@ const BASE_CONTEXT: BoardHintContext = {
 
 const FORBIDDEN_JARGON = [
   /\btorus\b/i,
-  /(?:^|[^\p{L}])тор(?:е|а|у|ом|ус)?(?=$|[^\p{L}])/iu,
+  /(?:^|[^\p{L}])тор(?:е|а|у|ом|ус\p{L}*|оид\p{L}*)?(?=$|[^\p{L}])/iu,
   /\bAddTail/i,
   /\bRemoveTail/i,
   /\bAddWall\b/,
@@ -83,6 +83,14 @@ const INVALID_CONTEXT_CASES: readonly {
     patch: { activeWallCount: Number.POSITIVE_INFINITY },
   },
   {
+    label: 'zero startSteps without a target',
+    patch: { startSteps: 0, targetType: null },
+  },
+  {
+    label: 'negative activeWallCount without a target',
+    patch: { activeWallCount: -2, targetType: null },
+  },
+  {
     label: 'unknown targetType',
     patch: { targetType: 'unknown' as TargetType },
   },
@@ -91,19 +99,6 @@ const INVALID_CONTEXT_CASES: readonly {
 /** Builds a `BoardHintContext` by overriding `BASE_CONTEXT`. */
 function makeContext(patch: Partial<BoardHintContext> = {}): BoardHintContext {
   return { ...BASE_CONTEXT, ...patch };
-}
-
-/** Projects a board hint and asserts that `activeTarget` is non-null. */
-function requireActiveTarget(
-  patch: Partial<BoardHintContext>,
-  locale: Locale,
-): ActiveTargetHint {
-  const hint = projectBoardHint(makeContext(patch), locale);
-  expect(hint.activeTarget).not.toBeNull();
-  if (hint.activeTarget === null) {
-    throw new Error('Expected activeTarget to be present.');
-  }
-  return hint.activeTarget;
 }
 
 /** Asserts a step-phase description stays within the 3-sentence budget. */
@@ -462,7 +457,47 @@ describe('projectBoardHint', () => {
   }
 
   describe('Locale.RU projections', () => {
-    it('projects step phases across 0, 1, 2, 3+ with and without an active target', () => {
+    /** Projects a Russian board hint and narrows `activeTarget` to non-null. */
+    function requireActiveTarget(
+      patch: Partial<BoardHintContext>,
+    ): ActiveTargetHint {
+      const hint = projectBoardHint(makeContext(patch), Locale.RU);
+      if (hint.activeTarget === null) {
+        throw new Error('Expected activeTarget to be present.');
+      }
+      return hint.activeTarget;
+    }
+
+    const RU_ABOVE_CAP_WALL_CASES = [
+      { count: MAX_ACTIVE_WALLS + 1, expected: 'сохраняет 31 красную стену' },
+      { count: MAX_ACTIVE_WALLS + 2, expected: 'сохраняет 32 красные стены' },
+      { count: MAX_ACTIVE_WALLS + 6, expected: 'сохраняет 36 красных стен' },
+    ] as const;
+
+    const RU_EXPECTED_LEGEND_ENTRIES = [
+      {
+        targetType: TargetType.ADD_WALL,
+        label: 'Добавить красную стену',
+        effectSummary: '+1 стена',
+      },
+      {
+        targetType: TargetType.REMOVE_WALL,
+        label: 'Убрать красную стену',
+        effectSummary: '-1 стена',
+      },
+      {
+        targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+        label: 'Длиннее хвост, убрать 2 стены',
+        effectSummary: '+1 старт, -2 стены',
+      },
+      {
+        targetType: TargetType.REMOVE_TAIL_ADD_WALL,
+        label: 'Короче хвост, добавить стену',
+        effectSummary: '-1 старт, +1 стена',
+      },
+    ] as const;
+
+    it('projects reset phase with an active target', () => {
       const resetWithTarget = projectBoardHint(
         makeContext({ headNumber: 0, startSteps: 4 }),
         Locale.RU,
@@ -474,7 +509,9 @@ describe('projectBoardHint', () => {
       );
       expect(resetWithTarget.stepPhase.description).toContain('вырастет до 5');
       expectAtMostThreeSentences(resetWithTarget.stepPhase.description);
+    });
 
+    it('projects reset phase without an active target', () => {
       const resetNoTarget = projectBoardHint(
         makeContext({ headNumber: 0, targetType: null }),
         Locale.RU,
@@ -483,8 +520,10 @@ describe('projectBoardHint', () => {
       expect(resetNoTarget.stepPhase.title).toBe('0 — Ход сброса');
       expect(resetNoTarget.stepPhase.description).not.toContain('зелёную цель');
       expectAtMostThreeSentences(resetNoTarget.stepPhase.description);
+    });
 
-      for (const capturableHead of [1, MAX_SEIZABLE_STEP]) {
+    for (const capturableHead of [1, MAX_SEIZABLE_STEP]) {
+      it(`projects capture phase at head ${capturableHead} with an active target`, () => {
         const captureOpen = projectBoardHint(
           makeContext({ headNumber: capturableHead }),
           Locale.RU,
@@ -497,8 +536,10 @@ describe('projectBoardHint', () => {
           '+10 базовых очков',
         );
         expectAtMostThreeSentences(captureOpen.stepPhase.description);
-      }
+      });
+    }
 
+    it('projects capture phase without an active target', () => {
       const captureNoTarget = projectBoardHint(
         makeContext({ headNumber: 1, targetType: null }),
         Locale.RU,
@@ -507,7 +548,9 @@ describe('projectBoardHint', () => {
       expect(captureNoTarget.stepPhase.title).toBe('1 — Зона захвата');
       expect(captureNoTarget.stepPhase.description).toContain('2 или 1');
       expectAtMostThreeSentences(captureNoTarget.stepPhase.description);
+    });
 
+    it('projects countdown phase with an active target', () => {
       const countdownWithTarget = projectBoardHint(
         makeContext({ headNumber: 3 }),
         Locale.RU,
@@ -521,7 +564,9 @@ describe('projectBoardHint', () => {
       );
       expect(countdownWithTarget.stepPhase.description).toContain('2 или 1');
       expectAtMostThreeSentences(countdownWithTarget.stepPhase.description);
+    });
 
+    it('projects countdown phase without an active target', () => {
       const countdownNoTarget = projectBoardHint(
         makeContext({ headNumber: 4, startSteps: 4, targetType: null }),
         Locale.RU,
@@ -533,49 +578,42 @@ describe('projectBoardHint', () => {
       expectAtMostThreeSentences(countdownNoTarget.stepPhase.description);
     });
 
-    it('uses Russian 3-form plurals and nominative chips vs accusative prose for wall additions', () => {
-      const addAtFive = requireActiveTarget(
-        { targetType: TargetType.ADD_WALL, activeWallCount: 5 },
-        Locale.RU,
-      );
+    it('uses Russian nominative chips vs accusative prose for wall additions below and at cap', () => {
+      const addAtFive = requireActiveTarget({
+        targetType: TargetType.ADD_WALL,
+        activeWallCount: 5,
+      });
       expect(addAtFive.title).toBe('Добавить красную стену');
       expect(addAtFive.effectSummary).toBe('+1 стена');
       expect(addAtFive.description).toContain(
         'добавляет 1 красную стену при наличии места (сейчас 5 из 30)',
       );
 
-      const addAtCap = requireActiveTarget(
-        {
-          targetType: TargetType.ADD_WALL,
-          activeWallCount: MAX_ACTIVE_WALLS,
-        },
-        Locale.RU,
-      );
+      const addAtCap = requireActiveTarget({
+        targetType: TargetType.ADD_WALL,
+        activeWallCount: MAX_ACTIVE_WALLS,
+      });
       expect(addAtCap.effectSummary).toBe('без новой стены');
       expect(addAtCap.description).toContain('на лимите в 30');
+    });
 
-      const aboveCapCases = [
-        { count: MAX_ACTIVE_WALLS + 1, expected: 'сохраняет 31 красную стену' },
-        { count: MAX_ACTIVE_WALLS + 2, expected: 'сохраняет 32 красные стены' },
-        { count: MAX_ACTIVE_WALLS + 6, expected: 'сохраняет 36 красных стен' },
-      ];
-      for (const { count, expected } of aboveCapCases) {
-        const target = requireActiveTarget(
-          { targetType: TargetType.ADD_WALL, activeWallCount: count },
-          Locale.RU,
-        );
+    for (const { count, expected } of RU_ABOVE_CAP_WALL_CASES) {
+      it(`uses Russian 3-form plurals for ${count} active walls above cap`, () => {
+        const target = requireActiveTarget({
+          targetType: TargetType.ADD_WALL,
+          activeWallCount: count,
+        });
         expect(target.effectSummary).toBe('без новой стены');
         expect(target.description).toContain(expected);
-      }
+      });
+    }
 
-      const shorterAtFloor = requireActiveTarget(
-        {
-          startSteps: MIN_START_STEPS,
-          targetType: TargetType.REMOVE_TAIL_ADD_WALL,
-          activeWallCount: 5,
-        },
-        Locale.RU,
-      );
+    it('keeps Russian starting number at the minimum floor for REMOVE_TAIL_ADD_WALL', () => {
+      const shorterAtFloor = requireActiveTarget({
+        startSteps: MIN_START_STEPS,
+        targetType: TargetType.REMOVE_TAIL_ADD_WALL,
+        activeWallCount: 5,
+      });
       expect(shorterAtFloor.effectSummary).toBe('тот же старт, +1 стена');
       expect(shorterAtFloor.description).toContain(
         `(минимум ${MIN_START_STEPS})`,
@@ -583,46 +621,40 @@ describe('projectBoardHint', () => {
     });
 
     it('uses Russian nominative chips vs accusative prose for wall removals and clamps', () => {
-      const removeAtZero = requireActiveTarget(
-        { targetType: TargetType.REMOVE_WALL, activeWallCount: 0 },
-        Locale.RU,
-      );
+      const removeAtZero = requireActiveTarget({
+        targetType: TargetType.REMOVE_WALL,
+        activeWallCount: 0,
+      });
       expect(removeAtZero.effectSummary).toBe('0 стен убрано');
       expect(removeAtZero.description).toContain(
         'убирает 1 красную стену при наличии (пока ни одной нет)',
       );
 
-      const removeAtTwo = requireActiveTarget(
-        { targetType: TargetType.REMOVE_WALL, activeWallCount: 2 },
-        Locale.RU,
-      );
+      const removeAtTwo = requireActiveTarget({
+        targetType: TargetType.REMOVE_WALL,
+        activeWallCount: 2,
+      });
       expect(removeAtTwo.effectSummary).toBe('-1 стена');
       expect(removeAtTwo.description).toContain(
         'убирает 1 красную стену (сейчас на поле 2)',
       );
 
-      const removeTwoAtOne = requireActiveTarget(
-        {
-          startSteps: 4,
-          targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-          activeWallCount: 1,
-        },
-        Locale.RU,
-      );
+      const removeTwoAtOne = requireActiveTarget({
+        startSteps: 4,
+        targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+        activeWallCount: 1,
+      });
       expect(removeTwoAtOne.effectSummary).toBe('+1 старт, -1 стена');
       expect(removeTwoAtOne.description).toContain(
         'убирает 1 красную стену (на поле только 1; обычно 2)',
       );
       expect(removeTwoAtOne.description).toContain('с 4 до 5');
 
-      const removeTwoAtFive = requireActiveTarget(
-        {
-          startSteps: 4,
-          targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-          activeWallCount: 5,
-        },
-        Locale.RU,
-      );
+      const removeTwoAtFive = requireActiveTarget({
+        startSteps: 4,
+        targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
+        activeWallCount: 5,
+      });
       expect(removeTwoAtFive.effectSummary).toBe('+1 старт, -2 стены');
       expect(removeTwoAtFive.description).toContain(
         'убирает 2 красные стены (сейчас на поле 5)',
@@ -651,36 +683,20 @@ describe('projectBoardHint', () => {
       );
     });
 
-    it('builds the ordered 4-glyph Russian legend and describes each TargetType', () => {
-      const expectedEntries = [
-        {
-          targetType: TargetType.ADD_WALL,
-          label: 'Добавить красную стену',
-          effectSummary: '+1 стена',
-        },
-        {
-          targetType: TargetType.REMOVE_WALL,
-          label: 'Убрать красную стену',
-          effectSummary: '-1 стена',
-        },
-        {
-          targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
-          label: 'Длиннее хвост, убрать 2 стены',
-          effectSummary: '+1 старт, -2 стены',
-        },
-        {
-          targetType: TargetType.REMOVE_TAIL_ADD_WALL,
-          label: 'Короче хвост, добавить стену',
-          effectSummary: '-1 старт, +1 стена',
-        },
-      ];
-      expect(buildTargetLegend(Locale.RU)).toEqual(expectedEntries);
-      for (const expected of expectedEntries) {
+    it('builds the ordered 4-glyph Russian legend on standalone and projected hints', () => {
+      expect(buildTargetLegend(Locale.RU)).toEqual(RU_EXPECTED_LEGEND_ENTRIES);
+      expect(projectBoardHint(BASE_CONTEXT, Locale.RU).legend).toEqual(
+        RU_EXPECTED_LEGEND_ENTRIES,
+      );
+    });
+
+    for (const expected of RU_EXPECTED_LEGEND_ENTRIES) {
+      it(`describes Russian nominal legend entry for ${expected.targetType}`, () => {
         expect(describeTargetType(expected.targetType, Locale.RU)).toEqual(
           expected,
         );
-      }
-    });
+      });
+    }
   });
 
   for (const locale of SUPPORTED_LOCALES) {
@@ -712,18 +728,34 @@ describe('projectBoardHint', () => {
   }
 
   it('rejects unknown targetType and unsupported locales with RangeError', () => {
+    const invalidLocale = 'fr' as Locale;
     expect(() => describeTargetType('unknown' as TargetType)).toThrow(
       RangeError,
     );
     expect(() =>
       describeTargetType('unknown' as TargetType, Locale.RU),
     ).toThrow(RangeError);
-    expect(() => projectBoardHint(BASE_CONTEXT, 'fr' as Locale)).toThrow(
-      RangeError,
-    );
-    expect(() => buildTargetLegend('fr' as Locale)).toThrow(RangeError);
     expect(() =>
-      describeTargetType(TargetType.ADD_WALL, 'fr' as Locale),
+      projectBoardHint(makeContext({ headNumber: -1 }), invalidLocale),
     ).toThrow(RangeError);
+    expect(() =>
+      projectBoardHint(makeContext({ headNumber: -1 }), invalidLocale),
+    ).toThrow(/Unsupported locale/);
+    expect(() =>
+      describeTargetType('unknown' as TargetType, invalidLocale),
+    ).toThrow(RangeError);
+    expect(() =>
+      describeTargetType('unknown' as TargetType, invalidLocale),
+    ).toThrow(/Unsupported locale/);
+    expect(() => projectBoardHint(BASE_CONTEXT, invalidLocale)).toThrow(
+      /Unsupported locale/,
+    );
+    expect(() => buildTargetLegend(invalidLocale)).toThrow(RangeError);
+    expect(() => buildTargetLegend(invalidLocale)).toThrow(
+      /Unsupported locale/,
+    );
+    expect(() =>
+      describeTargetType(TargetType.ADD_WALL, invalidLocale),
+    ).toThrow(/Unsupported locale/);
   });
 });

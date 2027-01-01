@@ -17,7 +17,11 @@ const INVALID_ISO_TIMESTAMPS = [
   '',
   'not-a-date',
   '12/22/2026',
+  '2026-12-22',
   '2026-12-22T10:00:00+02:00',
+  '2026-12-22T10:00:00+00:00',
+  '2026-12-22t10:00:00Z',
+  '2026-12-22T10:00:00z',
   '2026-02-31T10:00:00.000Z',
   '2025-02-29T10:00:00.000Z',
 ] as const;
@@ -31,6 +35,9 @@ describe('getDatePlaceholder', () => {
 
   it('rejects unsupported locales with RangeError', () => {
     expect(() => getDatePlaceholder('fr' as Locale)).toThrow(RangeError);
+    expect(() => getDatePlaceholder('fr' as Locale)).toThrow(
+      /Unsupported locale/,
+    );
   });
 });
 
@@ -59,7 +66,7 @@ describe('formatIsoDate', () => {
     );
   });
 
-  it('keeps fixed 10-character width for sub-1000 and 0000 UTC years', () => {
+  it('keeps fixed 10-character width across sub-1000, 0000, and 4-digit year boundaries', () => {
     expect(formatIsoDate('0042-01-05T00:00:00.000Z', Locale.EN)).toBe(
       '01/05/0042',
     );
@@ -72,22 +79,52 @@ describe('formatIsoDate', () => {
     expect(formatIsoDate('0000-01-01T00:00:00.000Z', Locale.RU)).toBe(
       '01.01.0000',
     );
+    expect(formatIsoDate('0000-02-29T00:00:00.000Z', Locale.EN)).toBe(
+      '02/29/0000',
+    );
+    expect(formatIsoDate('0000-02-29T00:00:00.000Z', Locale.RU)).toBe(
+      '29.02.0000',
+    );
+    expect(formatIsoDate('0999-12-31T23:59:59.9Z', Locale.EN)).toBe(
+      '12/31/0999',
+    );
+    expect(formatIsoDate('0999-12-31T23:59:59.9Z', Locale.RU)).toBe(
+      '31.12.0999',
+    );
+    expect(formatIsoDate('1000-01-01T00:00:00.01Z', Locale.EN)).toBe(
+      '01/01/1000',
+    );
+    expect(formatIsoDate('1000-01-01T00:00:00.01Z', Locale.RU)).toBe(
+      '01.01.1000',
+    );
+    expect(formatIsoDate('9999-12-31T23:59:59.999Z', Locale.EN)).toBe(
+      '12/31/9999',
+    );
+    expect(formatIsoDate('9999-12-31T23:59:59.999Z', Locale.RU)).toBe(
+      '31.12.9999',
+    );
   });
 
-  it('falls back to the localized date placeholder for invalid timestamps', () => {
-    for (const invalidTimestamp of INVALID_ISO_TIMESTAMPS) {
+  for (const invalidTimestamp of INVALID_ISO_TIMESTAMPS) {
+    it(`falls back to the localized date placeholder for ${JSON.stringify(invalidTimestamp)}`, () => {
       expect(formatIsoDate(invalidTimestamp)).toBe('--/--/----');
       expect(formatIsoDate(invalidTimestamp, Locale.EN)).toBe('--/--/----');
       expect(formatIsoDate(invalidTimestamp, Locale.RU)).toBe('--.--.----');
-    }
-  });
+    });
+  }
 
   it('rejects unsupported locales with RangeError for valid and invalid dates', () => {
     expect(() =>
       formatIsoDate('2026-12-20T00:00:00.000Z', 'fr' as Locale),
     ).toThrow(RangeError);
+    expect(() =>
+      formatIsoDate('2026-12-20T00:00:00.000Z', 'fr' as Locale),
+    ).toThrow(/Unsupported locale/);
     expect(() => formatIsoDate('not-a-date', 'fr' as Locale)).toThrow(
       RangeError,
+    );
+    expect(() => formatIsoDate('not-a-date', 'fr' as Locale)).toThrow(
+      /Unsupported locale/,
     );
   });
 });
@@ -106,9 +143,9 @@ describe('formatIsoDateMmDdYyyy', () => {
     );
   });
 
-  it('returns --/--/---- placeholder for malformed or rolled-over dates', () => {
-    for (const invalidTimestamp of INVALID_ISO_TIMESTAMPS) {
+  for (const invalidTimestamp of INVALID_ISO_TIMESTAMPS) {
+    it(`returns --/--/---- placeholder for ${JSON.stringify(invalidTimestamp)}`, () => {
       expect(formatIsoDateMmDdYyyy(invalidTimestamp)).toBe(DATE_PLACEHOLDER);
-    }
-  });
+    });
+  }
 });

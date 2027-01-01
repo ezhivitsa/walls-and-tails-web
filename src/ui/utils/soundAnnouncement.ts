@@ -2,12 +2,7 @@
  * Presentation formatter turning semantic `SoundAnnouncementKind` values into
  * localized polite screen-reader announcement text (`src/ui/utils/`).
  */
-import {
-  assertSupportedLocale,
-  DEFAULT_LOCALE,
-  getMessages,
-  type Locale,
-} from 'src/i18n';
+import { DEFAULT_LOCALE, getMessages, type Locale } from 'src/i18n';
 
 import { SoundAnnouncementKind } from '../types';
 
@@ -16,11 +11,10 @@ export function formatSoundAnnouncement(
   kind: SoundAnnouncementKind | null,
   locale: Locale = DEFAULT_LOCALE,
 ): string {
-  assertSupportedLocale(locale);
+  const { sound } = getMessages(locale);
   if (kind === null) {
     return '';
   }
-  const { sound } = getMessages(locale);
   switch (kind) {
     case SoundAnnouncementKind.ON:
       return sound.announcementOn;

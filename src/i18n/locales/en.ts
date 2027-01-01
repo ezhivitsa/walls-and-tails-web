@@ -2,9 +2,8 @@
  * Complete English (`Locale.EN`) message catalog and locale-aware sentence
  * builders (`src/i18n/locales/en.ts`).
  *
- * Matches existing English UI copy (aside from singularizing `Plus 1 point`
- * in `formatCaptureAnnouncement` vs. `src/ui/utils/scoreNotice.ts`) and passes
- * all jargon-free Board Guide and Interactive Tutorial invariants.
+ * Supplies the English copy rendered by the `src/ui/utils/` formatters and
+ * passes all jargon-free Board Guide and Interactive Tutorial invariants.
  */
 import {
   MIN_VALID_START_STEPS,
