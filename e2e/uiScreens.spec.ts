@@ -3,7 +3,7 @@
  * Menu, live Game HUD, modal `<dialog>` Game Over overlay, and Top-10
  * Leaderboard across mobile-portrait, mobile-landscape, and laptop viewports.
  */
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { AppTestAction } from 'src/dev';
 import {
@@ -42,9 +42,11 @@ import {
   SETTINGS_CLOSE_BUTTON_ID,
   SETTINGS_DIALOG_ELEMENT_ID,
   SETTINGS_DIALOG_HEADING_ID,
+  SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
   SETTINGS_DIALOG_SOUND_TOGGLE_ID,
   SETTINGS_SCREEN_ELEMENT_ID,
   SETTINGS_SCREEN_HEADING_ID,
+  SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
   SETTINGS_SCREEN_SOUND_TOGGLE_ID,
   STAGE_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
@@ -902,6 +904,95 @@ test('toggles sound via Settings screen, in-game Settings dialog, and KeyM witho
   await expect(screenSound.locator(SOUND_SLASH_SELECTOR)).toBeVisible();
   await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+});
+
+/** Asserts every listed control meets the touch target size within the viewport. */
+async function assertControlsInViewport(
+  page: Page,
+  controls: readonly (readonly [string, Locator])[],
+): Promise<void> {
+  const viewport = requireValue(page.viewportSize(), 'viewport size');
+  for (const [label, locator] of controls) {
+    const box = requireValue(await locator.boundingBox(), `${label} box`);
+    expect(box.height, `${label} height`).toBeGreaterThanOrEqual(
+      MIN_TOUCH_TARGET_PX,
+    );
+    expect(box.y, `${label} top`).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, `${label} bottom`).toBeLessThanOrEqual(
+      viewport.height,
+    );
+  }
+}
+
+test('renders Settings screen from Main Menu with touch targets and without overflow', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await page.mouse.move(/* x= */ 0, /* y= */ 0);
+
+  const screen = page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`);
+  const soundToggle = page.locator(`#${SETTINGS_SCREEN_SOUND_TOGGLE_ID}`);
+  const languageSelect = page.locator(`#${SETTINGS_SCREEN_LANGUAGE_SELECT_ID}`);
+  const backButton = page.locator(`#${SETTINGS_BACK_BUTTON_ID}`);
+  await expect(screen).toBeVisible();
+  await expect(soundToggle).toBeFocused();
+  await assertControlsInViewport(page, [
+    ['Sound toggle', soundToggle],
+    ['Language select', languageSelect],
+    ['Back button', backButton],
+  ]);
+
+  const overflow = await readElementOverflow(page, SETTINGS_SCREEN_ELEMENT_ID);
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+  expect(overflow.scrollHeight).toBeLessThanOrEqual(overflow.clientHeight);
+  await waitForAnimationFrame(page);
+
+  await expect(page).toHaveScreenshot('settings-screen.png', {
+    maxDiffPixels: MAX_UI_DIFF_PIXELS,
+  });
+});
+
+test('renders in-game Settings dialog over active play without overflow and blocks moves', async ({
+  page,
+}) => {
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  await waitForCanvasStageMatch(page);
+  const boardBefore = await readCanvasDataUrl(page);
+
+  await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
+  await page.mouse.move(/* x= */ 0, /* y= */ 0);
+
+  const dialog = page.locator(`#${SETTINGS_DIALOG_ELEMENT_ID}`);
+  const soundToggle = page.locator(`#${SETTINGS_DIALOG_SOUND_TOGGLE_ID}`);
+  const languageSelect = page.locator(`#${SETTINGS_DIALOG_LANGUAGE_SELECT_ID}`);
+  const closeButton = page.locator(`#${SETTINGS_CLOSE_BUTTON_ID}`);
+  await expect(dialog).toBeVisible();
+  await expect(soundToggle).toBeFocused();
+
+  const hudInert = await page
+    .locator(`#${HUD_ELEMENT_ID}`)
+    .evaluate((el: HTMLElement) => el.inert);
+  expect(hudInert).toBe(true);
+  const stageInert = await page
+    .locator(`#${STAGE_ELEMENT_ID}`)
+    .evaluate((el: HTMLElement) => el.inert);
+  expect(stageInert).toBe(true);
+
+  await assertControlsInViewport(page, [
+    ['Dialog sound toggle', soundToggle],
+    ['Dialog language select', languageSelect],
+    ['Dialog close button', closeButton],
+  ]);
+
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await waitForAnimationFrame(page);
+  expect(await readCanvasDataUrl(page)).toBe(boardBefore);
+
+  await expect(page).toHaveScreenshot('settings-dialog.png', {
+    maxDiffPixels: MAX_UI_DIFF_PIXELS,
+  });
 });
 
 test('opens Board Guide modal from HUD, blocks moves, and restores focus on Close and Escape', async ({
