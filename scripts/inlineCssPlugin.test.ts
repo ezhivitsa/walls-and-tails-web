@@ -1,7 +1,8 @@
 /**
  * Unit tests for `scripts/inlineCssPlugin.ts` verifying stylesheet inlining,
- * `$&`/`$'` preservation, raw-text HTML boundaries, `Uint8Array` asset
- * decoding, `buildSwAssetSource` composition, and every fail-fast guard.
+ * `$&`/`$'` preservation, HTML entity decoding, raw-text HTML boundaries,
+ * `Uint8Array` asset decoding, `buildSwAssetSource` composition, and every
+ * fail-fast guard.
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -93,7 +94,7 @@ describe('inlineCssPlugin', () => {
     expect(bundle['assets/index-abc.js']).toBeDefined();
   });
 
-  it("inlines multiple stylesheets in order, shares path normalization, and preserves $&, $', $`, $$, $1", () => {
+  it("inlines multiple stylesheets in order, decodes entities, shares path normalization, and preserves $&, $', $`, $$, $1", () => {
     const trickyCss = `.badge::after{content:"$& $' $\` $$ $1";}`;
     const bundle: MutableEmittedBundleLike = {
       'index.html': {
@@ -101,11 +102,11 @@ describe('inlineCssPlugin', () => {
         source:
           '<head>' +
           '<link rel="stylesheet" href="./assets/base.css">' +
-          '<link href="assets/theme.css" rel="stylesheet">' +
+          '<link href="assets/a&amp;b.css" rel="stylesheet">' +
           '</head>',
       },
       './assets\\base.css': { type: 'asset', source: 'html{margin:0}' },
-      'assets/theme.css': { type: 'asset', source: trickyCss },
+      'assets/a&b.css': { type: 'asset', source: trickyCss },
     };
 
     inlineCssAssetsInBundle(bundle);
@@ -114,7 +115,7 @@ describe('inlineCssPlugin', () => {
       `<head><style>html{margin:0}</style><style>${trickyCss}</style></head>`,
     );
     expect(bundle['./assets\\base.css']).toBeUndefined();
-    expect(bundle['assets/theme.css']).toBeUndefined();
+    expect(bundle['assets/a&b.css']).toBeUndefined();
   });
 
   it('leaves tag-like text inside style and script blocks untouched while inlining real links', () => {
@@ -189,7 +190,7 @@ describe('inlineCssPlugin', () => {
     expect(swV1.cacheName).not.toBe(swV2.cacheName);
   });
 
-  it('fails fast on missing index.html, sw.js ordering, zero stylesheets, missing assets, or leftover CSS', () => {
+  it('fails fast on missing index.html, sw.js ordering, zero stylesheets, missing assets, or leftover CSS without partial deletion', () => {
     expect(() =>
       inlineCssAssetsInBundle({
         'assets/app.css': { type: 'asset', source: 'body{}' },
@@ -237,112 +238,156 @@ describe('inlineCssPlugin', () => {
       }),
     ).toThrow(/missing CSS asset "assets\/missing\.css"/);
 
-    expect(() =>
-      inlineCssAssetsInBundle({
-        'index.html': {
-          type: 'asset',
-          source:
-            '<head><link rel="stylesheet" href="./assets/main.css"></head>',
-        },
-        'assets/main.css': { type: 'asset', source: 'body{}' },
-        'assets/extra.CSS': { type: 'asset', source: 'p{}' },
-      }),
-    ).toThrow(/Uninlined CSS asset\(s\) remain.*assets\/extra\.CSS/);
+    const leftoverBundle: MutableEmittedBundleLike = {
+      'index.html': {
+        type: 'asset',
+        source: '<head><link rel="stylesheet" href="./assets/main.css"></head>',
+      },
+      'assets/main.css': { type: 'asset', source: 'body{}' },
+      'assets/extra.CSS': { type: 'asset', source: 'p{}' },
+    };
+    expect(() => inlineCssAssetsInBundle(leftoverBundle)).toThrow(
+      /Uninlined CSS asset\(s\) remain.*assets\/extra\.CSS/,
+    );
+    expect(leftoverBundle['assets/main.css']).toBeDefined();
+    expect(leftoverBundle['assets/extra.CSS']).toBeDefined();
   });
 
-  it('fails closed before deletion on unsupported link semantics, non-CSS targets, duplicates, and preload-as-style', () => {
+  describe('fails closed before deletion on invalid links', () => {
     const cases: readonly {
+      readonly label: string;
       readonly html: string;
       readonly pattern: RegExp;
     }[] = [
       {
+        label: 'media attribute',
         html: '<head><link rel="stylesheet" media="print" href="./assets/a.css"></head>',
         pattern: /Unsupported media attribute/,
       },
       {
+        label: 'alternate stylesheet rel',
         html: '<head><link rel="alternate stylesheet" href="./assets/a.css"></head>',
         pattern: /Unsupported rel="alternate stylesheet"/,
       },
       {
+        label: 'disabled attribute',
         html: '<head><link rel="stylesheet" disabled href="./assets/a.css"></head>',
         pattern: /Unsupported disabled attribute/,
       },
       {
+        label: 'title attribute',
         html: '<head><link rel="stylesheet" title="Alt" href="./assets/a.css"></head>',
         pattern: /Unsupported title attribute/,
       },
       {
+        label: 'preload as="style"',
         html: '<head><link rel="preload" as="style" href="./assets/a.css"><link rel="stylesheet" href="./assets/a.css"></head>',
         pattern: /Unsupported <link rel="preload" as="style">/,
       },
       {
+        label: 'stylesheet link inside head noscript',
+        html: '<head><noscript><link rel="stylesheet" href="https://example.com/x.css"></noscript><link rel="stylesheet" href="./assets/a.css"></head>',
+        pattern: /Unsupported <link rel="stylesheet"> inside <noscript>/,
+      },
+      {
+        label: 'preload as="style" inside body noscript',
+        html: '<head><link rel="stylesheet" href="./assets/a.css"></head><body><noscript><link rel="preload" as="style" href="./assets/a.css"></noscript></body>',
+        pattern:
+          /Unsupported <link rel="preload" as="style"> inside <noscript>/,
+      },
+      {
+        label: 'non-CSS href target',
         html: '<head><link rel="stylesheet" href="./assets/data.json"></head>',
         pattern: /must target a \.css asset/,
       },
       {
+        label: 'duplicate stylesheet link',
         html: '<head><link rel="stylesheet" href="./assets/a.css"><link rel="stylesheet" href="assets/a.css"></head>',
         pattern:
           /Duplicate stylesheet <link> referencing CSS asset "assets\/a\.css"/,
       },
       {
+        label: 'duplicate link attribute',
         html: '<head><link rel="stylesheet" rel="icon" href="./assets/a.css"></head>',
         pattern: /Duplicate <link> attribute "rel"/,
       },
     ];
 
-    for (const { html, pattern } of cases) {
-      const bundle: MutableEmittedBundleLike = {
-        'index.html': { type: 'asset', source: html },
-        'assets/a.css': { type: 'asset', source: 'body{}' },
-        'assets/data.json': { type: 'asset', source: '{}' },
-      };
-      expect(() => inlineCssAssetsInBundle(bundle)).toThrow(pattern);
-      expect(bundle['assets/a.css']).toBeDefined();
-      expect(bundle['assets/data.json']).toBeDefined();
+    for (const { label, html, pattern } of cases) {
+      it(`rejects ${label}`, () => {
+        const bundle: MutableEmittedBundleLike = {
+          'index.html': { type: 'asset', source: html },
+          'assets/a.css': { type: 'asset', source: 'body{}' },
+          'assets/data.json': { type: 'asset', source: '{}' },
+        };
+        expect(() => inlineCssAssetsInBundle(bundle)).toThrow(pattern);
+        expect(bundle['assets/a.css']).toBeDefined();
+        expect(bundle['assets/data.json']).toBeDefined();
+      });
     }
   });
 
-  it('fails fast on </style, url(), quoted or minified @import, and image-set()', () => {
+  describe('fails closed before deletion on unsafe CSS payloads', () => {
     const cssCases: readonly {
+      readonly label: string;
       readonly css: string;
       readonly pattern: RegExp;
     }[] = [
       {
+        label: 'closing </style> sequence',
         css: '/* </STYLE> */ body{margin:0}',
         pattern: /forbidden "<\/style" sequence/,
       },
       {
+        label: 'url() reference',
         css: 'body{background:URL (./bg.png)}',
         pattern: /unsupported "url\(" reference/,
       },
       {
+        label: 'quoted @import rule',
         css: '@import "https://example.com/theme"; body{margin:0}',
         pattern: /unsupported "@import" rule/,
       },
       {
+        label: 'minified @import rule',
         css: "@IMPORT'https://example.com/theme';body{margin:0}",
         pattern: /unsupported "@import" rule/,
       },
       {
+        label: 'comment-separated @import rule',
+        css: '@import/**/"https://example.com/theme";body{margin:0}',
+        pattern: /unsupported "@import" rule/,
+      },
+      {
+        label: 'license-comment @import rule',
+        css: '@import/*!*/"https://example.com/theme";body{margin:0}',
+        pattern: /unsupported "@import" rule/,
+      },
+      {
+        label: 'image-set() reference',
         css: 'body{background-image:image-set("a.png" 1x)}',
         pattern: /unsupported "image-set\(" reference/,
       },
       {
+        label: '-webkit-image-set() reference',
         css: 'body{background-image:-webkit-image-set("a.png" 1x)}',
         pattern: /unsupported "image-set\(" reference/,
       },
     ];
 
-    for (const { css, pattern } of cssCases) {
-      const bundle: MutableEmittedBundleLike = {
-        'index.html': {
-          type: 'asset',
-          source: '<head><link rel="stylesheet" href="./assets/a.css"></head>',
-        },
-        'assets/a.css': { type: 'asset', source: css },
-      };
-      expect(() => inlineCssAssetsInBundle(bundle)).toThrow(pattern);
-      expect(bundle['assets/a.css']).toBeDefined();
+    for (const { label, css, pattern } of cssCases) {
+      it(`rejects ${label}`, () => {
+        const bundle: MutableEmittedBundleLike = {
+          'index.html': {
+            type: 'asset',
+            source:
+              '<head><link rel="stylesheet" href="./assets/a.css"></head>',
+          },
+          'assets/a.css': { type: 'asset', source: css },
+        };
+        expect(() => inlineCssAssetsInBundle(bundle)).toThrow(pattern);
+        expect(bundle['assets/a.css']).toBeDefined();
+      });
     }
   });
 });

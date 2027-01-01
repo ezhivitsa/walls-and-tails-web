@@ -25,7 +25,7 @@ import {
 const INDEX_HTML_FILE = 'index.html';
 const CLOSING_STYLE_TAG_RE = /<\/style/i;
 const CSS_URL_FUNCTION_RE = /url\s*\(/i;
-const CSS_IMPORT_RE = /@import(?=\s|['"(])/i;
+const CSS_IMPORT_RE = /@import(?![a-z0-9_-])/i;
 const CSS_IMAGE_SET_RE = /(?:^|[^a-z0-9_-])(?:-webkit-)?image-set\s*\(/i;
 const UNSUPPORTED_LINK_ATTRS: readonly string[] = ['disabled', 'title'];
 
@@ -217,10 +217,46 @@ function applySpanReplacements(
   return chunks.join('');
 }
 
+/** Rejects stylesheet or preload-as-style `<link>` tags inside `<noscript>`. */
+function assertNoNoscriptStyleLinks(innerHtml: string): void {
+  for (const token of tokenizeHtml(innerHtml, { noscriptAsRawText: false })) {
+    if (token.kind !== 'startTag' || token.tagName !== 'link') {
+      continue;
+    }
+    const attrs = parseTagAttributes(token.attrSource, {
+      duplicateLabel: '<link>',
+    });
+    if (isPreloadStyleLink(attrs)) {
+      throw new Error(
+        'Unsupported <link rel="preload" as="style"> inside <noscript>',
+      );
+    }
+    if (isStylesheetLink(attrs)) {
+      throw new Error('Unsupported <link rel="stylesheet"> inside <noscript>');
+    }
+  }
+}
+
+/** Rejects stylesheet/preload links hidden inside any `<noscript>` element. */
+function assertNoNoscriptLinks(tokens: readonly HtmlToken[]): void {
+  for (const token of tokens) {
+    if (token.kind === 'rawElement' && token.tagName === 'noscript') {
+      assertNoNoscriptStyleLinks(token.innerHtml);
+    }
+  }
+}
+
 /** Fails fast when any uninlined `.css` asset remains in the Rollup bundle. */
-function assertNoLeftoverCssAssets(bundle: MutableEmittedBundleLike): void {
+function assertNoLeftoverCssAssets(
+  bundle: MutableEmittedBundleLike,
+  inlinedBundleKeys: ReadonlySet<string>,
+): void {
   const remainingCss = Object.keys(bundle)
-    .filter((fileName) => fileName.toLowerCase().endsWith('.css'))
+    .filter(
+      (fileName) =>
+        !inlinedBundleKeys.has(fileName) &&
+        fileName.toLowerCase().endsWith('.css'),
+    )
     .sort();
   if (remainingCss.length > 0) {
     throw new Error(
@@ -249,6 +285,7 @@ function inlineCssAssetsInBundle(bundle: MutableEmittedBundleLike): void {
 
   const html = decodeAssetSource(indexItem.source);
   const tokens = tokenizeHtml(html);
+  assertNoNoscriptLinks(tokens);
   const { replacements, inlinedBundleKeys } = collectStylesheetReplacements(
     tokens,
     bundle,
@@ -260,11 +297,11 @@ function inlineCssAssetsInBundle(bundle: MutableEmittedBundleLike): void {
       'inlineCssPlugin found 0 stylesheet <link> tags in index.html',
     );
   }
+  assertNoLeftoverCssAssets(bundle, inlinedBundleKeys);
   const nextHtml = applySpanReplacements(html, replacements);
   for (const cssKey of inlinedBundleKeys) {
     delete bundle[cssKey];
   }
-  assertNoLeftoverCssAssets(bundle);
   indexItem.source = nextHtml;
 }
 

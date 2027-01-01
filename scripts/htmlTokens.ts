@@ -32,7 +32,12 @@ const HTML_ENTITIES: Readonly<Record<string, string>> = {
   '&amp;': '&',
 };
 
-/** Options controlling HTML attribute parsing. */
+/**
+ * Options controlling `parseTagAttributes`: names are lowercased by default
+ * (`lowercase: true`), HTML entities are decoded in a single pass by default
+ * (`decodeEntities: true`), and `duplicateLabel` (when non-empty) formats the
+ * thrown duplicate-attribute error as `Duplicate <label> attribute "<name>"`.
+ */
 export interface ParseTagAttributesOptions {
   readonly lowercase?: boolean;
   readonly decodeEntities?: boolean;
@@ -60,7 +65,6 @@ export type HtmlToken =
       readonly kind: 'startTag';
       readonly tagName: string;
       readonly attrSource: string;
-      readonly selfClosing: boolean;
       readonly start: number;
       readonly end: number;
     }
@@ -74,8 +78,6 @@ export type HtmlToken =
       readonly kind: 'rawElement';
       readonly tagName: string;
       readonly attrSource: string;
-      readonly innerStart: number;
-      readonly innerEnd: number;
       readonly innerHtml: string;
       readonly start: number;
       readonly end: number;
@@ -87,7 +89,7 @@ interface TokenStep {
 }
 
 /** Decodes basic HTML entities inside an attribute value in a single pass. */
-export function decodeHtmlEntities(value: string): string {
+function decodeHtmlEntities(value: string): string {
   return value.replace(
     HTML_ENTITY_RE,
     (entity) => HTML_ENTITIES[entity] ?? entity,
@@ -121,7 +123,7 @@ export function parseTagAttributes(
   options: ParseTagAttributesOptions = {},
 ): Map<string, string> {
   const lowercase = options.lowercase !== false;
-  const decode = options.decodeEntities === true;
+  const decode = options.decodeEntities !== false;
   const attrs = new Map<string, string>();
   for (const match of attrSource.matchAll(ATTR_RE)) {
     const rawName = match[1];
@@ -161,13 +163,6 @@ export function isPreloadStyleLink(
 ): boolean {
   const asAttr = (attrs.get('as') ?? '').trim().toLowerCase();
   return parseRelTokens(attrs).includes('preload') && asAttr === 'style';
-}
-
-/** Reports whether a `<link>` tag fetches or preloads an external stylesheet. */
-export function isExternalStyleLink(
-  attrs: ReadonlyMap<string, string>,
-): boolean {
-  return isStylesheetLink(attrs) || isPreloadStyleLink(attrs);
 }
 
 /** Scans for the closing `>` of a start tag while respecting attribute quotes. */
@@ -261,8 +256,6 @@ function readStartOrRawToken(
         kind: 'rawElement',
         tagName,
         attrSource,
-        innerStart,
-        innerEnd,
         innerHtml: html.slice(innerStart, innerEnd),
         start,
         end,
@@ -272,7 +265,7 @@ function readStartOrRawToken(
   }
   const end = tagEnd + 1;
   return {
-    token: { kind: 'startTag', tagName, attrSource, selfClosing, start, end },
+    token: { kind: 'startTag', tagName, attrSource, start, end },
     nextIndex: end,
   };
 }

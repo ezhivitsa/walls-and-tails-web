@@ -58,7 +58,7 @@ function isExternalStylesheetRequest(request: Request): boolean {
 }
 
 /** Scrubs `app-loader-reveal` to 100 ms to verify pre-reveal anti-flash hiding. */
-async function probeDelayedRevealState(
+function probeDelayedRevealState(
   loader: Locator,
 ): Promise<{ readonly opacity: string; readonly visibility: string } | null> {
   return loader.evaluate((el: HTMLElement) => {
@@ -80,12 +80,84 @@ async function probeDelayedRevealState(
   });
 }
 
-/** Verifies inner SVG animation names and reduced-motion wall stroke state. */
+interface SvgAnimationSpec {
+  readonly selector: string;
+  readonly expectedName: string;
+  readonly property: 'strokeDashoffset' | 'transform';
+}
+
+/** Probes a live infinite SVG child CSSAnimation across two active timestamps. */
+function probeRunningSvgAnimation(
+  loader: Locator,
+  spec: SvgAnimationSpec,
+): Promise<{
+  readonly playState: AnimationPlayState;
+  readonly isInfinite: boolean;
+  readonly startValue: string;
+  readonly midValue: string;
+} | null> {
+  return loader.evaluate((el: HTMLElement, animSpec) => {
+    const target = el.querySelector(animSpec.selector);
+    if (!target) {
+      return null;
+    }
+    const animation = target
+      .getAnimations()
+      .find(
+        (anim) =>
+          anim instanceof CSSAnimation &&
+          anim.animationName === animSpec.expectedName,
+      );
+    if (!animation) {
+      return null;
+    }
+    const playState = animation.playState;
+    const isInfinite = animation.effect?.getTiming().iterations === Infinity;
+    animation.pause();
+    animation.currentTime = 250;
+    const startValue = getComputedStyle(target)[animSpec.property];
+    animation.currentTime = 900;
+    const midValue = getComputedStyle(target)[animSpec.property];
+    animation.play();
+    return { playState, isInfinite, startValue, midValue };
+  }, spec);
+}
+
+/** Asserts that one SVG child animation is actively running and mutating CSS. */
+async function assertRunningSvgAnimation(
+  loader: Locator,
+  spec: SvgAnimationSpec,
+): Promise<void> {
+  const sample = await probeRunningSvgAnimation(loader, spec);
+  expect(sample).not.toBeNull();
+  if (!sample) {
+    return;
+  }
+  expect(sample.playState).toBe('running');
+  expect(sample.isInfinite).toBe(true);
+  expect(sample.startValue).not.toBe(sample.midValue);
+}
+
+/** Verifies inner SVG animation playback or reduced-motion static stroke state. */
 async function assertInnerMotionState(
   loader: Locator,
   expectMotion: boolean,
 ): Promise<void> {
-  const motionState = await loader.evaluate((el: HTMLElement) => {
+  await expect(loader.locator('svg')).toBeVisible();
+  if (expectMotion) {
+    await assertRunningSvgAnimation(loader, {
+      selector: '.app-loader__wall',
+      expectedName: 'app-loader-draw',
+      property: 'strokeDashoffset',
+    });
+    await assertRunningSvgAnimation(loader, {
+      selector: '.app-loader__target-ring',
+      expectedName: 'app-loader-pulse',
+      property: 'transform',
+    });
+    return;
+  }
+  const reducedState = await loader.evaluate((el: HTMLElement) => {
     const wall = el.querySelector('.app-loader__wall');
     const targetRing = el.querySelector('.app-loader__target-ring');
     if (!wall || !targetRing) {
@@ -100,18 +172,7 @@ async function assertInnerMotionState(
       wallDashoffset: wallStyle.strokeDashoffset,
     };
   });
-  expect(motionState).not.toBeNull();
-  if (expectMotion) {
-    expect({
-      wallAnimation: motionState?.wallAnimation,
-      ringAnimation: motionState?.ringAnimation,
-    }).toEqual({
-      wallAnimation: 'app-loader-draw',
-      ringAnimation: 'app-loader-pulse',
-    });
-    return;
-  }
-  expect(motionState).toEqual({
+  expect(reducedState).toEqual({
     wallAnimation: 'none',
     ringAnimation: 'none',
     wallDasharray: 'none',

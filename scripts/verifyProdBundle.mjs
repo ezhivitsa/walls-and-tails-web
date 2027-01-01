@@ -68,9 +68,10 @@ const FORBIDDEN_SVG_TOKENS = [
 ];
 const CSS_CUSTOM_PROP_DECL_RE = /--[a-z0-9-]+\s*:/i;
 const CSS_VAR_READ_RE = /\bvar\s*\(/i;
-const APP_LOADER_CLASS_RE = /\.app-loader(?![\w-])/;
-const APP_LOADER_SELECTOR_RE = /^(?:[^,]*[\s>+~])?\.app-loader$/i;
-const DISPLAY_NONE_DECL_RE = /^display\s*:\s*none(?:\s*!important)?$/i;
+const APP_LOADER_ROOT_CLASS_RE = /\.app-loader(?![\w-])/;
+const APP_LOADER_FAMILY_RE = /\.app-loader(?:__[\w-]+)?(?![\w-])/;
+const DISPLAY_DECL_RE = /^display\s*:\s*([a-z-]+)(?:\s*(!important))?$/i;
+const INVALID_DECODED_SEGMENT_RE = /^(?:\.|\.\.)$|[/\\\0]/;
 const REQUIRED_APP_CSS_TOKENS = ['--color-paper', '--board-max-width'];
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
@@ -155,9 +156,7 @@ function collectTagAttributes(tokens, tagName) {
   const result = [];
   for (const token of tokens) {
     if (token.kind === 'startTag' && token.tagName === tagName) {
-      result.push(
-        parseTagAttributes(token.attrSource, { decodeEntities: true }),
-      );
+      result.push(parseTagAttributes(token.attrSource));
     }
   }
   return result;
@@ -482,10 +481,7 @@ function verifyStandaloneSvg(svgLabel, rawSvg) {
   const tagRe = /<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)\/?>/g;
   const tags = Array.from(cleaned.matchAll(tagRe), (match) => ({
     name: match[1],
-    attrs: parseTagAttributes(match[2], {
-      lowercase: false,
-      decodeEntities: true,
-    }),
+    attrs: parseTagAttributes(match[2], { lowercase: false }),
   }));
   const svgTags = tags.filter((tag) => tag.name === 'svg');
   if (svgTags.length !== 1 || svgTags[0].attrs.get('xmlns') !== SVG_NAMESPACE) {
@@ -561,28 +557,18 @@ function assertRequiredLinkTags(htmlPath, links) {
 /** Extracts the inner HTML of a unique section (`head`/`body`) using tokens. */
 function extractUniqueSection(htmlPath, tokens, html, tagName) {
   const tagTokens = tokens.filter(
-    (token) => token.kind !== 'comment' && token.tagName === tagName,
+    (token) =>
+      (token.kind === 'startTag' || token.kind === 'endTag') &&
+      token.tagName === tagName,
   );
-  const sections = [];
-  let depth = 0;
-  let innerStart = -1;
-  for (const token of tagTokens) {
-    if (token.kind === 'startTag') {
-      if (depth === 0) {
-        innerStart = token.end;
-      }
-      depth += 1;
-    } else if (token.kind === 'endTag' && depth > 0) {
-      depth -= 1;
-      if (depth === 0) {
-        sections.push(html.slice(innerStart, token.start));
-      }
-    }
-  }
-  if (depth !== 0 || sections.length !== 1) {
+  if (
+    tagTokens.length !== 2 ||
+    tagTokens[0].kind !== 'startTag' ||
+    tagTokens[1].kind !== 'endTag'
+  ) {
     fail(`${htmlPath} must contain exactly one <${tagName}> section`);
   }
-  return sections[0];
+  return html.slice(tagTokens[0].end, tagTokens[1].start);
 }
 
 /** Extracts a balanced `<div>` element's attributes and inner HTML by `id`. */
@@ -599,9 +585,7 @@ function extractDivById(htmlPath, source, targetId) {
       if (token.kind !== 'startTag') {
         continue;
       }
-      const attrs = parseTagAttributes(token.attrSource, {
-        decodeEntities: true,
-      });
+      const attrs = parseTagAttributes(token.attrSource);
       if (attrs.get('id') === targetId) {
         matchedAttrs = attrs;
         matchStart = token.end;
@@ -632,25 +616,72 @@ function assertNoExternalStylesheetLinks(htmlPath, links) {
   }
 }
 
-/** Reports whether CSS contains a `.app-loader` rule setting `display: none`. */
-function hasAppLoaderDisplayNoneRule(css) {
-  const cleanCss = stripCssComments(css);
-  for (const match of cleanCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selectors = match[1].split(',').map((part) => part.trim());
-    if (!selectors.some((sel) => APP_LOADER_SELECTOR_RE.test(sel))) {
-      continue;
-    }
-    const declarations = match[2].split(';').map((part) => part.trim());
-    if (declarations.some((decl) => DISPLAY_NONE_DECL_RE.test(decl))) {
-      return true;
-    }
+/** Records a completed depth-0 non-at-rule CSS block into `rules`. */
+function pushTopLevelRule(rules, selector, body) {
+  if (selector.length > 0 && !selector.startsWith('@')) {
+    rules.push({ selector, body });
   }
-  return false;
 }
 
-/** Inspects `<head>` `<noscript>` blocks in no-script mode and finds the loader rule. */
+/** Collects top-level (depth-0) `{ selector, body }` CSS rule blocks. */
+function collectTopLevelCssRules(cleanCss) {
+  const rules = [];
+  let depth = 0;
+  let blockStart = 0;
+  let selector = '';
+  for (let index = 0; index < cleanCss.length; index += 1) {
+    const ch = cleanCss[index];
+    if (ch === '{') {
+      if (depth === 0) {
+        selector = cleanCss.slice(blockStart, index).trim();
+        blockStart = index + 1;
+      }
+      depth += 1;
+    } else if (ch === '}') {
+      if (depth === 1) {
+        pushTopLevelRule(rules, selector, cleanCss.slice(blockStart, index));
+      }
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) {
+        blockStart = index + 1;
+      }
+    } else if (ch === ';' && depth === 0) {
+      blockStart = index + 1;
+    }
+  }
+  return rules;
+}
+
+/** Tracks the winning `display` declaration across matching rules. */
+function applyDisplayDeclarations(state, body) {
+  for (const rawDecl of body.split(';')) {
+    const match = DISPLAY_DECL_RE.exec(rawDecl.trim());
+    if (!match) {
+      continue;
+    }
+    const value = match[1].toLowerCase();
+    const important = match[2] !== undefined;
+    if (important || !state.important) {
+      state.value = value;
+      state.important = important;
+    }
+  }
+}
+
+/** Reports whether CSS has a winning top-level `.app-loader { display: none }`. */
+function hasAppLoaderDisplayNoneRule(css) {
+  const state = { value: null, important: false };
+  for (const rule of collectTopLevelCssRules(stripCssComments(css))) {
+    const selectors = rule.selector.split(',').map((part) => part.trim());
+    if (selectors.includes('.app-loader')) {
+      applyDisplayDeclarations(state, rule.body);
+    }
+  }
+  return state.value === 'none';
+}
+
+/** Inspects `<head>` `<noscript>` blocks in no-script mode for the loader hide rule. */
 function findLoaderNoscriptIndex(htmlPath, headTokens) {
-  let foundIndex = -1;
   for (const token of headTokens) {
     if (token.kind !== 'rawElement' || token.tagName !== 'noscript') {
       continue;
@@ -658,29 +689,20 @@ function findLoaderNoscriptIndex(htmlPath, headTokens) {
     const innerTokens = tokenizeHtml(token.innerHtml, {
       noscriptAsRawText: false,
     });
-    assertNoExternalStylesheetLinks(
-      htmlPath,
-      collectTagAttributes(innerTokens, 'link'),
-    );
     const hidesLoader = innerTokens.some(
       (inner) =>
         inner.kind === 'rawElement' &&
         inner.tagName === 'style' &&
         hasAppLoaderDisplayNoneRule(inner.innerHtml),
     );
-    if (hidesLoader && foundIndex === -1) {
-      foundIndex = token.start;
+    if (hidesLoader) {
+      return token.start;
     }
   }
-  if (foundIndex === -1) {
-    fail(
-      `${htmlPath} <head> must contain <noscript><style> hiding .app-loader`,
-    );
-  }
-  return foundIndex;
+  fail(`${htmlPath} <head> must contain <noscript><style> hiding .app-loader`);
 }
 
-/** Validates every `.app-loader` `<style>` block for standalone CSS & order. */
+/** Validates every `.app-loader` / `.app-loader__*` `<style>` block. */
 function assertBootLoaderStyles(htmlPath, loaderStyles, noscriptStart) {
   for (const entry of loaderStyles) {
     const cleanCss = stripCssComments(entry.innerHtml);
@@ -713,9 +735,12 @@ function assertHeadStylesAndNoscript(htmlPath, headHtml) {
     );
   }
   const loaderStyles = styles.filter((entry) =>
-    APP_LOADER_CLASS_RE.test(stripCssComments(entry.innerHtml)),
+    APP_LOADER_FAMILY_RE.test(stripCssComments(entry.innerHtml)),
   );
-  if (loaderStyles.length === 0) {
+  const hasRootLoaderStyle = loaderStyles.some((entry) =>
+    APP_LOADER_ROOT_CLASS_RE.test(stripCssComments(entry.innerHtml)),
+  );
+  if (!hasRootLoaderStyle) {
     fail(`${htmlPath} <head> is missing boot-loader <style> for .app-loader`);
   }
   assertBootLoaderStyles(htmlPath, loaderStyles, noscriptStart);
@@ -780,11 +805,49 @@ function verifyIndexHtml(distDir) {
   assertViewportAndThemeMeta(htmlPath, metas);
   assertExactMetaTags(htmlPath, metas);
   assertRequiredLinkTags(htmlPath, links);
-  assertNoExternalStylesheetLinks(htmlPath, links);
+  const noScriptTokens = tokenizeHtml(html, { noscriptAsRawText: false });
+  assertNoExternalStylesheetLinks(
+    htmlPath,
+    collectTagAttributes(noScriptTokens, 'link'),
+  );
   const headHtml = extractUniqueSection(htmlPath, tokens, html, 'head');
   const bodyHtml = extractUniqueSection(htmlPath, tokens, html, 'body');
   assertHeadStylesAndNoscript(htmlPath, headHtml);
   assertInlineBootLoader(htmlPath, bodyHtml);
+}
+
+/** Decodes one URL-encoded `PRECACHE_PATHS` segment, rejecting unsafe tokens. */
+function decodePrecacheSegment(swPath, entry, segment) {
+  if (segment.length === 0) {
+    fail(`${swPath} precache path has empty segment: "${entry}"`);
+  }
+  let decoded;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    fail(`${swPath} precache path has malformed escape: "${entry}"`);
+  }
+  if (INVALID_DECODED_SEGMENT_RE.test(decoded)) {
+    fail(
+      `${swPath} precache path escapes or normalizes outside dist: "${entry}"`,
+    );
+  }
+  return decoded;
+}
+
+/** Maps a URL-encoded `PRECACHE_PATHS` entry to a safe relative disk path. */
+function decodePrecacheDistPath(swPath, entry) {
+  if (
+    entry.length === 0 ||
+    entry.startsWith('/') ||
+    URL_SCHEME_RE.test(entry)
+  ) {
+    fail(`${swPath} precache path must be relative: "${entry}"`);
+  }
+  return entry
+    .split('/')
+    .map((segment) => decodePrecacheSegment(swPath, entry, segment))
+    .join('/');
 }
 
 /** Verifies `dist/sw.js` `PRECACHE_PATHS` contains `index.html`, no `.css`, and real files. */
@@ -794,17 +857,11 @@ function verifyServiceWorkerPrecache(distDir, swPath) {
     fail(`${swPath} PRECACHE_PATHS must include "${INDEX_HTML_FILE}"`);
   }
   for (const entry of precachePaths) {
-    if (entry.toLowerCase().endsWith('.css')) {
+    const decodedPath = decodePrecacheDistPath(swPath, entry);
+    if (decodedPath.toLowerCase().endsWith('.css')) {
       fail(`${swPath} must not precache external .css file "${entry}"`);
     }
-    if (
-      entry.length === 0 ||
-      entry.startsWith('/') ||
-      URL_SCHEME_RE.test(entry)
-    ) {
-      fail(`${swPath} precache path must be relative: "${entry}"`);
-    }
-    assertExistingDistFile(distDir, entry, entry, {
+    assertExistingDistFile(distDir, decodedPath, entry, {
       escapePrefix: `${swPath} precache path escapes or normalizes outside dist`,
       missingPrefix: `${swPath} references missing precache file`,
     });

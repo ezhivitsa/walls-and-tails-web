@@ -1,13 +1,11 @@
 /**
  * Unit tests for `scripts/htmlTokens.ts` verifying raw-text boundaries,
- * `<noscript>` scripting vs no-script modes, attribute parsing, entity
- * decoding, and shared stylesheet `<link>` predicates.
+ * `<noscript>` scripting vs no-script modes, attribute parsing, single-pass
+ * entity decoding, and shared stylesheet `<link>` predicates.
  */
 import { describe, expect, it } from 'bun:test';
 
 import {
-  decodeHtmlEntities,
-  isExternalStyleLink,
   isPreloadStyleLink,
   isStylesheetLink,
   parseRelTokens,
@@ -57,30 +55,28 @@ describe('htmlTokens', () => {
     const noScriptChildren = tokenizeHtml(noscript.innerHtml, {
       noscriptAsRawText: false,
     });
-    expect(noScriptChildren).toHaveLength(1);
-    expect(noScriptChildren[0]?.kind).toBe('rawElement');
-    if (noScriptChildren[0]?.kind === 'rawElement') {
-      expect(noScriptChildren[0].tagName).toBe('style');
-      expect(noScriptChildren[0].innerHtml).toBe('.app-loader{display:none}');
-    }
+    expect(noScriptChildren).toEqual([
+      expect.objectContaining({
+        kind: 'rawElement',
+        tagName: 'style',
+        innerHtml: '.app-loader{display:none}',
+      }),
+    ]);
   });
 
-  it('parses attributes order-independently, handles single-pass entities, and rejects duplicates', () => {
-    expect(decodeHtmlEntities('Walls &amp; Tails &amp;quot;')).toBe(
-      'Walls & Tails &quot;',
+  it('decodes single-pass entities by default, supports raw mode, and rejects duplicates', () => {
+    const decodedAttrs = parseTagAttributes(
+      ' crossorigin rel="stylesheet" content="Walls &amp; Tails &amp;quot;" href="./a&amp;b.css" disabled ',
     );
+    expect(decodedAttrs.get('crossorigin')).toBe('');
+    expect(decodedAttrs.get('disabled')).toBe('');
+    expect(decodedAttrs.get('content')).toBe('Walls & Tails &quot;');
+    expect(decodedAttrs.get('href')).toBe('./a&b.css');
 
-    const rawAttrs = parseTagAttributes(
-      ' crossorigin rel="stylesheet" href="./a&amp;b.css" disabled ',
-    );
-    expect(rawAttrs.get('crossorigin')).toBe('');
-    expect(rawAttrs.get('disabled')).toBe('');
-    expect(rawAttrs.get('href')).toBe('./a&amp;b.css');
-
-    const decodedAttrs = parseTagAttributes('content="Walls &amp; Tails"', {
-      decodeEntities: true,
+    const rawAttrs = parseTagAttributes('href="./a&amp;b.css"', {
+      decodeEntities: false,
     });
-    expect(decodedAttrs.get('content')).toBe('Walls & Tails');
+    expect(rawAttrs.get('href')).toBe('./a&amp;b.css');
 
     expect(() =>
       parseTagAttributes('rel="stylesheet" REL="icon"', {
@@ -94,18 +90,17 @@ describe('htmlTokens', () => {
     expect(parseRelTokens(sheet)).toEqual(['stylesheet']);
     expect(isStylesheetLink(sheet)).toBe(true);
     expect(isPreloadStyleLink(sheet)).toBe(false);
-    expect(isExternalStyleLink(sheet)).toBe(true);
 
     const preloadStyle = parseTagAttributes(
       'rel="preload" as="STYLE" href="./a.css"',
     );
     expect(isStylesheetLink(preloadStyle)).toBe(false);
     expect(isPreloadStyleLink(preloadStyle)).toBe(true);
-    expect(isExternalStyleLink(preloadStyle)).toBe(true);
 
     const preloadScript = parseTagAttributes(
       'rel="preload" as="script" href="./a.js"',
     );
-    expect(isExternalStyleLink(preloadScript)).toBe(false);
+    expect(isStylesheetLink(preloadScript)).toBe(false);
+    expect(isPreloadStyleLink(preloadScript)).toBe(false);
   });
 });
