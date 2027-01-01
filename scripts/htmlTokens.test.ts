@@ -64,20 +64,29 @@ describe('htmlTokens', () => {
     ]);
   });
 
-  it('decodes single-pass entities by default, supports raw mode, and rejects duplicates', () => {
+  it('decodes named and numeric entities in a single pass by default', () => {
     const decodedAttrs = parseTagAttributes(
-      ' crossorigin rel="stylesheet" content="Walls &amp; Tails &amp;quot;" href="./a&amp;b.css" disabled ',
+      ' crossorigin rel="style&#115;heet" as="st&#x79;le" content="Walls &amp; Tails &#39;ok&#39; &amp;quot; &amp;#115;" href="./a&amp;b.css" disabled ',
     );
+
     expect(decodedAttrs.get('crossorigin')).toBe('');
     expect(decodedAttrs.get('disabled')).toBe('');
-    expect(decodedAttrs.get('content')).toBe('Walls & Tails &quot;');
+    expect(decodedAttrs.get('rel')).toBe('stylesheet');
+    expect(decodedAttrs.get('as')).toBe('style');
+    expect(decodedAttrs.get('content')).toBe(
+      "Walls & Tails 'ok' &quot; &#115;",
+    );
     expect(decodedAttrs.get('href')).toBe('./a&b.css');
+  });
 
+  it('preserves raw entities when decodeEntities is false', () => {
     const rawAttrs = parseTagAttributes('href="./a&amp;b.css"', {
       decodeEntities: false,
     });
     expect(rawAttrs.get('href')).toBe('./a&amp;b.css');
+  });
 
+  it('rejects duplicate attributes case-insensitively', () => {
     expect(() =>
       parseTagAttributes('rel="stylesheet" REL="icon"', {
         duplicateLabel: '<link>',

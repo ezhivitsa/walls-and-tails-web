@@ -23,10 +23,9 @@ const NOSCRIPT_PARSED_RAW_TEXT_TAGS: ReadonlySet<string> = new Set([
 ]);
 const ATTR_RE =
   /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-const HTML_ENTITY_RE = /&(?:quot|#39|lt|gt|amp);/g;
+const HTML_ENTITY_RE = /&(?:quot|lt|gt|amp|#([0-9]+)|#x([0-9a-f]+));/gi;
 const HTML_ENTITIES: Readonly<Record<string, string>> = {
   '&quot;': '"',
-  '&#39;': "'",
   '&lt;': '<',
   '&gt;': '>',
   '&amp;': '&',
@@ -88,11 +87,41 @@ interface TokenStep {
   readonly nextIndex: number;
 }
 
-/** Decodes basic HTML entities inside an attribute value in a single pass. */
+/** Converts a parsed numeric HTML character reference to its character. */
+function decodeNumericEntity(
+  entity: string,
+  digits: string,
+  radix: number,
+): string {
+  const codePoint = Number.parseInt(digits, radix);
+  if (
+    !Number.isFinite(codePoint) ||
+    codePoint <= 0 ||
+    codePoint > 0x10ffff ||
+    (codePoint >= 0xd800 && codePoint <= 0xdfff)
+  ) {
+    return entity;
+  }
+  return String.fromCodePoint(codePoint);
+}
+
+/** Decodes named and numeric HTML character references in a single pass. */
 function decodeHtmlEntities(value: string): string {
   return value.replace(
     HTML_ENTITY_RE,
-    (entity) => HTML_ENTITIES[entity] ?? entity,
+    (
+      entity: string,
+      decDigits: string | undefined,
+      hexDigits: string | undefined,
+    ): string => {
+      if (decDigits !== undefined) {
+        return decodeNumericEntity(entity, decDigits, 10);
+      }
+      if (hexDigits !== undefined) {
+        return decodeNumericEntity(entity, hexDigits, 16);
+      }
+      return HTML_ENTITIES[entity.toLowerCase()] ?? entity;
+    },
   );
 }
 

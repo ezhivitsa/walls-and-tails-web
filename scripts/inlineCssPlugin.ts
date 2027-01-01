@@ -218,7 +218,7 @@ function applySpanReplacements(
 }
 
 /** Rejects stylesheet or preload-as-style `<link>` tags inside `<noscript>`. */
-function assertNoNoscriptStyleLinks(innerHtml: string): void {
+function assertNoStyleLinksInNoscript(innerHtml: string): void {
   for (const token of tokenizeHtml(innerHtml, { noscriptAsRawText: false })) {
     if (token.kind !== 'startTag' || token.tagName !== 'link') {
       continue;
@@ -237,11 +237,11 @@ function assertNoNoscriptStyleLinks(innerHtml: string): void {
   }
 }
 
-/** Rejects stylesheet/preload links hidden inside any `<noscript>` element. */
-function assertNoNoscriptLinks(tokens: readonly HtmlToken[]): void {
+/** Rejects stylesheet or preload-as-style `<link>` tags in `<noscript>`. */
+function assertNoNoscriptStyleLinks(tokens: readonly HtmlToken[]): void {
   for (const token of tokens) {
     if (token.kind === 'rawElement' && token.tagName === 'noscript') {
-      assertNoNoscriptStyleLinks(token.innerHtml);
+      assertNoStyleLinksInNoscript(token.innerHtml);
     }
   }
 }
@@ -285,7 +285,7 @@ function inlineCssAssetsInBundle(bundle: MutableEmittedBundleLike): void {
 
   const html = decodeAssetSource(indexItem.source);
   const tokens = tokenizeHtml(html);
-  assertNoNoscriptLinks(tokens);
+  assertNoNoscriptStyleLinks(tokens);
   const { replacements, inlinedBundleKeys } = collectStylesheetReplacements(
     tokens,
     bundle,

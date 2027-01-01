@@ -70,7 +70,8 @@ const CSS_CUSTOM_PROP_DECL_RE = /--[a-z0-9-]+\s*:/i;
 const CSS_VAR_READ_RE = /\bvar\s*\(/i;
 const APP_LOADER_ROOT_CLASS_RE = /\.app-loader(?![\w-])/;
 const APP_LOADER_FAMILY_RE = /\.app-loader(?:__[\w-]+)?(?![\w-])/;
-const DISPLAY_DECL_RE = /^display\s*:\s*([a-z-]+)(?:\s*(!important))?$/i;
+const DISPLAY_PROP_RE = /^display\s*:\s*(.+)$/i;
+const IMPORTANT_SUFFIX_RE = /\s*!\s*important$/i;
 const INVALID_DECODED_SEGMENT_RE = /^(?:\.|\.\.)$|[/\\\0]/;
 const REQUIRED_APP_CSS_TOKENS = ['--color-paper', '--board-max-width'];
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
@@ -652,36 +653,75 @@ function collectTopLevelCssRules(cleanCss) {
   return rules;
 }
 
-/** Tracks the winning `display` declaration across matching rules. */
-function applyDisplayDeclarations(state, body) {
-  for (const rawDecl of body.split(';')) {
-    const match = DISPLAY_DECL_RE.exec(rawDecl.trim());
+/** Splits direct depth-0 CSS declarations, skipping nested `{ ... }` blocks. */
+function splitTopLevelDeclarations(body) {
+  const decls = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < body.length; index += 1) {
+    const ch = body[index];
+    if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) {
+        start = index + 1;
+      }
+    } else if (ch === ';' && depth === 0) {
+      decls.push(body.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  if (depth === 0 && start < body.length) {
+    decls.push(body.slice(start).trim());
+  }
+  return decls;
+}
+
+/** Updates the winning `.app-loader` `display` state across matching rules. */
+function applyDisplayDeclarations(state, body, noscriptStart) {
+  for (const decl of splitTopLevelDeclarations(body)) {
+    const match = DISPLAY_PROP_RE.exec(decl);
     if (!match) {
       continue;
     }
-    const value = match[1].toLowerCase();
-    const important = match[2] !== undefined;
+    const rawValue = match[1].trim();
+    const important = IMPORTANT_SUFFIX_RE.test(rawValue);
+    const value = rawValue
+      .replace(IMPORTANT_SUFFIX_RE, '')
+      .trim()
+      .toLowerCase();
     if (important || !state.important) {
       state.value = value;
       state.important = important;
+      state.offset = noscriptStart;
     }
   }
 }
 
-/** Reports whether CSS has a winning top-level `.app-loader { display: none }`. */
-function hasAppLoaderDisplayNoneRule(css) {
-  const state = { value: null, important: false };
+/** Reports whether a `<style>` token applies unconditionally (no `media` filter). */
+function isUnconditionalStyleToken(token) {
+  if (token.kind !== 'rawElement' || token.tagName !== 'style') {
+    return false;
+  }
+  const attrs = parseTagAttributes(token.attrSource);
+  const media = (attrs.get('media') ?? '').trim().toLowerCase();
+  return media.length === 0 || media === 'all';
+}
+
+/** Applies top-level `.app-loader` rules from one `<noscript><style>` block. */
+function applyNoscriptStyleRules(state, css, noscriptStart) {
   for (const rule of collectTopLevelCssRules(stripCssComments(css))) {
     const selectors = rule.selector.split(',').map((part) => part.trim());
     if (selectors.includes('.app-loader')) {
-      applyDisplayDeclarations(state, rule.body);
+      applyDisplayDeclarations(state, rule.body, noscriptStart);
     }
   }
-  return state.value === 'none';
 }
 
-/** Inspects `<head>` `<noscript>` blocks in no-script mode for the loader hide rule. */
+/** Evaluates `<head>` `<noscript><style>` cascade and returns winning offset. */
 function findLoaderNoscriptIndex(htmlPath, headTokens) {
+  const state = { value: null, important: false, offset: -1 };
   for (const token of headTokens) {
     if (token.kind !== 'rawElement' || token.tagName !== 'noscript') {
       continue;
@@ -689,17 +729,18 @@ function findLoaderNoscriptIndex(htmlPath, headTokens) {
     const innerTokens = tokenizeHtml(token.innerHtml, {
       noscriptAsRawText: false,
     });
-    const hidesLoader = innerTokens.some(
-      (inner) =>
-        inner.kind === 'rawElement' &&
-        inner.tagName === 'style' &&
-        hasAppLoaderDisplayNoneRule(inner.innerHtml),
-    );
-    if (hidesLoader) {
-      return token.start;
+    for (const inner of innerTokens) {
+      if (isUnconditionalStyleToken(inner)) {
+        applyNoscriptStyleRules(state, inner.innerHtml, token.start);
+      }
     }
   }
-  fail(`${htmlPath} <head> must contain <noscript><style> hiding .app-loader`);
+  if (state.value !== 'none' || state.offset === -1) {
+    fail(
+      `${htmlPath} <head> must contain <noscript><style> hiding .app-loader`,
+    );
+  }
+  return state.offset;
 }
 
 /** Validates every `.app-loader` / `.app-loader__*` `<style>` block. */
@@ -805,6 +846,7 @@ function verifyIndexHtml(distDir) {
   assertViewportAndThemeMeta(htmlPath, metas);
   assertExactMetaTags(htmlPath, metas);
   assertRequiredLinkTags(htmlPath, links);
+  assertNoExternalStylesheetLinks(htmlPath, links);
   const noScriptTokens = tokenizeHtml(html, { noscriptAsRawText: false });
   assertNoExternalStylesheetLinks(
     htmlPath,

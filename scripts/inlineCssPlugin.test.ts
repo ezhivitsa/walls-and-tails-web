@@ -296,6 +296,17 @@ describe('inlineCssPlugin', () => {
           /Unsupported <link rel="preload" as="style"> inside <noscript>/,
       },
       {
+        label: 'numeric-entity stylesheet link inside body noscript',
+        html: '<head><link rel="stylesheet" href="./assets/a.css"></head><body><noscript><link rel="style&#115;heet" href="https://example.com/theme.css"></noscript></body>',
+        pattern: /Unsupported <link rel="stylesheet"> inside <noscript>/,
+      },
+      {
+        label: 'hex-entity preload as="style" inside body noscript',
+        html: '<head><link rel="stylesheet" href="./assets/a.css"></head><body><noscript><link rel="preload" as="st&#x79;le" href="./assets/a.css"></noscript></body>',
+        pattern:
+          /Unsupported <link rel="preload" as="style"> inside <noscript>/,
+      },
+      {
         label: 'non-CSS href target',
         html: '<head><link rel="stylesheet" href="./assets/data.json"></head>',
         pattern: /must target a \.css asset/,
