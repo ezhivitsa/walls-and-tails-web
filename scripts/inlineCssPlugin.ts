@@ -26,8 +26,7 @@ export interface MutableEmittedAssetLike {
 
 /** Union of Rollup/Rolldown bundle items inspected during CSS inlining. */
 export type MutableEmittedBundleItemLike =
-  | EmittedChunkLike
-  | MutableEmittedAssetLike;
+  EmittedChunkLike | MutableEmittedAssetLike;
 
 /** Mutable output bundle map passed into `generateBundle`. */
 export interface MutableEmittedBundleLike {
