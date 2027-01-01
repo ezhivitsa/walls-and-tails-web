@@ -604,7 +604,7 @@ describe('eslint.config.js architectural invariants', () => {
       'src/ui/context/uiCallbacksContext.tsx',
       "import { createRoot } from 'react-dom/client';\nexport const fn = createRoot;\n",
       'no-restricted-imports',
-      'core react APIs',
+      'src/ui/context production code may only import core react APIs',
     );
     await expectRuleError(
       'src/ui/context/uiCallbacksContext.tsx',
@@ -626,7 +626,7 @@ describe('eslint.config.js architectural invariants', () => {
     );
   });
 
-  it('isolates src/ui/hooks as pure React hooks and blocks hooks from React-free UI layers', async () => {
+  it('isolates src/ui/hooks as pure React hooks and blocks hooks from utils, state, context, and pure UI test helpers', async () => {
     const hookPath = 'src/ui/hooks/useScreenFocus.ts';
     await expectRuleClean(
       hookPath,
@@ -637,13 +637,13 @@ describe('eslint.config.js architectural invariants', () => {
       hookPath,
       "import { useSelector } from 'react-redux';\nexport const hook = useSelector;\n",
       'no-restricted-imports',
-      'core react APIs',
+      'src/ui/hooks production code may only import core react APIs',
     );
     await expectRuleError(
       hookPath,
       "import { createRoot } from 'react-dom/client';\nexport const fn = createRoot;\n",
       'no-restricted-imports',
-      'core react APIs',
+      'src/ui/hooks production code may only import core react APIs',
     );
     await expectRuleError(
       hookPath,
@@ -813,6 +813,12 @@ describe('eslint.config.js architectural invariants', () => {
       'src/ui/experimental/foo.ts',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/ui/experimental/foo.test.ts',
+      "import { FOUR_WALLS } from 'src/game/testing/testData';\nexport const walls = FOUR_WALLS;\n",
+      'no-restricted-imports',
+      'external testing',
     );
     await expectRuleError(
       'src/ui/testing/recordingCallbacks.ts',

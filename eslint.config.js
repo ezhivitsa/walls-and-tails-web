@@ -117,11 +117,14 @@ const NO_REDUX = {
   regex: '^(?:react-redux|@reduxjs/toolkit)(?:/|$)',
   message: 'Pure UI modules and leaf components cannot import Redux.',
 };
-const NO_REACT_DOM_OR_REDUX = {
-  regex:
-    '^(?:react-dom|react-redux|@reduxjs/toolkit|@testing-library/react)(?:/|$)',
-  message: 'src/ui/context production code may only import core react APIs.',
-};
+/** Builds a pattern limiting a pure React UI folder to core react APIs. */
+function noReactDomOrRedux(dir) {
+  return {
+    regex:
+      '^(?:react-dom|react-redux|@reduxjs/toolkit|@testing-library/react)(?:/|$)',
+    message: `src/ui/${dir} production code may only import core react APIs.`,
+  };
+}
 const NO_FAKE_IDB = {
   regex: '^fake-indexeddb(?:/|$)',
   message: 'fake-indexeddb is test-only and cannot be imported in prod code.',
@@ -752,7 +755,7 @@ const UI_RULES = [
     },
     {
       dir: 'context',
-      prod: [NO_REACT_DOM_OR_REDUX],
+      prod: [noReactDomOrRedux('context')],
       test: [NO_REDUX],
       cross: [
         ...NO_UI_ROOT_OR_MOUNT,
@@ -767,7 +770,7 @@ const UI_RULES = [
     },
     {
       dir: 'hooks',
-      prod: [NO_REACT_DOM_OR_REDUX],
+      prod: [noReactDomOrRedux('hooks')],
       test: [NO_REDUX],
       cross: [
         ...NO_UI_ROOT_OR_MOUNT,

@@ -76,11 +76,14 @@ import {
 } from './testing/testData';
 import {
   assertNoCardOverflowBothAxes,
+  assertNoHorizontalOverflow,
   attachAppErrorCollector,
   dispatchAppTestEvent,
+  type ElementOverflow,
   openSeededPlayState,
   pauseClockNow,
   readCanvasDataUrl,
+  readElementOverflow,
   SwipePointerType,
   swipeStage,
   swipeStageWithPointerType,
@@ -170,13 +173,6 @@ interface BoxRect {
   readonly height: number;
 }
 
-interface ElementOverflow {
-  readonly scrollWidth: number;
-  readonly clientWidth: number;
-  readonly scrollHeight: number;
-  readonly clientHeight: number;
-}
-
 interface StageCanvasMetrics {
   readonly stageBox: BoxRect;
   readonly canvasBox: BoxRect;
@@ -254,27 +250,6 @@ async function readElementBox(page: Page, id: string): Promise<BoxRect> {
   return requireValue(
     await page.locator(`#${id}`).boundingBox(),
     `#${id} bounding box`,
-  );
-}
-
-/** Captures an element's scroll and client dimensions across both axes. */
-function readElementOverflow(page: Page, id: string): Promise<ElementOverflow> {
-  return page.locator(`#${id}`).evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    scrollHeight: el.scrollHeight,
-    clientHeight: el.clientHeight,
-  }));
-}
-
-/** Asserts an element has no horizontal overflow beyond its client box. */
-async function assertNoHorizontalOverflow(
-  page: Page,
-  id: string,
-): Promise<void> {
-  const overflow = await readElementOverflow(page, id);
-  expect(overflow.scrollWidth, `#${id} overflow-x`).toBeLessThanOrEqual(
-    overflow.clientWidth,
   );
 }
 

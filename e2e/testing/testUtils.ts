@@ -466,17 +466,38 @@ export async function measureWallEdgesRedInk(
   });
 }
 
-/** Asserts a single element has zero horizontal or vertical overflow. */
-async function assertLocatorNoOverflow(
-  locator: Locator,
-  label: string,
-): Promise<void> {
-  const overflow = await locator.evaluate((el: HTMLElement) => ({
+/** Scroll and client box dimensions for overflow checks. */
+export interface ElementOverflow {
+  readonly scrollWidth: number;
+  readonly clientWidth: number;
+  readonly scrollHeight: number;
+  readonly clientHeight: number;
+}
+
+/** Measures scroll vs. client dimensions for any Playwright locator. */
+function readLocatorOverflow(locator: Locator): Promise<ElementOverflow> {
+  return locator.evaluate((el: HTMLElement) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,
     scrollHeight: el.scrollHeight,
     clientHeight: el.clientHeight,
   }));
+}
+
+/** Captures an element's scroll and client dimensions across both axes. */
+export function readElementOverflow(
+  page: Page,
+  id: string,
+): Promise<ElementOverflow> {
+  return readLocatorOverflow(page.locator(`#${id}`));
+}
+
+/** Asserts a single element has zero horizontal or vertical overflow. */
+async function assertLocatorNoOverflow(
+  locator: Locator,
+  label: string,
+): Promise<void> {
+  const overflow = await readLocatorOverflow(locator);
   expect(overflow.scrollWidth, `${label} overflow-x`).toBeLessThanOrEqual(
     overflow.clientWidth,
   );
@@ -485,15 +506,31 @@ async function assertLocatorNoOverflow(
   );
 }
 
+/** Asserts an element has no horizontal overflow beyond its client box. */
+export async function assertNoHorizontalOverflow(
+  page: Page,
+  id: string,
+): Promise<void> {
+  const overflow = await readElementOverflow(page, id);
+  expect(overflow.scrollWidth, `#${id} overflow-x`).toBeLessThanOrEqual(
+    overflow.clientWidth,
+  );
+}
+
+/** Asserts an element has zero overflow on both horizontal and vertical axes. */
+export async function assertNoOverflowBothAxes(
+  page: Page,
+  id: string,
+): Promise<void> {
+  await assertLocatorNoOverflow(page.locator(`#${id}`), `#${id}`);
+}
+
 /** Asserts both an overlay container and its inner card fit cleanly. */
 export async function assertNoCardOverflowBothAxes(
   page: Page,
   containerId: string,
 ): Promise<void> {
-  await assertLocatorNoOverflow(
-    page.locator(`#${containerId}`),
-    `#${containerId}`,
-  );
+  await assertNoOverflowBothAxes(page, containerId);
   await assertLocatorNoOverflow(
     page.locator(`#${containerId} > div`),
     `#${containerId} card`,

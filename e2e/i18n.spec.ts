@@ -68,6 +68,8 @@ import {
 } from './testing/testData';
 import {
   assertNoCardOverflowBothAxes,
+  assertNoHorizontalOverflow,
+  assertNoOverflowBothAxes,
   attachAppErrorCollector,
   dispatchAppTestEvent,
   openSeededPlayState,
@@ -106,13 +108,6 @@ interface BoxRect {
   readonly height: number;
 }
 
-interface ElementOverflow {
-  readonly scrollWidth: number;
-  readonly clientWidth: number;
-  readonly scrollHeight: number;
-  readonly clientHeight: number;
-}
-
 interface NoReloadWindow {
   __localeNoReloadMarker?: string;
   __trackedCanvas?: Element | null;
@@ -140,38 +135,6 @@ async function readElementBox(page: Page, id: string): Promise<BoxRect> {
   return requireValue(
     await page.locator(`#${id}`).boundingBox(),
     `#${id} bounding box`,
-  );
-}
-
-/** Measures an element's scroll vs. client size along both axes. */
-function readElementOverflow(page: Page, id: string): Promise<ElementOverflow> {
-  return page.locator(`#${id}`).evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    scrollHeight: el.scrollHeight,
-    clientHeight: el.clientHeight,
-  }));
-}
-
-/** Asserts an element has zero horizontal overflow. */
-async function assertNoHorizontalOverflow(
-  page: Page,
-  id: string,
-): Promise<void> {
-  const overflow = await readElementOverflow(page, id);
-  expect(overflow.scrollWidth, `#${id} overflow-x`).toBeLessThanOrEqual(
-    overflow.clientWidth,
-  );
-}
-
-/** Asserts an element has zero overflow on both horizontal and vertical axes. */
-async function assertNoOverflowBothAxes(page: Page, id: string): Promise<void> {
-  const overflow = await readElementOverflow(page, id);
-  expect(overflow.scrollWidth, `#${id} overflow-x`).toBeLessThanOrEqual(
-    overflow.clientWidth,
-  );
-  expect(overflow.scrollHeight, `#${id} overflow-y`).toBeLessThanOrEqual(
-    overflow.clientHeight,
   );
 }
 
