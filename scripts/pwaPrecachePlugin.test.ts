@@ -19,6 +19,7 @@ import { buildServiceWorkerSource, CACHE_NAME_PREFIX } from '../src/pwa';
 import {
   buildSwAssetSource,
   type EmittedBundleLike,
+  parseGeneratedSw,
   pwaPrecachePlugin,
   SERVICE_WORKER_FILE,
 } from './pwaPrecachePlugin';
@@ -39,27 +40,6 @@ function makeTempDir(prefix = 'pwa-precache-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempRoots.push(dir);
   return dir;
-}
-
-/** Extracts `CACHE_NAME` and `PRECACHE_PATHS` from generated `sw.js` source. */
-function parseGeneratedSw(source: string): {
-  readonly cacheName: string;
-  readonly precachePaths: readonly string[];
-} {
-  const cacheMatch = /const CACHE_NAME = ("[^"]+");/.exec(source);
-  const pathsMatch = /const PRECACHE_PATHS = (\[[\s\S]*?\]);/.exec(source);
-  if (!cacheMatch?.[1] || !pathsMatch?.[1]) {
-    throw new Error('Generated sw.js is missing CACHE_NAME or PRECACHE_PATHS.');
-  }
-  const cacheName: unknown = JSON.parse(cacheMatch[1]);
-  const precachePaths: unknown = JSON.parse(pathsMatch[1]);
-  if (typeof cacheName !== 'string' || !Array.isArray(precachePaths)) {
-    throw new Error('Unexpected CACHE_NAME or PRECACHE_PATHS JSON types.');
-  }
-  return {
-    cacheName,
-    precachePaths: precachePaths.map((entry: unknown) => String(entry)),
-  };
 }
 
 /** Creates a minimal valid Rollup/Rolldown bundle containing `index.html`. */

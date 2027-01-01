@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'bun:test';
 
+import { buildSwAssetSource } from './pwaPrecachePlugin';
 import {
   parsePngMetadata,
   verifyProdBundle,
@@ -49,6 +50,9 @@ afterEach(() => {
   }
 });
 
+const INLINED_APP_CSS_TAG =
+  '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}</style>';
+
 /** Creates a temporary `<root>/dist` fixture populated from `public/`. */
 function createFixture(options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'verify-prod-bundle-'));
@@ -61,14 +65,20 @@ function createFixture(options = {}) {
     'utf8',
   );
   cpSync(PUBLIC_DIR, distDir, { recursive: true });
-  cpSync(ROOT_INDEX_HTML, join(distDir, 'index.html'));
+  const sourceIndexHtml = readFileSync(ROOT_INDEX_HTML, 'utf8');
+  const distIndexHtml = options.omitInlinedAppCss
+    ? sourceIndexHtml
+    : sourceIndexHtml.replace('</head>', `  ${INLINED_APP_CSS_TAG}\n  </head>`);
+  writeFileSync(join(distDir, 'index.html'), distIndexHtml, 'utf8');
   const jsBody = options.instrumented
     ? `export const markers = ${JSON.stringify(E2E_MARKERS)};\n`
     : 'export const app = "walls-and-tails";\n';
   writeFileSync(join(distDir, 'assets', 'index.js'), jsBody, 'utf8');
   writeFileSync(
     join(distDir, 'sw.js'),
-    "'use strict';\nconst CACHE_NAME = 'walls-and-tails-cache-test';\n",
+    "'use strict';\n" +
+      'const CACHE_NAME = "walls-and-tails-cache-test";\n' +
+      'const PRECACHE_PATHS = ["assets/index.js", "index.html"];\n',
     'utf8',
   );
   return { root, distDir };
@@ -172,6 +182,143 @@ describe('verifyProdBundle', () => {
     expect(() => verifyProdBundle(leakedSw.distDir)).toThrow(
       /board:render leaked into production output/,
     );
+  });
+
+  describe('validates PRECACHE_PATHS in sw.js', () => {
+    const swHeader = "'use strict';\n" + 'const CACHE_NAME = "test";\n';
+    const swCases = [
+      {
+        label: 'missing PRECACHE_PATHS',
+        source: swHeader,
+        pattern: /missing CACHE_NAME or PRECACHE_PATHS/,
+      },
+      {
+        label: 'missing index.html entry',
+        source: `${swHeader}const PRECACHE_PATHS = ["assets/index.js"];\n`,
+        pattern: /PRECACHE_PATHS must include "index\.html"/,
+      },
+      {
+        label: 'uppercase .CSS precache entry',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets/index.CSS", "assets/index.js", "index.html"];\n',
+        pattern: /must not precache external \.css file/,
+      },
+      {
+        label: 'percent-encoded .css precache entry',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets/index.%63ss", "assets/index.js", "index.html"];\n',
+        pattern: /must not precache external \.css file/,
+      },
+      {
+        label: 'missing precache file on disk',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets/missing.js", "index.html"];\n',
+        pattern: /references missing precache file/,
+      },
+      {
+        label: 'parent-directory traversal path',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["../package.json", "index.html"];\n',
+        pattern: /precache path escapes or normalizes outside dist/,
+      },
+      {
+        label: 'percent-encoded dot-segment traversal',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["%2e%2e/package.json", "index.html"];\n',
+        pattern: /precache path escapes or normalizes outside dist/,
+      },
+      {
+        label: 'percent-encoded path separator',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets/a%2Fb.js", "index.html"];\n',
+        pattern: /precache path escapes or normalizes outside dist/,
+      },
+      {
+        label: 'percent-encoded NUL byte',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets/a%00b.js", "index.html"];\n',
+        pattern: /precache path escapes or normalizes outside dist/,
+      },
+      {
+        label: 'malformed percent escape',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets/a%ZZb.js", "index.html"];\n',
+        pattern: /precache path has malformed escape/,
+      },
+      {
+        label: 'empty precache path segment',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets//index.js", "index.html"];\n',
+        pattern: /precache path has empty segment/,
+      },
+      {
+        label: 'percent-encoded backslash separator',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["assets/a%5Cb.js", "index.html"];\n',
+        pattern: /precache path escapes or normalizes outside dist/,
+      },
+      {
+        label: 'percent-encoded single dot segment',
+        source:
+          `${swHeader}` +
+          'const PRECACHE_PATHS = ["%2e/index.html", "index.html"];\n',
+        pattern: /precache path escapes or normalizes outside dist/,
+      },
+    ];
+
+    for (const { label, source, pattern } of swCases) {
+      it(`rejects ${label}`, () => {
+        const { distDir } = createFixture();
+        writeFileSync(join(distDir, 'sw.js'), source, 'utf8');
+        expect(() => verifyProdBundle(distDir)).toThrow(pattern);
+      });
+    }
+
+    it('accepts URL-encoded space and non-ASCII precached filenames from buildSwAssetSource', () => {
+      const { distDir } = createFixture();
+      writeFileSync(join(distDir, 'assets', 'a b.js'), 'export const a = 1;');
+      writeFileSync(join(distDir, 'assets', 'café.js'), 'export const b = 2;');
+      const swSource = buildSwAssetSource('', {
+        'index.html': {
+          type: 'asset',
+          source: readFileSync(join(distDir, 'index.html'), 'utf8'),
+        },
+        'assets/index.js': {
+          type: 'chunk',
+          code: readFileSync(join(distDir, 'assets', 'index.js'), 'utf8'),
+          isDynamicEntry: false,
+        },
+        'assets/a b.js': {
+          type: 'chunk',
+          code: 'export const a = 1;',
+          isDynamicEntry: false,
+        },
+        'assets/café.js': {
+          type: 'chunk',
+          code: 'export const b = 2;',
+          isDynamicEntry: false,
+        },
+      });
+      expect(swSource).toContain('"assets/a%20b.js"');
+      expect(swSource).toContain('"assets/caf%C3%A9.js"');
+      writeFileSync(join(distDir, 'sw.js'), swSource, 'utf8');
+      expect(() => verifyProdBundle(distDir)).not.toThrow();
+
+      rmSync(join(distDir, 'assets', 'a b.js'));
+      expect(() => verifyProdBundle(distDir)).toThrow(
+        /references missing precache file/,
+      );
+    });
   });
 
   it('still validates PWA assets in --expect-present mode', () => {
@@ -491,6 +638,21 @@ describe('verifyProdBundle', () => {
       },
       {
         content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect FILL="currentColor" /></svg>',
+        pattern: /non-standalone fill paint/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect STROKE="red" /></svg>',
+        pattern: /non-standalone stroke paint/,
+      },
+      {
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#faf9f5" FILL="currentColor" /></svg>',
+        pattern: /duplicate attribute "fill"/,
+      },
+      {
+        content:
           '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:#fff" /></svg>',
         pattern: /forbidden inline style attribute/,
       },
@@ -503,17 +665,20 @@ describe('verifyProdBundle', () => {
     }
   });
 
-  it('rejects unpaired, commented-out, or mutated HTML PWA tags', () => {
+  describe('rejects unpaired, commented-out, or mutated HTML PWA tags', () => {
     const htmlCases = [
       {
+        label: 'rel="manifest" replaced with alternate',
         replace: ['rel="manifest"', 'rel="alternate"'],
         pattern: /missing required <link rel="manifest">/,
       },
       {
+        label: 'apple-touch-icon wrong sizes',
         replace: ['sizes="180x180"', 'sizes="120x120"'],
         pattern: /missing required <link rel="apple-touch-icon">/,
       },
       {
+        label: 'apple-mobile-web-app-capable set to no',
         replace: [
           'name="apple-mobile-web-app-capable" content="yes"',
           'name="apple-mobile-web-app-capable" content="no"',
@@ -521,6 +686,7 @@ describe('verifyProdBundle', () => {
         pattern: /apple-mobile-web-app-capable/,
       },
       {
+        label: 'mobile-web-app-capable set to no',
         replace: [
           'name="mobile-web-app-capable" content="yes"',
           'name="mobile-web-app-capable" content="no"',
@@ -528,14 +694,17 @@ describe('verifyProdBundle', () => {
         pattern: /mobile-web-app-capable/,
       },
       {
+        label: 'apple-mobile-web-app-status-bar-style mutated',
         replace: ['content="default"', 'content="black-translucent"'],
         pattern: /apple-mobile-web-app-status-bar-style/,
       },
       {
+        label: 'apple-mobile-web-app-title mutated',
         replace: ['content="Walls &amp; Tails"', 'content="Other"'],
         pattern: /apple-mobile-web-app-title/,
       },
       {
+        label: 'duplicate theme-color meta tags',
         replace: [
           '<meta name="theme-color" content="#faf9f5" />',
           '<meta name="theme-color" content="#faf9f5" /><meta name="theme-color" content="#000000" />',
@@ -543,10 +712,12 @@ describe('verifyProdBundle', () => {
         pattern: /declare one theme-color meta/,
       },
       {
+        label: 'missing viewport-fit=cover',
         replace: [', viewport-fit=cover', ''],
         pattern: /viewport-fit=cover/,
       },
       {
+        label: 'duplicate rel attribute on manifest link',
         replace: [
           '<link rel="manifest" href="./manifest.webmanifest" />',
           '<link rel="alternate" rel="manifest" href="./manifest.webmanifest" />',
@@ -554,6 +725,7 @@ describe('verifyProdBundle', () => {
         pattern: /duplicate attribute "rel"/,
       },
       {
+        label: 'duplicate content attribute on meta',
         replace: [
           'name="apple-mobile-web-app-capable" content="yes"',
           'name="apple-mobile-web-app-capable" content="no" content="yes"',
@@ -561,23 +733,393 @@ describe('verifyProdBundle', () => {
         pattern: /duplicate attribute "content"/,
       },
       {
+        label: 'commented-out manifest link',
         replace: [
           '<link rel="manifest" href="./manifest.webmanifest" />',
           '<!-- <link rel="manifest" href="./manifest.webmanifest" /> -->',
         ],
         pattern: /missing required <link rel="manifest">/,
       },
+      {
+        label: 'external stylesheet link in head',
+        replace: [
+          '<link rel="manifest" href="./manifest.webmanifest" />',
+          '<link rel="manifest" href="./manifest.webmanifest" /><link rel="stylesheet" href="./assets/index.css" />',
+        ],
+        pattern: /must not contain external <link rel="stylesheet">/,
+      },
+      {
+        label: 'external preload-as-style link in head',
+        replace: [
+          '<link rel="manifest" href="./manifest.webmanifest" />',
+          '<link rel="manifest" href="./manifest.webmanifest" /><link rel="preload" as="style" href="./assets/index.css" />',
+        ],
+        pattern: /must not contain external <link rel="preload" as="style">/,
+      },
+      {
+        label: 'preload-as-style link inside head noscript',
+        replace: [
+          '</noscript>',
+          '<link rel="preload" as="style" href="./assets/index.css" /></noscript>',
+        ],
+        pattern: /must not contain external <link rel="preload" as="style">/,
+      },
+      {
+        label: 'stylesheet link inside body noscript',
+        replace: [
+          '</body>',
+          '<noscript><link rel="stylesheet" href="https://example.com/x.css" /></noscript></body>',
+        ],
+        pattern: /must not contain external <link rel="stylesheet">/,
+      },
+      {
+        label: 'preload-as-style link inside body noscript',
+        replace: [
+          '</body>',
+          '<noscript><link rel="preload" as="style" href="./assets/index.css" /></noscript></body>',
+        ],
+        pattern: /must not contain external <link rel="preload" as="style">/,
+      },
+      {
+        label: 'scripting-mode noscript comment boundary bypass',
+        replace: [
+          '</body>',
+          '<noscript><!-- </noscript><link rel="stylesheet" href="https://example.com/x.css"> --></noscript></body>',
+        ],
+        pattern: /must not contain external <link rel="stylesheet">/,
+      },
+      {
+        label: 'numeric-entity stylesheet link inside body noscript',
+        replace: [
+          '</body>',
+          '<noscript><link rel="style&#115;heet" href="https://example.com/theme.css"></noscript></body>',
+        ],
+        pattern: /must not contain external <link rel="stylesheet">/,
+      },
+      {
+        label: 'hex-entity preload-as-style link inside body noscript',
+        replace: [
+          '</body>',
+          '<noscript><link rel="preload" as="st&#x79;le" href="./assets/index.css"></noscript></body>',
+        ],
+        pattern: /must not contain external <link rel="preload" as="style">/,
+      },
+      {
+        label: 'missing inlined app stylesheet tokens',
+        replace: [INLINED_APP_CSS_TAG, '<style>body{color:#232730}</style>'],
+        pattern: /missing inlined app stylesheet tokens/,
+      },
+      {
+        label: 'CSS custom property declaration in boot-loader style',
+        replace: [
+          'background-color: #faf9f5;',
+          '--color-paper: #faf9f5; background-color: #faf9f5;',
+        ],
+        pattern: /boot-loader <style> must not declare CSS custom props/,
+      },
+      {
+        label: 'var() read in boot-loader style',
+        replace: [
+          'background-color: #faf9f5;',
+          'background-color: var(--color-paper);',
+        ],
+        pattern: /boot-loader <style> must not read CSS vars via var\(\)/,
+      },
+      {
+        label: 'var() read in separate .app-loader__wall style',
+        replace: [
+          '<noscript>',
+          '<style>.app-loader__wall{stroke:var(--color-wall-ink)}</style><noscript>',
+        ],
+        pattern: /boot-loader <style> must not read CSS vars via var\(\)/,
+      },
+      {
+        label: 'separate .app-loader__mark style after noscript',
+        replace: [
+          INLINED_APP_CSS_TAG,
+          `${INLINED_APP_CSS_TAG}<style>.app-loader__mark{width:4rem}</style>`,
+        ],
+        pattern: /<noscript><style> must appear after boot-loader <style>/,
+      },
+      {
+        label: 'second .app-loader style after noscript',
+        replace: [
+          INLINED_APP_CSS_TAG,
+          `${INLINED_APP_CSS_TAG}<style>.app-loader{display:flex}</style>`,
+        ],
+        pattern: /<noscript><style> must appear after boot-loader <style>/,
+      },
+      {
+        label: 'missing head noscript block',
+        replace: [/<noscript>[\s\S]*?<\/noscript>/, ''],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript display:none on unrelated .other selector',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{display:flex}.other{display:none}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript display:none on lookalike .app-loader-hidden',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader-hidden{display:none}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript uppercase .APP-LOADER selector',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.APP-LOADER{display:none}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript ancestor-scoped .other .app-loader selector',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.other .app-loader{display:none}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript @media print rule',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>@media print{.app-loader{display:none}}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript <style media="print"> attribute',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style media="print">.app-loader{display:none}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript nested @media inside .app-loader rule',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{@media print{color:red;display:none}}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript nested child selector inside .app-loader rule',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{.child{color:red;display:none}}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript same-block display:flex override',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{display:none;display:flex}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript multi-keyword display:block flex override',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{display:none;display:block flex}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript spaced ! important override',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{display:none !important;display:flex ! important}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript second rule display:flex override',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{display:none}.app-loader{display:flex}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript second style element display:flex override',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{display:none}</style><style>.app-loader{display:flex}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'separate head noscript display:flex override',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>.app-loader{display:none}</style></noscript><noscript><style>.app-loader{display:flex}</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'noscript commented-out display:none rule',
+        replace: [
+          /<noscript>[\s\S]*?<\/noscript>/,
+          '<noscript><style>/* .app-loader { display: none; } */</style></noscript>',
+        ],
+        pattern: /must contain <noscript><style> hiding \.app-loader/,
+      },
+      {
+        label: 'nested duplicate <head> tag',
+        replace: ['<head>', '<head><head>'],
+        pattern: /must contain exactly one <head> section/,
+      },
+      {
+        label: 'stray duplicate </head> end tag',
+        replace: ['</head>', '</head></head>'],
+        pattern: /must contain exactly one <head> section/,
+      },
+      {
+        label: 'loader role mutated from status',
+        replace: ['role="status"', 'role="presentation"'],
+        pattern: /must declare role="status"/,
+      },
+      {
+        label: 'loader blank aria-label',
+        replace: ['aria-label="Loading"', 'aria-label="   "'],
+        pattern: /must declare a non-empty aria-label/,
+      },
+      {
+        label: 'loader visible fallback text outside SVG',
+        replace: ['</svg>', '</svg>Loading...'],
+        pattern: /must not contain visible text/,
+      },
+      {
+        label: 'loader SVG fill var() token',
+        replace: ['fill="#faf9f5"', 'fill="var(--color-paper)"'],
+        pattern: /forbidden non-standalone token "var\("/,
+      },
+      {
+        label: 'loader SVG uppercase FILL currentColor',
+        replace: ['fill="#faf9f5"', 'FILL="currentColor"'],
+        pattern: /non-standalone fill paint/,
+      },
+      {
+        label: 'loader SVG duplicate case-insensitive fill attribute',
+        replace: ['fill="#faf9f5"', 'fill="#faf9f5" FILL="currentColor"'],
+        pattern: /duplicate attribute "fill"/,
+      },
+      {
+        label: 'loader SVG fill url() token',
+        replace: ['fill="#faf9f5"', 'fill="url(#grad)"'],
+        pattern: /forbidden non-standalone token "url\("/,
+      },
+      {
+        label: 'loader SVG unsupported <image> element',
+        replace: ['<rect', '<image href="./icons/icon-192.png" /><rect'],
+        pattern: /unsupported SVG element <image>/,
+      },
+      {
+        label: 'loader SVG unsupported <use> element',
+        replace: ['<rect', '<use href="#x" /><rect'],
+        pattern: /unsupported SVG element <use>/,
+      },
+      {
+        label: 'loader SVG forbidden href attribute',
+        replace: ['rx="14"', 'rx="14" href="https://example.com/x"'],
+        pattern: /forbidden reference attribute "href"/,
+      },
+      {
+        label: 'loader SVG forbidden xlink:href attribute',
+        replace: ['rx="14"', 'rx="14" xlink:href="#x"'],
+        pattern: /forbidden reference attribute "xlink:href"/,
+      },
+      {
+        label: 'loader SVG forbidden src attribute',
+        replace: ['rx="14"', 'rx="14" src="./a.png"'],
+        pattern: /forbidden reference attribute "src"/,
+      },
     ];
 
-    for (const { replace, pattern } of htmlCases) {
-      const { distDir } = createFixture();
-      const htmlPath = join(distDir, 'index.html');
-      const original = readFileSync(htmlPath, 'utf8');
-      const mutated = original.replace(replace[0], replace[1]);
-      expect(mutated).not.toBe(original);
-      writeFileSync(htmlPath, mutated, 'utf8');
-      expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
+    for (const { label, replace, pattern } of htmlCases) {
+      it(`rejects ${label}`, () => {
+        const { distDir } = createFixture();
+        const htmlPath = join(distDir, 'index.html');
+        const original = readFileSync(htmlPath, 'utf8');
+        const mutated = original.replace(replace[0], replace[1]);
+        expect(mutated).not.toBe(original);
+        writeFileSync(htmlPath, mutated, 'utf8');
+        expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
+      });
     }
+  });
+
+  it('ignores tag-shaped text inside CSS strings, allows body noscript text, and respects !important precedence', () => {
+    const { distDir } = createFixture();
+    const htmlPath = join(distDir, 'index.html');
+    const html = readFileSync(htmlPath, 'utf8')
+      .replace(
+        INLINED_APP_CSS_TAG,
+        '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}' +
+          '.doc::after{content:"</head><link rel=\\"stylesheet\\" href=\\"fake.css\\">"}</style>',
+      )
+      .replace(
+        /<noscript>[\s\S]*?<\/noscript>/,
+        '<noscript><style>.app-loader{display:none !important}</style>' +
+          '<style>.app-loader{display:flex}</style></noscript>',
+      )
+      .replace(
+        '</body>',
+        '<noscript><p>Enable JavaScript</p></noscript></body>',
+      );
+    writeFileSync(htmlPath, html, 'utf8');
+    expect(() => verifyPwaAssets(distDir)).not.toThrow();
+  });
+
+  it('rejects missing inlined CSS, misordered noscript, misplaced loader, and stray CSS files', () => {
+    const uninlined = createFixture({ omitInlinedAppCss: true });
+    expect(() => verifyPwaAssets(uninlined.distDir)).toThrow(
+      /at least 2 <style> blocks/,
+    );
+
+    const strayCss = createFixture();
+    writeFileSync(
+      join(strayCss.distDir, 'assets', 'stray.CSS'),
+      'body{}',
+      'utf8',
+    );
+    expect(() => verifyProdBundle(strayCss.distDir)).toThrow(
+      /unexpected external CSS file\(s\)/,
+    );
+
+    const misordered = createFixture();
+    const misorderedPath = join(misordered.distDir, 'index.html');
+    const html = readFileSync(misorderedPath, 'utf8');
+    const noscriptBlock =
+      '<noscript><style>.app-loader { display: none; }</style></noscript>';
+    const reordered = html
+      .replace(/<noscript>[\s\S]*?<\/noscript>/, '')
+      .replace('<style>', `${noscriptBlock}\n    <style>`);
+    writeFileSync(misorderedPath, reordered, 'utf8');
+    expect(() => verifyPwaAssets(misordered.distDir)).toThrow(
+      /must appear after boot-loader <style>/,
+    );
+
+    const outsideRoot = createFixture();
+    const outsidePath = join(outsideRoot.distDir, 'index.html');
+    const outsideHtml = readFileSync(outsidePath, 'utf8').replace(
+      /<div id="app-root" class="app-root">([\s\S]*?)<\/div>\s*<script/,
+      '<div id="app-root" class="app-root"></div>$1\n    <script',
+    );
+    writeFileSync(outsidePath, outsideHtml, 'utf8');
+    expect(() => verifyPwaAssets(outsideRoot.distDir)).toThrow(
+      /missing balanced <div id="app-loader">/,
+    );
   });
 
   it('exercises the CLI entrypoint as a subprocess for both modes', () => {

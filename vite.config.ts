@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { patchCssModules } from 'vite-css-modules';
 
+import { inlineCssPlugin } from './scripts/inlineCssPlugin';
 import { pwaPrecachePlugin } from './scripts/pwaPrecachePlugin';
 
 export default defineConfig({
@@ -14,6 +15,9 @@ export default defineConfig({
       exportMode: 'default',
       declarationMap: true,
     }),
+    // Keep inlineCssPlugin() immediately ahead of pwaPrecachePlugin() so sw.js
+    // hashes the inlined index.html and precaches zero deleted .css assets.
+    inlineCssPlugin(),
     pwaPrecachePlugin(),
   ],
   resolve: {

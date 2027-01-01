@@ -3,10 +3,11 @@
  * mounting, modal close order, focus recovery, context callback routing, and
  * teardown (`src/ui/gameUi.tsx`).
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { act, fireEvent } from '@testing-library/react';
 
 import {
+  APP_LOADER_ELEMENT_ID,
   BOARD_GUIDE_CLOSE_BUTTON_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_OVER_MENU_BUTTON_ID,
@@ -312,6 +313,45 @@ describe('mountReactGameUi and GameUiShell', () => {
         hostRef.current?.unmount();
       });
       mountNode.remove();
+    }
+  });
+
+  it('replaces pre-existing #app-loader markup synchronously without console errors or warnings', () => {
+    const mountNode = document.createElement('div');
+    mountNode.innerHTML =
+      `<div id="${APP_LOADER_ELEMENT_ID}" class="app-loader" role="status" aria-label="Loading">` +
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" aria-hidden="true">' +
+      '<rect x="2" y="2" width="68" height="68" fill="#faf9f5" />' +
+      '</svg>' +
+      '</div>';
+
+    const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
+    const hostRef: { current: MountedGameUiHost | null } = { current: null };
+
+    try {
+      document.body.append(mountNode);
+      expect(
+        mountNode.querySelector(`#${APP_LOADER_ELEMENT_ID}`),
+      ).not.toBeNull();
+      act(() => {
+        hostRef.current = mountReactGameUi(mountNode);
+      });
+      expect(mountNode.querySelector(`#${APP_LOADER_ELEMENT_ID}`)).toBeNull();
+      expect(getRequiredElement(mountNode, GAME_ROOT_ELEMENT_ID)).toBeDefined();
+      expect(hostRef.current?.canvas.tagName).toBe('CANVAS');
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      try {
+        act(() => {
+          hostRef.current?.unmount();
+        });
+      } finally {
+        errorSpy.mockRestore();
+        warnSpy.mockRestore();
+        mountNode.remove();
+      }
     }
   });
 });

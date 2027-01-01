@@ -211,7 +211,7 @@ async function verifyPrecacheStorage(page: Page): Promise<void> {
     CACHE_NAME_PREFIX.length,
   );
   expect(snapshot.activeScriptUrls.length).toBeGreaterThan(0);
-  expect(snapshot.activeStylesheetUrls.length).toBeGreaterThan(0);
+  expect(snapshot.activeStylesheetUrls).toEqual([]);
 
   const expectedShellUrls = REQUIRED_PRECACHED_PATHS.map(
     (path) => new URL(path, page.url()).href,
@@ -220,15 +220,16 @@ async function verifyPrecacheStorage(page: Page): Promise<void> {
     expect.arrayContaining([
       ...expectedShellUrls,
       ...snapshot.activeScriptUrls,
-      ...snapshot.activeStylesheetUrls,
     ]),
   );
   expect(snapshot.cachedPaths).toEqual(
     expect.arrayContaining([
       ...REQUIRED_PRECACHED_PATHS,
       expect.stringMatching(/^\/assets\/.+\.js$/),
-      expect.stringMatching(/^\/assets\/.+\.css$/),
     ]),
+  );
+  expect(snapshot.cachedPaths.some((path) => path.endsWith('.css'))).toBe(
+    false,
   );
   expect(snapshot.cachedPaths).not.toContain(SERVICE_WORKER_PATH);
   expect(snapshot.cachedPaths.some((path) => path.endsWith('.map'))).toBe(
@@ -236,25 +237,30 @@ async function verifyPrecacheStorage(page: Page): Promise<void> {
   );
 }
 
-/** Verifies an offline navigation came from SW with active stylesheets. */
+/** Verifies an offline navigation came from SW with inlined app stylesheets. */
 async function verifyControlledOfflineNavigation(
   page: Page,
   response: Response | null,
 ): Promise<void> {
   expect(response?.fromServiceWorker()).toBe(true);
   const state = await page.evaluate(() => {
-    const links = Array.from(
-      document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
-    );
+    const externalStylesheetCount = document.querySelectorAll(
+      'link[rel="stylesheet"]',
+    ).length;
+    const rootStyle = getComputedStyle(document.documentElement);
     return {
       controlled: navigator.serviceWorker.controller !== null,
-      stylesheetCount: links.length,
-      allStylesheetsLoaded: links.every((link) => link.sheet !== null),
+      externalStylesheetCount,
+      documentStyleSheetCount: document.styleSheets.length,
+      paperColor: rootStyle.getPropertyValue('--color-paper').trim(),
+      boardMaxWidth: rootStyle.getPropertyValue('--board-max-width').trim(),
     };
   });
   expect(state.controlled).toBe(true);
-  expect(state.stylesheetCount).toBeGreaterThan(0);
-  expect(state.allStylesheetsLoaded).toBe(true);
+  expect(state.externalStylesheetCount).toBe(0);
+  expect(state.documentStyleSheetCount).toBeGreaterThanOrEqual(2);
+  expect(state.paperColor).toBe('#faf9f5');
+  expect(state.boardMaxWidth).toBe('600px');
 }
 
 /** Makes one guaranteed-open directional move on Round 1 and returns PNG. */

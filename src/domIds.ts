@@ -1,5 +1,6 @@
 /** Shared DOM element IDs linking index.html, src/main.ts, src/ui/, and E2E. */
 export const APP_ROOT_ELEMENT_ID = 'app-root';
+export const APP_LOADER_ELEMENT_ID = 'app-loader';
 export const GAME_ROOT_ELEMENT_ID = 'game-root';
 export const STAGE_ELEMENT_ID = 'stage';
 export const GAME_CANVAS_ELEMENT_ID = 'game-canvas';
