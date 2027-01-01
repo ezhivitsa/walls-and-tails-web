@@ -503,6 +503,9 @@ export class IndexedDbDatabase implements ManagedDatabase {
       throw snapshotTimeoutError(this.snapshotTimeoutMs);
     }
     const db = await this.openConnection();
+    if (this.db !== db) {
+      throw openClosedError();
+    }
     const generation = this.openGeneration;
     let didTimeout = false;
     const pending = runTimedReadOnlyTransaction(

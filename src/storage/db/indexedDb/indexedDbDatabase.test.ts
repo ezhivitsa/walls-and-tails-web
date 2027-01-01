@@ -404,9 +404,14 @@ describe('IndexedDbDatabase', () => {
 
   it('cancels a pending snapshotAll() timer immediately on close()', async () => {
     const hangingTx = createHangingReadTransaction();
-    const { factory, requests } = createControlledOpenFactory(
-      () => hangingTx.tx,
-    );
+    const txStartedResolvers: Array<() => void> = [];
+    const txStarted = new Promise<void>((resolve) => {
+      txStartedResolvers.push(resolve);
+    });
+    const { factory, requests } = createControlledOpenFactory(() => {
+      txStartedResolvers[0]?.();
+      return hangingTx.tx;
+    });
     const clearTimeoutSpy = spyOn(globalThis, 'clearTimeout');
     const db = new IndexedDbDatabase({
       indexedDb: factory,
@@ -416,7 +421,7 @@ describe('IndexedDbDatabase', () => {
     try {
       const pending = db.snapshotAll();
       requests[0]!.fireSuccess();
-      await Promise.resolve();
+      await txStarted;
       db.close();
       await expect(pending).rejects.toMatchObject({
         name: DomExceptionName.ABORT_ERROR,
