@@ -8,7 +8,7 @@ import tseslint from 'typescript-eslint';
 
 /**
  * Declarative 4-layer architecture DAG for ESLint import & global boundaries:
- * - L0 (Pure Core): `game`, `tutorial`
+ * - L0 (Pure Core): `game`, `tutorial`, `i18n`
  * - L1 (Peer Drivers & Representation): `renderer`, `input`, `storage`,
  *   `audio`, `pwa`, `ui`
  * - L2 (Orchestration): `app`
@@ -23,6 +23,7 @@ import tseslint from 'typescript-eslint';
 const ALL_SLICES = [
   'game',
   'tutorial',
+  'i18n',
   'renderer',
   'input',
   'storage',
@@ -361,9 +362,29 @@ function standaloneSliceRules(spec) {
 }
 
 // ---------------------------------------------------------------------------
-// L0–L3 Slice Rules (`game`, `tutorial`, `renderer`, `input`, `storage`,
-// `audio`, `pwa`, `app`, `dev`)
+// L0–L3 Slice Rules (`game`, `tutorial`, `i18n`, `renderer`, `input`,
+// `storage`, `audio`, `pwa`, `app`, `dev`)
 // ---------------------------------------------------------------------------
+const I18N_NO_SELF_BARREL = {
+  regex:
+    '^(?:\\.\\./|src/)i18n(?:/|$)|^\\./index' + EXT_SUFFIX + '|^\\.\\.?/?$',
+  message:
+    'src/i18n modules must use relative sibling imports rather than the ' +
+    'src/i18n barrel.',
+};
+const I18N_ROOT_NO_PARENT = {
+  regex: '^\\.\\.(?:/(?!game(?:\\.[cm]?[jt]sx?)?$)|$)',
+  message:
+    'src/i18n root files cannot import parent directories other than the ' +
+    'src/game barrel.',
+};
+const I18N_LOCALE_NO_BARREL_OR_CATALOG = {
+  regex: '^\\.\\.(?:/(?:index|catalog)' + EXT_SUFFIX + '|/?$)|^src/i18n(?:/|$)',
+  message:
+    'src/i18n/locales modules cannot import src/i18n barrel or catalog to ' +
+    'prevent circular dependencies.',
+};
+
 /** Builds relative and alias `src/storage` CQRS isolation patterns. */
 function storageCqrsPatterns(blocked, message) {
   const names = [...blocked, 'gameStorage', 'index'].join('|');
@@ -383,10 +404,16 @@ const STORAGE_COMMAND_WRITE_ONLY = storageCqrsPatterns(
   ['queries'],
   'CQRS commands cannot import queries, gameStorage, or the storage barrel.',
 );
-const TUTORIAL_CTRL_NO_STORAGE = [
+const TUTORIAL_CTRL_ISOLATION = [
   {
     regex: '^(?:\\.{1,2}/|src/)storage' + EXT_SUFFIX,
     message: 'tutorialController must stay storage-blind without src/storage.',
+  },
+  {
+    regex: '^(?:\\.{1,2}/|src/)i18n' + EXT_SUFFIX,
+    message:
+      'tutorialController stays language-agnostic; resolve copy in ' +
+      'src/ui/utils.',
   },
   {
     regex:
@@ -428,6 +455,31 @@ const SLICE_RULES = [
       {
         regex: '^(?!\\.{1,2}/|src/game$)',
         message: 'Tutorial prod code may only use local modules and src/game.',
+      },
+    ],
+  }),
+  ...sliceRules({
+    slice: 'i18n',
+    allowed: ['game', 'i18n'],
+    message: 'src/i18n may only import src/game and its own internals.',
+    globalsRule: GAME_PURE_GLOBALS,
+    prodPatterns: [
+      {
+        regex: '^(?!\\.{1,2}/|src/game$)',
+        message:
+          'src/i18n production code may only import local modules and ' +
+          'src/game.',
+      },
+      I18N_NO_SELF_BARREL,
+    ],
+    prodOverrides: [
+      {
+        files: ['src/i18n/*.{ts,tsx}'],
+        extraPatterns: [I18N_ROOT_NO_PARENT],
+      },
+      {
+        files: ['src/i18n/locales/**/*.{ts,tsx}'],
+        extraPatterns: [I18N_LOCALE_NO_BARREL_OR_CATALOG],
       },
     ],
   }),
@@ -500,6 +552,7 @@ const SLICE_RULES = [
     allowed: [
       'game',
       'tutorial',
+      'i18n',
       'renderer',
       'input',
       'storage',
@@ -511,7 +564,7 @@ const SLICE_RULES = [
     prodOverrides: [
       {
         files: ['src/app/tutorialController.ts'],
-        extraPatterns: TUTORIAL_CTRL_NO_STORAGE,
+        extraPatterns: TUTORIAL_CTRL_ISOLATION,
       },
       {
         files: ['src/app/moveSound.ts'],
@@ -533,15 +586,15 @@ const SLICE_RULES = [
 // L1 UI Slice (`src/ui/` — React/Redux boundary & leaf component isolation)
 // ---------------------------------------------------------------------------
 const UI_FORBIDDEN_MSG =
-  'src/ui may only import src/game, src/domIds, and its own internals ' +
-  '(src/tutorial metadata is limited to src/ui/types.ts, src/ui/utils/, and ' +
-  'UI tests; zero src/storage or sibling slice imports).';
+  'src/ui may only import src/game, src/i18n, src/domIds, and its own ' +
+  'internals (src/tutorial metadata is limited to src/ui/types.ts, ' +
+  'src/ui/utils/, and UI tests; zero src/storage or sibling slice imports).';
 const UI_FORBIDDEN_ROOT = denyTargets({
-  allowed: ['game', 'ui', 'domIds'],
+  allowed: ['game', 'i18n', 'ui', 'domIds'],
   message: UI_FORBIDDEN_MSG,
 });
 const UI_FORBIDDEN_ROOT_WITH_TUTORIAL = denyTargets({
-  allowed: ['game', 'tutorial', 'ui', 'domIds'],
+  allowed: ['game', 'tutorial', 'i18n', 'ui', 'domIds'],
   message: UI_FORBIDDEN_MSG,
 });
 // `src/ui/components/tutorial/` shares a folder name with L0 `src/tutorial/`.
@@ -549,12 +602,12 @@ const UI_FORBIDDEN_ROOT_WITH_TUTORIAL = denyTargets({
 // blocking `src/tutorial` in prod components and deep `src/tutorial/*` in
 // component tests, and `DEEP_RELATIVE` prevents `../../tutorial` escapes.
 const UI_FORBIDDEN_NESTED = denyTargets({
-  allowed: ['game', 'ui', 'domIds'],
+  allowed: ['game', 'i18n', 'ui', 'domIds'],
   prefix: 'src/',
   message: UI_FORBIDDEN_MSG,
 });
 const UI_FORBIDDEN_NESTED_TEST = denyTargets({
-  allowed: ['game', 'tutorial', 'ui', 'domIds'],
+  allowed: ['game', 'tutorial', 'i18n', 'ui', 'domIds'],
   prefix: 'src/',
   message: UI_FORBIDDEN_MSG,
 });
@@ -578,6 +631,7 @@ const UI_ROOT_PROD = [
   NO_DEV_SLICE,
   NO_TESTING,
   deepSlice('game'),
+  deepSlice('i18n'),
   UI_FORBIDDEN_ROOT,
 ];
 const UI_TUTORIAL_META_PROD = [
@@ -586,6 +640,7 @@ const UI_TUTORIAL_META_PROD = [
   NO_TESTING,
   deepSlice('game'),
   deepSlice('tutorial'),
+  deepSlice('i18n'),
   TUTORIAL_SEMANTIC_IMPORTS_ONLY,
   UI_FORBIDDEN_ROOT_WITH_TUTORIAL,
 ];
@@ -595,6 +650,7 @@ const UI_ROOT_TEST = [
   denyExternalTesting('ui'),
   deepSlice('game'),
   deepSlice('tutorial'),
+  deepSlice('i18n'),
   UI_FORBIDDEN_ROOT_WITH_TUTORIAL,
 ];
 const UI_COMP_PROD = [
@@ -602,6 +658,7 @@ const UI_COMP_PROD = [
   NO_DEV_SLICE,
   NO_TESTING,
   deepSlice('game'),
+  deepSlice('i18n'),
   UI_FORBIDDEN_NESTED,
 ];
 const UI_COMP_TEST = [
@@ -610,6 +667,7 @@ const UI_COMP_TEST = [
   denyExternalTesting('ui'),
   deepSlice('game'),
   deepSlice('tutorial', 'src/'),
+  deepSlice('i18n'),
   UI_FORBIDDEN_NESTED_TEST,
 ];
 const UI_CONNECTED_GLOBS = UI_CONNECTED_COMPONENTS.map(
