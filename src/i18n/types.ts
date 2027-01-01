@@ -1,6 +1,6 @@
 /**
- * Pure domain types, enums, storage ports, and compile-time-checked
- * `MessageCatalog` contract for multi-language support (`src/i18n/`).
+ * Pure domain types, enums, and compile-time-checked `MessageCatalog` contract
+ * for multi-language support (`src/i18n/`).
  *
  * Kept strictly DOM-, React-, and `src/storage`-free so `src/i18n/` stays an
  * L0 pure slice depending only on the `src/game` barrel.
@@ -42,25 +42,11 @@ export interface PluralForms {
   readonly [PluralCategory.OTHER]: string;
 }
 
-/** Minimal synchronous string storage port (structurally matches `Storage`). */
-export interface KeyValueStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
-
-/** Synchronous locale preference persistence contract. */
-export interface LocalePreferenceStore {
-  /** Returns the persisted valid `Locale`, or `null` when absent or corrupt. */
-  load(): Locale | null;
-  /** Persists `locale` (or retains it in memory if storage writes throw). */
-  save(locale: Locale): void;
-}
-
-/** Inputs used to determine the initial locale synchronously at startup. */
+/** Inputs used to determine the active locale during application startup. */
 export interface InitialLocaleOptions {
   /**
-   * Previously saved locale (canonical `Locale` from
-   * `LocalePreferenceStore.load()`, or a raw BCP-47/POSIX tag matched via
+   * Previously saved locale (canonical `Locale` from `GameStorage`'s
+   * `GET_LOCALE` query, or a raw BCP-47/POSIX tag matched via
    * `matchLocaleTag`).
    */
   readonly savedLocale?: string | null;

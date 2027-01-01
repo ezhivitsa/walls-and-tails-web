@@ -8,5 +8,7 @@ export { DismissTutorialHandler } from './dismissTutorialHandler';
 export { RecordGameOverHandler } from './recordGameOverHandler';
 export { RecordScoreHandler } from './recordScoreHandler';
 export { SaveGameStateHandler } from './saveGameStateHandler';
+export { SetLocaleHandler } from './setLocaleHandler';
+export { SetSoundEnabledHandler } from './setSoundEnabledHandler';
 export { StartNewRunHandler } from './startNewRunHandler';
 export type { CommandHandlersDeps } from './types';

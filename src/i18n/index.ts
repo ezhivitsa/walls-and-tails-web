@@ -2,11 +2,11 @@
  * Public API for the pure Walls and Tails multi-language slice (`src/i18n/`).
  *
  * Exports supported locale metadata, static typed message catalogs, cached
- * `Intl.PluralRules` pluralization, normalized BCP-47 locale resolution, and
- * the synchronous `localStorage` preference store.
+ * `Intl.PluralRules` pluralization, and normalized BCP-47 locale resolution.
  */
 export { getMessages } from './catalog';
 export {
+  assertSupportedLocale,
   DEFAULT_LOCALE,
   getNextLocale,
   LOCALE_AUTONYMS,
@@ -15,10 +15,6 @@ export {
   parseLocale,
   SUPPORTED_LOCALES,
 } from './localeMetadata';
-export {
-  createLocalePreferenceStore,
-  LOCALE_PREFERENCE_STORAGE_KEY,
-} from './localePreference';
 export { matchLocaleTag, resolveInitialLocale } from './localeResolution';
 export { getPluralCategory, selectPluralForm } from './plural';
 export {
@@ -31,10 +27,8 @@ export {
   type GameOverMessages,
   type HudMessages,
   type InitialLocaleOptions,
-  type KeyValueStorage,
   type LeaderboardMessages,
   Locale,
-  type LocalePreferenceStore,
   type LocalizedTitleDescription,
   type MenuMessages,
   type MessageCatalog,

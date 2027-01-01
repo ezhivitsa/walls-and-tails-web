@@ -108,8 +108,12 @@ function collectEnglishBoardGuideDynamicSamples(): string[] {
       boardGuide.formatNominalTargetSummary(effect),
     );
     for (const [activeWallCount, startSteps, nextStart] of [
-      [0, 2, 2],
-      [1, MIN_START_STEPS, MIN_START_STEPS],
+      [0, 2, 2 + Math.max(0, effect.startStepsDelta)],
+      [
+        1,
+        MIN_START_STEPS,
+        MIN_START_STEPS + Math.max(0, effect.startStepsDelta),
+      ],
       [5, 4, 4 + effect.startStepsDelta],
       [MAX_ACTIVE_WALLS, 4, 4 + effect.startStepsDelta],
       [MAX_ACTIVE_WALLS + 4, 4, 4 + effect.startStepsDelta],
@@ -840,6 +844,65 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
     expect(
       ru.boardGuide.formatWrapReminder({ hasWrapWalls: false }).description,
     ).toContain('если эту граничную клетку не блокирует красная стена.');
+    expect(
+      ru.boardGuide.formatStepPhase({
+        phase: StepPhase.RESET,
+        nextStart: 5,
+        hasTarget: false,
+      }),
+    ).toEqual({
+      title: '0 — Ход сброса',
+      description:
+        'Любой свободный ход (даже через свой хвост) очищает хвост и начинает ' +
+        'новый раунд. Следующее стартовое число вырастет до 5 (хвост станет ' +
+        'длиннее), очки не начислятся, а серия сбросится; красные стены ' +
+        'по-прежнему блокируют.',
+    });
+    expect(
+      ru.boardGuide.formatActiveTargetDescription({
+        wallDelta: -2,
+        startStepsDelta: 1,
+        activeWallCount: 1,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 4,
+        nextStart: 5,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toBe(
+      'Захват этой цели убирает 1 красную стену (на поле только 1; обычно 2) ' +
+        'и увеличивает следующее стартовое число с 4 до 5.',
+    );
+  });
+
+  it('formats Russian tutorial prompts and locked-target feedback with Slavic plurals', () => {
+    expect(ru.tutorial.prompts.wrapCountdown(MAX_SEIZABLE_STEP)).toBe(
+      'Уменьшите число до 2 или 1, прежде чем захватить зелёную цель. ' +
+        'Сначала шагните вверх.',
+    );
+    expect(ru.tutorial.prompts.wrapComplete(1)).toContain('+1 очко!');
+    expect(ru.tutorial.prompts.wrapComplete(CAPTURE_SCORE_DELTA)).toBe(
+      'Цель захвачена: +10 очков! Хвост очистился, а красный знак + внутри ' +
+        'зелёной цели добавил новую красную стену.',
+    );
+    expect(
+      ru.tutorial.prompts.resetComplete({
+        fromStartSteps: 3,
+        toStartSteps: 4,
+      }),
+    ).toBe(
+      'Сброс! Ход с 0 очистил хвост без очков и увеличил стартовое число с ' +
+        '3 до 4.',
+    );
+    expect(ru.tutorial.prompts.trapEnterCorner(4)).toBe(
+      'Тот же угол, но ваше стартовое число — 4. Шагните влево и посмотрите, ' +
+        'что произойдёт на 1.',
+    );
+    expect(
+      ru.tutorial.feedback.lockedTarget({
+        headNumber: 3,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+      }),
+    ).toBe('Заблокировано при числе 3 — сначала уменьшите его до 2 или 1.');
   });
 
   for (const [count, expectedWord] of [
@@ -997,6 +1060,61 @@ describe('Catalog numeric and enum validation', () => {
           hasTarget: false,
         }),
       ).toThrow(RangeError);
+      expect(() =>
+        catalog.boardGuide.formatActiveTargetDescription({
+          wallDelta: 1,
+          startStepsDelta: 0,
+          activeWallCount: 0,
+          maxActiveWalls: MAX_ACTIVE_WALLS,
+          startSteps: 4,
+          nextStart: 4,
+          minStartSteps: 0,
+        }),
+      ).toThrow(RangeError);
     });
+
+    const validSummary = {
+      wallDelta: 1 as const,
+      startStepsDelta: 0 as const,
+      activeWallCount: 0,
+      maxActiveWalls: MAX_ACTIVE_WALLS,
+      startSteps: 4,
+      nextStart: 4,
+    };
+    const invalidSummaryCases = [
+      {
+        label: 'negative activeWallCount',
+        summary: { ...validSummary, activeWallCount: -1 },
+      },
+      {
+        label: 'zero maxActiveWalls',
+        summary: { ...validSummary, maxActiveWalls: 0 },
+      },
+      {
+        label: 'zero startSteps',
+        summary: { ...validSummary, startSteps: 0 },
+      },
+      {
+        label: 'zero nextStart',
+        summary: { ...validSummary, nextStart: 0 },
+      },
+      {
+        label: 'zero wallDelta',
+        summary: { ...validSummary, wallDelta: 0 as unknown as 1 },
+      },
+    ];
+    for (const { label, summary } of invalidSummaryCases) {
+      it(`rejects invalid ${locale} boardGuide summary (${label})`, () => {
+        expect(() =>
+          catalog.boardGuide.formatEffectiveTargetSummary(summary),
+        ).toThrow(RangeError);
+        expect(() =>
+          catalog.boardGuide.formatActiveTargetDescription({
+            ...summary,
+            minStartSteps: MIN_START_STEPS,
+          }),
+        ).toThrow(RangeError);
+      });
+    }
   }
 });

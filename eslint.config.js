@@ -54,6 +54,13 @@ const BASE_RESTRICTED_GLOBALS = [
   'sessionStorage',
 ];
 const STORAGE_COORDINATOR_GLOBALS = ['error', ...BASE_RESTRICTED_GLOBALS];
+const AUDIO_ADAPTER_GLOBALS = [
+  'error',
+  {
+    globals: ['localStorage', 'indexedDB', 'sessionStorage'],
+    checkGlobalObject: true,
+  },
+];
 const PURE_GLOBALS = [
   'error',
   ...BASE_RESTRICTED_GLOBALS,
@@ -395,6 +402,15 @@ function storageCqrsPatterns(blocked, message) {
   ];
 }
 
+const STORAGE_I18N_IMPORTS_ONLY = {
+  regex: '^(?:\\.{1,2}/|src/)i18n(?:/index)?(?:\\.[cm]?[jt]sx?)?$',
+  allowImportNames: ['assertSupportedLocale', 'Locale', 'parseLocale'],
+  message:
+    'src/storage production code may only import canonical locale types and ' +
+    'guards (Locale, parseLocale, assertSupportedLocale) from src/i18n, not ' +
+    'message catalogs or resolution helpers.',
+};
+
 const STORAGE_QUERY_READ_ONLY = storageCqrsPatterns(
   ['commands', 'db'],
   'CQRS queries are read-only and cannot import commands, db, gameStorage, ' +
@@ -517,9 +533,10 @@ const SLICE_RULES = [
   }),
   ...sliceRules({
     slice: 'storage',
-    allowed: ['game', 'storage'],
-    message: 'src/storage may only import src/game and its own internals.',
-    prodPatterns: [NO_FAKE_IDB],
+    allowed: ['game', 'i18n', 'storage'],
+    message:
+      'src/storage may only import src/game, src/i18n, and its own internals.',
+    prodPatterns: [NO_FAKE_IDB, STORAGE_I18N_IMPORTS_ONLY],
     prodOverrides: [
       {
         files: ['src/storage/queries/**/*.{ts,tsx}'],
@@ -542,7 +559,10 @@ const SLICE_RULES = [
   ...standaloneSliceRules({
     slice: 'audio',
     prodOverrides: [
-      { files: ['src/audio/browserAudioAdapter.ts'], globalsRule: null },
+      {
+        files: ['src/audio/browserAudioAdapter.ts'],
+        globalsRule: AUDIO_ADAPTER_GLOBALS,
+      },
     ],
     domTestGlobs: ['src/audio/browserAudioAdapter.test.ts'],
   }),

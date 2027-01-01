@@ -6,7 +6,7 @@ import type { Database } from 'src/storage/db';
 import type { GameStateRepository } from 'src/storage/gameState';
 import type { LeaderboardRepository } from 'src/storage/leaderboard';
 
-/** Dependencies required to wire all persistence command handlers. */
+/** Dependencies required by multi-repository game/leaderboard command handlers. */
 export interface CommandHandlersDeps {
   readonly db: Database;
   readonly gameStateRepo: GameStateRepository;

@@ -3,7 +3,10 @@
  * (`src/storage/commands/`).
  */
 export { StorageCommandBus } from './commandBus';
-export { createStorageCommandBus } from './createStorageCommandBus';
+export {
+  createStorageCommandBus,
+  type StorageCommandBusDeps,
+} from './createStorageCommandBus';
 export {
   AbandonSavedGameHandler,
   ClearSavedGameHandler,
@@ -12,6 +15,8 @@ export {
   RecordGameOverHandler,
   RecordScoreHandler,
   SaveGameStateHandler,
+  SetLocaleHandler,
+  SetSoundEnabledHandler,
   StartNewRunHandler,
 } from './handlers';
 export {
@@ -24,6 +29,8 @@ export {
   type RecordGameOverCommand,
   type RecordScoreCommand,
   type SaveGameStateCommand,
+  type SetLocaleCommand,
+  type SetSoundEnabledCommand,
   type StartNewRunCommand,
   type StorageCommand,
 } from './types';

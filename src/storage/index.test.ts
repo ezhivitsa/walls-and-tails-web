@@ -12,6 +12,8 @@ import {
   createGameStateRepository,
   createGameStorage,
   createLeaderboardRepository,
+  createPreferencesRepository,
+  DEFAULT_SOUND_ENABLED,
   isIsoUtcTimestamp,
   MAX_LEADERBOARD_ENTRIES,
   MemoryDatabase,
@@ -53,9 +55,14 @@ afterEach(() => {
 describe('src/storage barrel', () => {
   it('exports public storage factories, commands, queries, and guards', () => {
     expect(MAX_LEADERBOARD_ENTRIES).toBe(10);
+    expect(DEFAULT_SOUND_ENABLED).toBe(true);
     expect<string>(CommandType.SAVE_GAME_STATE).toBe('storage:save_game_state');
     expect<string>(CommandType.DISMISS_TUTORIAL).toBe(
       'storage:dismiss_tutorial',
+    );
+    expect<string>(CommandType.SET_LOCALE).toBe('storage:set_locale');
+    expect<string>(CommandType.SET_SOUND_ENABLED).toBe(
+      'storage:set_sound_enabled',
     );
     expect<string>(QueryType.GET_SAVED_GAME).toBe('storage:get_saved_game');
     expect<string>(QueryType.GET_TUTORIAL_DISMISSED).toBe(
@@ -64,6 +71,13 @@ describe('src/storage barrel', () => {
     expect<string>(QueryType.SHOULD_SHOW_TUTORIAL).toBe(
       'storage:should_show_tutorial',
     );
+    expect<string>(QueryType.GET_LOCALE).toBe('storage:get_locale');
+    expect<string>(QueryType.GET_SOUND_ENABLED).toBe(
+      'storage:get_sound_enabled',
+    );
+    expect<string>(QueryType.GET_STARTUP_STATE).toBe(
+      'storage:get_startup_state',
+    );
 
     expect(typeof createDatabase).toBe('function');
     expect(typeof isIsoUtcTimestamp).toBe('function');
@@ -71,6 +85,7 @@ describe('src/storage barrel', () => {
     const memoryDb = new MemoryDatabase();
     expect(createGameStateRepository(memoryDb)).toBeDefined();
     expect(createLeaderboardRepository(memoryDb)).toBeDefined();
+    expect(createPreferencesRepository(memoryDb)).toBeDefined();
   });
 
   it('uses globalThis.indexedDB when indexedDb option is omitted', async () => {

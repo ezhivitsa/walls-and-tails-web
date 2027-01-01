@@ -159,6 +159,8 @@ async function installSoundFlashObserver(page: Page): Promise<void> {
   );
 }
 
+const SOUND_STORAGE_KEY = 'walls_and_tails:sound';
+
 /** Reads the `aria-pressed` values captured by `installSoundFlashObserver`. */
 function readSoundFlashHistory(
   page: Page,
@@ -166,6 +168,33 @@ function readSoundFlashHistory(
   return page.evaluate(
     () => (window as Window & SoundFlashWindow).__soundPressedHistory,
   );
+}
+
+/** Waits until `GameStorage` commits `enabled` to its `localStorage` replica. */
+async function waitForPersistedSound(
+  page: Page,
+  expectedEnabled: boolean,
+): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate((storageKey) => {
+        const raw = localStorage.getItem(storageKey);
+        if (raw === null) {
+          return null;
+        }
+        try {
+          const parsed = JSON.parse(raw) as {
+            readonly keyed?: {
+              readonly sound?: { readonly enabled?: unknown };
+            };
+          };
+          return parsed.keyed?.sound?.enabled ?? null;
+        } catch {
+          return null;
+        }
+      }, SOUND_STORAGE_KEY),
+    )
+    .toBe(expectedEnabled);
 }
 
 test('normal step animates mid-flight at ~50ms and converges byte-for-byte to resting state', async ({
@@ -429,6 +458,7 @@ test('persists sound toggle across reloads without frame-1 flash and announces K
   await menuSound.click();
   await expect(menuSound).toHaveAttribute('aria-pressed', 'false');
   await expect(shellStatus).toHaveText('Sound effects off');
+  await waitForPersistedSound(page, /* expectedEnabled= */ false);
 
   await installSoundFlashObserver(page);
   await page.reload();
@@ -444,6 +474,7 @@ test('persists sound toggle across reloads without frame-1 flash and announces K
   await page.keyboard.press(KEY_M);
   await expect(hudSound).toHaveAttribute('aria-pressed', 'true');
   await expect(shellStatus).toHaveText('Sound effects on');
+  await waitForPersistedSound(page, /* expectedEnabled= */ true);
 
   // Opening Board Guide clears shell text; KeyM announces inside the dialog.
   await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
@@ -461,6 +492,7 @@ test('persists sound toggle across reloads without frame-1 flash and announces K
   await expect(shellStatus).toHaveText('');
 
   // Persisted mute survives reload, and toggling back ON also persists.
+  await waitForPersistedSound(page, /* expectedEnabled= */ false);
   await page.reload();
   await expect(menuSound).toHaveAttribute('aria-pressed', 'false');
   expect(await readSoundFlashHistory(page)).toEqual(['false']);
@@ -468,6 +500,7 @@ test('persists sound toggle across reloads without frame-1 flash and announces K
   await menuSound.click();
   await expect(menuSound).toHaveAttribute('aria-pressed', 'true');
   await expect(shellStatus).toHaveText('Sound effects on');
+  await waitForPersistedSound(page, /* expectedEnabled= */ true);
 
   await page.reload();
   await expect(menuSound).toHaveAttribute('aria-pressed', 'true');

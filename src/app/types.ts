@@ -2,7 +2,7 @@
  * Public contracts for the Walls and Tails application orchestrator
  * (`src/app/`).
  */
-import type { SoundPlayer, SoundPreferenceStore } from '../audio';
+import type { SoundPlayer } from '../audio';
 import type { GameState } from '../game';
 import type { InputController, InputControllerOptions } from '../input';
 import type { BoardCanvas } from '../renderer';
@@ -37,17 +37,24 @@ export interface GameAppOptions {
   readonly board: BoardCanvas;
   readonly storage: GameStorage;
   readonly soundPlayer: SoundPlayer;
-  readonly soundPreference: SoundPreferenceStore;
   /** Monotonic millisecond clock for ephemeral in-memory round par timing. */
   readonly clock: GameClock;
   /** Visibility lifecycle adapter forfeiting speed bonus when hidden. */
   readonly lifecycle: AppLifecycle;
   /**
-   * Optional initial sound-effects preference read once by bootstrap so UI,
-   * `soundPlayer`, and `GameApp` stay aligned without a second storage read;
-   * defaults to `soundPreference.isEnabled()`.
+   * Initial sound-effects preference pre-loaded once by bootstrap from
+   * `GameStorage` (`QueryType.GET_STARTUP_STATE`) so UI, `soundPlayer`, and
+   * `GameApp` stay aligned on frame 1 without a duplicate read.
    */
-  readonly initialSoundEnabled?: boolean;
+  readonly initialSoundEnabled: boolean;
+  /**
+   * Optional Continue-button eligibility pre-loaded alongside sound during
+   * bootstrap (`QueryType.GET_STARTUP_STATE`). When provided, `init()` applies
+   * it immediately without issuing a second `GET_SAVED_GAME` read; when
+   * omitted (e.g. preload failed/timed out or standalone caller), `init()`
+   * queries `GET_SAVED_GAME`.
+   */
+  readonly initialCanContinue?: boolean;
   /**
    * Binds `GameUi` callbacks to the mounted UI host. Callers must pre-seed the
    * mounted UI with the same `initialSoundEnabled` state so the first toggle

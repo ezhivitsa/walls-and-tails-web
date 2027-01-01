@@ -1,6 +1,6 @@
 /**
- * Pure, DOM-free fake Web Audio graph, visibility document, and key-value
- * storage doubles for `src/audio/` unit tests (`src/audio/testing/testUtils.ts`).
+ * Pure, DOM-free fake Web Audio graph and visibility document doubles for
+ * `src/audio/` unit tests (`src/audio/testing/testUtils.ts`).
  */
 import {
   type AudioBufferLike,
@@ -14,7 +14,6 @@ import {
   type BiquadFilterNodeLike,
   type DynamicsCompressorNodeLike,
   type GainNodeLike,
-  type KeyValueStorage,
   type OscillatorNodeLike,
   type VisibilityDocumentLike,
 } from '../types';
@@ -370,27 +369,5 @@ export class FakeVisibilityDocument implements VisibilityDocumentLike {
     for (const listener of [...this.listeners]) {
       listener();
     }
-  }
-}
-
-/** Simple in-memory `KeyValueStorage` double for preference unit tests. */
-export class FakeKeyValueStorage implements KeyValueStorage {
-  private readonly entries = new Map<string, string>();
-
-  /** Creates a fake storage optionally pre-seeded with key/value entries. */
-  constructor(initial: Readonly<Record<string, string>> = {}) {
-    for (const [key, value] of Object.entries(initial)) {
-      this.entries.set(key, value);
-    }
-  }
-
-  /** Reads a raw string value or `null` if absent. */
-  getItem(key: string): string | null {
-    return this.entries.get(key) ?? null;
-  }
-
-  /** Stores a raw string value. */
-  setItem(key: string, value: string): void {
-    this.entries.set(key, value);
   }
 }

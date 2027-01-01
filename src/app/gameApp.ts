@@ -8,11 +8,7 @@
  * `Escape` dismissal exclusively (`InputController` disables `Escape` whenever
  * `activeModal !== null`).
  */
-import {
-  SoundEventType,
-  type SoundPlayer,
-  type SoundPreferenceStore,
-} from '../audio';
+import { SoundEventType, type SoundPlayer } from '../audio';
 import { canContinueSavedGame, type Direction, type GameState } from '../game';
 import type { InputController, MoveInputSource } from '../input';
 import type { BoardCanvas } from '../renderer';
@@ -49,13 +45,13 @@ class WallsAndTailsApp implements GameApp {
   private readonly board: BoardCanvas;
   private readonly storage: GameStorage;
   private readonly soundPlayer: SoundPlayer;
-  private readonly soundPreference: SoundPreferenceStore;
   private readonly ui: GameUi;
   private readonly input: InputController;
   private readonly playSession: PlaySessionController;
   private readonly tutorial: TutorialSessionController;
   private readonly screens: ScreenHandlerMap;
   private readonly lifecycle: AppLifecycle;
+  private readonly initialCanContinue?: boolean;
   private readonly onError?: (error: unknown) => void;
   private unsubscribeVisibilityHidden: (() => void) | null = null;
   private readonly openMainMenuAction = (): void => {
@@ -67,6 +63,8 @@ class WallsAndTailsApp implements GameApp {
   private baseScreen: BaseScreen = BaseScreen.MAIN_MENU;
   private activeModal: ActiveModal | null = null;
   private soundEnabled: boolean;
+  private pendingSoundWrite: boolean | null = null;
+  private soundWriteInFlight = false;
   private initPromise: Promise<void> | null = null;
   private transitionPending = false;
   private conflictDuringTransition = false;
@@ -77,11 +75,10 @@ class WallsAndTailsApp implements GameApp {
     this.board = options.board;
     this.storage = options.storage;
     this.soundPlayer = options.soundPlayer;
-    this.soundPreference = options.soundPreference;
     this.lifecycle = options.lifecycle;
+    this.initialCanContinue = options.initialCanContinue;
     this.onError = options.onError;
-    this.soundEnabled =
-      options.initialSoundEnabled ?? this.soundPreference.isEnabled();
+    this.soundEnabled = options.initialSoundEnabled;
     if (this.soundPlayer.isEnabled() !== this.soundEnabled) {
       this.soundPlayer.setEnabled(this.soundEnabled);
     }
@@ -120,6 +117,11 @@ class WallsAndTailsApp implements GameApp {
           this.handleVisibilityHidden();
         });
     }
+    if (this.initialCanContinue !== undefined) {
+      this.ui.menu.setCanContinue(this.initialCanContinue);
+      this.setView(BaseScreen.MAIN_MENU);
+      return;
+    }
     this.ui.menu.setCanContinue(false);
     this.setView(BaseScreen.MAIN_MENU);
     const pending = this.refreshInitialContinue();
@@ -154,6 +156,7 @@ class WallsAndTailsApp implements GameApp {
       return;
     }
     this.destroyed = true;
+    this.pendingSoundWrite = null;
     this.conflictDuringTransition = false;
     this.unsubscribeVisibilityHidden?.();
     this.unsubscribeVisibilityHidden = null;
@@ -302,7 +305,7 @@ class WallsAndTailsApp implements GameApp {
     this.getActiveScreen().onVisibilityHidden?.();
   }
 
-  /** Toggles sound optimistically, persists synchronously, & unlocks on ON. */
+  /** Toggles sound optimistically, queues GameStorage persistence, & unlocks on ON. */
   private handleToggleSound(): void {
     if (this.destroyed) {
       return;
@@ -310,11 +313,52 @@ class WallsAndTailsApp implements GameApp {
     const nextEnabled = !this.soundEnabled;
     this.soundEnabled = nextEnabled;
     this.soundPlayer.setEnabled(nextEnabled);
-    this.soundPreference.setEnabled(nextEnabled);
     this.ui.setSoundEnabled(nextEnabled);
     if (nextEnabled) {
       void this.soundPlayer.unlock();
       this.soundPlayer.play({ type: SoundEventType.TOGGLE_ON });
+    }
+    this.persistSoundEnabled(nextEnabled);
+  }
+
+  /** Coalesces rapid sound toggles onto a single serialized GameStorage write loop. */
+  private persistSoundEnabled(enabled: boolean): void {
+    this.pendingSoundWrite = enabled;
+    if (this.soundWriteInFlight) {
+      return;
+    }
+    void this.drainSoundPreferenceWrites();
+  }
+
+  /** Drains queued sound preference writes in order while the app stays live. */
+  private async drainSoundPreferenceWrites(): Promise<void> {
+    this.soundWriteInFlight = true;
+    try {
+      while (this.pendingSoundWrite !== null && !this.destroyed) {
+        const nextEnabled = this.pendingSoundWrite;
+        this.pendingSoundWrite = null;
+        await this.dispatchSoundEnabled(nextEnabled);
+      }
+    } finally {
+      this.soundWriteInFlight = false;
+      if (this.destroyed) {
+        this.storage.close();
+      }
+    }
+  }
+
+  /** Persists one sound toggle and drops matching trailing toggles on success. */
+  private async dispatchSoundEnabled(enabled: boolean): Promise<void> {
+    try {
+      await this.storage.commandBus.dispatch({
+        type: CommandType.SET_SOUND_ENABLED,
+        enabled,
+      });
+      if (this.pendingSoundWrite === enabled) {
+        this.pendingSoundWrite = null;
+      }
+    } catch (error) {
+      this.notifyError(error);
     }
   }
 

@@ -312,12 +312,12 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localePreference.ts',
+      'src/i18n/localeResolution.ts',
       'export const val = localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localePreference.ts',
+      'src/i18n/localeResolution.ts',
       'export const val = globalThis.localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
@@ -332,7 +332,7 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localePreference.test.ts',
+      'src/i18n/localeResolution.test.ts',
       'export const val = globalThis.localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
@@ -354,8 +354,7 @@ describe('eslint.config.js architectural invariants', () => {
     'src/tutorial/stepMachine.ts',
     'src/renderer/boardRenderer.ts',
     'src/input/inputController.ts',
-    'src/storage/gameStorage.ts',
-    'src/audio/soundPreference.ts',
+    'src/audio/webAudioSoundPlayer.ts',
     'src/pwa/serviceWorkerSource.ts',
     'src/dev/appTestHook.ts',
     'src/app/moveSound.ts',
@@ -371,6 +370,8 @@ describe('eslint.config.js architectural invariants', () => {
   }
 
   for (const allowedConsumer of [
+    'src/storage/gameStorage.ts',
+    'src/storage/preferences/preferencesValidator.ts',
     'src/ui/utils/formatDate.ts',
     'src/ui/utils/boardHint.ts',
     'src/ui/utils/tutorialCopy.ts',
@@ -397,6 +398,78 @@ describe('eslint.config.js architectural invariants', () => {
       );
     });
   }
+
+  const allowedStorageI18n =
+    "import { assertSupportedLocale, Locale, parseLocale } from 'src/i18n';\n" +
+    'export const items = [assertSupportedLocale, Locale, parseLocale];\n';
+  const blockedStorageCatalog =
+    "import { getMessages } from 'src/i18n';\nexport const fn = getMessages;\n";
+  const blockedStorageResolve =
+    "import { resolveInitialLocale } from 'src/i18n';\nexport const fn = resolveInitialLocale;\n";
+
+  for (const storageFile of [
+    'src/storage/preferences/preferencesValidator.ts',
+    'src/storage/queries/handlers/getLocaleHandler.ts',
+    'src/storage/commands/handlers/setLocaleHandler.ts',
+  ]) {
+    it(`narrows src/i18n imports to canonical locale types/guards in ${storageFile}`, async () => {
+      await expectRuleClean(
+        storageFile,
+        allowedStorageI18n,
+        'no-restricted-imports',
+      );
+      await expectRuleError(
+        storageFile,
+        blockedStorageCatalog,
+        'no-restricted-imports',
+        'canonical locale types and guards',
+      );
+      await expectRuleError(
+        storageFile,
+        blockedStorageResolve,
+        'no-restricted-imports',
+        'canonical locale types and guards',
+      );
+    });
+  }
+
+  it('blocks bare and qualified storage globals in browserAudioAdapter while keeping DOM/audio globals', async () => {
+    await expectRuleClean(
+      'src/audio/browserAudioAdapter.ts',
+      'export const refs = [window, document, navigator, AudioContext];\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const val = localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const val = window.localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const idb = indexedDB;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const idb = globalThis.indexedDB;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const val = sessionStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/audio/browserAudioAdapter.ts',
+      'export const val = self.sessionStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+  });
 
   it('keeps PURE_GLOBALS on all constructor-injected DB engines and scopes STORAGE_COORDINATOR_GLOBALS', async () => {
     await expectRuleError(

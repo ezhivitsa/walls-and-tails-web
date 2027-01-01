@@ -1,11 +1,8 @@
 /**
  * Narrow public barrel for the zero-asset Web Audio stationery SFX synthesizer
- * and synchronous sound preference slice (`src/audio/`).
+ * slice (`src/audio/`).
  */
-export {
-  createBrowserSoundPlayer,
-  createBrowserSoundPreferenceStore,
-} from './browserAudioAdapter';
+export { createBrowserSoundPlayer } from './browserAudioAdapter';
 export { bindSoundGestureUnlock } from './gestureUnlock';
 export {
   type CreateBrowserSoundPlayerOptions,
@@ -15,5 +12,4 @@ export {
   type SoundEvent,
   SoundEventType,
   type SoundPlayer,
-  type SoundPreferenceStore,
 } from './types';

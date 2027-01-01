@@ -1,5 +1,5 @@
 /**
- * Unit tests for the narrow browser audio/storage adapter
+ * Unit tests for the narrow browser audio adapter
  * (`src/audio/browserAudioAdapter.ts`).
  */
 import { afterEach, describe, expect, it, mock } from 'bun:test';
@@ -7,12 +7,9 @@ import { afterEach, describe, expect, it, mock } from 'bun:test';
 import {
   createBrowserAudioContext,
   createBrowserSoundPlayer,
-  createBrowserSoundPreferenceStore,
   resolveBrowserAudioSession,
-  resolveBrowserLocalStorage,
   resolveBrowserVisibilityDocument,
 } from './browserAudioAdapter';
-import { SOUND_PREFERENCE_STORAGE_KEY } from './soundPreference';
 import { FakeAudioContext } from './testing/testUtils';
 
 const savedDescriptors = new Map<string, PropertyDescriptor | undefined>();
@@ -41,7 +38,6 @@ afterEach(() => {
     }
   }
   savedDescriptors.clear();
-  localStorage.removeItem(SOUND_PREFERENCE_STORAGE_KEY);
 });
 
 describe('browserAudioAdapter', () => {
@@ -138,22 +134,9 @@ describe('browserAudioAdapter', () => {
     expect(resolveBrowserAudioSession()).toBeNull();
   });
 
-  it('safely probes localStorage and visibility document', () => {
+  it('safely probes the visibility document in Happy DOM', () => {
     const resolvedDoc = resolveBrowserVisibilityDocument();
     expect(resolvedDoc).not.toBeNull();
-
-    setGlobalProperty('localStorage', {
-      get: () => {
-        throw new Error('SecurityError');
-      },
-      configurable: true,
-    });
-    expect(resolveBrowserLocalStorage()).toBeNull();
-
-    const store = createBrowserSoundPreferenceStore();
-    expect(store.isEnabled()).toBe(true);
-    store.setEnabled(false);
-    expect(store.isEnabled()).toBe(false);
   });
 
   it('falls back to webkitAudioContext when AudioContext getter throws, and rethrows if neither exists', () => {
@@ -213,12 +196,7 @@ describe('browserAudioAdapter', () => {
     expect(() => createBrowserSoundPlayer()).not.toThrow();
   });
 
-  it('creates a browser sound player and preference store safely in Happy DOM', () => {
-    const store = createBrowserSoundPreferenceStore();
-    store.setEnabled(false);
-    expect(localStorage.getItem(SOUND_PREFERENCE_STORAGE_KEY)).toBe('false');
-    expect(store.isEnabled()).toBe(false);
-
+  it('creates a browser sound player safely in Happy DOM', () => {
     const player = createBrowserSoundPlayer({ initialEnabled: true });
     expect(() => player.unlock()).not.toThrow();
     expect(() => player.destroy()).not.toThrow();

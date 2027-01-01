@@ -1,7 +1,6 @@
 /**
- * Public contracts, sound event enums, and narrow injectable Web Audio /
- * browser storage interfaces for the zero-asset stationery SFX slice
- * (`src/audio/`).
+ * Public contracts, sound event enums, and narrow injectable Web Audio
+ * interfaces for the zero-asset stationery SFX slice (`src/audio/`).
  */
 
 /** High-level gameplay and UI sound events synthesized by `SoundPlayer`. */
@@ -106,20 +105,6 @@ export interface SoundPlayer {
   play(event: SoundEvent): void;
   /** Detaches listeners, releases audio resources, and disables further playback. */
   destroy(): void;
-}
-
-/** Minimal synchronous key-value storage contract satisfied by `localStorage`. */
-export interface KeyValueStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
-
-/** Synchronous boolean sound preference store with in-memory fallback. */
-export interface SoundPreferenceStore {
-  /** Synchronously reads the persisted sound-enabled flag (default `true`). */
-  isEnabled(): boolean;
-  /** Synchronously writes the sound-enabled flag, falling back to memory on error. */
-  setEnabled(enabled: boolean): void;
 }
 
 /** Narrow Web Audio `AudioParam` contract for gain and frequency envelopes. */

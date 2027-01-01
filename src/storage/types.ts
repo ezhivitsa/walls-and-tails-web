@@ -59,6 +59,12 @@ export const GAME_STATE_RECORD_VERSION = 2;
 /** Current record schema version stored inside tutorial dismissal records. */
 export const TUTORIAL_RECORD_VERSION = 1;
 
+/** Current record schema version stored inside locale preference records. */
+export const LOCALE_PREFERENCE_RECORD_VERSION = 1;
+
+/** Current record schema version stored inside sound preference records. */
+export const SOUND_PREFERENCE_RECORD_VERSION = 1;
+
 /**
  * Maximum number of top scores retained in the local leaderboard.
  * Keep in sync with `LEADERBOARD_ROW_COUNT` in
