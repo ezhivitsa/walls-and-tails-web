@@ -102,7 +102,7 @@ visible from either side.
 | `src/game/scoring/`                  | Pure `+10` base, streak (`+0..+3`), and affine step-scaled par scoring. |
 | `src/game/engine/`                   | Pure move primitives, `canContinueSavedGame`, `resolveMove`, & `move`.  |
 | `src/tutorial/`                      | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
-| `src/i18n/index.ts`                  | Public barrel for typed `en`/`ru` catalogs, `Intl` plurals, & storage.  |
+| `src/i18n/index.ts`                  | Public barrel for typed `en`/`ru` catalogs, plurals, & locale matching. |
 | `src/i18n/locales/`                  | Static compile-time-checked English (`en`) and Russian (`ru`) catalogs. |
 | `src/renderer/index.ts`              | Public `createBoardCanvas(canvas, stage)` facade, animations, & layout. |
 | `src/renderer/animation/`            | Keyed animation timeline, generic track pools, and easing curves.       |
@@ -138,6 +138,7 @@ visible from either side.
 | `src/storage/db/memory/`             | In-memory last-resort database engine (Map-backed, staged rollback).    |
 | `src/storage/gameState/`             | `GameStateRepository`, tutorial dismissal flag, & wall-graph validator. |
 | `src/storage/leaderboard/`           | `LeaderboardRepository` and Top-10 stable ranking rules.                |
+| `src/storage/preferences/`           | `PreferencesRepository` for persisted `locale` and `sound` settings.    |
 | `src/ui/index.ts`                    | Public React UI host (`mountReactGameUi`), view contracts, and DTOs.    |
 | `src/ui/types.ts`                    | `BaseScreen`, `ActiveModal`, `GameUi`, `LeaderboardEntryDto`, & views.  |
 | `src/ui/context/`                    | React `UiCallbacksProvider`, `useUiCallbacks`, and callback bridge.     |
@@ -166,13 +167,12 @@ visible from either side.
 | `src/pwa/index.ts`                   | Public barrel for SW registration and `sw.js` source generation.        |
 | `src/pwa/registerServiceWorker.ts`   | Pure, DOM-free Service Worker registration helper (`updateViaCache`).   |
 | `src/pwa/serviceWorkerSource.ts`     | Deterministic precaching `sw.js` generator with repo-scoped caches.     |
-| `src/audio/index.ts`                 | Narrow public barrel for browser SFX, gesture unlock, preference, API.  |
+| `src/audio/index.ts`                 | Narrow public barrel for browser SFX, gesture unlock, and audio API.    |
 | `src/audio/types.ts`                 | `SoundPlayer`, `SoundEvent` union, `SoundEventType` enum, and ports.    |
 | `src/audio/soundRecipes.ts`          | Pure stationery SFX recipes, cooldowns, & pink/brown noise synthesis.   |
 | `src/audio/webAudioSoundPlayer.ts`   | Zero-asset Web Audio player with iOS unlock, limiter, & voice cap.      |
 | `src/audio/gestureUnlock.ts`         | Pure capture-phase `pointerdown`/`keydown`/`click` unlock decorator.    |
-| `src/audio/soundPreference.ts`       | Synchronous `walls_and_tails:sound_enabled` store with memory fallback. |
-| `src/audio/browserAudioAdapter.ts`   | Narrow browser adapter for `AudioContext`, `audioSession`, & storage.   |
+| `src/audio/browserAudioAdapter.ts`   | Narrow browser adapter for `AudioContext`, `audioSession`, & document.  |
 | `src/styles/main.css`                | Global paper palette tokens (`:root`) and viewport resets only.         |
 | `src/dev/index.ts`                   | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
 | `src/dev/boardTestHook.ts`           | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
@@ -222,16 +222,19 @@ synchronous resting `board.render(state)`:
   (silence on `ON -> OFF`). All voices share a pre-synthesized deterministic
   pink/brown noise buffer, master limiter, 8-voice cap, per-category cooldowns,
   and `onended` node cleanup.
-- **Synchronous iOS unlock & mute persistence:** `src/main.ts` reads
-  `walls_and_tails:sound_enabled` synchronously from `localStorage` (with
-  in-memory fallback) once and passes that `initialSoundEnabled` value into
-  `mountReactGameUi`, `createBrowserSoundPlayer`, and `createGameApp` so frame
-  1 never flickers `ON -> OFF`, wraps `createBrowserSoundPlayer` with
-  `bindSoundGestureUnlock` (passive capture-phase `pointerdown`, `keydown`, and
-  `click` listeners that unlock/resume `AudioContext` before async transitions),
-  sets `navigator.audioSession.type = 'ambient'` where supported, recovers iOS
-  `'interrupted'`/`'suspended'` states, and suspends audio when hidden (resuming
-  opportunistically when returning to foreground).
+- **iOS unlock & `GameStorage` mute persistence:** `src/main.ts` preloads
+  `QueryType.GET_SOUND_ENABLED` once from `GameStorage`
+  (`IndexedDB -> localStorage -> Memory`, isolated under
+  `walls_and_tails:sound`) before mounting React and passes that
+  `initialSoundEnabled` value into `mountReactGameUi`,
+  `createBrowserSoundPlayer`, and `createGameApp` so frame 1 never flickers
+  `ON -> OFF`; toggles persist asynchronously through
+  `CommandType.SET_SOUND_ENABLED`, while `bindSoundGestureUnlock` (passive
+  capture-phase `pointerdown`, `keydown`, and `click` listeners) unlocks/resumes
+  `AudioContext` before async transitions, sets
+  `navigator.audioSession.type = 'ambient'` where supported, recovers iOS
+  `'interrupted'`/`'suspended'` states, and suspends audio when hidden
+  (resuming opportunistically when returning to foreground).
 - **Sound controls, `KeyM`, & accessible feedback:** The shared hand-drawn
   `SoundIcon` toggle appears in the Main Menu utility row and the Game HUD
   (distinguishing ON waves vs. OFF bold slash by geometry with `aria-pressed`).

@@ -29,6 +29,8 @@ export enum ObjectStoreName {
 export enum GameStateRecordKey {
   ACTIVE = 'active',
   TUTORIAL = 'tutorial',
+  LOCALE = 'locale',
+  SOUND = 'sound',
 }
 
 /** Internal `game_state` key storing per-store sync revisions across tiers. */
@@ -77,6 +79,8 @@ export enum DomExceptionName {
 export enum LocalStorageKey {
   GAME_STATE = 'walls_and_tails:game_state',
   TUTORIAL = 'walls_and_tails:tutorial',
+  LOCALE = 'walls_and_tails:locale',
+  SOUND = 'walls_and_tails:sound',
   SYNC_META = 'walls_and_tails:sync_meta',
   LEADERBOARD = 'walls_and_tails:leaderboard',
 }

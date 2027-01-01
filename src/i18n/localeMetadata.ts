@@ -23,7 +23,8 @@ export const DEFAULT_LOCALE: Locale = Locale.EN;
 /**
  * Explicit BCP-47 tags passed to `Intl.DateTimeFormat` and `Intl.PluralRules`.
  * Pass `{ timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }`
- * to `Intl.DateTimeFormat` when fixed-width UTC dates are required.
+ * to `Intl.DateTimeFormat` for fixed-width month/day UTC dates (modern 4-digit
+ * years render as 4 digits; pad years `< 1000` explicitly if needed).
  */
 export const LOCALE_INTL_TAGS: Readonly<Record<Locale, string>> = {
   [Locale.EN]: 'en-US',

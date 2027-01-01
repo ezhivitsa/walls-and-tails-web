@@ -4,7 +4,8 @@
  *
  * Encodes an internal versioned revision record inside `game_state` under
  * `SYNC_META_RECORD_KEY` tracking `game_state` per key (`active`, `tutorial`,
- * plus a `clear()` floor) alongside `leaderboard`, so `FallbackDatabase` can
+ * `locale`, `sound`, plus a `clear()` floor) alongside `leaderboard`, so
+ * `FallbackDatabase` can
  * reconcile freshness across IndexedDB, `localStorage`, and `MemoryDatabase`
  * without bumping schema v1, erasing untouched legacy records, or resurrecting
  * deleted keys.

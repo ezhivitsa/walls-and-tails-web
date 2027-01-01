@@ -2,7 +2,7 @@
  * Public contracts for the Walls and Tails application orchestrator
  * (`src/app/`).
  */
-import type { SoundPlayer, SoundPreferenceStore } from '../audio';
+import type { SoundPlayer } from '../audio';
 import type { GameState } from '../game';
 import type { InputController, InputControllerOptions } from '../input';
 import type { BoardCanvas } from '../renderer';
@@ -37,15 +37,15 @@ export interface GameAppOptions {
   readonly board: BoardCanvas;
   readonly storage: GameStorage;
   readonly soundPlayer: SoundPlayer;
-  readonly soundPreference: SoundPreferenceStore;
   /** Monotonic millisecond clock for ephemeral in-memory round par timing. */
   readonly clock: GameClock;
   /** Visibility lifecycle adapter forfeiting speed bonus when hidden. */
   readonly lifecycle: AppLifecycle;
   /**
-   * Optional initial sound-effects preference read once by bootstrap so UI,
-   * `soundPlayer`, and `GameApp` stay aligned without a second storage read;
-   * defaults to `soundPreference.isEnabled()`.
+   * Optional initial sound-effects preference pre-loaded once by bootstrap
+   * from `GameStorage` (`QueryType.GET_SOUND_ENABLED`) so UI, `soundPlayer`,
+   * and `GameApp` stay aligned on frame 1 without a duplicate read; defaults
+   * to `true`.
    */
   readonly initialSoundEnabled?: boolean;
   /**

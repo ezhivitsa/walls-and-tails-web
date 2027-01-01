@@ -5,6 +5,7 @@
  * Queries are strictly read-only and never mutate persistence state.
  */
 import type { GameState } from 'src/game';
+import type { Locale } from 'src/i18n';
 
 import type { SavedGameRun } from '../gameState';
 import type { LeaderboardEntry } from '../types';
@@ -17,6 +18,8 @@ export enum QueryType {
   GET_LEADERBOARD = 'storage:get_leaderboard',
   GET_TUTORIAL_DISMISSED = 'storage:get_tutorial_dismissed',
   SHOULD_SHOW_TUTORIAL = 'storage:should_show_tutorial',
+  GET_LOCALE = 'storage:get_locale',
+  GET_SOUND_ENABLED = 'storage:get_sound_enabled',
 }
 
 /** Loads and validates the active resumable saved run, or `null`. */
@@ -52,6 +55,16 @@ export interface ShouldShowTutorialQuery {
   readonly type: QueryType.SHOULD_SHOW_TUTORIAL;
 }
 
+/** Reads the persisted canonical `Locale` preference, or `null`. */
+export interface GetLocaleQuery {
+  readonly type: QueryType.GET_LOCALE;
+}
+
+/** Reads the persisted sound-effects preference (defaults to `true`). */
+export interface GetSoundEnabledQuery {
+  readonly type: QueryType.GET_SOUND_ENABLED;
+}
+
 /** Discriminated union of all read queries handled by `QueryBus`. */
 export type StorageQuery =
   | GetSavedGameQuery
@@ -59,7 +72,9 @@ export type StorageQuery =
   | HasSavedGameQuery
   | GetLeaderboardQuery
   | GetTutorialDismissedQuery
-  | ShouldShowTutorialQuery;
+  | ShouldShowTutorialQuery
+  | GetLocaleQuery
+  | GetSoundEnabledQuery;
 
 /** Compile-time map from each `QueryType` to its exact read result type. */
 export interface QueryResultMap {
@@ -69,6 +84,8 @@ export interface QueryResultMap {
   readonly [QueryType.GET_LEADERBOARD]: readonly LeaderboardEntry[];
   readonly [QueryType.GET_TUTORIAL_DISMISSED]: boolean;
   readonly [QueryType.SHOULD_SHOW_TUTORIAL]: boolean;
+  readonly [QueryType.GET_LOCALE]: Locale | null;
+  readonly [QueryType.GET_SOUND_ENABLED]: boolean;
 }
 
 /** Resolves the typed return value for a concrete `StorageQuery`. */

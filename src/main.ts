@@ -12,7 +12,6 @@ import { type AppLifecycle, createGameApp, type GameClock } from './app';
 import {
   bindSoundGestureUnlock,
   createBrowserSoundPlayer,
-  createBrowserSoundPreferenceStore,
   type SoundPlayer,
 } from './audio';
 import {
@@ -29,7 +28,9 @@ import {
   createDatabase,
   createGameStorage,
   type Database,
+  DEFAULT_SOUND_ENABLED,
   type GameStorage,
+  QueryType,
 } from './storage';
 import { mountReactGameUi } from './ui';
 
@@ -98,10 +99,20 @@ function registerAppServiceWorker(): void {
   }
 }
 
+/** Loads the persisted sound-effects flag once before mounting the UI. */
+async function loadInitialSoundEnabled(storage: GameStorage): Promise<boolean> {
+  try {
+    return await storage.queryBus.execute({
+      type: QueryType.GET_SOUND_ENABLED,
+    });
+  } catch (error) {
+    reportRuntimeError(error);
+    return DEFAULT_SOUND_ENABLED;
+  }
+}
+
 /** Mounts UI host, Canvas2D board, and gesture-unlocked browser audio. */
-function createAppRuntime(appRoot: HTMLElement) {
-  const soundPreference = createBrowserSoundPreferenceStore();
-  const initialSoundEnabled = soundPreference.isEnabled();
+function createAppRuntime(appRoot: HTMLElement, initialSoundEnabled: boolean) {
   const uiHost = mountReactGameUi(appRoot, { initialSoundEnabled });
   let board: BoardCanvas | null = null;
   let soundPlayer: SoundPlayer | null = null;
@@ -118,7 +129,6 @@ function createAppRuntime(appRoot: HTMLElement) {
       uiHost,
       board,
       soundPlayer,
-      soundPreference,
       initialSoundEnabled,
     };
   } catch (error) {
@@ -129,20 +139,17 @@ function createAppRuntime(appRoot: HTMLElement) {
   }
 }
 
-/** Wires CQRS storage and `GameApp` onto an already-mounted app runtime. */
-function createAppWithStorage(runtime: ReturnType<typeof createAppRuntime>) {
-  const { uiHost, board, soundPlayer, soundPreference, initialSoundEnabled } =
-    runtime;
-  let database: Database | null = null;
-  let storage: GameStorage | null = null;
+/** Wires `GameApp` onto an already-mounted app runtime and shared storage. */
+function wireGameApp(
+  runtime: ReturnType<typeof createAppRuntime>,
+  storage: GameStorage,
+) {
+  const { uiHost, board, soundPlayer, initialSoundEnabled } = runtime;
   try {
-    database = createDatabase();
-    storage = createGameStorage({ database });
-    const app = createGameApp({
+    return createGameApp({
       board,
       storage,
       soundPlayer,
-      soundPreference,
       initialSoundEnabled,
       clock: createBrowserGameClock(),
       lifecycle: createBrowserAppLifecycle(),
@@ -155,13 +162,7 @@ function createAppWithStorage(runtime: ReturnType<typeof createAppRuntime>) {
         }),
       onError: reportRuntimeError,
     });
-    return { app, database };
   } catch (error) {
-    if (storage) {
-      storage.close();
-    } else {
-      database?.close();
-    }
     soundPlayer.destroy();
     board.destroy();
     uiHost.unmount();
@@ -169,17 +170,31 @@ function createAppWithStorage(runtime: ReturnType<typeof createAppRuntime>) {
   }
 }
 
-/** Mounts the React UI host, Canvas2D renderer, audio, CQRS store, & GameApp. */
-function mountFullApp(appRoot: HTMLElement): void {
-  const runtime = createAppRuntime(appRoot);
-  const { app, database } = createAppWithStorage(runtime);
-
-  if (TEST_HOOK_ENABLED) {
-    attachAppTestHook(window, database);
-  }
-
+/** Mounts CQRS storage, preloads preferences, & starts React UI + GameApp. */
+async function mountFullApp(appRoot: HTMLElement): Promise<void> {
   registerAppServiceWorker();
-  void app.init().catch(reportRuntimeError);
+  let database: Database | null = null;
+  let storage: GameStorage | null = null;
+  let detachTestHook: (() => void) | null = null;
+  try {
+    database = createDatabase();
+    storage = createGameStorage({ database });
+    if (TEST_HOOK_ENABLED) {
+      detachTestHook = attachAppTestHook(window, database);
+    }
+    const initialSoundEnabled = await loadInitialSoundEnabled(storage);
+    const runtime = createAppRuntime(appRoot, initialSoundEnabled);
+    const app = wireGameApp(runtime, storage);
+    void app.init().catch(reportRuntimeError);
+  } catch (error) {
+    detachTestHook?.();
+    if (storage) {
+      storage.close();
+    } else {
+      database?.close();
+    }
+    throw error;
+  }
 }
 
 /** Mounts the quarantined bare-canvas stage for board-only E2E tests. */
@@ -209,7 +224,7 @@ function bootstrap(): void {
     return;
   }
 
-  mountFullApp(appRoot);
+  void mountFullApp(appRoot).catch(reportRuntimeError);
 }
 
 bootstrap();

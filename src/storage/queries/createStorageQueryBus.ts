@@ -4,8 +4,10 @@
  */
 import {
   GetLeaderboardHandler,
+  GetLocaleHandler,
   GetSavedGameHandler,
   GetSavedRunHandler,
+  GetSoundEnabledHandler,
   GetTutorialDismissedHandler,
   HasSavedGameHandler,
   type QueryHandlersDeps,
@@ -40,6 +42,14 @@ export function createStorageQueryBus(deps: QueryHandlersDeps): QueryBus {
   bus.register(
     QueryType.SHOULD_SHOW_TUTORIAL,
     new ShouldShowTutorialHandler(deps),
+  );
+  bus.register(
+    QueryType.GET_LOCALE,
+    new GetLocaleHandler(deps.preferencesRepo),
+  );
+  bus.register(
+    QueryType.GET_SOUND_ENABLED,
+    new GetSoundEnabledHandler(deps.preferencesRepo),
   );
   return bus;
 }

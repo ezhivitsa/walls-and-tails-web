@@ -13,6 +13,7 @@ import {
   isValidWallGraph,
   move,
 } from 'src/game';
+import { Locale } from 'src/i18n';
 
 import { CommandType } from './commands';
 import {
@@ -1798,6 +1799,52 @@ describe('CQRS v1 -> v2 score migration', () => {
       expect(replicasAfterWrite.localBoard).toEqual(expectedAfterWrite);
     } finally {
       both.close();
+    }
+  });
+
+  it('persists locale and sound preferences through GameStorage across IndexedDB and localStorage tiers', async () => {
+    const indexedDb = createTestIndexedDb();
+    const localStorage = createTestLocalStorage();
+
+    const writer = createGameStorage({ indexedDb, localStorage });
+    try {
+      expect(
+        await writer.queryBus.execute({ type: QueryType.GET_LOCALE }),
+      ).toBeNull();
+      expect(
+        await writer.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+      ).toBe(true);
+
+      await writer.commandBus.dispatch({
+        type: CommandType.SET_LOCALE,
+        locale: Locale.RU,
+      });
+      await writer.commandBus.dispatch({
+        type: CommandType.SET_SOUND_ENABLED,
+        enabled: false,
+      });
+    } finally {
+      writer.close();
+    }
+
+    const idbOnly = createGameStorage({ indexedDb, localStorage: null });
+    const localOnly = createGameStorage({ indexedDb: null, localStorage });
+    try {
+      expect(
+        await idbOnly.queryBus.execute({ type: QueryType.GET_LOCALE }),
+      ).toBe(Locale.RU);
+      expect(
+        await idbOnly.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+      ).toBe(false);
+      expect(
+        await localOnly.queryBus.execute({ type: QueryType.GET_LOCALE }),
+      ).toBe(Locale.RU);
+      expect(
+        await localOnly.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+      ).toBe(false);
+    } finally {
+      idbOnly.close();
+      localOnly.close();
     }
   });
 });

@@ -7,7 +7,12 @@
  * `+1 стена` / `-2 стены` vs. accusative prose such as `добавляет 1 красную
  * стену`).
  */
-import { StepPhase, type TargetEffect, TargetType } from 'src/game';
+import {
+  MIN_VALID_START_STEPS,
+  StepPhase,
+  type TargetEffect,
+  TargetType,
+} from 'src/game';
 
 import { getLocaleAutonym } from '../localeMetadata';
 import { selectPluralForm } from '../plural';
@@ -35,13 +40,11 @@ import {
 } from '../validation';
 
 /** Strict Russian plural table requiring all three Slavic cardinal forms. */
-type RuPluralForms = PluralForms &
-  Required<
-    Pick<
-      PluralForms,
-      PluralCategory.ONE | PluralCategory.FEW | PluralCategory.MANY
-    >
-  >;
+interface RuPluralForms extends PluralForms {
+  readonly [PluralCategory.ONE]: string;
+  readonly [PluralCategory.FEW]: string;
+  readonly [PluralCategory.MANY]: string;
+}
 
 const RU_WALL_NOMINATIVE: RuPluralForms = {
   [PluralCategory.ONE]: 'стена',
@@ -162,7 +165,7 @@ function formatResetPhase(
   nextStart: number,
   hasTarget: boolean,
 ): LocalizedTitleDescription {
-  assertMinInteger(nextStart, /* min= */ 1, 'nextStart');
+  assertMinInteger(nextStart, MIN_VALID_START_STEPS, 'nextStart');
   const lead = hasTarget
     ? 'Любой свободный ход (даже через свой хвост или зелёную цель) очищает ' +
       'хвост без захвата текущей цели и начинает новый раунд с новой целью.'
@@ -186,9 +189,10 @@ function formatCapturePhase(
 ): LocalizedTitleDescription {
   assertMinInteger(params.headNumber, /* min= */ 1, 'headNumber');
   assertMinInteger(params.basePoints, /* min= */ 1, 'basePoints');
-  const range = formatCapturableRange(params.maxSeizableStep);
+  assertMinInteger(params.maxSeizableStep, /* min= */ 1, 'maxSeizableStep');
   const pointsLabel = `+${params.basePoints} ${pluralizeBasePoints(params.basePoints)}`;
   if (!params.hasTarget) {
+    const range = formatCapturableRange(params.maxSeizableStep);
     return {
       title: `${params.headNumber} — Зона захвата`,
       description:
@@ -414,7 +418,11 @@ function formatActiveTargetDescription(
   params: ActiveTargetDescriptionParams,
 ): string {
   assertValidTargetSummaryParams(params);
-  assertMinInteger(params.minStartSteps, /* min= */ 1, 'minStartSteps');
+  assertMinInteger(
+    params.minStartSteps,
+    MIN_VALID_START_STEPS,
+    'minStartSteps',
+  );
   return (
     `Захват этой цели ${describeWallMutation(params)} и ` +
     `${describeStartStepsMutation(params)}.`
@@ -467,7 +475,11 @@ function formatWrapCompletePrompt(points: number): string {
 function formatResetCompletePrompt(
   params: TutorialResetCompleteParams,
 ): string {
-  assertMinInteger(params.fromStartSteps, /* min= */ 1, 'fromStartSteps');
+  assertMinInteger(
+    params.fromStartSteps,
+    MIN_VALID_START_STEPS,
+    'fromStartSteps',
+  );
   assertMinInteger(
     params.toStartSteps,
     params.fromStartSteps + 1,
@@ -481,7 +493,7 @@ function formatResetCompletePrompt(
 
 /** Formats Russian tutorial Board 3 initial corner-entry prompt. */
 function formatTrapEnterCornerPrompt(startSteps: number): string {
-  assertMinInteger(startSteps, /* min= */ 1, 'startSteps');
+  assertMinInteger(startSteps, MIN_VALID_START_STEPS, 'startSteps');
   return (
     `Тот же угол, но ваше стартовое число — ${startSteps}. ` +
     'Шагните влево и посмотрите, что произойдёт на 1.'

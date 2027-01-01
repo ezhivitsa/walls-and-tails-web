@@ -17,6 +17,8 @@ export {
   type RecordGameOverCommand,
   type RecordScoreCommand,
   type SaveGameStateCommand,
+  type SetLocaleCommand,
+  type SetSoundEnabledCommand,
   type StartNewRunCommand,
   type StorageCommand,
 } from './commands';
@@ -35,9 +37,16 @@ export {
   type LeaderboardRepository,
 } from './leaderboard';
 export {
+  createPreferencesRepository,
+  DEFAULT_SOUND_ENABLED,
+  type PreferencesRepository,
+} from './preferences';
+export {
   type GetLeaderboardQuery,
+  type GetLocaleQuery,
   type GetSavedGameQuery,
   type GetSavedRunQuery,
+  type GetSoundEnabledQuery,
   type GetTutorialDismissedQuery,
   type HasSavedGameQuery,
   type QueryBus,

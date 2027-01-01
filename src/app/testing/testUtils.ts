@@ -2,7 +2,7 @@
  * Mock BoardCanvas, GameUi, and InputController harness for testing `GameApp`
  * in pure Bun without DOM or canvas dependencies (`src/app/testing/`).
  */
-import type { SoundEvent, SoundPlayer, SoundPreferenceStore } from 'src/audio';
+import type { SoundEvent, SoundPlayer } from 'src/audio';
 import type { Direction, MoveOutcome, Target } from 'src/game';
 import { type InputController, MoveInputSource } from 'src/input';
 import type { BoardCanvas, BoardOverlay, BoardRenderState } from 'src/renderer';
@@ -87,13 +87,6 @@ export interface MockSoundPlayerHarness {
   isDestroyed(): boolean;
 }
 
-/** Captured state of the mock SoundPreferenceStore. */
-export interface MockSoundPreferenceHarness {
-  readonly store: SoundPreferenceStore;
-  readonly writtenHistory: boolean[];
-  isEnabled(): boolean;
-}
-
 /** Captured state of the mock InputController with synthetic triggers. */
 export interface MockInputHarness {
   readonly controller: InputController;
@@ -166,25 +159,6 @@ export function createMockSoundPlayer(
       destroy: () => {
         destroyed = true;
         callLog.push('destroy');
-      },
-    },
-  };
-}
-
-/** Creates a synchronous in-memory SoundPreferenceStore recording writes. */
-export function createMockSoundPreferenceStore(
-  initialEnabled = true,
-): MockSoundPreferenceHarness {
-  let enabled = initialEnabled;
-  const writtenHistory: boolean[] = [];
-  return {
-    writtenHistory,
-    isEnabled: () => enabled,
-    store: {
-      isEnabled: () => enabled,
-      setEnabled: (next) => {
-        enabled = next;
-        writtenHistory.push(next);
       },
     },
   };

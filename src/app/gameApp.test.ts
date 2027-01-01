@@ -43,7 +43,6 @@ import {
   createMockBoard,
   createMockInput,
   createMockSoundPlayer,
-  createMockSoundPreferenceStore,
   createMockUi,
   createSpyStorage,
   flushAsyncWork,
@@ -127,7 +126,7 @@ function mountTestApp(
   return mountTestAppWithOptions(database, { storageOverride, onError });
 }
 
-/** Mounts a GameApp with configurable sound preference and player mocks. */
+/** Mounts a GameApp with configurable initial sound and player mocks. */
 function mountTestAppWithOptions(
   database: Database,
   options: MountTestAppOptions = {},
@@ -138,7 +137,6 @@ function mountTestAppWithOptions(
   const sound = createMockSoundPlayer(
     options.soundPlayerInitialEnabled ?? initialSound,
   );
-  const soundPreference = createMockSoundPreferenceStore(initialSound);
   let uiHarness: MockUiHarness | null = null;
   let inputHarness: MockInputHarness | null = null;
 
@@ -146,7 +144,7 @@ function mountTestAppWithOptions(
     board: board.board,
     storage,
     soundPlayer: options.soundPlayerOverride ?? sound.player,
-    soundPreference: soundPreference.store,
+    initialSoundEnabled: initialSound,
     clock: options.clock ?? createFakeClock().clock,
     lifecycle: options.lifecycle ?? createFakeLifecycle().lifecycle,
     onError: options.onError,
@@ -165,7 +163,6 @@ function mountTestAppWithOptions(
     board,
     storage,
     sound,
-    soundPreference,
     getUi: (): MockUiHarness => {
       if (!uiHarness) {
         throw new Error('UI was not initialized');
@@ -1543,24 +1540,28 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('toggles sound optimistically via UI or KeyM, persists synchronously, unlocks before TOGGLE_ON, and cleans up on destroy', async () => {
+  it('toggles sound optimistically via UI or KeyM, persists via GameStorage, unlocks before TOGGLE_ON, and cleans up on destroy', async () => {
     const db = new MemoryDatabase();
-    const { app, sound, soundPreference, getUi, getInput } = mountTestApp(db);
+    const { app, storage, sound, getUi, getInput } = mountTestApp(db);
     await app.init();
 
     const busyCountBefore = getUi().state.busyHistory.length;
     expect(getUi().state.soundEnabled).toBe(true);
     expect(sound.isEnabled()).toBe(true);
-    expect(soundPreference.isEnabled()).toBe(true);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(true);
 
     // ON -> OFF from Main Menu UI button emits silence and persists false.
     getUi().callbacks.onToggleSound();
     expect(getUi().state.soundEnabled).toBe(false);
     expect(sound.isEnabled()).toBe(false);
-    expect(soundPreference.isEnabled()).toBe(false);
-    expect(soundPreference.writtenHistory).toEqual([false]);
     expect(sound.callLog).toEqual(['setEnabled:false']);
     expect(getUi().state.busyHistory).toHaveLength(busyCountBefore);
+    await flushAsyncWork();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(false);
 
     // OFF -> ON via KeyM on PLAYING unlocks synchronously before TOGGLE_ON.
     getUi().callbacks.onNewGame();
@@ -1572,22 +1573,27 @@ describe('createGameApp', () => {
     getInput().triggerToggleSound();
     expect(getUi().state.soundEnabled).toBe(true);
     expect(sound.isEnabled()).toBe(true);
-    expect(soundPreference.isEnabled()).toBe(true);
-    expect(soundPreference.writtenHistory).toEqual([false, true]);
     expect(sound.callLog).toEqual([
       'setEnabled:false',
       'setEnabled:true',
       'unlock',
       `play:${SoundEventType.TOGGLE_ON}`,
     ]);
+    await flushAsyncWork();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(true);
 
-    // ON -> OFF via KeyM inside BOARD_GUIDE emits silence.
+    // ON -> OFF via KeyM inside BOARD_GUIDE emits silence and persists false.
     getUi().callbacks.onOpenHint();
     expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
     getInput().triggerToggleSound();
     expect(getUi().state.soundEnabled).toBe(false);
-    expect(soundPreference.writtenHistory).toEqual([false, true, false]);
     expect(sound.playedEvents).toEqual([{ type: SoundEventType.TOGGLE_ON }]);
+    await flushAsyncWork();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(false);
 
     // Destroyed app calls soundPlayer.destroy() and ignores subsequent toggles.
     app.destroy();
@@ -1596,13 +1602,12 @@ describe('createGameApp', () => {
     getInput().triggerToggleSound();
     expect(getUi().state.soundEnabled).toBe(false);
     expect(getUi().state.soundHistory).toEqual([false, true, false]);
-    expect(soundPreference.writtenHistory).toEqual([false, true, false]);
     expect(sound.playedEvents).toEqual([{ type: SoundEventType.TOGGLE_ON }]);
   });
 
   it('toggles sound while a screen transition is pending without resetting input', async () => {
     const db = new MemoryDatabase();
-    const { app, sound, soundPreference, getUi, getInput } = mountTestApp(db);
+    const { app, storage, sound, getUi, getInput } = mountTestApp(db);
     await app.init();
 
     getUi().callbacks.onNewGame();
@@ -1612,22 +1617,26 @@ describe('createGameApp', () => {
     getInput().triggerToggleSound();
     expect(getUi().state.soundEnabled).toBe(false);
     expect(sound.isEnabled()).toBe(false);
-    expect(soundPreference.isEnabled()).toBe(false);
     expect(getUi().state.busy).toBe(true);
     expect(getInput().getResetCount()).toBe(resetCountBefore);
 
     await flushAsyncWork();
     expect(getUi().state.soundEnabled).toBe(false);
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(false);
     app.destroy();
   });
 
   it('reads initial muted preference, syncs soundPlayer, and immediately unmutes on first toggle', async () => {
     const db = new MemoryDatabase();
-    const { app, sound, soundPreference, getUi, getInput } =
-      mountTestAppWithOptions(db, {
+    const { app, storage, sound, getUi, getInput } = mountTestAppWithOptions(
+      db,
+      {
         initialSoundEnabled: false,
         soundPlayerInitialEnabled: true,
-      });
+      },
+    );
     await app.init();
 
     expect(getUi().state.soundEnabled).toBe(false);
@@ -1636,54 +1645,109 @@ describe('createGameApp', () => {
 
     getUi().callbacks.onToggleSound();
     expect(getUi().state.soundEnabled).toBe(true);
-    expect(soundPreference.writtenHistory).toEqual([true]);
     expect(sound.callLog).toEqual([
       'setEnabled:false',
       'setEnabled:true',
       'unlock',
       `play:${SoundEventType.TOGGLE_ON}`,
     ]);
+    await flushAsyncWork();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(true);
 
     getInput().triggerToggleSound();
     expect(getUi().state.soundEnabled).toBe(false);
     expect(getUi().state.soundHistory).toEqual([true, false]);
-    expect(soundPreference.writtenHistory).toEqual([true, false]);
+    await flushAsyncWork();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(false);
     app.destroy();
   });
 
-  it('uses explicit initialSoundEnabled without re-reading soundPreference on startup', async () => {
+  it('coalesces rapid sound toggle bursts onto the latest persisted value and reports write errors without stalling', async () => {
     const db = new MemoryDatabase();
-    const board = createMockBoard();
-    const storage = createGameStorage({ database: db });
-    const sound = createMockSoundPlayer(/* initialEnabled= */ true);
-    let readCount = 0;
-    const soundPreference = {
-      isEnabled: (): boolean => {
-        readCount += 1;
-        return true;
+    const baseStorage = createGameStorage({ database: db });
+    const dispatchedEnabled: boolean[] = [];
+    const errors: unknown[] = [];
+    let releaseFirstWrite: (() => void) | null = null;
+    let failNextWrite = false;
+    const controlledStorage: GameStorage = {
+      queryBus: baseStorage.queryBus,
+      close: () => baseStorage.close(),
+      commandBus: {
+        dispatch: async (command) => {
+          if (command.type === CommandType.SET_SOUND_ENABLED) {
+            dispatchedEnabled.push(command.enabled);
+            if (dispatchedEnabled.length === 1) {
+              await new Promise<void>((resolve) => {
+                releaseFirstWrite = resolve;
+              });
+            }
+            if (failNextWrite) {
+              failNextWrite = false;
+              throw new Error('storage write failed');
+            }
+          }
+          await baseStorage.commandBus.dispatch(command);
+        },
       },
-      setEnabled: (): void => {},
     };
-    let uiHarness: MockUiHarness | null = null;
-    const app = createGameApp({
-      board: board.board,
-      storage,
-      soundPlayer: sound.player,
-      soundPreference,
-      clock: createFakeClock().clock,
-      lifecycle: createFakeLifecycle().lifecycle,
-      initialSoundEnabled: false,
-      createUi: (callbacks) => {
-        uiHarness = createMockUi(callbacks, /* initialSoundEnabled= */ false);
-        return uiHarness.ui;
+    const { app, getUi } = mountTestAppWithOptions(db, {
+      storageOverride: controlledStorage,
+      onError: (error) => {
+        errors.push(error);
       },
-      createInput: (callbacks) => createMockInput(callbacks).controller,
     });
     await app.init();
 
-    expect(readCount).toBe(0);
+    // First toggle (false) blocks in flight; rapid ON -> OFF -> ON burst
+    // coalesces into a single trailing write of `true`.
+    getUi().callbacks.onToggleSound();
+    getUi().callbacks.onToggleSound();
+    getUi().callbacks.onToggleSound();
+    getUi().callbacks.onToggleSound();
+    expect(getUi().state.soundEnabled).toBe(true);
+    expect(dispatchedEnabled).toEqual([false]);
+
+    (releaseFirstWrite as (() => void) | null)?.();
+    await flushAsyncWork();
+    expect(dispatchedEnabled).toEqual([false, true]);
+    expect(
+      await baseStorage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(true);
+
+    // Failed write forwards to onError and does not jam subsequent writes.
+    failNextWrite = true;
+    getUi().callbacks.onToggleSound();
+    await flushAsyncWork();
+    expect(errors).toHaveLength(1);
+    expect(getUi().state.soundEnabled).toBe(false);
+
+    getUi().callbacks.onToggleSound();
+    await flushAsyncWork();
+    expect(
+      await baseStorage.queryBus.execute({ type: QueryType.GET_SOUND_ENABLED }),
+    ).toBe(true);
+    app.destroy();
+  });
+
+  it('uses explicit initialSoundEnabled without querying GET_SOUND_ENABLED on startup', async () => {
+    const db = new MemoryDatabase();
+    const { storage: spyStorage, queries } = createSpyStorage(
+      createGameStorage({ database: db }),
+    );
+    const { app, sound, getUi } = mountTestAppWithOptions(db, {
+      storageOverride: spyStorage,
+      initialSoundEnabled: false,
+      soundPlayerInitialEnabled: true,
+    });
+    await app.init();
+
+    expect(queries).not.toContain(QueryType.GET_SOUND_ENABLED);
     expect(sound.isEnabled()).toBe(false);
-    expect((uiHarness as MockUiHarness | null)?.state.soundEnabled).toBe(false);
+    expect(getUi().state.soundEnabled).toBe(false);
     app.destroy();
   });
 

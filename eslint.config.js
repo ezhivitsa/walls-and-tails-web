@@ -517,8 +517,9 @@ const SLICE_RULES = [
   }),
   ...sliceRules({
     slice: 'storage',
-    allowed: ['game', 'storage'],
-    message: 'src/storage may only import src/game and its own internals.',
+    allowed: ['game', 'i18n', 'storage'],
+    message:
+      'src/storage may only import src/game, src/i18n, and its own internals.',
     prodPatterns: [NO_FAKE_IDB],
     prodOverrides: [
       {

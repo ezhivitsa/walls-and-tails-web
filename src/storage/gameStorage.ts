@@ -2,15 +2,16 @@
  * CQRS persistence composition root for Walls and Tails (`src/storage/`).
  *
  * Wires the unified `Database` (`IndexedDB -> localStorage -> Memory`),
- * domain Repositories (`GameStateRepository`, `LeaderboardRepository`),
- * write-side `CommandBus`, and read-side `QueryBus` into one `GameStorage`
- * handle. Callers trigger state mutations via `commandBus.dispatch(...)` and
- * read state via `queryBus.execute(...)`.
+ * domain Repositories (`GameStateRepository`, `LeaderboardRepository`,
+ * `PreferencesRepository`), write-side `CommandBus`, and read-side `QueryBus`
+ * into one `GameStorage` handle. Callers trigger state mutations via
+ * `commandBus.dispatch(...)` and read state via `queryBus.execute(...)`.
  */
 import { type CommandBus, createStorageCommandBus } from './commands';
 import { createDatabase, DbTransactionMode } from './db';
 import { createGameStateRepository } from './gameState';
 import { createLeaderboardRepository } from './leaderboard';
+import { createPreferencesRepository } from './preferences';
 import { createStorageQueryBus, type QueryBus } from './queries';
 import type { GameStorageOptions, ReadOnlyDatabase } from './types';
 
@@ -35,6 +36,7 @@ export function createGameStorage(
   const db = options.database ?? createDatabase(options);
   const gameStateRepo = createGameStateRepository(db);
   const leaderboardRepo = createLeaderboardRepository(db);
+  const preferencesRepo = createPreferencesRepository(db);
 
   const readOnlyDb: ReadOnlyDatabase = {
     readTransaction: (stores, work) =>
@@ -45,11 +47,13 @@ export function createGameStorage(
     db,
     gameStateRepo,
     leaderboardRepo,
+    preferencesRepo,
   });
   const queryBus = createStorageQueryBus({
     readOnlyDb,
     gameStateRepo,
     leaderboardRepo,
+    preferencesRepo,
   });
 
   return {

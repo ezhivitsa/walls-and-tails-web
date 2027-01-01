@@ -6,6 +6,7 @@
  * read updated state through the `QueryBus`.
  */
 import type { GameState } from 'src/game';
+import type { Locale } from 'src/i18n';
 
 /** Exhaustive discriminator enum for all persistence write commands. */
 export enum CommandType {
@@ -16,6 +17,8 @@ export enum CommandType {
   ABANDON_SAVED_GAME = 'storage:abandon_saved_game',
   START_NEW_RUN = 'storage:start_new_run',
   DISMISS_TUTORIAL = 'storage:dismiss_tutorial',
+  SET_LOCALE = 'storage:set_locale',
+  SET_SOUND_ENABLED = 'storage:set_sound_enabled',
 }
 
 /**
@@ -82,6 +85,18 @@ export interface DismissTutorialCommand {
   readonly type: CommandType.DISMISS_TUTORIAL;
 }
 
+/** Validates and persists the user's selected canonical `Locale`. */
+export interface SetLocaleCommand {
+  readonly type: CommandType.SET_LOCALE;
+  readonly locale: Locale;
+}
+
+/** Validates and persists the user's sound-effects enablement preference. */
+export interface SetSoundEnabledCommand {
+  readonly type: CommandType.SET_SOUND_ENABLED;
+  readonly enabled: boolean;
+}
+
 /** Discriminated union of all write commands handled by `CommandBus`. */
 export type StorageCommand =
   | SaveGameStateCommand
@@ -90,7 +105,9 @@ export type StorageCommand =
   | RecordGameOverCommand
   | AbandonSavedGameCommand
   | StartNewRunCommand
-  | DismissTutorialCommand;
+  | DismissTutorialCommand
+  | SetLocaleCommand
+  | SetSoundEnabledCommand;
 
 /** Single-responsibility handler executing one concrete write command type. */
 export interface CommandHandler<C extends StorageCommand> {

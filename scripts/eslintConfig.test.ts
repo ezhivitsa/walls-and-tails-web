@@ -312,12 +312,12 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localePreference.ts',
+      'src/i18n/localeResolution.ts',
       'export const val = localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localePreference.ts',
+      'src/i18n/localeResolution.ts',
       'export const val = globalThis.localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
@@ -332,7 +332,7 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localePreference.test.ts',
+      'src/i18n/localeResolution.test.ts',
       'export const val = globalThis.localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
@@ -354,8 +354,7 @@ describe('eslint.config.js architectural invariants', () => {
     'src/tutorial/stepMachine.ts',
     'src/renderer/boardRenderer.ts',
     'src/input/inputController.ts',
-    'src/storage/gameStorage.ts',
-    'src/audio/soundPreference.ts',
+    'src/audio/webAudioSoundPlayer.ts',
     'src/pwa/serviceWorkerSource.ts',
     'src/dev/appTestHook.ts',
     'src/app/moveSound.ts',
@@ -371,6 +370,8 @@ describe('eslint.config.js architectural invariants', () => {
   }
 
   for (const allowedConsumer of [
+    'src/storage/gameStorage.ts',
+    'src/storage/preferences/preferencesValidator.ts',
     'src/ui/utils/formatDate.ts',
     'src/ui/utils/boardHint.ts',
     'src/ui/utils/tutorialCopy.ts',

@@ -1,16 +1,13 @@
 /**
  * Narrow browser adapter confining `AudioContext`, `webkitAudioContext`,
- * `navigator.audioSession`, `document`, and `localStorage` access to one file
- * inside `src/audio/` (`src/audio/browserAudioAdapter.ts`).
+ * `navigator.audioSession`, and `document` access to one file inside
+ * `src/audio/` (`src/audio/browserAudioAdapter.ts`).
  */
-import { createSoundPreferenceStore } from './soundPreference';
 import type {
   AudioContextLike,
   AudioSessionLike,
   CreateBrowserSoundPlayerOptions,
-  KeyValueStorage,
   SoundPlayer,
-  SoundPreferenceStore,
   VisibilityDocumentLike,
 } from './types';
 import { createWebAudioSoundPlayer } from './webAudioSoundPlayer';
@@ -115,18 +112,6 @@ export function resolveBrowserVisibilityDocument(): VisibilityDocumentLike | nul
   }
 }
 
-/** Safely resolves browser `localStorage`, returning `null` when unavailable. */
-export function resolveBrowserLocalStorage(): KeyValueStorage | null {
-  try {
-    if (typeof localStorage === 'undefined' || localStorage === null) {
-      return null;
-    }
-    return localStorage;
-  } catch {
-    return null;
-  }
-}
-
 /** Creates a browser-wired Web Audio `SoundPlayer` with iOS lifecycle support. */
 export function createBrowserSoundPlayer(
   options: CreateBrowserSoundPlayerOptions = {},
@@ -138,9 +123,4 @@ export function createBrowserSoundPlayer(
     visibilityDocument: resolveBrowserVisibilityDocument(),
     onError: options.onError,
   });
-}
-
-/** Creates a synchronous browser `SoundPreferenceStore` backed by `localStorage`. */
-export function createBrowserSoundPreferenceStore(): SoundPreferenceStore {
-  return createSoundPreferenceStore(resolveBrowserLocalStorage());
 }

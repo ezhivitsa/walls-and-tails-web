@@ -714,4 +714,77 @@ describe('LocalStorageDatabase', () => {
     expect(caught).not.toBeInstanceOf(PartialDeleteCommitError);
     expect(handle.getRaw(LocalStorageKey.GAME_STATE)).not.toBeNull();
   });
+
+  it('isolates locale and sound keys so corruption and quota eviction stay scoped per key', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put({ score: 5 }, GameStateRecordKey.ACTIVE);
+        await store.put(
+          { version: 1, locale: 'ru' },
+          GameStateRecordKey.LOCALE,
+        );
+        await store.put(
+          { version: 1, enabled: false },
+          GameStateRecordKey.SOUND,
+        );
+        await store.put(
+          {
+            __wallsAndTailsSyncMeta: true,
+            version: 1,
+            gameStateClearRev: 2,
+            gameStateKeys: {
+              [GameStateRecordKey.ACTIVE]: 1,
+              [GameStateRecordKey.LOCALE]: 3,
+              [GameStateRecordKey.SOUND]: 4,
+            },
+            leaderboard: 0,
+          },
+          SYNC_META_RECORD_KEY,
+        );
+      },
+    );
+
+    expect(handle.getRaw(LocalStorageKey.LOCALE)).not.toBeNull();
+    expect(handle.getRaw(LocalStorageKey.SOUND)).not.toBeNull();
+
+    // Deleting ACTIVE succeeds under write quota without touching locale/sound.
+    handle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx.store(ObjectStoreName.GAME_STATE).delete(GameStateRecordKey.ACTIVE),
+    );
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+    expect(handle.getRaw(LocalStorageKey.LOCALE)).not.toBeNull();
+    expect(handle.getRaw(LocalStorageKey.SOUND)).not.toBeNull();
+
+    // Corrupting LOCALE strips only LOCALE revision & clearRev, keeping SOUND.
+    handle.setFaultMode(LocalStorageFaultMode.NONE);
+    handle.setRaw(LocalStorageKey.LOCALE, '{corrupt');
+    const snapshot = await db.snapshotAll();
+    expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.SOUND]: { version: 1, enabled: false },
+      [SYNC_META_RECORD_KEY]: {
+        __wallsAndTailsSyncMeta: true,
+        version: 1,
+        gameStateClearRev: 0,
+        gameStateKeys: {
+          [GameStateRecordKey.ACTIVE]: 1,
+          [GameStateRecordKey.SOUND]: 4,
+        },
+        leaderboard: 0,
+      },
+    });
+  });
 });

@@ -5,8 +5,10 @@
 export { createStorageQueryBus } from './createStorageQueryBus';
 export {
   GetLeaderboardHandler,
+  GetLocaleHandler,
   GetSavedGameHandler,
   GetSavedRunHandler,
+  GetSoundEnabledHandler,
   GetTutorialDismissedHandler,
   HasSavedGameHandler,
   type QueryHandlersDeps,
@@ -15,8 +17,10 @@ export {
 export { StorageQueryBus } from './queryBus';
 export {
   type GetLeaderboardQuery,
+  type GetLocaleQuery,
   type GetSavedGameQuery,
   type GetSavedRunQuery,
+  type GetSoundEnabledQuery,
   type GetTutorialDismissedQuery,
   type HasSavedGameQuery,
   type QueryBus,

@@ -216,8 +216,8 @@ export interface GameUiState {
 /** Optional mount-time state overrides for `mountReactGameUi`. */
 export interface MountReactGameUiOptions {
   /**
-   * Initial sound-effects toggle state rendered synchronously on frame 1
-   * from `SoundPreferenceStore` so frame 1 never flickers ON -> OFF.
+   * Initial sound-effects toggle state pre-loaded from `GameStorage`
+   * before mounting so frame 1 never flickers ON -> OFF.
    */
   readonly initialSoundEnabled?: boolean;
 }

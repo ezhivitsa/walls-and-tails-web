@@ -3,8 +3,8 @@
  * (`src/storage/db/localStorage/`).
  *
  * Persists logical object stores as versioned JSON envelopes (routing
- * `game_state.tutorial` to `LocalStorageKey.TUTORIAL` and internal sync
- * revision metadata to `LocalStorageKey.SYNC_META` so active runs can be
+ * `game_state.tutorial`, `game_state.locale`, `game_state.sound`, and internal
+ * sync revision metadata to dedicated `LocalStorageKey`s so active runs can be
  * evicted via `removeItem` under write quota), using copy-on-write staging,
  * full-commit reverse rollback across `LEADERBOARD` + `GAME_STATE` physical
  * keys, and corrupt-envelope revision sanitization in `snapshotAll()`.
@@ -47,12 +47,29 @@ interface IsolatedGameStateKey {
   readonly recordKey: string;
 }
 
-/** Out-of-line `game_state` keys persisted under dedicated physical keys. */
-const ISOLATED_GAME_STATE_KEYS: readonly IsolatedGameStateKey[] = [
+/** Out-of-line `game_state` data keys persisted under dedicated physical keys. */
+const ISOLATED_GAME_STATE_DATA_KEYS: readonly IsolatedGameStateKey[] = [
   {
     storageKey: LocalStorageKey.TUTORIAL,
     recordKey: GameStateRecordKey.TUTORIAL,
   },
+  {
+    storageKey: LocalStorageKey.LOCALE,
+    recordKey: GameStateRecordKey.LOCALE,
+  },
+  {
+    storageKey: LocalStorageKey.SOUND,
+    recordKey: GameStateRecordKey.SOUND,
+  },
+];
+
+const ISOLATED_DATA_RECORD_KEYS: ReadonlySet<string> = new Set(
+  ISOLATED_GAME_STATE_DATA_KEYS.map((entry) => entry.recordKey),
+);
+
+/** All isolated `game_state` keys, keeping `SYNC_META` last for commit order. */
+const ISOLATED_GAME_STATE_KEYS: readonly IsolatedGameStateKey[] = [
+  ...ISOLATED_GAME_STATE_DATA_KEYS,
   {
     storageKey: LocalStorageKey.SYNC_META,
     recordKey: SYNC_META_RECORD_KEY,
@@ -161,7 +178,7 @@ function restoreRawKey(
   }
 }
 
-/** Splits `GAME_STATE` across its primary, tutorial, and sync-meta keys. */
+/** Splits `GAME_STATE` across its primary, isolated data, and sync-meta keys. */
 function splitGameStateStore(
   data: MutableStoreData,
 ): readonly PhysicalKeySegment[] {
@@ -267,7 +284,7 @@ function writePhysicalSegments(
 
 interface CorruptPhysicalFlags {
   readonly gameStateCorrupt: boolean;
-  readonly tutorialCorrupt: boolean;
+  readonly corruptIsolatedRecordKeys: ReadonlySet<string>;
   readonly leaderboardCorrupt: boolean;
 }
 
@@ -278,13 +295,15 @@ function sanitizeCorruptRevisions(
 ): SyncRevisions {
   const nextKeys: Record<string, number> = {};
   for (const [key, rev] of Object.entries(revisions.gameStateKeys)) {
-    const isTutorial = key === GameStateRecordKey.TUTORIAL;
-    if (isTutorial ? !flags.tutorialCorrupt : !flags.gameStateCorrupt) {
+    const isCorrupt = ISOLATED_DATA_RECORD_KEYS.has(key)
+      ? flags.corruptIsolatedRecordKeys.has(key)
+      : flags.gameStateCorrupt;
+    if (!isCorrupt) {
       nextKeys[key] = rev;
     }
   }
   const clearRev =
-    flags.gameStateCorrupt || flags.tutorialCorrupt
+    flags.gameStateCorrupt || flags.corruptIsolatedRecordKeys.size > 0
       ? 0
       : revisions.gameStateClearRev;
   return {
@@ -302,9 +321,6 @@ function readSanitizedGameState(
   const gamePrimary = parseStoreEnvelopeDetailed(
     storage.getItem(LocalStorageKey.GAME_STATE),
   );
-  const tutorialEnv = parseStoreEnvelopeDetailed(
-    storage.getItem(LocalStorageKey.TUTORIAL),
-  );
   const metaEnv = parseStoreEnvelopeDetailed(
     storage.getItem(LocalStorageKey.SYNC_META),
   );
@@ -312,9 +328,17 @@ function readSanitizedGameState(
     keyed: { ...gamePrimary.data.keyed },
     rows: [...gamePrimary.data.rows],
   };
-  if (Object.hasOwn(tutorialEnv.data.keyed, GameStateRecordKey.TUTORIAL)) {
-    gameData.keyed[GameStateRecordKey.TUTORIAL] =
-      tutorialEnv.data.keyed[GameStateRecordKey.TUTORIAL];
+  const corruptIsolatedRecordKeys = new Set<string>();
+  for (const entry of ISOLATED_GAME_STATE_DATA_KEYS) {
+    const isolatedEnv = parseStoreEnvelopeDetailed(
+      storage.getItem(entry.storageKey),
+    );
+    if (isolatedEnv.corrupt) {
+      corruptIsolatedRecordKeys.add(entry.recordKey);
+    }
+    if (Object.hasOwn(isolatedEnv.data.keyed, entry.recordKey)) {
+      gameData.keyed[entry.recordKey] = isolatedEnv.data.keyed[entry.recordKey];
+    }
   }
   if (Object.hasOwn(metaEnv.data.keyed, SYNC_META_RECORD_KEY)) {
     const leaderboardCorrupt =
@@ -325,7 +349,7 @@ function readSanitizedGameState(
       parseSyncMeta(metaEnv.data.keyed[SYNC_META_RECORD_KEY]),
       {
         gameStateCorrupt: gamePrimary.corrupt,
-        tutorialCorrupt: tutorialEnv.corrupt,
+        corruptIsolatedRecordKeys,
         leaderboardCorrupt,
       },
     );

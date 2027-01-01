@@ -12,6 +12,8 @@ export {
   RecordGameOverHandler,
   RecordScoreHandler,
   SaveGameStateHandler,
+  SetLocaleHandler,
+  SetSoundEnabledHandler,
   StartNewRunHandler,
 } from './handlers';
 export {
@@ -24,6 +26,8 @@ export {
   type RecordGameOverCommand,
   type RecordScoreCommand,
   type SaveGameStateCommand,
+  type SetLocaleCommand,
+  type SetSoundEnabledCommand,
   type StartNewRunCommand,
   type StorageCommand,
 } from './types';

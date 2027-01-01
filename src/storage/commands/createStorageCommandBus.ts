@@ -11,6 +11,8 @@ import {
   RecordGameOverHandler,
   RecordScoreHandler,
   SaveGameStateHandler,
+  SetLocaleHandler,
+  SetSoundEnabledHandler,
   StartNewRunHandler,
 } from './handlers';
 import { type CommandBus, CommandType } from './types';
@@ -36,6 +38,14 @@ export function createStorageCommandBus(deps: CommandHandlersDeps): CommandBus {
   bus.register(
     CommandType.DISMISS_TUTORIAL,
     new DismissTutorialHandler(deps.gameStateRepo),
+  );
+  bus.register(
+    CommandType.SET_LOCALE,
+    new SetLocaleHandler(deps.preferencesRepo),
+  );
+  bus.register(
+    CommandType.SET_SOUND_ENABLED,
+    new SetSoundEnabledHandler(deps.preferencesRepo),
   );
   return bus;
 }
