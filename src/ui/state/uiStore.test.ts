@@ -64,7 +64,7 @@ import {
   selectTutorialVisible,
   selectUiState,
 } from './selectors';
-import { INITIAL_GAME_UI_STATE } from './uiSlice';
+import { INITIAL_GAME_UI_STATE, uiActions } from './uiSlice';
 import { createGameUiAdapter, createGameUiStore } from './uiStore';
 
 interface ViewSelectorExpectation {
@@ -827,6 +827,19 @@ describe('Redux Toolkit UI store', () => {
     expect(notifications).toBe(5);
     ui.hud.clearCaptureNotice();
     expect(notifications).toBe(5);
+
+    // Notice cleared internally by setView must not trigger another sweep.
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    ui.setView(BaseScreen.PLAYING);
+    const afterView = notifications;
+    ui.hud.clearCaptureNotice();
+    expect(notifications).toBe(afterView);
+
+    // Score mutated by a direct Redux dispatch must still short-circuit.
+    store.dispatch(uiActions.setHudScore(42));
+    const afterScore = notifications;
+    ui.hud.setScore(42);
+    expect(notifications).toBe(afterScore);
 
     unsubscribe();
   });

@@ -45,7 +45,11 @@ const US_PER_MS = 1000;
 const P50_QUANTILE = 0.5;
 const P95_QUANTILE = 0.95;
 const FIRE_ANIMATION_FRAME_EVENT = 'FireAnimationFrame';
+const EVENT_DISPATCH_EVENT = 'EventDispatch';
+const KEYDOWN_EVENT_TYPE = 'keydown';
 const DEVTOOLS_TIMELINE_CATEGORY = 'devtools.timeline';
+const THREAD_NAME_METADATA_EVENT = 'thread_name';
+const RENDERER_MAIN_THREAD_NAME = 'CrRendererMain';
 
 /** Static 6x6 Hamiltonian cycle covering all 36 torus board cells. */
 const BENCHMARK_HAMILTONIAN_CYCLE: readonly CellCoord[] = [
@@ -94,13 +98,25 @@ const DIRECTION_KEY_CODES: Readonly<Record<Direction, string>> = {
   [Direction.RIGHT]: 'ArrowRight',
 };
 
-/** Descriptive statistics over a non-empty list of positive durations (ms). */
+/** Descriptive statistics over a non-empty list of finite durations (ms). */
 export interface DurationSummary {
   readonly count: number;
   readonly meanMs: number;
   readonly p50Ms: number;
   readonly p95Ms: number;
   readonly maxMs: number;
+}
+
+/** Validation options controlling `summarizeDurations()`. */
+export interface SummarizeDurationsOptions {
+  /** Minimum required sample count (default `1`). */
+  readonly minSamples?: number;
+  /**
+   * Allows finite `0` ms samples from coarse in-page `performance.now()`
+   * timers while still requiring positive total elapsed time (`meanMs > 0`).
+   * Default `false` (every sample must be strictly `> 0`).
+   */
+  readonly allowZero?: boolean;
 }
 
 /** Deterministic dense late-game board fixtures and move plans for benchmarks. */
@@ -111,7 +127,7 @@ export interface DenseBenchmarkScenario {
   readonly burstDirections: readonly Direction[];
   /** First 9 animated step-glide directions before the capture on move 10. */
   readonly stepGlideDirections: readonly Direction[];
-  /** Dense 30-wall, 16-tail playable state with head 2 adjacent to target. */
+  /** Dense 30-wall, 16-tail playable state with head adjacent to target. */
   readonly captureState: GameState;
   /** Single legal move capturing `captureState.target`. */
   readonly captureDirection: Direction;
@@ -132,9 +148,21 @@ export interface ProfileBenchmarkResult {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly deviceScaleFactor: number;
   readonly cpuThrottleRate: number;
+  /**
+   * Per-render in-page `performance.now()` durations on the `?e2e=board`
+   * bare-stage layout (includes `isBoardRenderState` validation; ~100 us
+   * non-COI timer resolution).
+   */
   readonly restingBoardRender: DurationSummary;
+  /** Main-thread `FireAnimationFrame` callbacks (frames 1..N + settle). */
   readonly stepGlideFrames: DurationSummary;
+  /** Main-thread `keydown` `EventDispatch` callbacks (synchronous frame 0). */
+  readonly stepGlideFrame0: DurationSummary;
+  /** Main-thread `FireAnimationFrame` callbacks for dense captures. */
   readonly captureFrames: DurationSummary;
+  /** Main-thread `keydown` `EventDispatch` callbacks for dense captures. */
+  readonly captureFrame0: DurationSummary;
+  /** Reduced-motion isolated 10-move rapid-burst storage latency. */
   readonly rapidBurstPersistence: PersistenceBurstSummary;
 }
 
@@ -345,19 +373,8 @@ export function createDenseBenchmarkScenario(): DenseBenchmarkScenario {
 }
 
 /** Reports whether `value` is a non-null plain object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Returns whether a trace event represents a Chromium `FireAnimationFrame`. */
-function isFireAnimationFrameEvent(event: Record<string, unknown>): boolean {
-  if (event.name !== FIRE_ANIMATION_FRAME_EVENT) {
-    return false;
-  }
-  if (typeof event.cat !== 'string') {
-    return true;
-  }
-  return event.cat.split(',').includes(DEVTOOLS_TIMELINE_CATEGORY);
 }
 
 /** Extracts raw event array from a parsed Chromium JSON trace payload. */
@@ -373,15 +390,86 @@ function resolveTraceEvents(parsed: unknown): readonly unknown[] {
   );
 }
 
-/** Builds a thread-scoped stack key for paired `B`/`E` trace events. */
+/** Builds a thread-scoped key for metadata filtering and paired `B`/`E` spans. */
 function threadKey(event: Record<string, unknown>): string {
   return `${String(event.pid ?? '')}:${String(event.tid ?? '')}`;
 }
 
-/** Handles a paired `B`/`E` `FireAnimationFrame` event using per-thread stacks. */
-function applyBeginEndFrameEvent(
+/** Reports whether `event` explicitly carries the `devtools.timeline` category. */
+function hasDevtoolsTimelineCategory(event: Record<string, unknown>): boolean {
+  return (
+    typeof event.cat === 'string' &&
+    event.cat.split(',').includes(DEVTOOLS_TIMELINE_CATEGORY)
+  );
+}
+
+/** Reports whether `event` is a `CrRendererMain` thread metadata record. */
+function isRendererMainMetadata(event: Record<string, unknown>): boolean {
+  return (
+    event.ph === 'M' &&
+    event.name === THREAD_NAME_METADATA_EVENT &&
+    isRecord(event.args) &&
+    event.args.name === RENDERER_MAIN_THREAD_NAME
+  );
+}
+
+/** Collects `pid:tid` keys labeled `CrRendererMain` in trace metadata. */
+function collectRendererMainThreadKeys(
+  events: readonly unknown[],
+): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const item of events) {
+    if (isRecord(item) && isRendererMainMetadata(item)) {
+      keys.add(threadKey(item));
+    }
+  }
+  return keys;
+}
+
+interface TimelineEventMatcher {
+  readonly eventName: string;
+  readonly matchesStart: (event: Record<string, unknown>) => boolean;
+}
+
+interface OpenTimelineSpan {
+  readonly ts: number;
+  readonly matched: boolean;
+}
+
+/** Reports whether `event` matches the target timeline event and thread scope. */
+function isScopedTimelineEvent(
   event: Record<string, unknown>,
-  openStacks: Map<string, number[]>,
+  matcher: TimelineEventMatcher,
+  rendererMainKeys: ReadonlySet<string>,
+): boolean {
+  const threadAllowed =
+    rendererMainKeys.size === 0 || rendererMainKeys.has(threadKey(event));
+  return (
+    threadAllowed &&
+    event.name === matcher.eventName &&
+    hasDevtoolsTimelineCategory(event)
+  );
+}
+
+/** Reads a positive finite `X` duration (ms) when `matcher` accepts `event`. */
+function readCompleteDurationMs(
+  event: Record<string, unknown>,
+  matcher: TimelineEventMatcher,
+): number | null {
+  if (!matcher.matchesStart(event)) {
+    return null;
+  }
+  const dur = event.dur;
+  return typeof dur === 'number' && Number.isFinite(dur) && dur > 0
+    ? dur / US_PER_MS
+    : null;
+}
+
+/** Pushes a `B` timestamp or closes a paired `E` span on per-thread stacks. */
+function applyBeginEndTimelineEvent(
+  event: Record<string, unknown>,
+  matcher: TimelineEventMatcher,
+  openStacks: Map<string, OpenTimelineSpan[]>,
   durationsMs: number[],
 ): void {
   const ts = event.ts;
@@ -391,44 +479,80 @@ function applyBeginEndFrameEvent(
   const key = threadKey(event);
   if (event.ph === 'B') {
     const stack = openStacks.get(key) ?? [];
-    stack.push(ts);
+    stack.push({ ts, matched: matcher.matchesStart(event) });
     openStacks.set(key, stack);
     return;
   }
   if (event.ph !== 'E') {
     return;
   }
-  const startTs = openStacks.get(key)?.pop();
-  if (startTs !== undefined && ts > startTs) {
-    durationsMs.push((ts - startTs) / US_PER_MS);
+  const entry = openStacks.get(key)?.pop();
+  if (entry?.matched && ts > entry.ts) {
+    durationsMs.push((ts - entry.ts) / US_PER_MS);
   }
 }
 
+/** Extracts `devtools.timeline` durations (ms) scoped to `CrRendererMain`. */
+function extractTimelineEventDurationsMs(
+  traceJson: string,
+  matcher: TimelineEventMatcher,
+): readonly number[] {
+  const events = resolveTraceEvents(JSON.parse(traceJson));
+  const rendererMainKeys = collectRendererMainThreadKeys(events);
+  const durationsMs: number[] = [];
+  const openStacks = new Map<string, OpenTimelineSpan[]>();
+
+  for (const item of events) {
+    if (
+      !isRecord(item) ||
+      !isScopedTimelineEvent(item, matcher, rendererMainKeys)
+    ) {
+      continue;
+    }
+    if (item.ph === 'X') {
+      const durationMs = readCompleteDurationMs(item, matcher);
+      if (durationMs !== null) {
+        durationsMs.push(durationMs);
+      }
+      continue;
+    }
+    applyBeginEndTimelineEvent(item, matcher, openStacks, durationsMs);
+  }
+  return durationsMs;
+}
+
+const ANIMATION_FRAME_MATCHER: TimelineEventMatcher = {
+  eventName: FIRE_ANIMATION_FRAME_EVENT,
+  matchesStart: () => true,
+};
+
+const KEYDOWN_DISPATCH_MATCHER: TimelineEventMatcher = {
+  eventName: EVENT_DISPATCH_EVENT,
+  matchesStart: (event) =>
+    isRecord(event.args) &&
+    isRecord(event.args.data) &&
+    event.args.data.type === KEYDOWN_EVENT_TYPE,
+};
+
 /**
- * Extracts real wall-clock `FireAnimationFrame` callback durations (in ms) from
- * a Chromium `devtools.timeline` JSON trace produced by `browser.stopTracing()`.
+ * Extracts real wall-clock `FireAnimationFrame` callback durations (in ms) on
+ * `CrRendererMain` from a Chromium `devtools.timeline` JSON trace.
  */
 export function extractAnimationFrameDurationsMs(
   traceJson: string,
 ): readonly number[] {
-  const events = resolveTraceEvents(JSON.parse(traceJson));
-  const durationsMs: number[] = [];
-  const openStacks = new Map<string, number[]>();
+  return extractTimelineEventDurationsMs(traceJson, ANIMATION_FRAME_MATCHER);
+}
 
-  for (const item of events) {
-    if (!isRecord(item) || !isFireAnimationFrameEvent(item)) {
-      continue;
-    }
-    if (item.ph === 'X') {
-      const dur = item.dur;
-      if (typeof dur === 'number' && Number.isFinite(dur) && dur > 0) {
-        durationsMs.push(dur / US_PER_MS);
-      }
-      continue;
-    }
-    applyBeginEndFrameEvent(item, openStacks, durationsMs);
-  }
-  return durationsMs;
+/**
+ * Extracts real wall-clock `keydown` `EventDispatch` durations (in ms) on
+ * `CrRendererMain` from a Chromium `devtools.timeline` JSON trace (capturing
+ * synchronous move resolution, frame-0 render, and HUD updates).
+ */
+export function extractKeydownEventDurationsMs(
+  traceJson: string,
+): readonly number[] {
+  return extractTimelineEventDurationsMs(traceJson, KEYDOWN_DISPATCH_MATCHER);
 }
 
 /** Computes nearest-rank percentile on a non-empty ascending sorted array. */
@@ -447,22 +571,48 @@ function nearestRankPercentile(
   return value;
 }
 
-/** Summarizes a non-empty list of strictly positive finite durations (ms). */
-export function summarizeDurations(
+/** Validates finite duration samples and returns their positive total sum. */
+function sumValidatedSamples(
   samplesMs: readonly number[],
-): DurationSummary {
-  if (samplesMs.length === 0) {
-    throw new RangeError('Expected at least one duration sample.');
-  }
+  allowZero: boolean,
+): number {
   let sum = 0;
   for (const sample of samplesMs) {
-    if (!Number.isFinite(sample) || sample <= 0) {
+    const outOfRange = allowZero ? sample < 0 : sample <= 0;
+    if (!Number.isFinite(sample) || outOfRange) {
+      const bound = allowZero ? '>= 0' : '> 0';
       throw new RangeError(
-        `Duration sample must be finite and > 0 ms, got ${String(sample)}.`,
+        `Duration sample must be finite and ${bound} ms, got ${String(sample)}.`,
       );
     }
     sum += sample;
   }
+  if (sum <= 0) {
+    throw new RangeError(
+      'Expected total elapsed duration > 0 ms across samples.',
+    );
+  }
+  return sum;
+}
+
+/** Summarizes a non-empty list of finite durations (ms) with `minSamples`. */
+export function summarizeDurations(
+  samplesMs: readonly number[],
+  options?: SummarizeDurationsOptions,
+): DurationSummary {
+  const minSamples = options?.minSamples ?? 1;
+  const allowZero = options?.allowZero ?? false;
+  if (!Number.isInteger(minSamples) || minSamples < 1) {
+    throw new RangeError(
+      `Expected minSamples to be an integer >= 1, got ${String(minSamples)}.`,
+    );
+  }
+  if (samplesMs.length < minSamples) {
+    throw new RangeError(
+      `Expected at least ${minSamples} duration sample(s), got ${samplesMs.length}.`,
+    );
+  }
+  const sum = sumValidatedSamples(samplesMs, allowZero);
   const sorted = [...samplesMs].sort((left, right) => left - right);
   const maxMs = sorted[sorted.length - 1];
   if (maxMs === undefined) {
@@ -482,6 +632,11 @@ function fmtMs(value: number): string {
   return `${value.toFixed(2)} ms`;
 }
 
+/** Formats a `DurationSummary` cell as `mean / p95 (n)`. */
+function fmtSummaryCell(summary: DurationSummary): string {
+  return `${fmtMs(summary.meanMs)} / ${fmtMs(summary.p95Ms)} (${summary.count})`;
+}
+
 /** Formats a `BenchmarkReport` into a concise Markdown summary table. */
 export function formatBenchmarkMarkdown(report: BenchmarkReport): string {
   const lines = [
@@ -489,28 +644,22 @@ export function formatBenchmarkMarkdown(report: BenchmarkReport): string {
     '',
     `- **Generated:** \`${report.generatedAt}\``,
     `- **Dense Board:** ${report.boardWalls} walls, ${report.initialTailCells} initial tail cells, ${report.burstMoves}-move rapid persistence burst`,
-    '- **Timing Mode:** Real wall-clock (Chromium CDP `devtools.timeline` + host `performance.now()`, zero `page.clock` virtual time)',
+    '- **Timing Mode:** Real wall-clock (Chromium CDP `devtools.timeline` `CrRendererMain` callbacks for rAF frames 1..N & keydown frame 0, in-page `performance.now()` for `?e2e=board` bare-stage resting renders & reduced-motion `drainPendingWrites()`, host `performance.now()` for 10-move burst+drain; zero `page.clock` virtual time; excludes deferred GPU rasterization)',
     '',
-    '| Profile | CPU | Resting `board:render` (mean / p95) | Step-Glide rAF (mean / p95 / n) | Capture rAF (mean / p95 / n) | 10-Move `drainPendingWrites()` (mean / p95) | 10-Move Host Total (mean / p95) |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| Profile | CPU | Resting `board:render` (mean / p95 / n) | Step-Glide rAF (mean / p95 / n) | Step-Glide Frame 0 (mean / p95 / n) | Capture rAF (mean / p95 / n) | Capture Frame 0 (mean / p95 / n) | 10-Move `drainPendingWrites()` (mean / p95 / n) | 10-Move Host Total (mean / p95 / n) |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ];
 
   for (const item of report.profiles) {
-    const rest = `${fmtMs(item.restingBoardRender.meanMs)} / ${fmtMs(item.restingBoardRender.p95Ms)}`;
-    const glide =
-      `${fmtMs(item.stepGlideFrames.meanMs)} / ` +
-      `${fmtMs(item.stepGlideFrames.p95Ms)} (${item.stepGlideFrames.count})`;
-    const capture =
-      `${fmtMs(item.captureFrames.meanMs)} / ` +
-      `${fmtMs(item.captureFrames.p95Ms)} (${item.captureFrames.count})`;
-    const drain =
-      `${fmtMs(item.rapidBurstPersistence.drainPendingWrites.meanMs)} / ` +
-      `${fmtMs(item.rapidBurstPersistence.drainPendingWrites.p95Ms)}`;
-    const hostTotal =
-      `${fmtMs(item.rapidBurstPersistence.hostBurstAndDrain.meanMs)} / ` +
-      `${fmtMs(item.rapidBurstPersistence.hostBurstAndDrain.p95Ms)}`;
     lines.push(
-      `| \`${item.profile}\` (${item.viewport.width}x${item.viewport.height}@${item.deviceScaleFactor}x) | ${item.cpuThrottleRate}x | ${rest} | ${glide} | ${capture} | ${drain} | ${hostTotal} |`,
+      `| \`${item.profile}\` (${item.viewport.width}x${item.viewport.height}@${item.deviceScaleFactor}x) | ${item.cpuThrottleRate}x | ` +
+        `${fmtSummaryCell(item.restingBoardRender)} | ` +
+        `${fmtSummaryCell(item.stepGlideFrames)} | ` +
+        `${fmtSummaryCell(item.stepGlideFrame0)} | ` +
+        `${fmtSummaryCell(item.captureFrames)} | ` +
+        `${fmtSummaryCell(item.captureFrame0)} | ` +
+        `${fmtSummaryCell(item.rapidBurstPersistence.drainPendingWrites)} | ` +
+        `${fmtSummaryCell(item.rapidBurstPersistence.hostBurstAndDrain)} |`,
     );
   }
   return `${lines.join('\n')}\n`;
@@ -535,7 +684,7 @@ function requireFlagValue(
   flag: string,
 ): string {
   const value = argv[index + 1];
-  if (value === undefined || value.length === 0) {
+  if (value === undefined || value.length === 0 || value.startsWith('--')) {
     throw new RangeError(`Missing value for CLI flag ${flag}.`);
   }
   return value;

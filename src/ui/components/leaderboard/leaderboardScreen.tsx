@@ -110,8 +110,16 @@ function buildLeaderboardClass(visible: boolean): string {
     : `${styles.leaderboard} ${styles['leaderboard--hidden']}`;
 }
 
+/** Optional props for `LeaderboardScreen` (defaulting to production helpers). */
+export interface LeaderboardScreenProps {
+  /** Overrideable row projector for direct memoization unit tests. */
+  readonly projectRows?: typeof projectLeaderboardRows;
+}
+
 /** Renders the hand-drawn notebook Top-10 Leaderboard screen. */
-export function LeaderboardScreen() {
+export function LeaderboardScreen({
+  projectRows = projectLeaderboardRows,
+}: LeaderboardScreenProps = {}) {
   const visible = useSelector(selectLeaderboardVisible);
   const entries = useSelector(selectLeaderboardEntries);
   const covered = useSelector(selectLeaderboardCovered);
@@ -124,8 +132,8 @@ export function LeaderboardScreen() {
 
   useScreenFocus({ visible, inert, focusToken, targetRef: backButtonRef });
   const rows = useMemo(
-    () => projectLeaderboardRows(entries, locale),
-    [entries, locale],
+    () => projectRows(entries, locale),
+    [entries, locale, projectRows],
   );
 
   return (

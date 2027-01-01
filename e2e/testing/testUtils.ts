@@ -4,14 +4,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
-import {
-  APP_TEST_DONE_EVENT,
-  APP_TEST_EVENT,
-  AppTestAction,
-  type AppTestDetail,
-  type AppTestDoneDetail,
-  BOARD_RENDER_EVENT,
-} from 'src/dev';
+import { AppTestAction, BOARD_RENDER_EVENT } from 'src/dev';
 import {
   GAME_CANVAS_ELEMENT_ID,
   HUD_ELEMENT_ID,
@@ -33,9 +26,16 @@ import {
   type ViewportLayout,
 } from 'src/renderer';
 
+import { dispatchAppTestEvent, waitForAnimationFrame } from './browserUtils';
+
+export {
+  attachAppErrorCollector,
+  dispatchAppTestEvent,
+  waitForAnimationFrame,
+} from './browserUtils';
+
 const GAME_CANVAS_SELECTOR = `#${GAME_CANVAS_ELEMENT_ID}`;
 const CANVAS_PNG_MIME_TYPE = 'image/png';
-const APP_RUNTIME_ERROR_PREFIX = 'Walls and Tails runtime error:';
 const CLOCK_PAUSE_AHEAD_MS = 10_000;
 const WALL_RED_EXCESS_THRESHOLD = 24;
 const WALL_BAND_HALF_RATIO = 0.14;
@@ -50,23 +50,6 @@ export interface ClipRect {
   readonly height: number;
 }
 
-/** Records uncaught page errors and app-reported runtime `console.error`s. */
-export function attachAppErrorCollector(page: Page): string[] {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => {
-    errors.push(error.message);
-  });
-  page.on('console', (message) => {
-    if (
-      message.type() === 'error' &&
-      message.text().startsWith(APP_RUNTIME_ERROR_PREFIX)
-    ) {
-      errors.push(message.text());
-    }
-  });
-  return errors;
-}
-
 /** Waits until the game canvas is visible with non-zero backing dimensions. */
 export async function waitForReadyCanvas(page: Page): Promise<void> {
   const canvas = page.locator(GAME_CANVAS_SELECTOR);
@@ -76,16 +59,6 @@ export async function waitForReadyCanvas(page: Page): Promise<void> {
       canvas.evaluate((el: HTMLCanvasElement) => el.width > 0 && el.height > 0),
     )
     .toBe(true);
-}
-
-/** Waits for one browser animation frame to flush pending canvas paints. */
-export async function waitForAnimationFrame(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => resolve());
-      }),
-  );
 }
 
 /** Dispatches a raw board render CustomEvent payload and waits one frame. */
@@ -174,52 +147,6 @@ export async function waitForCanvasSize(
 /** Waits until the canvas matches the current stage dimensions and paints. */
 export async function waitForCanvasStageMatch(page: Page): Promise<void> {
   await waitForCanvasStageDimensions(page);
-}
-
-/** Validates the raw `app:test:done` event detail returned from the browser. */
-function parseAppTestDoneDetail(raw: unknown): AppTestDoneDetail {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { ok: false, error: 'Missing detail' };
-  }
-  const ok: unknown = Reflect.get(raw, 'ok');
-  const error: unknown = Reflect.get(raw, 'error');
-  if (typeof ok !== 'boolean') {
-    return { ok: false, error: 'Invalid detail payload' };
-  }
-  return {
-    ok,
-    error: typeof error === 'string' ? error : undefined,
-  };
-}
-
-/** Dispatches a typed `app:test` seed event and throws if the seed fails. */
-export async function dispatchAppTestEvent(
-  page: Page,
-  detail: AppTestDetail,
-): Promise<void> {
-  const rawResult: unknown = await page.evaluate(
-    ({ eventName, doneEventName, payload }) =>
-      new Promise<unknown>((resolve) => {
-        window.addEventListener(
-          doneEventName,
-          (event) => {
-            resolve(event instanceof CustomEvent ? event.detail : null);
-          },
-          { once: true },
-        );
-        window.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
-      }),
-    {
-      eventName: APP_TEST_EVENT,
-      doneEventName: APP_TEST_DONE_EVENT,
-      payload: detail,
-    },
-  );
-  const result = parseAppTestDoneDetail(rawResult);
-  if (!result.ok) {
-    throw new Error(`app:test failed: ${result.error ?? 'unknown error'}`);
-  }
-  await waitForAnimationFrame(page);
 }
 
 /** Seeds a playable run, reloads, clicks Continue Game, and waits for paint. */

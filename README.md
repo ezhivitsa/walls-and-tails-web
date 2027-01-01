@@ -394,5 +394,10 @@ bun run verify:prod-bundle     # Verify E2E hooks stripped & PWA assets valid
 bun run preview                # Preview production build locally
 bun run test:screenshots       # Run Playwright screenshot & E2E tests
 bun run test:screenshots:update # Regenerate Playwright golden snapshots
-bun run bench:perf             # Run opt-in real wall-clock perf benchmark
+bun run bench:perf             # Opt-in perf benchmark (leaves E2E hooks in dist/)
 ```
+
+Note: `bun run bench:perf` replaces `dist/` with an instrumented
+`VITE_ENABLE_TEST_HOOK=true` build (matching `bun run test:screenshots`). Run
+`bun run build && bun run verify:prod-bundle` with `VITE_ENABLE_TEST_HOOK`
+unset before previewing or publishing production files.

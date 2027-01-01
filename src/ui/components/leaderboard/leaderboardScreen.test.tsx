@@ -2,7 +2,7 @@
  * Unit tests for the React `LeaderboardScreen` component
  * (`src/ui/components/leaderboard/leaderboardScreen.tsx`).
  */
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { describe, expect, it, mock } from 'bun:test';
 import { act, fireEvent, screen } from '@testing-library/react';
 
 import {
@@ -26,6 +26,7 @@ import { ActiveModal, BaseScreen } from 'src/ui/types';
 import {
   DATE_PLACEHOLDER,
   LEADERBOARD_ROW_COUNT,
+  projectLeaderboardRows,
   SCORE_PLACEHOLDER,
 } from 'src/ui/utils';
 
@@ -53,10 +54,6 @@ function readRow(rows: NodeListOf<Element>, index: number) {
 }
 
 describe('LeaderboardScreen', () => {
-  afterEach(() => {
-    mock.restore();
-  });
-
   it('toggles visibility and renders 10 placeholder rows when empty', () => {
     const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
 
@@ -223,22 +220,38 @@ describe('LeaderboardScreen', () => {
       throw new Error('Expected at least one UI_LEADERBOARD_ENTRIES fixture');
     }
 
-    const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
+    const projectRowsSpy = mock(projectLeaderboardRows);
+    const { container, ui } = renderWithUiStore(
+      <LeaderboardScreen projectRows={projectRowsSpy} />,
+    );
     const section = getRequiredElement(container, LEADERBOARD_ELEMENT_ID);
-
-    act(() => {
-      ui.leaderboard.setEntries(UI_LEADERBOARD_ENTRIES);
-    });
     expect(section.hidden).toBe(true);
+    expect(projectRowsSpy).toHaveBeenCalledTimes(1);
 
-    const toIsoSpy = spyOn(Date.prototype, 'toISOString');
-
-    // Busy flips toggle selectLeaderboardInert and re-render the hidden screen,
-    // yet memoized projection skips recomputing rows while entries/locale hold.
+    // Busy flips on empty placeholder rows while hidden must not recompute.
     act(() => {
       ui.setBusy(true);
     });
     expect(section.hidden).toBe(true);
+    expect(section.inert).toBe(true);
+
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(section.inert).toBe(false);
+    expect(projectRowsSpy).toHaveBeenCalledTimes(1);
+
+    // Populating entries invalidates useMemo once.
+    act(() => {
+      ui.leaderboard.setEntries(UI_LEADERBOARD_ENTRIES);
+    });
+    expect(projectRowsSpy).toHaveBeenCalledTimes(2);
+    projectRowsSpy.mockClear();
+
+    // Busy flips and visibility transitions with unchanged entries/locale stay cached.
+    act(() => {
+      ui.setBusy(true);
+    });
     expect(section.inert).toBe(true);
 
     act(() => {
@@ -250,25 +263,25 @@ describe('LeaderboardScreen', () => {
       ui.setView(BaseScreen.LEADERBOARD);
     });
     expect(section.hidden).toBe(false);
-    expect(toIsoSpy).toHaveBeenCalledTimes(0);
+    expect(projectRowsSpy).toHaveBeenCalledTimes(0);
 
     // Changing locale invalidates useMemo and reformats every entry date.
     act(() => {
       ui.setLocale(Locale.RU);
     });
-    expect(toIsoSpy).toHaveBeenCalledTimes(UI_LEADERBOARD_ENTRIES.length);
+    expect(projectRowsSpy).toHaveBeenCalledTimes(1);
     const ruRows = container.querySelectorAll(
       `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
     );
     expect(readRow(ruRows, /* index= */ 0).date).toBe('05.01.2026');
 
-    toIsoSpy.mockClear();
+    projectRowsSpy.mockClear();
 
     // Changing entries invalidates useMemo and projects the updated list.
     act(() => {
       ui.leaderboard.setEntries([firstEntry]);
     });
-    expect(toIsoSpy).toHaveBeenCalledTimes(1);
+    expect(projectRowsSpy).toHaveBeenCalledTimes(1);
     const updatedRows = container.querySelectorAll(
       `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
     );
