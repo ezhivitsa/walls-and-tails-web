@@ -337,23 +337,28 @@ class WallsAndTailsApp implements GameApp {
       while (this.pendingSoundWrite !== null && !this.destroyed) {
         const nextEnabled = this.pendingSoundWrite;
         this.pendingSoundWrite = null;
-        try {
-          await this.storage.commandBus.dispatch({
-            type: CommandType.SET_SOUND_ENABLED,
-            enabled: nextEnabled,
-          });
-          if (this.pendingSoundWrite === nextEnabled) {
-            this.pendingSoundWrite = null;
-          }
-        } catch (error) {
-          this.notifyError(error);
-        }
+        await this.dispatchSoundEnabled(nextEnabled);
       }
     } finally {
       this.soundWriteInFlight = false;
       if (this.destroyed) {
         this.storage.close();
       }
+    }
+  }
+
+  /** Persists one sound toggle and drops matching trailing toggles on success. */
+  private async dispatchSoundEnabled(enabled: boolean): Promise<void> {
+    try {
+      await this.storage.commandBus.dispatch({
+        type: CommandType.SET_SOUND_ENABLED,
+        enabled,
+      });
+      if (this.pendingSoundWrite === enabled) {
+        this.pendingSoundWrite = null;
+      }
+    } catch (error) {
+      this.notifyError(error);
     }
   }
 

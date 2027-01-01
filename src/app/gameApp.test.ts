@@ -1801,7 +1801,6 @@ describe('createGameApp', () => {
     getUi().callbacks.onToggleSound();
     expect(dispatchedEnabled).toEqual([false, true]);
     (releasePending as (() => void) | null)?.();
-    releasePending = null;
     await flushAsyncWork();
     expect(errors).toHaveLength(1);
     expect(dispatchedEnabled).toEqual([false, true, true]);
