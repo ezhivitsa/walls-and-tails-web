@@ -358,6 +358,26 @@
   }
 }
 
+/*
+ * Scoped Russian expansion overrides placed after all base rules so Stylelint
+ * specificity ordering holds while preserving English goldens byte-for-byte.
+ */
+.tutorial__copy:lang(ru) {
+  height: min(10.5rem, 34dvh);
+}
+
+@container (width > 37.4rem) {
+  .tutorial__inner:lang(ru) {
+    grid-template-columns: minmax(0, 1fr) minmax(18.5rem, auto);
+  }
+}
+
+@media (orientation: landscape) and (height <= 500px) {
+  .tutorial__copy:lang(ru) {
+    height: auto;
+  }
+}
+
 .tutorial--hidden {
   display: none;
 }

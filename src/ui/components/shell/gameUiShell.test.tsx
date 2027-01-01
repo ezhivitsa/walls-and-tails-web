@@ -28,6 +28,7 @@ import {
   TUTORIAL_SKIP_BUTTON_ID,
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 import {
   UI_CAPTURE_NOTICE_STREAK_FAST,
   UI_HINT_CONTEXT_CAPTURE,
@@ -380,5 +381,38 @@ describe('GameUiShell', () => {
     });
     expect(gameOverStatus?.textContent).toBe('');
     expect(shellStatus.textContent).toBe('Sound effects off');
+  });
+
+  it('updates canvas aria-label live without remounting canvas and clears stale shell sound status on locale switch', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const initialCanvas = canvasRef.current;
+    const shellStatus = getRequiredElement(container, SOUND_STATUS_ELEMENT_ID);
+    expect(initialCanvas?.getAttribute('aria-label')).toBe(
+      'Walls and Tails game field',
+    );
+
+    act(() => {
+      ui.setSoundEnabled(false);
+    });
+    expect(shellStatus.textContent).toBe('Sound effects off');
+
+    act(() => {
+      ui.setLocale(Locale.RU);
+    });
+    expect(canvasRef.current).toBe(initialCanvas);
+    expect(initialCanvas?.getAttribute('aria-label')).toBe(
+      'Игровое поле Walls and Tails',
+    );
+    expect(shellStatus.textContent).toBe('');
+
+    act(() => {
+      ui.setSoundEnabled(true);
+    });
+    expect(shellStatus.textContent).toBe('Звуковые эффекты включены');
   });
 });

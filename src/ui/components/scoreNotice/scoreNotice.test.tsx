@@ -9,6 +9,7 @@ import {
   SCORE_NOTICE_ELEMENT_ID,
   SCORE_NOTICE_STATUS_ELEMENT_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 import {
   UI_CAPTURE_NOTICE_BASE,
   UI_CAPTURE_NOTICE_FAST,
@@ -189,5 +190,30 @@ describe('ScoreNotice', () => {
     expect(css).toMatch(
       /\.score-notice__pill\s*\{[^}]*overflow-wrap:\s*anywhere;/s,
     );
+  });
+
+  it('localizes Fast pill label and polite screen-reader announcement live in RU', () => {
+    const { container, ui } = renderWithUiStore(<ScoreNotice />);
+    const overlay = getRequiredElement(container, SCORE_NOTICE_ELEMENT_ID);
+    const status = getRequiredElement(
+      container,
+      SCORE_NOTICE_STATUS_ELEMENT_ID,
+    );
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
+      ui.setLocale(Locale.RU);
+    });
+    expect(overlay.textContent).toBe('+15 · ×4 · Быстро');
+    expect(status.textContent).toBe(
+      'Плюс 15 очков, серия 4, бонус за скорость',
+    );
+
+    act(() => {
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    });
+    expect(overlay.textContent).toBe('+10');
+    expect(status.textContent).toBe('Плюс 10 очков');
   });
 });

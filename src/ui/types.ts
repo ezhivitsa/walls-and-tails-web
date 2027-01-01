@@ -3,6 +3,7 @@
  * (`src/ui/`).
  */
 import type { TargetType } from 'src/game';
+import type { Locale } from 'src/i18n';
 import type {
   TutorialBoardId,
   TutorialFeedback,
@@ -128,6 +129,7 @@ export interface GameUiCallbacks {
   readonly onReloadGame: () => void;
   readonly onOpenMenu: () => void;
   readonly onToggleSound: () => void;
+  readonly onChangeLocale: (locale: Locale) => void;
   readonly onTryAgain: () => void;
   readonly onBackToMenu: () => void;
 }
@@ -186,6 +188,7 @@ export interface GameUi {
   setView(baseScreen: BaseScreen, activeModal?: ActiveModal | null): void;
   setBusy(busy: boolean): void;
   setSoundEnabled(enabled: boolean): void;
+  setLocale(locale: Locale): void;
   destroy(): void;
 }
 
@@ -194,6 +197,7 @@ export interface GameUiState {
   readonly baseScreen: BaseScreen;
   readonly activeModal: ActiveModal | null;
   readonly busy: boolean;
+  readonly locale: Locale;
   readonly soundEnabled: boolean;
   readonly soundAnnouncement: SoundAnnouncementKind | null;
   readonly soundAnnouncementModal: ActiveModal | null;
@@ -215,6 +219,11 @@ export interface GameUiState {
 
 /** Optional mount-time state overrides for `mountReactGameUi`. */
 export interface MountReactGameUiOptions {
+  /**
+   * Initial canonical `Locale` pre-resolved before mounting so frame 1 never
+   * flashes English when Russian is active.
+   */
+  readonly initialLocale?: Locale;
   /**
    * Initial sound-effects toggle state pre-loaded from `GameStorage`
    * before mounting so frame 1 never flickers ON -> OFF.

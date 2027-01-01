@@ -4,6 +4,7 @@
  */
 import type { SoundPlayer } from '../audio';
 import type { GameState } from '../game';
+import type { Locale } from '../i18n';
 import type { InputController, InputControllerOptions } from '../input';
 import type { BoardCanvas } from '../renderer';
 import type { GameStorage } from '../storage';
@@ -41,6 +42,17 @@ export interface GameAppOptions {
   readonly clock: GameClock;
   /** Visibility lifecycle adapter forfeiting speed bonus when hidden. */
   readonly lifecycle: AppLifecycle;
+  /**
+   * Optional initial canonical `Locale` pre-resolved by bootstrap (defaults to
+   * `DEFAULT_LOCALE` when omitted; validated via `assertSupportedLocale`).
+   */
+  readonly initialLocale?: Locale;
+  /**
+   * Optional document-level locale sync hook (e.g. syncing
+   * `document.documentElement.lang` and `document.title`) invoked on live
+   * locale changes so `src/app/` stays free of direct DOM globals.
+   */
+  readonly applyDocumentLocale?: (locale: Locale) => void;
   /**
    * Initial sound-effects preference pre-loaded once by bootstrap from
    * `GameStorage` (`QueryType.GET_STARTUP_STATE`) so UI, `soundPlayer`, and

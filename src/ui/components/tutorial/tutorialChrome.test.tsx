@@ -15,6 +15,7 @@ import {
   TUTORIAL_SKIP_BUTTON_ID,
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 import { TutorialBoardId, TutorialPromptKey } from 'src/tutorial';
 import {
   UI_TUTORIAL_AWAITING_STATE,
@@ -362,5 +363,54 @@ describe('TutorialChrome', () => {
     });
 
     expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
+  it('recomputes tutorial copy, aria-labels, feedback, and action labels live when locale switches to RU', () => {
+    const { container, ui } = renderWithUiStore(<TutorialChrome />);
+    const section = getRequiredElement(container, TUTORIAL_CHROME_ELEMENT_ID);
+
+    act(() => {
+      ui.setLocale(Locale.RU);
+    });
+    expect(section.getAttribute('aria-label')).toBe('Интерактивное обучение');
+
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_BLOCKED_STATE);
+      ui.setView(BaseScreen.TUTORIAL);
+    });
+    expect(
+      getRequiredElement(container, TUTORIAL_PROGRESS_ELEMENT_ID).getAttribute(
+        'aria-label',
+      ),
+    ).toBe('Поле 1 из 3');
+    expect(
+      getRequiredElement(container, TUTORIAL_COPY_ELEMENT_ID).getAttribute(
+        'aria-label',
+      ),
+    ).toBe('Инструкции обучения');
+    expect(
+      getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID).textContent,
+    ).toBe('Края поля и цель');
+    expect(
+      getRequiredElement(container, TUTORIAL_PROMPT_ELEMENT_ID).textContent,
+    ).toBe(
+      'Уменьшите число до 2 или 1, прежде чем захватить зелёную цель. Сначала шагните вверх.',
+    );
+    expect(
+      getRequiredElement(container, TUTORIAL_FEEDBACK_ELEMENT_ID).textContent,
+    ).toBe('Заблокировано при числе 3 — сначала уменьшите его до 2 или 1.');
+    expect(
+      getRequiredElement(container, TUTORIAL_SKIP_BUTTON_ID).textContent,
+    ).toBe('Пропустить');
+    expect(
+      getRequiredElement(container, TUTORIAL_NEXT_BUTTON_ID).textContent,
+    ).toBe('Далее');
+
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_COMPLETE_STATE);
+    });
+    expect(
+      getRequiredElement(container, TUTORIAL_NEXT_BUTTON_ID).textContent,
+    ).toBe('Начать игру');
   });
 });

@@ -26,6 +26,7 @@ export {
   selectLeaderboardFocusToken,
   selectLeaderboardInert,
   selectLeaderboardVisible,
+  selectLocale,
   selectMenuCovered,
   selectMenuFocusToken,
   selectMenuInert,

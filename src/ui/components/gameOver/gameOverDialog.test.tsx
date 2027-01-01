@@ -14,6 +14,7 @@ import {
   GAME_OVER_TARGETS_ELEMENT_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 import { UI_GAME_OVER_STATS } from 'src/ui/testing/testData';
 import {
   getRequiredElement,
@@ -235,5 +236,48 @@ describe('GameOverDialog', () => {
     expect(bestStreakEl.textContent).toBe('5');
     expect(statsRow.textContent).toContain('Targets: 14');
     expect(statsRow.textContent).toContain('Best streak: 5');
+  });
+
+  it('localizes heading, stats, buttons, and sound announcements live when locale switches to RU', () => {
+    const { container, ui } = renderWithUiStore(<GameOverDialog />);
+    act(() => {
+      ui.gameOver.setFinalScore(180);
+      ui.gameOver.setStats(UI_GAME_OVER_STATS);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+      ui.setSoundEnabled(false);
+    });
+
+    const dialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      GAME_OVER_ELEMENT_ID,
+    );
+    const status = dialog.querySelector('[role="status"]');
+    expect(status?.textContent).toBe('Sound effects off');
+
+    act(() => {
+      ui.setLocale(Locale.RU);
+    });
+
+    expect(dialog.textContent).toContain('Игра окончена');
+    expect(dialog.textContent).toContain('Итоговый счёт');
+    expect(
+      getRequiredElement(container, GAME_OVER_STATS_ELEMENT_ID).textContent,
+    ).toContain('Цели: 14');
+    expect(
+      getRequiredElement(container, GAME_OVER_STATS_ELEMENT_ID).textContent,
+    ).toContain('Лучшая серия: 5');
+    expect(
+      getRequiredElement(container, GAME_OVER_TRY_AGAIN_BUTTON_ID).textContent,
+    ).toBe('Попробовать снова');
+    expect(
+      getRequiredElement(container, GAME_OVER_MENU_BUTTON_ID).textContent,
+    ).toBe('Главное меню');
+    // Stale English sound announcement is cleared on locale switch.
+    expect(status?.textContent).toBe('');
+
+    act(() => {
+      ui.setSoundEnabled(true);
+    });
+    expect(status?.textContent).toBe('Звуковые эффекты включены');
   });
 });

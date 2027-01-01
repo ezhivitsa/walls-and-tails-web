@@ -4,6 +4,8 @@
  */
 import { configureStore } from '@reduxjs/toolkit';
 
+import { assertSupportedLocale, type Locale } from 'src/i18n';
+
 import type {
   BoardGuideView,
   GameHudView,
@@ -17,12 +19,16 @@ import { INITIAL_GAME_UI_STATE, uiActions, uiReducer } from './uiSlice';
 
 /** Optional preloaded UI state values for `createGameUiStore`. */
 export interface GameUiStoreOptions {
+  /** Initial canonical `Locale` rendered synchronously on frame 1. */
+  readonly initialLocale?: Locale;
   /** Initial sound-effects toggle state rendered synchronously on frame 1. */
   readonly initialSoundEnabled?: boolean;
 }
 
 /** Creates a fresh Redux Toolkit store holding the `ui` state slice. */
 export function createGameUiStore(options?: GameUiStoreOptions) {
+  const locale = options?.initialLocale ?? INITIAL_GAME_UI_STATE.locale;
+  assertSupportedLocale(locale);
   const soundEnabled =
     options?.initialSoundEnabled ?? INITIAL_GAME_UI_STATE.soundEnabled;
   return configureStore({
@@ -30,7 +36,7 @@ export function createGameUiStore(options?: GameUiStoreOptions) {
       ui: uiReducer,
     },
     preloadedState: {
-      ui: { ...INITIAL_GAME_UI_STATE, soundEnabled },
+      ui: { ...INITIAL_GAME_UI_STATE, locale, soundEnabled },
     },
   });
 }
@@ -138,6 +144,9 @@ export function createGameUiAdapter(
     },
     setSoundEnabled: (enabled) => {
       dispatch(uiActions.setSoundEnabled(enabled));
+    },
+    setLocale: (locale) => {
+      dispatch(uiActions.setLocale(locale));
     },
     destroy: () => {
       onDestroy?.();

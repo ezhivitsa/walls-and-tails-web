@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'bun:test';
 import { fireEvent, render, screen } from '@testing-library/react';
 
+import { Locale } from 'src/i18n';
+
 import { createRecordingCallbacks } from '../testing/recordingCallbacks';
 import {
   createUiCallbacksBridge,
@@ -30,7 +32,7 @@ function CallbackConsumer() {
 }
 
 describe('UiCallbacksContext', () => {
-  it('forwards all 13 callbacks, supports rebinding and clearing, and keeps reference stable', () => {
+  it('forwards all 14 callbacks, supports rebinding and clearing, and keeps reference stable', () => {
     const first = createRecordingCallbacks();
     const second = createRecordingCallbacks();
     const bridge = createUiCallbacksBridge();
@@ -40,6 +42,7 @@ describe('UiCallbacksContext', () => {
     bridge.callbacks.onNewGame();
     bridge.callbacks.onCloseHint();
     bridge.callbacks.onToggleSound();
+    bridge.callbacks.onChangeLocale(Locale.RU);
     expect(first.calls).toEqual([]);
 
     bridge.bind(first.callbacks);
@@ -58,6 +61,7 @@ describe('UiCallbacksContext', () => {
     bridge.callbacks.onTryAgain();
     bridge.callbacks.onBackToMenu();
     bridge.callbacks.onToggleSound();
+    bridge.callbacks.onChangeLocale(Locale.RU);
 
     expect(first.calls).toEqual([
       'new',
@@ -73,12 +77,13 @@ describe('UiCallbacksContext', () => {
       'try-again',
       'back-to-menu',
       'toggle-sound',
+      'change-locale:ru',
     ]);
 
     bridge.bind(second.callbacks);
     expect(bridge.callbacks).toBe(stableRef);
     bridge.callbacks.onNewGame();
-    expect(first.calls).toHaveLength(13);
+    expect(first.calls).toHaveLength(14);
     expect(second.calls).toEqual(['new']);
 
     bridge.clear();

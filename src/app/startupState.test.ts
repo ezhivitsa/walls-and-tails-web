@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, spyOn } from 'bun:test';
 
+import { Locale } from '../i18n';
 import {
   CommandType,
   createGameStorage,
@@ -20,9 +21,13 @@ import {
 import { APP_ZERO_SCORE_STATE } from './testing/testData';
 
 describe('loadStartupState', () => {
-  it('preloads muted sound and true initialCanContinue when a playable run exists', async () => {
+  it('preloads persisted locale, muted sound, and true initialCanContinue when a playable run exists', async () => {
     const db = new MemoryDatabase();
     const storage = createGameStorage({ database: db });
+    await storage.commandBus.dispatch({
+      type: CommandType.SET_LOCALE,
+      locale: Locale.RU,
+    });
     await storage.commandBus.dispatch({
       type: CommandType.SET_SOUND_ENABLED,
       enabled: false,
@@ -35,7 +40,11 @@ describe('loadStartupState', () => {
     const clearTimeoutSpy = spyOn(globalThis, 'clearTimeout');
     try {
       const result = await loadStartupState(storage);
-      expect(result).toEqual({ soundEnabled: false, initialCanContinue: true });
+      expect(result).toEqual({
+        savedLocale: Locale.RU,
+        soundEnabled: false,
+        initialCanContinue: true,
+      });
       expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
     } finally {
       clearTimeoutSpy.mockRestore();
@@ -43,11 +52,12 @@ describe('loadStartupState', () => {
     }
   });
 
-  it('preloads default sound ON and false initialCanContinue on a clean database', async () => {
+  it('preloads null locale, default sound ON, and false initialCanContinue on a clean database', async () => {
     const storage = createGameStorage({ database: new MemoryDatabase() });
     try {
       const result = await loadStartupState(storage);
       expect(result).toEqual({
+        savedLocale: null,
         soundEnabled: DEFAULT_SOUND_ENABLED,
         initialCanContinue: false,
       });
@@ -56,7 +66,7 @@ describe('loadStartupState', () => {
     }
   });
 
-  it('falls back to default sound without initialCanContinue and clears timer on query error', async () => {
+  it('falls back to null locale and default sound without initialCanContinue on query error', async () => {
     const errors: unknown[] = [];
     const failingStorage: GameStorage = {
       commandBus: { dispatch: async () => undefined },
@@ -75,7 +85,10 @@ describe('loadStartupState', () => {
           errors.push(error);
         },
       });
-      expect(result).toEqual({ soundEnabled: DEFAULT_SOUND_ENABLED });
+      expect(result).toEqual({
+        savedLocale: null,
+        soundEnabled: DEFAULT_SOUND_ENABLED,
+      });
       expect(result.initialCanContinue).toBeUndefined();
       expect(errors).toHaveLength(1);
       expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
@@ -84,7 +97,7 @@ describe('loadStartupState', () => {
     }
   });
 
-  it('falls back to default sound without initialCanContinue when preload times out', async () => {
+  it('falls back to null locale and default sound without initialCanContinue when preload times out', async () => {
     let rejectQuery: ((reason?: unknown) => void) | null = null;
     const errors: unknown[] = [];
     const hangingStorage: GameStorage = {
@@ -104,7 +117,10 @@ describe('loadStartupState', () => {
         errors.push(error);
       },
     });
-    expect(result).toEqual({ soundEnabled: DEFAULT_SOUND_ENABLED });
+    expect(result).toEqual({
+      savedLocale: null,
+      soundEnabled: DEFAULT_SOUND_ENABLED,
+    });
     expect(result.initialCanContinue).toBeUndefined();
     expect(errors).toHaveLength(1);
     expect(errors[0]).toBeInstanceOf(Error);

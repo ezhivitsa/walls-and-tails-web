@@ -13,8 +13,10 @@ import {
   SOUND_STATUS_ELEMENT_ID,
   STAGE_ELEMENT_ID,
 } from 'src/domIds';
+import { getMessages } from 'src/i18n';
 import {
   selectBusy,
+  selectLocale,
   selectPlayingLayout,
   selectShellSoundAnnouncement,
   selectStageCovered,
@@ -38,6 +40,7 @@ export interface GameUiShellProps {
 
 interface GameCanvasStageProps {
   readonly stageCovered: boolean;
+  readonly canvasAriaLabel: string;
   readonly stageRef: RefObject<HTMLDivElement | null>;
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
 }
@@ -45,6 +48,7 @@ interface GameCanvasStageProps {
 /** Memoized Canvas2D host so unrelated UI updates never touch canvas DOM. */
 const GameCanvasStage = memo(function GameCanvasStage({
   stageCovered,
+  canvasAriaLabel,
   stageRef,
   canvasRef,
 }: GameCanvasStageProps) {
@@ -61,7 +65,7 @@ const GameCanvasStage = memo(function GameCanvasStage({
         ref={canvasRef}
         className={styles.game__canvas}
         role="application"
-        aria-label="Walls and Tails game field"
+        aria-label={canvasAriaLabel}
       />
     </div>
   );
@@ -69,8 +73,10 @@ const GameCanvasStage = memo(function GameCanvasStage({
 
 /** Renders the shell's polite screen-reader status region for sound toggles. */
 function ShellSoundStatus() {
+  const locale = useSelector(selectLocale);
   const soundAnnouncement = formatSoundAnnouncement(
     useSelector(selectShellSoundAnnouncement),
+    locale,
   );
   return (
     <p
@@ -90,6 +96,8 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
   const playingLayout = useSelector(selectPlayingLayout);
   const busy = useSelector(selectBusy);
   const stageCovered = useSelector(selectStageCovered);
+  const locale = useSelector(selectLocale);
+  const { canvas } = getMessages(locale);
   const hintButtonRef = useRef<HTMLButtonElement>(null);
   const rootClass = playingLayout
     ? `${styles.game} ${styles['game--playing']}`
@@ -106,6 +114,7 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
       <div className={styles['game__stage-slot']}>
         <GameCanvasStage
           stageCovered={stageCovered}
+          canvasAriaLabel={canvas.ariaLabel}
           stageRef={stageRef}
           canvasRef={canvasRef}
         />

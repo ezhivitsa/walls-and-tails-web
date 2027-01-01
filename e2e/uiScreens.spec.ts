@@ -33,6 +33,7 @@ import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
+  MENU_LANGUAGE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
   MENU_SOUND_BUTTON_ID,
@@ -214,6 +215,7 @@ interface MenuButtonBoxes {
   readonly leaderboardBox: BoxRect;
   readonly howToPlayBox: BoxRect;
   readonly soundBox: BoxRect;
+  readonly languageBox: BoxRect;
 }
 
 /** Asserts that `box` stays within the viewport's symmetric safe-area bounds. */
@@ -672,7 +674,7 @@ async function verifyFourDigitHudStability(page: Page): Promise<void> {
   );
 }
 
-/** Captures all five Main Menu button boxes for layout-shift verification. */
+/** Captures all six Main Menu button boxes for layout-shift verification. */
 async function readMenuButtonBoxes(page: Page): Promise<MenuButtonBoxes> {
   return {
     newGameBox: await readElementBox(page, MENU_NEW_GAME_BUTTON_ID),
@@ -680,6 +682,7 @@ async function readMenuButtonBoxes(page: Page): Promise<MenuButtonBoxes> {
     leaderboardBox: await readElementBox(page, MENU_LEADERBOARD_BUTTON_ID),
     howToPlayBox: await readElementBox(page, MENU_HOW_TO_PLAY_BUTTON_ID),
     soundBox: await readElementBox(page, MENU_SOUND_BUTTON_ID),
+    languageBox: await readElementBox(page, MENU_LANGUAGE_BUTTON_ID),
   };
 }
 
@@ -729,6 +732,18 @@ test('renders Main Menu with Continue disabled when no run exists', async ({
   await expect(soundBtn).toBeVisible();
   await expect(soundBtn).toHaveAttribute('aria-label', 'Sound effects');
   await expect(soundBtn).toHaveAttribute('aria-pressed', 'true');
+  const languageBtn = page.locator(`#${MENU_LANGUAGE_BUTTON_ID}`);
+  await expect(languageBtn).toBeVisible();
+  await expect(languageBtn).toHaveText('EN');
+  await expect(languageBtn).toHaveAttribute(
+    'aria-label',
+    'Language: English. Switch to Русский',
+  );
+  await expect(languageBtn).toHaveAttribute(
+    'title',
+    'Language: English. Switch to Русский',
+  );
+  expect(await languageBtn.getAttribute('aria-pressed')).toBeNull();
 
   const boxes = await readMenuButtonBoxes(page);
   expect(boxes.newGameBox.height).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
@@ -739,12 +754,20 @@ test('renders Main Menu with Continue disabled when no run exists', async ({
   expect(boxes.howToPlayBox.height).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
   expect(boxes.soundBox.width).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
   expect(boxes.soundBox.height).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  expect(boxes.languageBox.width).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  expect(boxes.languageBox.height).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
   // In-flow utility row sits below primary nav with zero horizontal collision.
   expect(boxes.soundBox.y).toBeGreaterThanOrEqual(
     boxes.leaderboardBox.y + boxes.leaderboardBox.height - 1,
   );
   expect(boxes.howToPlayBox.x + boxes.howToPlayBox.width).toBeLessThanOrEqual(
     boxes.soundBox.x + 1,
+  );
+  expect(boxes.soundBox.x + boxes.soundBox.width).toBeLessThanOrEqual(
+    boxes.languageBox.x + 1,
+  );
+  expect(Math.abs(boxes.soundBox.y - boxes.languageBox.y)).toBeLessThanOrEqual(
+    1,
   );
   await waitForAnimationFrame(page);
 

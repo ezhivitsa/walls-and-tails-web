@@ -16,6 +16,7 @@ import {
   TargetType,
   TimingProfile,
 } from '../game';
+import { Locale } from '../i18n';
 import { MoveInputSource } from '../input';
 import {
   CommandType,
@@ -111,6 +112,8 @@ interface MountTestAppOptions {
   readonly storageOverride?: GameStorage;
   readonly soundPlayerOverride?: SoundPlayer;
   readonly onError?: (error: unknown) => void;
+  readonly initialLocale?: Locale;
+  readonly applyDocumentLocale?: (locale: Locale) => void;
   readonly initialSoundEnabled?: boolean;
   readonly initialCanContinue?: boolean;
   readonly soundPlayerInitialEnabled?: boolean;
@@ -127,12 +130,13 @@ function mountTestApp(
   return mountTestAppWithOptions(database, { storageOverride, onError });
 }
 
-/** Mounts a GameApp with configurable initial sound and player mocks. */
+/** Mounts a GameApp with configurable initial sound, locale, and mocks. */
 function mountTestAppWithOptions(
   database: Database,
   options: MountTestAppOptions = {},
 ) {
   const initialSound = options.initialSoundEnabled ?? true;
+  const initialLocale = options.initialLocale ?? Locale.EN;
   const board = createMockBoard();
   const storage = options.storageOverride ?? createGameStorage({ database });
   const sound = createMockSoundPlayer(
@@ -145,13 +149,15 @@ function mountTestAppWithOptions(
     board: board.board,
     storage,
     soundPlayer: options.soundPlayerOverride ?? sound.player,
+    initialLocale: options.initialLocale,
+    applyDocumentLocale: options.applyDocumentLocale,
     initialSoundEnabled: initialSound,
     initialCanContinue: options.initialCanContinue,
     clock: options.clock ?? createFakeClock().clock,
     lifecycle: options.lifecycle ?? createFakeLifecycle().lifecycle,
     onError: options.onError,
     createUi: (callbacks) => {
-      uiHarness = createMockUi(callbacks, initialSound);
+      uiHarness = createMockUi(callbacks, initialSound, initialLocale);
       return uiHarness.ui;
     },
     createInput: (callbacks) => {
@@ -2443,6 +2449,189 @@ describe('createGameApp', () => {
     });
     expect(saved?.state.score).toBe(50);
     expect(saved?.runId).not.toBe('run-hud-throw');
+    app.destroy();
+  });
+
+  it('rejects unsupported initialLocale values synchronously in the constructor', () => {
+    const db = new MemoryDatabase();
+    expect(() =>
+      mountTestAppWithOptions(db, {
+        initialLocale: 'de' as Locale,
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it('switches locale optimistically without busy lock or losing active play, skips unchanged no-ops, and respects destroy()', async () => {
+    const db = new MemoryDatabase();
+    const appliedLocales: Locale[] = [];
+    const { app, storage, getUi, getInput } = mountTestAppWithOptions(db, {
+      initialLocale: Locale.EN,
+      applyDocumentLocale: (locale) => {
+        appliedLocales.push(locale);
+      },
+    });
+    await app.init();
+
+    const busyCountBefore = getUi().state.busyHistory.length;
+    const resetCountBefore = getInput().getResetCount();
+
+    // Unchanged locale is a strict no-op (no UI dispatch, DOM sync, or write).
+    getUi().callbacks.onChangeLocale(Locale.EN);
+    expect(getUi().state.localeHistory).toEqual([]);
+    expect(appliedLocales).toEqual([]);
+    await flushAsyncWork();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_LOCALE }),
+    ).toBeNull();
+
+    // Unsupported locale throws RangeError without mutating state.
+    expect(() => getUi().callbacks.onChangeLocale('ru-RU' as Locale)).toThrow(
+      RangeError,
+    );
+    expect(getUi().state.locale).toBe(Locale.EN);
+
+    // EN -> RU updates UI, syncs document, and persists without busy/reset.
+    getUi().callbacks.onChangeLocale(Locale.RU);
+    expect(getUi().state.locale).toBe(Locale.RU);
+    expect(appliedLocales).toEqual([Locale.RU]);
+    expect(getUi().state.busyHistory).toHaveLength(busyCountBefore);
+    expect(getInput().getResetCount()).toBe(resetCountBefore);
+    await flushAsyncWork();
+    expect(await storage.queryBus.execute({ type: QueryType.GET_LOCALE })).toBe(
+      Locale.RU,
+    );
+
+    // Switching back during an active run preserves live gameplay state.
+    await storage.commandBus.dispatch({
+      type: CommandType.DISMISS_TUTORIAL,
+    });
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    const activeBefore = app.getActiveState();
+    const resetBeforeSwitch = getInput().getResetCount();
+
+    getUi().callbacks.onChangeLocale(Locale.EN);
+    expect(getUi().state.locale).toBe(Locale.EN);
+    expect(appliedLocales).toEqual([Locale.RU, Locale.EN]);
+    expect(app.getActiveState()).toEqual(activeBefore);
+    expect(getInput().getResetCount()).toBe(resetBeforeSwitch);
+    await flushAsyncWork();
+    expect(await storage.queryBus.execute({ type: QueryType.GET_LOCALE })).toBe(
+      Locale.EN,
+    );
+
+    // Post-destroy locale switches are ignored cleanly.
+    app.destroy();
+    getUi().callbacks.onChangeLocale(Locale.RU);
+    expect(getUi().state.locale).toBe(Locale.EN);
+    expect(appliedLocales).toEqual([Locale.RU, Locale.EN]);
+  });
+
+  it('isolates a throwing applyDocumentLocale callback while still persisting SET_LOCALE', async () => {
+    const db = new MemoryDatabase();
+    const errors: unknown[] = [];
+    const domError = new Error('document.title read-only');
+    const { app, storage, getUi } = mountTestAppWithOptions(db, {
+      applyDocumentLocale: () => {
+        throw domError;
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+    await app.init();
+
+    getUi().callbacks.onChangeLocale(Locale.RU);
+    await flushAsyncWork();
+
+    expect(errors).toEqual([domError]);
+    expect(getUi().state.locale).toBe(Locale.RU);
+    expect(await storage.queryBus.execute({ type: QueryType.GET_LOCALE })).toBe(
+      Locale.RU,
+    );
+    app.destroy();
+  });
+
+  it('coalesces rapid locale bursts onto the latest value and closes storage after post-destroy drain', async () => {
+    const db = new MemoryDatabase();
+    const baseStorage = createGameStorage({ database: db });
+    const dispatchedLocales: Locale[] = [];
+    let releaseFirstWrite: (() => void) | null = null;
+    let closeCalls = 0;
+    const controlledStorage: GameStorage = {
+      queryBus: baseStorage.queryBus,
+      close: () => {
+        closeCalls += 1;
+        baseStorage.close();
+      },
+      commandBus: {
+        dispatch: async (command) => {
+          if (command.type === CommandType.SET_LOCALE) {
+            dispatchedLocales.push(command.locale);
+            if (dispatchedLocales.length === 1) {
+              await new Promise<void>((resolve) => {
+                releaseFirstWrite = resolve;
+              });
+            }
+          }
+          await baseStorage.commandBus.dispatch(command);
+        },
+      },
+    };
+    const { app, getUi } = mountTestAppWithOptions(db, {
+      storageOverride: controlledStorage,
+    });
+    await app.init();
+
+    // RU blocks in flight; rapid EN -> RU -> EN burst coalesces to trailing EN.
+    getUi().callbacks.onChangeLocale(Locale.RU);
+    getUi().callbacks.onChangeLocale(Locale.EN);
+    getUi().callbacks.onChangeLocale(Locale.RU);
+    getUi().callbacks.onChangeLocale(Locale.EN);
+    expect(dispatchedLocales).toEqual([Locale.RU]);
+
+    (releaseFirstWrite as (() => void) | null)?.();
+    await flushAsyncWork();
+    expect(dispatchedLocales).toEqual([Locale.RU, Locale.EN]);
+    expect(
+      await baseStorage.queryBus.execute({ type: QueryType.GET_LOCALE }),
+    ).toBe(Locale.EN);
+
+    // In-flight SET_LOCALE settling after destroy() closes storage again.
+    let releaseFinalWrite: (() => void) | null = null;
+    const secondDb = new MemoryDatabase();
+    const secondBase = createGameStorage({ database: secondDb });
+    closeCalls = 0;
+    const closingStorage: GameStorage = {
+      queryBus: secondBase.queryBus,
+      close: () => {
+        closeCalls += 1;
+        secondBase.close();
+      },
+      commandBus: {
+        dispatch: async (command) => {
+          if (command.type === CommandType.SET_LOCALE) {
+            await new Promise<void>((resolve) => {
+              releaseFinalWrite = resolve;
+            });
+          }
+          await secondBase.commandBus.dispatch(command);
+        },
+      },
+    };
+    const second = mountTestAppWithOptions(secondDb, {
+      storageOverride: closingStorage,
+    });
+    await second.app.init();
+
+    second.getUi().callbacks.onChangeLocale(Locale.RU);
+    second.app.destroy();
+    expect(closeCalls).toBe(1);
+
+    (releaseFinalWrite as (() => void) | null)?.();
+    await flushAsyncWork();
+    expect(closeCalls).toBe(2);
     app.destroy();
   });
 });

@@ -138,6 +138,7 @@
 .board-guide__chip {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   padding: 0.1rem 0.5rem;
   border: 1.5px solid var(--color-rule);
   border-radius: 999px;
@@ -172,6 +173,7 @@
   display: flex;
   align-items: center;
   gap: 0.55rem;
+  min-width: 0;
 }
 
 .board-guide__legend-icon {
@@ -250,6 +252,19 @@
 
   .board-guide__legend-item {
     gap: 0.4rem;
+  }
+
+  .board-guide__chip {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .board-guide__legend-effect {
+    flex-shrink: 1;
+    max-width: 100%;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

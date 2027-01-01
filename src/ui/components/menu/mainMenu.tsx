@@ -1,6 +1,7 @@
 /**
  * React Main Menu screen (`New Game`, `Continue Game`, `Leaderboard`, and
- * in-flow `How to Play` + Sound utility row) (`src/ui/components/menu/`).
+ * in-flow `How to Play`, Sound, and Language utility row)
+ * (`src/ui/components/menu/`).
  */
 import { type RefObject, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
@@ -9,13 +10,22 @@ import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   MENU_HOW_TO_PLAY_BUTTON_ID,
+  MENU_LANGUAGE_BUTTON_ID,
   MENU_LEADERBOARD_BUTTON_ID,
   MENU_NEW_GAME_BUTTON_ID,
   MENU_SOUND_BUTTON_ID,
 } from 'src/domIds';
+import {
+  getMessages,
+  getNextLocale,
+  type Locale,
+  LOCALE_SHORT_LABELS,
+  type MenuMessages,
+} from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
 import {
   selectCanContinue,
+  selectLocale,
   selectMenuCovered,
   selectMenuFocusToken,
   selectMenuInert,
@@ -24,7 +34,7 @@ import {
 } from 'src/ui/state';
 
 import { SketchButton, SketchButtonVariant } from '../button';
-import { SOUND_TOGGLE_LABEL, SoundIcon } from '../icons';
+import { SoundIcon } from '../icons';
 import { MenuEmblem } from '../menuEmblem';
 import styles from './mainMenu.module.css';
 
@@ -39,13 +49,21 @@ interface MenuFocusOptions {
 
 interface ContinueButtonProps {
   readonly canContinue: boolean;
+  readonly label: string;
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
 }
 
 interface MenuActionsProps {
   readonly canContinue: boolean;
+  readonly messages: MenuMessages;
   readonly newGameRef: RefObject<HTMLButtonElement | null>;
   readonly continueRef: RefObject<HTMLButtonElement | null>;
+}
+
+interface MenuUtilityProps {
+  readonly locale: Locale;
+  readonly messages: MenuMessages;
+  readonly soundToggleLabel: string;
 }
 
 /** Focuses Continue when enabled (else New Game) once the menu is non-inert. */
@@ -68,7 +86,11 @@ function useMenuFocus(options: MenuFocusOptions): void {
 }
 
 /** Renders the Continue Game button with disabled guard. */
-function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
+function ContinueMenuButton({
+  canContinue,
+  label,
+  buttonRef,
+}: ContinueButtonProps) {
   const { onContinueGame } = useUiCallbacks();
   return (
     <SketchButton
@@ -82,15 +104,20 @@ function ContinueMenuButton({ canContinue, buttonRef }: ContinueButtonProps) {
         }
       }}
     >
-      Continue Game
+      {label}
     </SketchButton>
   );
 }
 
-/** Renders the in-flow utility row pairing `How to Play` with Sound toggle. */
-function MenuUtility() {
-  const { onOpenTutorial, onToggleSound } = useUiCallbacks();
+/** Renders the in-flow utility row pairing `How to Play`, Sound, and Language. */
+function MenuUtility({ locale, messages, soundToggleLabel }: MenuUtilityProps) {
+  const { onOpenTutorial, onToggleSound, onChangeLocale } = useUiCallbacks();
   const soundEnabled = useSelector(selectSoundEnabled);
+  const nextLocale = getNextLocale(locale);
+  const languageLabel = messages.formatLanguageButtonAriaLabel(
+    locale,
+    nextLocale,
+  );
   return (
     <div className={styles.menu__utility}>
       <SketchButton
@@ -99,18 +126,30 @@ function MenuUtility() {
         className={styles['menu__subtle-button']}
         onClick={onOpenTutorial}
       >
-        How to Play
+        {messages.howToPlay}
       </SketchButton>
       <SketchButton
         id={MENU_SOUND_BUTTON_ID}
         variant={SketchButtonVariant.ICON}
         className={styles['menu__sound-button']}
-        aria-label={SOUND_TOGGLE_LABEL}
+        aria-label={soundToggleLabel}
         aria-pressed={soundEnabled}
-        title={SOUND_TOGGLE_LABEL}
+        title={soundToggleLabel}
         onClick={onToggleSound}
       >
         <SoundIcon enabled={soundEnabled} />
+      </SketchButton>
+      <SketchButton
+        id={MENU_LANGUAGE_BUTTON_ID}
+        variant={SketchButtonVariant.ICON}
+        className={styles['menu__language-button']}
+        aria-label={languageLabel}
+        title={languageLabel}
+        onClick={() => {
+          onChangeLocale(nextLocale);
+        }}
+      >
+        {LOCALE_SHORT_LABELS[locale]}
       </SketchButton>
     </div>
   );
@@ -119,12 +158,16 @@ function MenuUtility() {
 /** Renders the primary navigation buttons inside the Main Menu panel. */
 function MenuActions({
   canContinue,
+  messages,
   newGameRef,
   continueRef,
 }: MenuActionsProps) {
   const { onNewGame, onOpenLeaderboard } = useUiCallbacks();
   return (
-    <nav className={styles.menu__actions} aria-label="Primary actions">
+    <nav
+      className={styles.menu__actions}
+      aria-label={messages.actionsAriaLabel}
+    >
       <SketchButton
         id={MENU_NEW_GAME_BUTTON_ID}
         ref={newGameRef}
@@ -132,27 +175,31 @@ function MenuActions({
         className={styles.menu__button}
         onClick={onNewGame}
       >
-        New Game
+        {messages.newGame}
       </SketchButton>
-      <ContinueMenuButton canContinue={canContinue} buttonRef={continueRef} />
+      <ContinueMenuButton
+        canContinue={canContinue}
+        label={messages.continueGame}
+        buttonRef={continueRef}
+      />
       <SketchButton
         id={MENU_LEADERBOARD_BUTTON_ID}
         className={styles.menu__button}
         onClick={onOpenLeaderboard}
       >
-        Leaderboard
+        {messages.leaderboard}
       </SketchButton>
     </nav>
   );
 }
 
-/** Renders the hand-drawn emblem, game title, and subtitle header. */
-function MenuBrand() {
+/** Renders the hand-drawn emblem, game title, and localized subtitle header. */
+function MenuBrand({ messages }: { readonly messages: MenuMessages }) {
   return (
     <div className={styles.menu__brand}>
       <MenuEmblem />
-      <h1 className={styles.menu__title}>Walls and Tails</h1>
-      <p className={styles.menu__subtitle}>6&times;6 Torus Puzzle</p>
+      <h1 className={styles.menu__title}>{messages.brandTitle}</h1>
+      <p className={styles.menu__subtitle}>{messages.subtitle}</p>
     </div>
   );
 }
@@ -169,6 +216,8 @@ export function MainMenu() {
   const covered = useSelector(selectMenuCovered);
   const inert = useSelector(selectMenuInert);
   const focusToken = useSelector(selectMenuFocusToken);
+  const locale = useSelector(selectLocale);
+  const { menu, sound } = getMessages(locale);
   const newGameRef = useRef<HTMLButtonElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
 
@@ -185,20 +234,25 @@ export function MainMenu() {
     <section
       id={MAIN_MENU_ELEMENT_ID}
       className={buildMenuClass(visible)}
-      aria-label="Main menu"
+      aria-label={menu.sectionAriaLabel}
       hidden={!visible}
       inert={inert}
       aria-hidden={covered || undefined}
     >
       <div className={styles.menu__panel}>
-        <MenuBrand />
+        <MenuBrand messages={menu} />
         <div className={styles.menu__controls}>
           <MenuActions
             canContinue={canContinue}
+            messages={menu}
             newGameRef={newGameRef}
             continueRef={continueRef}
           />
-          <MenuUtility />
+          <MenuUtility
+            locale={locale}
+            messages={menu}
+            soundToggleLabel={sound.toggleLabel}
+          />
         </div>
       </div>
     </section>

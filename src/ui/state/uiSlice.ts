@@ -5,6 +5,8 @@
  */
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
+import { assertSupportedLocale, DEFAULT_LOCALE, type Locale } from 'src/i18n';
+
 import {
   ActiveModal,
   BaseScreen,
@@ -23,6 +25,7 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   baseScreen: BaseScreen.MAIN_MENU,
   activeModal: null,
   busy: false,
+  locale: DEFAULT_LOCALE,
   soundEnabled: true,
   soundAnnouncement: null,
   soundAnnouncementModal: null,
@@ -101,6 +104,17 @@ const uiSlice = createSlice({
       }
       state.soundAnnouncement = toSoundAnnouncementKind(action.payload);
       state.soundAnnouncementModal = resolveOpenModal(state);
+    },
+    setLocale(state, action: PayloadAction<Locale>) {
+      assertSupportedLocale(action.payload);
+      if (state.locale === action.payload) {
+        return;
+      }
+      state.locale = action.payload;
+      // Clear any stale sound live-region text so language switches never
+      // re-announce an older sound toggle; pendingBusySoundAnnouncement stays.
+      state.soundAnnouncement = null;
+      state.soundAnnouncementModal = null;
     },
     setHudScore(state, action: PayloadAction<number>) {
       state.hudScore = action.payload;

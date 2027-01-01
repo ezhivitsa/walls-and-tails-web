@@ -4,6 +4,7 @@
  */
 import type { SoundEvent, SoundPlayer } from 'src/audio';
 import type { Direction, MoveOutcome, Target } from 'src/game';
+import { DEFAULT_LOCALE, type Locale } from 'src/i18n';
 import { type InputController, MoveInputSource } from 'src/input';
 import type { BoardCanvas, BoardOverlay, BoardRenderState } from 'src/renderer';
 import type { CommandType, GameStorage, QueryType } from 'src/storage';
@@ -47,6 +48,8 @@ export interface MockUiHarness {
     activeModal: ActiveModal | null;
     busy: boolean;
     busyHistory: boolean[];
+    locale: Locale;
+    localeHistory: Locale[];
     soundEnabled: boolean;
     soundHistory: boolean[];
     hudScore: number;
@@ -167,12 +170,15 @@ export function createMockSoundPlayer(
 /** Builds initial default state for a mock GameUi harness. */
 function createInitialMockUiState(
   initialSoundEnabled: boolean,
+  initialLocale: Locale,
 ): MockUiHarness['state'] {
   return {
     baseScreen: BaseScreen.MAIN_MENU,
     activeModal: null,
     busy: false,
     busyHistory: [],
+    locale: initialLocale,
+    localeHistory: [],
     soundEnabled: initialSoundEnabled,
     soundHistory: [],
     hudScore: 0,
@@ -302,8 +308,9 @@ function createMockOutcomeViews(
 export function createMockUi(
   callbacks: GameUiCallbacks,
   initialSoundEnabled = true,
+  initialLocale: Locale = DEFAULT_LOCALE,
 ): MockUiHarness {
-  const state = createInitialMockUiState(initialSoundEnabled);
+  const state = createInitialMockUiState(initialSoundEnabled, initialLocale);
   const ui: GameUi = {
     ...createMockPrimaryViews(state),
     ...createMockGuideViews(state),
@@ -327,6 +334,10 @@ export function createMockUi(
     setSoundEnabled: (enabled) => {
       state.soundEnabled = enabled;
       state.soundHistory.push(enabled);
+    },
+    setLocale: (locale) => {
+      state.locale = locale;
+      state.localeHistory.push(locale);
     },
     destroy: () => {
       state.destroyed = true;

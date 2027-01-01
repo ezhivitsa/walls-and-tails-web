@@ -10,6 +10,7 @@
  */
 import { SoundEventType, type SoundPlayer } from '../audio';
 import { canContinueSavedGame, type Direction, type GameState } from '../game';
+import { assertSupportedLocale, DEFAULT_LOCALE, type Locale } from '../i18n';
 import type { InputController, MoveInputSource } from '../input';
 import type { BoardCanvas } from '../renderer';
 import {
@@ -29,6 +30,7 @@ import {
   createPlayHudListener,
   createPlaySoundListener,
 } from './playSessionListeners';
+import { PreferenceWriteQueue } from './preferenceWriteQueue';
 import {
   createScreenHandlers,
   type ScreenHandler,
@@ -52,7 +54,10 @@ class WallsAndTailsApp implements GameApp {
   private readonly screens: ScreenHandlerMap;
   private readonly lifecycle: AppLifecycle;
   private readonly initialCanContinue?: boolean;
+  private readonly applyDocumentLocale?: (locale: Locale) => void;
   private readonly onError?: (error: unknown) => void;
+  private readonly soundWriteQueue: PreferenceWriteQueue<boolean>;
+  private readonly localeWriteQueue: PreferenceWriteQueue<Locale>;
   private unsubscribeVisibilityHidden: (() => void) | null = null;
   private readonly openMainMenuAction = (): void => {
     void this.openMainMenu();
@@ -62,9 +67,8 @@ class WallsAndTailsApp implements GameApp {
   };
   private baseScreen: BaseScreen = BaseScreen.MAIN_MENU;
   private activeModal: ActiveModal | null = null;
+  private locale: Locale;
   private soundEnabled: boolean;
-  private pendingSoundWrite: boolean | null = null;
-  private soundWriteInFlight = false;
   private initPromise: Promise<void> | null = null;
   private transitionPending = false;
   private conflictDuringTransition = false;
@@ -72,16 +76,32 @@ class WallsAndTailsApp implements GameApp {
 
   /** Constructs the screen router and binds UI, audio, input, & play session. */
   constructor(options: GameAppOptions) {
+    const initialLocale = options.initialLocale ?? DEFAULT_LOCALE;
+    assertSupportedLocale(initialLocale);
     this.board = options.board;
     this.storage = options.storage;
     this.soundPlayer = options.soundPlayer;
     this.lifecycle = options.lifecycle;
     this.initialCanContinue = options.initialCanContinue;
+    this.applyDocumentLocale = options.applyDocumentLocale;
     this.onError = options.onError;
+    this.locale = initialLocale;
     this.soundEnabled = options.initialSoundEnabled;
     if (this.soundPlayer.isEnabled() !== this.soundEnabled) {
       this.soundPlayer.setEnabled(this.soundEnabled);
     }
+    this.soundWriteQueue = this.createPreferenceWriteQueue<boolean>((enabled) =>
+      this.storage.commandBus.dispatch({
+        type: CommandType.SET_SOUND_ENABLED,
+        enabled,
+      }),
+    );
+    this.localeWriteQueue = this.createPreferenceWriteQueue<Locale>((locale) =>
+      this.storage.commandBus.dispatch({
+        type: CommandType.SET_LOCALE,
+        locale,
+      }),
+    );
     this.ui = options.createUi(this.createUiCallbacks());
     this.playSession = this.createPlaySession(options.clock);
     this.tutorial = this.createTutorialController();
@@ -156,7 +176,8 @@ class WallsAndTailsApp implements GameApp {
       return;
     }
     this.destroyed = true;
-    this.pendingSoundWrite = null;
+    this.soundWriteQueue.destroy();
+    this.localeWriteQueue.destroy();
     this.conflictDuringTransition = false;
     this.unsubscribeVisibilityHidden?.();
     this.unsubscribeVisibilityHidden = null;
@@ -167,6 +188,21 @@ class WallsAndTailsApp implements GameApp {
     this.board.destroy();
     this.soundPlayer.destroy();
     this.storage.close();
+  }
+
+  /** Creates a coalescing write queue bound to app error & close hooks. */
+  private createPreferenceWriteQueue<T>(
+    write: (value: T) => Promise<void>,
+  ): PreferenceWriteQueue<T> {
+    return new PreferenceWriteQueue<T>({
+      write,
+      onError: (error) => {
+        this.notifyError(error);
+      },
+      onDestroyedDrainComplete: () => {
+        this.storage.close();
+      },
+    });
   }
 
   /** Creates the live play session wired to router transitions and listeners. */
@@ -274,6 +310,9 @@ class WallsAndTailsApp implements GameApp {
       onTryAgain: startRun,
       onBackToMenu: this.openMainMenuAction,
       onToggleSound: this.toggleSoundAction,
+      onChangeLocale: (nextLocale) => {
+        this.handleChangeLocale(nextLocale);
+      },
     };
   }
 
@@ -318,48 +357,26 @@ class WallsAndTailsApp implements GameApp {
       void this.soundPlayer.unlock();
       this.soundPlayer.play({ type: SoundEventType.TOGGLE_ON });
     }
-    this.persistSoundEnabled(nextEnabled);
+    this.soundWriteQueue.enqueue(nextEnabled);
   }
 
-  /** Coalesces rapid sound toggles onto a single serialized GameStorage write loop. */
-  private persistSoundEnabled(enabled: boolean): void {
-    this.pendingSoundWrite = enabled;
-    if (this.soundWriteInFlight) {
+  /** Switches locale optimistically, syncs document metadata, & persists. */
+  private handleChangeLocale(nextLocale: Locale): void {
+    if (this.destroyed) {
       return;
     }
-    void this.drainSoundPreferenceWrites();
-  }
-
-  /** Drains queued sound preference writes in order while the app stays live. */
-  private async drainSoundPreferenceWrites(): Promise<void> {
-    this.soundWriteInFlight = true;
-    try {
-      while (this.pendingSoundWrite !== null && !this.destroyed) {
-        const nextEnabled = this.pendingSoundWrite;
-        this.pendingSoundWrite = null;
-        await this.dispatchSoundEnabled(nextEnabled);
-      }
-    } finally {
-      this.soundWriteInFlight = false;
-      if (this.destroyed) {
-        this.storage.close();
-      }
+    assertSupportedLocale(nextLocale);
+    if (this.locale === nextLocale) {
+      return;
     }
-  }
-
-  /** Persists one sound toggle and drops matching trailing toggles on success. */
-  private async dispatchSoundEnabled(enabled: boolean): Promise<void> {
+    this.locale = nextLocale;
+    this.ui.setLocale(nextLocale);
     try {
-      await this.storage.commandBus.dispatch({
-        type: CommandType.SET_SOUND_ENABLED,
-        enabled,
-      });
-      if (this.pendingSoundWrite === enabled) {
-        this.pendingSoundWrite = null;
-      }
+      this.applyDocumentLocale?.(nextLocale);
     } catch (error) {
       this.notifyError(error);
     }
+    this.localeWriteQueue.enqueue(nextLocale);
   }
 
   /** Records conflicts occurring during a pending drain or returns to menu. */

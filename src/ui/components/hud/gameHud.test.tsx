@@ -15,6 +15,7 @@ import {
   HUD_SOUND_BUTTON_ID,
   HUD_STREAK_ELEMENT_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 import { UI_CAPTURE_NOTICE_STREAK_FAST } from 'src/ui/testing/testData';
 import {
   getRequiredElement,
@@ -250,5 +251,45 @@ describe('GameHud', () => {
 
     expect(customReloads).toBe(1);
     expect(calls).toEqual(['reload']);
+  });
+
+  it('localizes score label, streak aria-label, and icon tooltips live when locale switches to RU', () => {
+    const { container, ui } = renderWithUiStore(<GameHud />);
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+      ui.hud.setScore(42);
+      ui.hud.setStreak(2);
+      ui.setLocale(Locale.RU);
+    });
+
+    const scoreEl = getRequiredElement(container, HUD_SCORE_ELEMENT_ID);
+    expect(scoreEl.previousElementSibling?.textContent).toBe('Счёт:');
+    expect(
+      getRequiredElement(container, HUD_STREAK_ELEMENT_ID).getAttribute(
+        'aria-label',
+      ),
+    ).toBe('Серия: 2 цели');
+
+    act(() => {
+      ui.hud.setStreak(5);
+    });
+    expect(
+      getRequiredElement(container, HUD_STREAK_ELEMENT_ID).getAttribute(
+        'aria-label',
+      ),
+    ).toBe('Серия: 5 целей');
+
+    const soundBtn = getRequiredElement(container, HUD_SOUND_BUTTON_ID);
+    const guideBtn = getRequiredElement(container, HUD_HINT_BUTTON_ID);
+    const menuBtn = getRequiredElement(container, HUD_MENU_BUTTON_ID);
+    const reloadBtn = getRequiredElement(container, HUD_RELOAD_BUTTON_ID);
+    expect(soundBtn.getAttribute('aria-label')).toBe('Звуковые эффекты');
+    expect(soundBtn.getAttribute('title')).toBe('Звуковые эффекты');
+    expect(guideBtn.getAttribute('aria-label')).toBe('Открыть справку по полю');
+    expect(guideBtn.getAttribute('title')).toBe('Справка по полю');
+    expect(menuBtn.getAttribute('aria-label')).toBe('Открыть главное меню');
+    expect(menuBtn.getAttribute('title')).toBe('Открыть главное меню');
+    expect(reloadBtn.getAttribute('aria-label')).toBe('Начать заново');
+    expect(reloadBtn.getAttribute('title')).toBe('Начать заново');
   });
 });

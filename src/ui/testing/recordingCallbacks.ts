@@ -40,6 +40,10 @@ export function createRecordingCallbacks(
     onTryAgain: bind('try-again', overrides.onTryAgain),
     onBackToMenu: bind('back-to-menu', overrides.onBackToMenu),
     onToggleSound: bind('toggle-sound', overrides.onToggleSound),
+    onChangeLocale: (locale) => {
+      calls.push(`change-locale:${locale}`);
+      overrides.onChangeLocale?.(locale);
+    },
   };
   return { callbacks, calls };
 }
