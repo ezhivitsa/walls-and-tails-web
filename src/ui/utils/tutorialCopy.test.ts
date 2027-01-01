@@ -1,6 +1,6 @@
 /**
- * Unit tests for language-agnostic tutorial copy projection and formatting
- * (`src/ui/utils/tutorialCopy.ts`).
+ * Unit tests for localized tutorial copy projection and formatting across
+ * `Locale.EN` and `Locale.RU` (`src/ui/utils/tutorialCopy.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -11,6 +11,12 @@ import {
   INITIAL_START_STEPS,
   MAX_SEIZABLE_STEP,
 } from 'src/game';
+import {
+  DEFAULT_LOCALE,
+  getMessages,
+  Locale,
+  SUPPORTED_LOCALES,
+} from 'src/i18n';
 import {
   applyTutorialMove,
   createTutorialSession,
@@ -27,6 +33,7 @@ import {
 } from 'src/tutorial';
 
 import {
+  UI_FORBIDDEN_COPY_JARGON,
   UI_TUTORIAL_AWAITING_STATE,
   UI_TUTORIAL_BLOCKED_STATE,
   UI_TUTORIAL_COMPLETE_STATE,
@@ -35,44 +42,84 @@ import {
 import { TutorialFeedbackTone, TutorialProceedAction } from '../types';
 import { projectTutorialCopy, TEST_ONLY } from './tutorialCopy';
 
-const {
-  formatCapturePoints,
-  formatTutorialFeedback,
-  formatTutorialProceedLabel,
-  formatTutorialPrompt,
-  formatTutorialTitle,
-  resolveTutorialFeedbackTone,
-} = TEST_ONLY;
+const { resolveTutorialFeedbackTone } = TEST_ONLY;
 
-const FORBIDDEN_COPY_PATTERNS = [
-  /\btorus\b/i,
-  /\bAddTail/i,
-  /\bRemoveTail/i,
-  /\bAddWall\b/,
-  /\bRemoveWall\b/,
-  /\bstartSteps\b/,
-  /\bcapture lock\b/i,
+/** Adapts `TEST_ONLY.formatTutorialTitle` to accept an optional `Locale`. */
+function formatTutorialTitle(
+  boardId: TutorialBoardId,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return TEST_ONLY.formatTutorialTitle(boardId, getMessages(locale).tutorial);
+}
+
+/** Adapts `TEST_ONLY.formatTutorialPrompt` to accept an optional `Locale`. */
+function formatTutorialPrompt(
+  prompt: TutorialPrompt,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return TEST_ONLY.formatTutorialPrompt(prompt, getMessages(locale).tutorial);
+}
+
+/** Adapts `TEST_ONLY.formatTutorialFeedback` to accept an optional `Locale`. */
+function formatTutorialFeedback(
+  feedback: TutorialFeedback,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return TEST_ONLY.formatTutorialFeedback(
+    feedback,
+    getMessages(locale).tutorial,
+  );
+}
+
+/** Adapts `TEST_ONLY.formatTutorialProceedLabel` to accept an optional `Locale`. */
+function formatTutorialProceedLabel(
+  action: TutorialProceedAction,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return TEST_ONLY.formatTutorialProceedLabel(
+    action,
+    getMessages(locale).tutorial,
+  );
+}
+
+const FORBIDDEN_COPY_PATTERNS: readonly RegExp[] = [
+  ...UI_FORBIDDEN_COPY_JARGON,
   /\bswipe\b/i,
+  /свайп/iu,
 ];
 
-/** Recursively collects all rendered English strings across reachable steps. */
+const RU_CAPTURE_PLURAL_CASES: readonly {
+  readonly points: number;
+  readonly expectedFragment: string;
+}[] = [
+  { points: 1, expectedFragment: '+1 очко!' },
+  { points: 2, expectedFragment: '+2 очка!' },
+  { points: 4, expectedFragment: '+4 очка!' },
+  { points: 5, expectedFragment: '+5 очков!' },
+  { points: 11, expectedFragment: '+11 очков!' },
+  { points: 21, expectedFragment: '+21 очко!' },
+  { points: 22, expectedFragment: '+22 очка!' },
+];
+
+/** Recursively collects all rendered strings for `locale` across reachable steps. */
 function collectReachableTutorialCopy(
   session: TutorialSession,
+  locale: Locale,
   texts: string[],
 ): void {
-  texts.push(formatTutorialPrompt(session.prompt));
+  texts.push(formatTutorialPrompt(session.prompt, locale));
   if (session.phase !== TutorialPhase.AWAITING_MOVE) {
     const ignored = applyTutorialMove(session, Direction.UP);
     if (ignored.outcome === TutorialMoveOutcome.ADVANCED) {
       throw new Error('Expected IGNORED move on completed tutorial board');
     }
-    texts.push(formatTutorialFeedback(ignored.feedback));
+    texts.push(formatTutorialFeedback(ignored.feedback, locale));
     return;
   }
   for (const direction of DIRECTIONS) {
     const preview = applyTutorialMove(session, direction);
     if (preview.outcome !== TutorialMoveOutcome.ADVANCED) {
-      texts.push(formatTutorialFeedback(preview.feedback));
+      texts.push(formatTutorialFeedback(preview.feedback, locale));
     }
   }
   for (const allowedDirection of session.allowedDirections) {
@@ -80,20 +127,40 @@ function collectReachableTutorialCopy(
     if (next.outcome !== TutorialMoveOutcome.ADVANCED) {
       throw new Error(`Expected ADVANCED move for ${allowedDirection}`);
     }
-    collectReachableTutorialCopy(next.session, texts);
+    collectReachableTutorialCopy(next.session, locale, texts);
   }
 }
 
 describe('tutorialCopy', () => {
-  it('formats singular and plural capture score deltas', () => {
-    expect(formatCapturePoints(/* points= */ 1)).toBe('+1 point');
-    expect(formatCapturePoints(/* points= */ 2)).toBe('+2 points');
-    expect(formatCapturePoints(CAPTURE_SCORE_DELTA)).toBe('+10 points');
+  it('formats singular and plural capture score deltas in WRAP_COMPLETE prompts', () => {
+    expect(
+      formatTutorialPrompt({
+        key: TutorialPromptKey.WRAP_COMPLETE,
+        points: 1,
+      }),
+    ).toContain('+1 point!');
+    expect(
+      formatTutorialPrompt({
+        key: TutorialPromptKey.WRAP_COMPLETE,
+        points: 2,
+      }),
+    ).toContain('+2 points!');
+    expect(
+      formatTutorialPrompt({
+        key: TutorialPromptKey.WRAP_COMPLETE,
+        points: CAPTURE_SCORE_DELTA,
+      }),
+    ).toContain('+10 points!');
   });
 
   for (const badValue of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
     it(`rejects invalid numeric formatter input ${badValue} with RangeError`, () => {
-      expect(() => formatCapturePoints(badValue)).toThrow(RangeError);
+      expect(() =>
+        formatTutorialPrompt({
+          key: TutorialPromptKey.WRAP_COMPLETE,
+          points: badValue,
+        }),
+      ).toThrow(RangeError);
       expect(() =>
         formatTutorialPrompt({
           key: TutorialPromptKey.WRAP_COUNTDOWN,
@@ -137,6 +204,15 @@ describe('tutorialCopy', () => {
           code: TutorialFeedbackCode.BLOCKED_BY_WALL,
           headNumber: badHead,
         }),
+      ).toThrow(RangeError);
+      expect(() =>
+        formatTutorialFeedback(
+          {
+            code: TutorialFeedbackCode.BLOCKED_BY_WALL,
+            headNumber: badHead,
+          },
+          Locale.RU,
+        ),
       ).toThrow(RangeError);
     });
   }
@@ -456,22 +532,182 @@ describe('tutorialCopy', () => {
     });
   });
 
-  it('keeps all reachable tutorial copy free of internal jargon and swipe-only wording', () => {
-    const texts: string[] = [];
-    for (const boardId of TUTORIAL_BOARD_IDS) {
-      const start = createTutorialSession(boardId);
-      texts.push(formatTutorialTitle(start.boardId));
-      collectReachableTutorialCopy(start, texts);
-    }
-    for (const action of Object.values(TutorialProceedAction)) {
-      texts.push(formatTutorialProceedLabel(action));
+  describe('Locale.RU projections', () => {
+    it('formats Russian titles and proceed labels', () => {
+      expect(
+        formatTutorialTitle(TutorialBoardId.WRAP_AND_CAPTURE, Locale.RU),
+      ).toBe('Края поля и цель');
+      expect(
+        formatTutorialTitle(TutorialBoardId.ZERO_STEP_RESET, Locale.RU),
+      ).toBe('Сброс на шаге 0');
+      expect(
+        formatTutorialTitle(TutorialBoardId.TRAPPED_GAME_OVER, Locale.RU),
+      ).toBe('Тупик на 1+ = конец игры');
+
+      expect(
+        formatTutorialProceedLabel(TutorialProceedAction.NEXT_BOARD, Locale.RU),
+      ).toBe('Далее');
+      expect(
+        formatTutorialProceedLabel(
+          TutorialProceedAction.START_PLAYING,
+          Locale.RU,
+        ),
+      ).toBe('Начать игру');
+      expect(
+        formatTutorialProceedLabel(
+          TutorialProceedAction.BACK_TO_MENU,
+          Locale.RU,
+        ),
+      ).toBe('В меню');
+    });
+
+    for (const { points, expectedFragment } of RU_CAPTURE_PLURAL_CASES) {
+      it(`formats Russian capture points plural for ${points} as "${expectedFragment}"`, () => {
+        expect(
+          formatTutorialPrompt(
+            { key: TutorialPromptKey.WRAP_COMPLETE, points },
+            Locale.RU,
+          ),
+        ).toContain(expectedFragment);
+      });
     }
 
-    const combined = texts.join(' ');
-    const matched = FORBIDDEN_COPY_PATTERNS.filter((pattern) =>
-      pattern.test(combined),
+    it('formats Russian numeric prompts', () => {
+      expect(
+        formatTutorialPrompt(
+          { key: TutorialPromptKey.WRAP_COUNTDOWN, maxSeizableStep: 4 },
+          Locale.RU,
+        ),
+      ).toContain('до 1–4');
+      expect(
+        formatTutorialPrompt(
+          {
+            key: TutorialPromptKey.RESET_COMPLETE,
+            fromStartSteps: 3,
+            toStartSteps: 4,
+          },
+          Locale.RU,
+        ),
+      ).toContain('с 3 до 4');
+      expect(
+        formatTutorialPrompt(
+          { key: TutorialPromptKey.TRAP_ENTER_CORNER, startSteps: 4 },
+          Locale.RU,
+        ),
+      ).toContain('стартовое число — 4');
+    });
+
+    it('formats Russian wall and completion feedback variants', () => {
+      expect(
+        formatTutorialFeedback(
+          { code: TutorialFeedbackCode.BLOCKED_BY_WALL, headNumber: 0 },
+          Locale.RU,
+        ),
+      ).toBe('Красные стены блокируют даже на 0 — пройдите сквозь свой хвост.');
+      expect(
+        formatTutorialFeedback(
+          { code: TutorialFeedbackCode.BLOCKED_BY_WALL, headNumber: 2 },
+          Locale.RU,
+        ),
+      ).toBe('С этой стороны путь закрыт красной стеной.');
+      expect(
+        formatTutorialFeedback(
+          {
+            code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE,
+            phase: TutorialPhase.BOARD_COMPLETE,
+          },
+          Locale.RU,
+        ),
+      ).toBe('Это поле пройдено — переходите к следующему.');
+      expect(
+        formatTutorialFeedback(
+          {
+            code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE,
+            phase: TutorialPhase.TUTORIAL_COMPLETE,
+          },
+          Locale.RU,
+        ),
+      ).toBe('Обучение завершено — больше ходов не требуется.');
+    });
+
+    it('projects complete Russian TutorialViewState snapshots', () => {
+      expect(
+        projectTutorialCopy(UI_TUTORIAL_AWAITING_STATE, Locale.RU),
+      ).toEqual({
+        title: 'Края поля и цель',
+        prompt:
+          'Уменьшите число до 2 или 1, прежде чем захватить зелёную цель. ' +
+          'Сначала шагните вверх.',
+        feedbackMessage: null,
+        feedbackTone: null,
+        proceedLabel: 'Далее',
+      });
+      expect(
+        projectTutorialCopy(UI_TUTORIAL_BLOCKED_STATE, Locale.RU),
+      ).toMatchObject({
+        feedbackMessage:
+          'Заблокировано при числе 3 — сначала уменьшите его до 2 или 1.',
+        feedbackTone: TutorialFeedbackTone.BLOCKED,
+      });
+      expect(
+        projectTutorialCopy(UI_TUTORIAL_OFF_PATH_STATE, Locale.RU),
+      ).toMatchObject({
+        feedbackMessage:
+          'Сначала шагните вверх, чтобы уменьшить число у края поля.',
+        feedbackTone: TutorialFeedbackTone.HINT,
+      });
+      expect(
+        projectTutorialCopy(UI_TUTORIAL_COMPLETE_STATE, Locale.RU),
+      ).toEqual({
+        title: 'Тупик на 1+ = конец игры',
+        prompt:
+          'Тупик на 1 — конец игры! В отличие от 0, на числах 1 и выше нельзя ' +
+          'пройти сквозь свой хвост. Вы готовы к игре.',
+        feedbackMessage: null,
+        feedbackTone: null,
+        proceedLabel: 'Начать игру',
+      });
+    });
+  });
+
+  for (const locale of SUPPORTED_LOCALES) {
+    it(`keeps all reachable ${locale} tutorial copy free of jargon and swipe-only wording`, () => {
+      const texts: string[] = [];
+      for (const boardId of TUTORIAL_BOARD_IDS) {
+        const start = createTutorialSession(boardId);
+        texts.push(formatTutorialTitle(start.boardId, locale));
+        collectReachableTutorialCopy(start, locale, texts);
+      }
+      for (const action of Object.values(TutorialProceedAction)) {
+        texts.push(formatTutorialProceedLabel(action, locale));
+      }
+
+      const combined = texts.join(' ');
+      const matched = FORBIDDEN_COPY_PATTERNS.filter((pattern) =>
+        pattern.test(combined),
+      );
+      expect(matched).toEqual([]);
+    });
+  }
+
+  it('rejects unsupported locales upfront with RangeError in projectTutorialCopy', () => {
+    const invalidLocale = 'fr' as Locale;
+    const invalidBoardState = {
+      ...UI_TUTORIAL_AWAITING_STATE,
+      boardId: 'unknown' as TutorialBoardId,
+    };
+    expect(() =>
+      projectTutorialCopy(UI_TUTORIAL_AWAITING_STATE, invalidLocale),
+    ).toThrow(RangeError);
+    expect(() =>
+      projectTutorialCopy(UI_TUTORIAL_AWAITING_STATE, invalidLocale),
+    ).toThrow(/Unsupported locale/);
+    expect(() => projectTutorialCopy(invalidBoardState, invalidLocale)).toThrow(
+      RangeError,
     );
-    expect(matched).toEqual([]);
+    expect(() => projectTutorialCopy(invalidBoardState, invalidLocale)).toThrow(
+      /Unsupported locale/,
+    );
   });
 
   it('rejects unknown semantic enum values (including prototype keys) with RangeError', () => {

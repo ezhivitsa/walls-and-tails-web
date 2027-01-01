@@ -1,13 +1,18 @@
 /**
  * Presentation copy projector resolving language-agnostic `TutorialViewState`
- * semantic keys into plain-English labels, prompts, feedback messages, and
- * tones (`src/ui/utils/`).
+ * semantic keys into localized labels, prompts, feedback messages, and tones
+ * via `src/i18n/` (`src/ui/utils/`).
  *
  * Isolates all tutorial prose at the UI presentation boundary so L0
  * `src/tutorial/`, L2 `src/app/tutorialController.ts`, and Redux `uiSlice`
- * remain free of hardcoded English strings ahead of multi-language i18n (#62).
+ * remain free of hardcoded copy strings.
  */
-import { MIN_VALID_START_STEPS } from 'src/game';
+import {
+  DEFAULT_LOCALE,
+  getMessages,
+  type Locale,
+  type TutorialMessages,
+} from 'src/i18n';
 import {
   TutorialBoardId,
   type TutorialFeedback,
@@ -23,11 +28,7 @@ import {
   TutorialProceedAction,
   type TutorialViewState,
 } from '../types';
-import {
-  assertMinInteger,
-  formatCapturableRange,
-  pluralizePoints,
-} from './copyFormat';
+import { assertMinInteger } from './copyFormat';
 
 /** Resolved presentation strings and tone rendered by `TutorialChrome`. */
 export interface TutorialCopyViewModel {
@@ -38,25 +39,18 @@ export interface TutorialCopyViewModel {
   readonly proceedLabel: string;
 }
 
-const TAIL_BLOCK_TEXT =
-  'Your own tail blocks you while your number is 1 or higher — follow the ' +
-  'arrow.';
-
-/** Formats singular/plural capture score delta (`+1 point`, `+10 points`). */
-function formatCapturePoints(points: number): string {
-  assertMinInteger(points, /* min= */ 1, 'points');
-  return `+${points} ${pluralizePoints(points)}`;
-}
-
-/** Resolves the concise lesson title for a tutorial board identifier. */
-function formatTutorialTitle(boardId: TutorialBoardId): string {
+/** Resolves the concise localized lesson title for a tutorial board id. */
+function formatTutorialTitle(
+  boardId: TutorialBoardId,
+  tutorial: TutorialMessages,
+): string {
   switch (boardId) {
     case TutorialBoardId.WRAP_AND_CAPTURE:
-      return 'Wrap edges & capture';
+      return tutorial.titles.wrapAndCapture;
     case TutorialBoardId.ZERO_STEP_RESET:
-      return '0-step reset';
+      return tutorial.titles.zeroStepReset;
     case TutorialBoardId.TRAPPED_GAME_OVER:
-      return 'Trapped at 1+ = Game Over';
+      return tutorial.titles.trappedGameOver;
     default: {
       const unexpected: never = boardId;
       throw new RangeError(
@@ -66,57 +60,33 @@ function formatTutorialTitle(boardId: TutorialBoardId): string {
   }
 }
 
-/** Resolves a typed `TutorialPrompt` descriptor into plain-English copy. */
-function formatTutorialPrompt(prompt: TutorialPrompt): string {
+/** Resolves a typed `TutorialPrompt` descriptor into localized copy. */
+function formatTutorialPrompt(
+  prompt: TutorialPrompt,
+  tutorial: TutorialMessages,
+): string {
   switch (prompt.key) {
     case TutorialPromptKey.WRAP_COUNTDOWN:
-      return (
-        `Count down to ${formatCapturableRange(prompt.maxSeizableStep)} ` +
-        'before capturing the green target. Move up first.'
-      );
+      return tutorial.prompts.wrapCountdown(prompt.maxSeizableStep);
     case TutorialPromptKey.WRAP_CROSS_EDGE:
-      return (
-        'Outer edges wrap around to the opposite side. Move right across the ' +
-        'edge.'
-      );
+      return tutorial.prompts.wrapCrossEdge;
     case TutorialPromptKey.WRAP_CAPTURE:
-      return 'Your number is 1 — the green target is open! Move down to capture it.';
+      return tutorial.prompts.wrapCapture;
     case TutorialPromptKey.WRAP_COMPLETE:
-      return (
-        `Captured for ${formatCapturePoints(prompt.points)}! Your tail ` +
-        'cleared and the red + inside the green target added a new red wall.'
-      );
+      return tutorial.prompts.wrapComplete(prompt.points);
     case TutorialPromptKey.RESET_ENTER_CORNER:
-      return 'Move left into the walled corner to reach 0.';
+      return tutorial.prompts.resetEnterCorner;
     case TutorialPromptKey.RESET_EXIT_THROUGH_TAIL:
-      return 'At 0, you can move through your own tail to reset! Move right or down.';
+      return tutorial.prompts.resetExitThroughTail;
     case TutorialPromptKey.RESET_COMPLETE:
-      assertMinInteger(
-        prompt.fromStartSteps,
-        MIN_VALID_START_STEPS,
-        'fromStartSteps',
-      );
-      assertMinInteger(
-        prompt.toStartSteps,
-        prompt.fromStartSteps + 1,
-        'toStartSteps',
-      );
-      return (
-        'Reset! Moving from 0 cleared your tail for 0 points and raised your ' +
-        `starting number from ${prompt.fromStartSteps} to ` +
-        `${prompt.toStartSteps}.`
-      );
+      return tutorial.prompts.resetComplete({
+        fromStartSteps: prompt.fromStartSteps,
+        toStartSteps: prompt.toStartSteps,
+      });
     case TutorialPromptKey.TRAP_ENTER_CORNER:
-      assertMinInteger(prompt.startSteps, MIN_VALID_START_STEPS, 'startSteps');
-      return (
-        `Same corner, but your starting number is ${prompt.startSteps}. ` +
-        'Move left to see what happens at 1.'
-      );
+      return tutorial.prompts.trapEnterCorner(prompt.startSteps);
     case TutorialPromptKey.TRAP_COMPLETE:
-      return (
-        'Trapped at 1 — Game Over! Unlike 0, numbers 1 and higher cannot pass ' +
-        'through your own tail. You are ready to play.'
-      );
+      return tutorial.prompts.trapComplete;
     default: {
       const unexpected: never = prompt;
       throw new RangeError(
@@ -126,19 +96,22 @@ function formatTutorialPrompt(prompt: TutorialPrompt): string {
   }
 }
 
-/** Resolves an off-path directional hint key into plain-English guidance. */
-function formatOffPathFeedback(hintKey: TutorialOffPathKey): string {
+/** Resolves an off-path directional hint key into localized guidance. */
+function formatOffPathFeedback(
+  hintKey: TutorialOffPathKey,
+  tutorial: TutorialMessages,
+): string {
   switch (hintKey) {
     case TutorialOffPathKey.WRAP_COUNTDOWN:
-      return 'Move up first to count down toward the wrap edge.';
+      return tutorial.feedback.offPath.wrapCountdown;
     case TutorialOffPathKey.WRAP_CROSS_EDGE:
-      return 'Move right past the outer edge to wrap to the opposite side.';
+      return tutorial.feedback.offPath.wrapCrossEdge;
     case TutorialOffPathKey.WRAP_CAPTURE:
-      return 'Move down onto the green target to capture it.';
+      return tutorial.feedback.offPath.wrapCapture;
     case TutorialOffPathKey.RESET_ENTER_CORNER:
-      return 'Move left into the corner square to reach 0.';
+      return tutorial.feedback.offPath.resetEnterCorner;
     case TutorialOffPathKey.TRAP_ENTER_CORNER:
-      return 'Move left into the corner square to compare 1 with the 0-step reset.';
+      return tutorial.feedback.offPath.trapEnterCorner;
     default: {
       const unexpected: never = hintKey;
       throw new RangeError(
@@ -151,12 +124,13 @@ function formatOffPathFeedback(hintKey: TutorialOffPathKey): string {
 /** Resolves ignored-move feedback copy for a completed board or tutorial. */
 function formatCompletedPhaseFeedback(
   phase: TutorialPhase.BOARD_COMPLETE | TutorialPhase.TUTORIAL_COMPLETE,
+  tutorial: TutorialMessages,
 ): string {
   switch (phase) {
     case TutorialPhase.BOARD_COMPLETE:
-      return 'This board is complete — continue to the next board.';
+      return tutorial.feedback.boardComplete;
     case TutorialPhase.TUTORIAL_COMPLETE:
-      return 'Tutorial complete — no more moves needed.';
+      return tutorial.feedback.tutorialComplete;
     default: {
       const unexpected: never = phase;
       throw new RangeError(
@@ -166,32 +140,28 @@ function formatCompletedPhaseFeedback(
   }
 }
 
-/** Resolves a typed `TutorialFeedback` descriptor into plain-English text. */
-function formatTutorialFeedback(feedback: TutorialFeedback): string {
+/** Resolves a typed `TutorialFeedback` descriptor into localized text. */
+function formatTutorialFeedback(
+  feedback: TutorialFeedback,
+  tutorial: TutorialMessages,
+): string {
   switch (feedback.code) {
-    case TutorialFeedbackCode.LOCKED_TARGET: {
-      const range = formatCapturableRange(feedback.maxSeizableStep);
-      assertMinInteger(
-        feedback.headNumber,
-        feedback.maxSeizableStep + 1,
-        'headNumber',
-      );
-      return (
-        `Blocked while your number is ${feedback.headNumber} — count down to ` +
-        `${range} first.`
-      );
-    }
+    case TutorialFeedbackCode.LOCKED_TARGET:
+      return tutorial.feedback.lockedTarget({
+        headNumber: feedback.headNumber,
+        maxSeizableStep: feedback.maxSeizableStep,
+      });
     case TutorialFeedbackCode.BLOCKED_BY_WALL:
       assertMinInteger(feedback.headNumber, /* min= */ 0, 'headNumber');
       return feedback.headNumber === 0
-        ? 'Red walls still block even at 0 — move through your tail instead.'
-        : 'A red wall blocks that side.';
+        ? tutorial.feedback.blockedByWallAtZero
+        : tutorial.feedback.blockedByWall;
     case TutorialFeedbackCode.BLOCKED_BY_TAIL:
-      return TAIL_BLOCK_TEXT;
+      return tutorial.feedback.blockedByTail;
     case TutorialFeedbackCode.OFF_PATH:
-      return formatOffPathFeedback(feedback.hintKey);
+      return formatOffPathFeedback(feedback.hintKey, tutorial);
     case TutorialFeedbackCode.BOARD_ALREADY_COMPLETE:
-      return formatCompletedPhaseFeedback(feedback.phase);
+      return formatCompletedPhaseFeedback(feedback.phase, tutorial);
     default: {
       const unexpected: never = feedback;
       throw new RangeError(
@@ -223,14 +193,17 @@ function resolveTutorialFeedbackTone(
 }
 
 /** Resolves the primary CTA label for a semantic `TutorialProceedAction`. */
-function formatTutorialProceedLabel(action: TutorialProceedAction): string {
+function formatTutorialProceedLabel(
+  action: TutorialProceedAction,
+  tutorial: TutorialMessages,
+): string {
   switch (action) {
     case TutorialProceedAction.NEXT_BOARD:
-      return 'Next';
+      return tutorial.proceedLabels.nextBoard;
     case TutorialProceedAction.START_PLAYING:
-      return 'Start Playing';
+      return tutorial.proceedLabels.startPlaying;
     case TutorialProceedAction.BACK_TO_MENU:
-      return 'Back to Menu';
+      return tutorial.proceedLabels.backToMenu;
     default: {
       const unexpected: never = action;
       throw new RangeError(
@@ -240,26 +213,29 @@ function formatTutorialProceedLabel(action: TutorialProceedAction): string {
   }
 }
 
-/** Projects a semantic `TutorialViewState` into resolved English copy. */
+/** Projects a semantic `TutorialViewState` into resolved localized copy. */
 export function projectTutorialCopy(
   state: TutorialViewState,
+  locale: Locale = DEFAULT_LOCALE,
 ): TutorialCopyViewModel {
+  const { tutorial } = getMessages(locale);
   return {
-    title: formatTutorialTitle(state.boardId),
-    prompt: formatTutorialPrompt(state.prompt),
+    title: formatTutorialTitle(state.boardId, tutorial),
+    prompt: formatTutorialPrompt(state.prompt, tutorial),
     feedbackMessage:
-      state.feedback !== null ? formatTutorialFeedback(state.feedback) : null,
+      state.feedback !== null
+        ? formatTutorialFeedback(state.feedback, tutorial)
+        : null,
     feedbackTone:
       state.feedback !== null
         ? resolveTutorialFeedbackTone(state.feedback.code)
         : null,
-    proceedLabel: formatTutorialProceedLabel(state.proceedAction),
+    proceedLabel: formatTutorialProceedLabel(state.proceedAction, tutorial),
   };
 }
 
 /** Internal formatters exposed solely for unit tests. */
 export const TEST_ONLY = {
-  formatCapturePoints,
   formatTutorialFeedback,
   formatTutorialProceedLabel,
   formatTutorialPrompt,

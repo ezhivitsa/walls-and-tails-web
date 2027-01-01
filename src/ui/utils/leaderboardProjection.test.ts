@@ -1,11 +1,16 @@
 /**
- * Unit tests for fixed 10-row leaderboard projection and placeholders
- * (`src/ui/utils/leaderboardProjection.ts`).
+ * Unit tests for fixed 10-row locale-aware leaderboard projection and
+ * placeholders (`src/ui/utils/leaderboardProjection.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
-import { UI_LEADERBOARD_ENTRIES } from '../testing/testData';
-import { DATE_PLACEHOLDER } from './formatDate';
+import { Locale } from 'src/i18n';
+
+import {
+  UI_INVALID_DATE_LEADERBOARD_ENTRY,
+  UI_LEADERBOARD_ENTRIES,
+} from '../testing/testData';
+import { DATE_PLACEHOLDER, getDatePlaceholder } from './formatDate';
 import {
   LEADERBOARD_ROW_COUNT,
   projectLeaderboardRows,
@@ -62,6 +67,53 @@ describe('projectLeaderboardRows', () => {
     expect(rows[3]?.dateText).toBe(DATE_PLACEHOLDER);
   });
 
+  it('projects an empty list into 10 Russian placeholder rows', () => {
+    const ruPlaceholder = getDatePlaceholder(Locale.RU);
+    expect(ruPlaceholder).toBe('--.--.----');
+
+    const emptyRows = projectLeaderboardRows([], Locale.RU);
+    expect(emptyRows).toHaveLength(LEADERBOARD_ROW_COUNT);
+    expect(emptyRows.every((row) => row.dateText === ruPlaceholder)).toBe(true);
+  });
+
+  it('formats leading Russian dates and pads remaining slots', () => {
+    const ruPlaceholder = getDatePlaceholder(Locale.RU);
+    const rows = projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, Locale.RU);
+    expect(rows[0]).toEqual({
+      rank: 1,
+      rankLabel: '1.',
+      scoreText: '42',
+      dateText: '05.01.2026',
+      isEmpty: false,
+    });
+    expect(rows[1]).toEqual({
+      rank: 2,
+      rankLabel: '2.',
+      scoreText: '27',
+      dateText: '22.12.2026',
+      isEmpty: false,
+    });
+    expect(rows[2]).toEqual({
+      rank: 3,
+      rankLabel: '3.',
+      scoreText: '14',
+      dateText: '15.06.2026',
+      isEmpty: false,
+    });
+    expect(rows.slice(/* start= */ 3).every((row) => row.isEmpty)).toBe(true);
+    expect(rows[3]?.dateText).toBe(ruPlaceholder);
+  });
+
+  it('uses the localized placeholder when an entry has a malformed timestamp', () => {
+    const malformed = [UI_INVALID_DATE_LEADERBOARD_ENTRY];
+    expect(projectLeaderboardRows(malformed, Locale.EN)[0]?.dateText).toBe(
+      '--/--/----',
+    );
+    expect(projectLeaderboardRows(malformed, Locale.RU)[0]?.dateText).toBe(
+      '--.--.----',
+    );
+  });
+
   it('caps defensively at 10 rows when given more than 10 entries', () => {
     const twelve = Array.from({ length: 12 }, (_, index) => ({
       score: 100 - index,
@@ -71,5 +123,20 @@ describe('projectLeaderboardRows', () => {
     expect(rows).toHaveLength(LEADERBOARD_ROW_COUNT);
     expect(rows[9]?.scoreText).toBe('91');
     expect(rows[9]?.isEmpty).toBe(false);
+  });
+
+  it('rejects unsupported locales with RangeError', () => {
+    expect(() => projectLeaderboardRows([], 'fr' as Locale)).toThrow(
+      RangeError,
+    );
+    expect(() => projectLeaderboardRows([], 'fr' as Locale)).toThrow(
+      /Unsupported locale/,
+    );
+    expect(() =>
+      projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, 'fr' as Locale),
+    ).toThrow(RangeError);
+    expect(() =>
+      projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, 'fr' as Locale),
+    ).toThrow(/Unsupported locale/);
   });
 });

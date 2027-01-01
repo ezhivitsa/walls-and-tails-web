@@ -12,7 +12,12 @@ export {
   type TargetLegendEntry,
   type WrapReminderHint,
 } from './boardHint';
-export { DATE_PLACEHOLDER, formatIsoDateMmDdYyyy } from './formatDate';
+export {
+  DATE_PLACEHOLDER,
+  formatIsoDate,
+  formatIsoDateMmDdYyyy,
+  getDatePlaceholder,
+} from './formatDate';
 export {
   LEADERBOARD_ROW_COUNT,
   type LeaderboardRowViewModel,
