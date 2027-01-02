@@ -1075,18 +1075,23 @@ describe('SketchPen', () => {
       expect(hitOps).toEqual(freshOps);
     });
 
-    it('lazily expands dashed circle ribbons on cold partial reveal and reuses completed dashes', () => {
+    it('lazily expands dashed circle ribbons on cold partial reveal', () => {
       // Cold reveal at 0.01 paints only one short prefix, avoiding eager
       // ribbon expansion across all 12 invisible full dashes.
-      const coldPen = new SketchPen(createMockCanvasContext().ctx);
+      const coldCtx = createMockCanvasContext();
+      const coldPen = new SketchPen(coldCtx.ctx);
       const coldHypotSpy = spyOn(Math, 'hypot');
+
       coldPen.drawDashedCircleReveal(circle, '#111', {
         ...dashedOpts,
         progress: 0.01,
       });
-      expect(coldHypotSpy.mock.calls.length).toBeLessThan(10);
-      coldHypotSpy.mockRestore();
 
+      expect(coldCtx.getFillCalls()).toBe(1);
+      expect(coldHypotSpy.mock.calls.length).toBeLessThan(10);
+    });
+
+    it('reuses completed cached dashed circle strokes and ribbons during reveal', () => {
       // Warmed single-pass reveal at 0.85 completes all 6 dashes using the
       // exact cached SketchStroke refs and cached ribbons (zero trig/hypot).
       const singlePassOpts = { ...dashedOpts, overtraceCount: 0 };
@@ -1096,6 +1101,7 @@ describe('SketchPen', () => {
       });
       const cosSpy = spyOn(Math, 'cos');
       const hypotSpy = spyOn(Math, 'hypot');
+
       const completedRevealRefs = captureStrokeRefs(pen, () => {
         pen.drawDashedCircleReveal(circle, '#111', {
           ...singlePassOpts,

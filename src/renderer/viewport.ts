@@ -360,8 +360,7 @@ export class CanvasViewport {
   /** Stops observing resize and canvas context lifecycle events. */
   detach(): void {
     this.attached = false;
-    this.lastEmittedLayout = null;
-    this.layoutEpoch += 1;
+    this.invalidate();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     window.removeEventListener(RESIZE_EVENT, this.handleWindowResize);
@@ -462,9 +461,8 @@ export class CanvasViewport {
     // Clear before invoking onResize and commit strictly after a clean return
     // with no intervening invalidate()/detach() so failed paints never
     // suppress a subsequent retry or revert ResizeObserver callback.
-    this.layoutEpoch += 1;
+    this.invalidate();
     const epoch = this.layoutEpoch;
-    this.lastEmittedLayout = null;
     this.onResize(layout);
     if (this.attached && this.layoutEpoch === epoch) {
       this.lastEmittedLayout = layout;

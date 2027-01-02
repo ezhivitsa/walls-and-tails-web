@@ -511,15 +511,22 @@ describe('createBoardCanvas', () => {
     board.destroy();
   });
 
-  it('repaints on a follow-up same-size ResizeObserver callback when both animated and recovery renders throw', () => {
+  /** Mounts a board canvas with browser fakes and an error recorder. */
+  function mountBoardForObserverRecovery() {
     const fakes = installBrowserFakes({ withRaf: true });
     activeFakes = fakes;
     const mockCtx = createMockCanvasContext();
-    const { canvas, stage, setStageSize } = createDomDoubles(mockCtx.ctx);
+    const dom = createDomDoubles(mockCtx.ctx);
     const errors: unknown[] = [];
-    const board = createBoardCanvas(canvas, stage, {
+    const board = createBoardCanvas(dom.canvas, dom.stage, {
       onError: (error) => errors.push(error),
     });
+    return { fakes, mockCtx, dom, board, errors };
+  }
+
+  it('repaints on a follow-up same-size ResizeObserver callback when both animated and recovery renders throw', () => {
+    const { fakes, mockCtx, dom, board, errors } =
+      mountBoardForObserverRecovery();
     board.animateMove(makeStepMoveOutcome());
 
     const fillSpy = spyOn(mockCtx.ctx, 'fill')
@@ -529,7 +536,7 @@ describe('createBoardCanvas', () => {
       .mockImplementationOnce(() => {
         throw new Error('recovery snap boom');
       });
-    setStageSize(/* width= */ 420, /* height= */ 420);
+    dom.setStageSize(/* width= */ 420, /* height= */ 420);
     fakes.triggerResizeObserver();
     fillSpy.mockRestore();
 
@@ -543,6 +550,82 @@ describe('createBoardCanvas', () => {
 
     // Subsequent identical observer callback deduplicates once painted cleanly.
     fakes.triggerResizeObserver();
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeRetry + 1);
+    board.destroy();
+  });
+
+  it('repaints on a same-size ResizeObserver callback after board.render throws mid-paint', () => {
+    const { fakes, mockCtx, board } = mountBoardForObserverRecovery();
+    board.render(OPENING_BOARD_STATE);
+    const fillSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('sync render boom');
+    });
+
+    expect(() => board.render(OPENING_BOARD_STATE)).toThrow('sync render boom');
+    fillSpy.mockRestore();
+    const clearsBeforeRetry = mockCtx.getClearRectCalls();
+    fakes.triggerResizeObserver();
+    fakes.triggerResizeObserver();
+
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeRetry + 1);
+    board.destroy();
+  });
+
+  it('repaints on a same-size ResizeObserver callback when animateMove throws with no prior state', () => {
+    const { fakes, mockCtx, board } = mountBoardForObserverRecovery();
+    const fillSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('initial animate boom');
+    });
+
+    expect(() => board.animateMove(makeStepMoveOutcome())).toThrow(
+      'initial animate boom',
+    );
+    fillSpy.mockRestore();
+    const clearsBeforeRetry = mockCtx.getClearRectCalls();
+    fakes.triggerResizeObserver();
+    fakes.triggerResizeObserver();
+
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeRetry + 1);
+    board.destroy();
+  });
+
+  it('keeps ResizeObserver deduplication when animateMove recovers cleanly to prior state', () => {
+    const { fakes, mockCtx, board } = mountBoardForObserverRecovery();
+    board.render(OPENING_BOARD_STATE);
+    const fillSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('recovered animate boom');
+    });
+
+    expect(() => board.animateMove(makeStepMoveOutcome())).toThrow(
+      'recovered animate boom',
+    );
+    fillSpy.mockRestore();
+    const clearsBeforeObserver = mockCtx.getClearRectCalls();
+    fakes.triggerResizeObserver();
+
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeObserver);
+    board.destroy();
+  });
+
+  it('repaints on a same-size ResizeObserver callback when animateMove and prior-state recovery both throw', () => {
+    const { fakes, mockCtx, board } = mountBoardForObserverRecovery();
+    board.render(OPENING_BOARD_STATE);
+    const fillSpy = spyOn(mockCtx.ctx, 'fill')
+      .mockImplementationOnce(() => {
+        throw new Error('animate frame boom');
+      })
+      .mockImplementationOnce(() => {
+        throw new Error('animate recovery boom');
+      });
+
+    expect(() => board.animateMove(makeStepMoveOutcome())).toThrow(
+      'animate frame boom',
+    );
+    fillSpy.mockRestore();
+    const clearsBeforeRetry = mockCtx.getClearRectCalls();
+    fakes.triggerResizeObserver();
+    fakes.triggerResizeObserver();
+
     expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeRetry + 1);
     board.destroy();
   });
@@ -1554,7 +1637,7 @@ describe('CanvasViewport', () => {
     };
   }
 
-  it('does not cache a layout when initial attach throws', () => {
+  it('re-attaches cleanly and deduplicates observer callbacks after initial attach throws', () => {
     const { fakes, viewport, emittedWidths, setShouldThrow } =
       createThrowingViewportFixture(/* initialThrow= */ true);
 
