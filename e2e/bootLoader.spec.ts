@@ -2,8 +2,8 @@
  * Playwright end-to-end tests verifying the built-in HTML SVG boot loader,
  * build-time CSS inlining (zero external stylesheet requests), `200ms`
  * anti-flash reveal (`opacity` + `visibility`), `prefers-reduced-motion:
- * reduce` static snap, `<noscript>` hiding with JS disabled, and clean
- * teardown on React mount and `?e2e=board`.
+ * reduce` static snap, `<noscript>` loader hiding and scrollable `.app-noscript`
+ * fallback with JS disabled, and clean teardown on React mount and `?e2e=board`.
  */
 import {
   expect,
@@ -250,11 +250,13 @@ async function runHeldJsBootCheck(
       visibility: 'hidden',
     });
     await assertInnerMotionState(loader, options.expectMotion);
+    await expect(page.locator('noscript.app-noscript')).toBeHidden();
     expect(cssRequests).toEqual([]);
 
     releaseJs();
     await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
     await expect(loader).toHaveCount(0);
+    await expect(page.locator('noscript.app-noscript')).toHaveCount(0);
     await page.waitForLoadState('load');
     expect(cssRequests).toEqual([]);
     expect(strictIssues).toEqual([]);
@@ -297,6 +299,7 @@ test.describe('Boot loader (board-only E2E)', () => {
     await waitForReadyCanvas(page);
 
     await expect(page.locator(`#${APP_LOADER_ELEMENT_ID}`)).toHaveCount(0);
+    await expect(page.locator('noscript.app-noscript')).toHaveCount(0);
     await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toHaveCount(0);
     expect(strictIssues).toEqual([]);
   });
@@ -305,7 +308,7 @@ test.describe('Boot loader (board-only E2E)', () => {
 test.describe('Boot loader (JavaScript disabled)', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('hides #app-loader via <head><noscript><style> when JavaScript is disabled', async ({
+  test('hides #app-loader and displays scrollable .app-noscript fallback when JavaScript is disabled', async ({
     page,
   }) => {
     await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
@@ -314,5 +317,13 @@ test.describe('Boot loader (JavaScript disabled)', () => {
     await expect(loader).toBeAttached();
     await expect(loader).toHaveCSS('display', 'none');
     await expect(loader).toBeHidden();
+
+    const fallback = page.locator('noscript.app-noscript');
+    await expect(fallback).toBeVisible();
+    await expect(fallback).toHaveCSS('display', 'block');
+    await expect(fallback).toHaveCSS('overflow-y', 'auto');
+    await expect(
+      fallback.getByRole('heading', { level: 1, name: 'Walls and Tails' }),
+    ).toBeVisible();
   });
 });

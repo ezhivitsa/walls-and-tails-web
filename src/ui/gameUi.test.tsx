@@ -316,14 +316,17 @@ describe('mountReactGameUi and GameUiShell', () => {
     }
   });
 
-  it('replaces pre-existing #app-loader markup synchronously without console errors or warnings', () => {
+  it('replaces pre-existing #app-loader and .app-noscript markup synchronously without console errors or warnings', () => {
     const mountNode = document.createElement('div');
     mountNode.innerHTML =
       `<div id="${APP_LOADER_ELEMENT_ID}" class="app-loader" role="status" aria-label="Loading">` +
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" aria-hidden="true">' +
       '<rect x="2" y="2" width="68" height="68" fill="#faf9f5" />' +
       '</svg>' +
-      '</div>';
+      '</div>' +
+      '<noscript class="app-noscript">' +
+      '<main class="app-noscript__content"><h1>Walls and Tails</h1></main>' +
+      '</noscript>';
 
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
@@ -334,10 +337,12 @@ describe('mountReactGameUi and GameUiShell', () => {
       expect(
         mountNode.querySelector(`#${APP_LOADER_ELEMENT_ID}`),
       ).not.toBeNull();
+      expect(mountNode.querySelector('noscript.app-noscript')).not.toBeNull();
       act(() => {
         hostRef.current = mountReactGameUi(mountNode);
       });
       expect(mountNode.querySelector(`#${APP_LOADER_ELEMENT_ID}`)).toBeNull();
+      expect(mountNode.querySelector('noscript.app-noscript')).toBeNull();
       expect(getRequiredElement(mountNode, GAME_ROOT_ELEMENT_ID)).toBeDefined();
       expect(hostRef.current?.canvas.tagName).toBe('CANVAS');
       expect(errorSpy).not.toHaveBeenCalled();

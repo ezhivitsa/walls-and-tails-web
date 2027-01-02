@@ -8,13 +8,58 @@
     />
     <meta
       name="description"
-      content="Hand-drawn 6x6 torus puzzle game where every step leaves a blocking tail and walls reshape the board."
+      content="Play Walls and Tails, a hand-drawn 6x6 torus strategy puzzle free browser game with shifting walls, blocking countdown tails, and offline play."
     />
     <meta name="theme-color" content="#faf9f5" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Walls &amp; Tails" />
+    <link
+      rel="canonical"
+      href="https://ezhivitsa.github.io/walls-and-tails-web/"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Walls and Tails" />
+    <meta
+      property="og:title"
+      content="Walls and Tails — 6×6 Torus Puzzle Game"
+    />
+    <meta
+      property="og:description"
+      content="Play Walls and Tails, a hand-drawn 6x6 torus strategy puzzle free browser game with shifting walls, blocking countdown tails, and offline play."
+    />
+    <meta
+      property="og:url"
+      content="https://ezhivitsa.github.io/walls-and-tails-web/"
+    />
+    <meta
+      property="og:image"
+      content="https://ezhivitsa.github.io/walls-and-tails-web/og-image.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Walls and Tails 6×6 hand-drawn torus puzzle board showing red walls, a numbered countdown trail, and a green target"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Walls and Tails — 6×6 Torus Puzzle Game"
+    />
+    <meta
+      name="twitter:description"
+      content="Play Walls and Tails, a hand-drawn 6x6 torus strategy puzzle free browser game with shifting walls, blocking countdown tails, and offline play."
+    />
+    <meta
+      name="twitter:image"
+      content="https://ezhivitsa.github.io/walls-and-tails-web/og-image.png"
+    />
+    <meta
+      name="twitter:image:alt"
+      content="Walls and Tails 6×6 hand-drawn torus puzzle board showing red walls, a numbered countdown trail, and a green target"
+    />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link
@@ -22,7 +67,31 @@
       sizes="180x180"
       href="./icons/apple-touch-icon.png"
     />
-    <title>Walls and Tails</title>
+    <title>Walls and Tails — 6×6 Torus Puzzle Game</title>
+    <!-- Static HTML and JSON-LD describe the canonical English document;
+         client-side i18n switches UI copy between English and Russian at runtime. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "Walls and Tails",
+        "description": "Play Walls and Tails, a hand-drawn 6x6 torus strategy puzzle free browser game with shifting walls, blocking countdown tails, and offline play.",
+        "url": "https://ezhivitsa.github.io/walls-and-tails-web/",
+        "image": "https://ezhivitsa.github.io/walls-and-tails-web/og-image.png",
+        "genre": ["Puzzle", "Strategy"],
+        "playMode": "SinglePlayer",
+        "gamePlatform": "Web browser",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "inLanguage": "en"
+      }
+    </script>
     <style>
       html,
       body,
@@ -222,6 +291,60 @@
           />
         </svg>
       </div>
+      <noscript class="app-noscript">
+        <main class="app-noscript__content">
+          <h1 class="app-noscript__title">Walls and Tails</h1>
+          <p class="app-noscript__lead">
+            Walls and Tails is a hand-drawn 6×6 torus strategy puzzle game
+            playable free in your browser and offline. Enable JavaScript to
+            start playing.
+          </p>
+          <h2 class="app-noscript__heading">How to Play</h2>
+          <ul class="app-noscript__list">
+            <li>
+              <strong>6×6 torus wrap-around:</strong> Move up, down, left, or
+              right across the 6×6 grid. Stepping past any outer edge wraps
+              around to the opposite side of the board.
+            </li>
+            <li>
+              <strong>Countdown trail &amp; captures:</strong> Round 1 starts
+              with a head of 3 (later rounds shift with target glyphs or 0-step
+              resets). Each step onto an open cell from a positive number leaves
+              a blocking tail circle and counts down by 1. Capture the green
+              target when your head shows 1 or 2 to clear your trail and score
+              points.
+            </li>
+            <li>
+              <strong>0-step reset:</strong> Moving from a 0 head passes through
+              your own tail or the target (only red walls still block), clearing
+              the trail, adding +1 starting step, and rolling a fresh target
+              without scoring.
+            </li>
+            <li>
+              <strong>Game Over:</strong> Trapped at 1 or higher with all four
+              directions blocked by red walls, your tail, or a locked target
+              ends the run.
+            </li>
+          </ul>
+          <h2 class="app-noscript__heading">Target Glyphs</h2>
+          <ul class="app-noscript__list">
+            <li><strong>Red +:</strong> Adds 1 red wall.</li>
+            <li><strong>Red −:</strong> Removes 1 red wall.</li>
+            <li>
+              <strong>Black −, Red +:</strong> Removes 1 starting step (minimum
+              3) and adds 1 red wall.
+            </li>
+            <li>
+              <strong>Black +, Red −−:</strong> Adds 1 starting step and removes
+              2 red walls.
+            </li>
+          </ul>
+          <p class="app-noscript__note">
+            Enable JavaScript in your browser settings and reload this page to
+            play Walls and Tails.
+          </p>
+        </main>
+      </noscript>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

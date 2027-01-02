@@ -16,6 +16,7 @@ import {
   CACHE_NAME_PREFIX,
   type ServiceWorkerSourceOptions,
 } from '../src/pwa';
+import { SEO_PRECACHE_EXCLUDED_PATHS } from './seoConfig';
 
 /** Emitted Service Worker filename at the build output root. */
 export const SERVICE_WORKER_FILE = 'sw.js';
@@ -85,10 +86,14 @@ function isExcludedSegment(segment: string): boolean {
   return segment.startsWith('.') || segment.toLowerCase() === 'thumbs.db';
 }
 
-/** Excludes `sw.js`, sourcemaps, dotfiles, and `Thumbs.db` from precaching. */
+/** Excludes `sw.js`, SEO assets, sourcemaps, dotfiles, and `Thumbs.db`. */
 function shouldExcludePrecachePath(posixPath: string): boolean {
   const lowerPath = posixPath.toLowerCase();
-  if (lowerPath === SERVICE_WORKER_FILE || lowerPath.endsWith('.map')) {
+  if (
+    lowerPath === SERVICE_WORKER_FILE ||
+    SEO_PRECACHE_EXCLUDED_PATHS.has(lowerPath) ||
+    lowerPath.endsWith('.map')
+  ) {
     return true;
   }
   return posixPath.split('/').some(isExcludedSegment);

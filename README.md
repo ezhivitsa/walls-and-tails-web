@@ -1,5 +1,7 @@
 # Walls and Tails
 
+Play online: https://ezhivitsa.github.io/walls-and-tails-web/
+
 Hand-drawn 6x6 torus puzzle game in TypeScript, Vite, Bun, HTML5 Canvas, React,
 and Redux Toolkit (for non-game UI screens).
 
@@ -177,20 +179,23 @@ visible from either side.
 | `src/audio/webAudioSoundPlayer.ts`    | Zero-asset Web Audio player with iOS unlock, limiter, & voice cap.      |
 | `src/audio/gestureUnlock.ts`          | Pure capture-phase `pointerdown`/`keydown`/`click` unlock decorator.    |
 | `src/audio/browserAudioAdapter.ts`    | Narrow browser adapter for `AudioContext`, `audioSession`, & document.  |
-| `src/styles/main.css`                 | Global paper palette tokens (`:root`) and viewport resets only.         |
+| `src/styles/main.css`                 | Global palette tokens, viewport resets, and no-JS fallback styles.      |
 | `src/dev/index.ts`                    | Public barrel for quarantined E2E bridges (tree-shaken in prod).        |
 | `src/dev/boardTestHook.ts`            | Quarantined E2E `board:render` bridge (tree-shaken in prod).            |
 | `src/dev/appTestHook.ts`              | Quarantined E2E `app:test` bridge (tree-shaken in prod).                |
 | `src/domIds.ts`                       | Shared DOM element IDs and `data-testid` constants across UI and E2E.   |
 | `src/main.ts`                         | Browser bootstrap mounting `createGameApp` (or bare board E2E mode).    |
 | `tests/`                              | Bun test preloads registering Happy DOM and Testing Library cleanup.    |
-| `public/`                             | Static PWA manifest, SVG favicon, and deterministic PNG icons.          |
+| `public/`                             | Static PWA manifest, SVG favicon, PWA icons, and 1200x630 OG card.      |
+| `scripts/generateOgImage.sh`          | Offline generator for the 1200x630 PNG24 card at `public/og-image.png`. |
 | `scripts/generatePwaIcons.sh`         | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
 | `scripts/inlineCssPlugin.ts`          | Vite build-time plugin inlining emitted CSS into `dist/index.html`.     |
 | `scripts/perfBenchmark.ts`            | Opt-in real wall-clock Chromium Canvas2D & persistence benchmark CLI.   |
 | `scripts/perfBenchmarkHelpers.ts`     | Pure 30-wall/16-tail fixtures, CDP trace parser, stats, & MD formatter. |
 | `scripts/pwaPrecachePlugin.ts`        | Vite build-time plugin hashing assets & emitting versioned `sw.js`.     |
-| `scripts/verifyProdBundle.mjs`        | Verifies `dist/sw.js`, E2E markers, boot loader, inlined CSS, & PWA.    |
+| `scripts/seoConfig.ts`                | Shared SEO constants and strict `VITE_SITE_URL` normalizer.             |
+| `scripts/svgRasterizer.sh`            | Shared SVG rasterizer & PNG24 helper sourced by icon/OG generators.     |
+| `scripts/verifyProdBundle.mjs`        | Verifies `dist/sw.js`, E2E markers, boot loader, CSS, PWA, & SEO.       |
 | `e2e/`                                | Playwright visual, UI, boot-loader, animation, & offline PWA E2E tests. |
 
 ## Localization (`src/i18n/`)
@@ -344,11 +349,11 @@ compatible with both root hosting and GitHub Pages subpaths
 - **Build-time precaching (`scripts/pwaPrecachePlugin.ts` + `src/pwa/`):**
   Wired into `vite.config.ts`, `pwaPrecachePlugin()` runs during `vite build` to
   collect emitted bundle entries and copied `public/` files (excluding `sw.js`,
-  `.map` sourcemaps, dotfiles, and `Thumbs.db`, while failing fast on symlinks),
-  enforces the single-bundle invariant (rejecting dynamic entry chunks and
-  missing `index.html`), hashes all asset bytes and the generated SW template
-  into a repo-scoped `walls-and-tails-cache-<hash>` cache name, and emits
-  `dist/sw.js`.
+  `og-image.png`, `sitemap.xml`, `robots.txt`, `.map` sourcemaps, dotfiles, and
+  `Thumbs.db`, while failing fast on symlinks), enforces the single-bundle
+  invariant (rejecting dynamic entry chunks and missing `index.html`), hashes
+  all precached asset bytes and the generated SW template into a repo-scoped
+  `walls-and-tails-cache-<hash>` cache name, and emits `dist/sw.js`.
 - **Update & scope safety:** `src/main.ts` registers `./sw.js` with
   `updateViaCache: 'none'` after page `load` inside full app sessions only
   (skipped in `vite dev` and, in test-hook builds only, `?e2e=board`, and
@@ -359,20 +364,30 @@ compatible with both root hosting and GitHub Pages subpaths
   keep game saves intact.
 - **Verification:** `bun run verify:prod-bundle` requires `dist/sw.js` alongside
   an application JS bundle, verifies `dist/sw.js` `PRECACHE_PATHS` (including
-  `index.html`, zero `.css` entries, and existing files inside `dist/`), checks
-  manifest/icon/HTML invariants, validates the standalone `#app-loader` `<svg>`,
-  `<head><noscript><style>` rule/order, inlined app CSS (`>= 2` `<style>`
-  blocks, zero `<link rel="stylesheet">` or `preload as="style"`, zero stray
-  `.css` files), and ensures zero leaked E2E markers across `dist/` (including
-  `dist/sw.js`); `scripts/htmlTokens.test.ts`, `scripts/inlineCssPlugin.test.ts`,
-  and `scripts/pwaPrecachePlugin.test.ts` unit-test HTML tokenization, CSS
-  inlining, SW build guards, exclusions, and hash rotation;
+  `index.html`, zero `.css` or excluded SEO asset entries, and existing files
+  inside `dist/`), checks manifest/icon/HTML invariants, validates the
+  standalone `#app-loader` `<svg>`, `<head><noscript><style>` rule/order,
+  inlined app CSS (`>= 2` `<style>` blocks including `.app-noscript` scroll
+  styles, zero `<link rel="stylesheet">` or `preload as="style"`, zero stray
+  `.css` files), validates SEO metadata via `verifySeoAssets` (`<head>`
+  `<title>`, canonical, Open Graph, and Twitter tags, strict `VideoGame` +
+  `Offer` JSON-LD, exact 6 `VITE_SITE_URL` occurrences with zero residual
+  default URL, direct-child `<noscript class="app-noscript">` fallback, and
+  1200x630 `<= 200 KiB` opaque PNG24 `dist/og-image.png`), and ensures zero
+  leaked E2E markers across `dist/` (including `dist/sw.js`);
+  `scripts/htmlTokens.test.ts`, `scripts/inlineCssPlugin.test.ts`,
+  `scripts/pwaPrecachePlugin.test.ts`, `scripts/seoConfig.test.ts`, and
+  `scripts/verifyProdBundle.test.mjs` unit-test HTML tokenization, CSS inlining,
+  SW build guards, SEO config/URL validation, and bundle verification;
   `e2e/bootLoader.spec.ts` verifies held-JS normal and reduced-motion boot
   loader reveal (`200 ms` anti-flash delay, visibility, animation names/stroke
-  reset), zero stylesheet requests, no-JS hiding, and `?e2e=board` teardown; and
-  `e2e/pwaOffline.spec.ts` verifies manifest/icon HTTP 200, SW activation and
-  `CacheStorage`, inlined CSS offline reloads, offline gameplay persistence, and
-  `?e2e=board` isolation across all three Playwright viewports.
+  reset), zero stylesheet requests, no-JS loader hiding and scrollable
+  `.app-noscript` fallback (note: test `.app-noscript` manually against
+  `bun run build && bun run preview`, where `inlineCssPlugin` inlines
+  `src/styles/main.css`, rather than `vite dev`), and `?e2e=board` teardown;
+  and `e2e/pwaOffline.spec.ts` verifies manifest/icon HTTP 200, SW activation
+  and `CacheStorage`, inlined CSS offline reloads, offline gameplay persistence,
+  and `?e2e=board` isolation across all three Playwright viewports.
 
 ## Development Commands
 
@@ -389,7 +404,8 @@ bun run format                 # Format files with Prettier
 bun run format:check           # Check Prettier formatting
 bun run build                  # Typecheck + production Vite bundle
 bun run build:bundle           # Production Vite bundle without typechecking
-bun run verify:prod-bundle     # Verify E2E hooks stripped & PWA assets valid
+bun run verify:prod-bundle     # Verify E2E hooks stripped, PWA & SEO valid
+./scripts/generateOgImage.sh   # Regenerate 1200x630 public/og-image.png
 ./scripts/generatePwaIcons.sh  # Regenerate public/icons/*.png from favicon.svg
 bun run preview                # Preview production build locally
 bun run test:screenshots       # Run Playwright screenshot & E2E tests

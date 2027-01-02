@@ -23,6 +23,7 @@ import {
   pwaPrecachePlugin,
   SERVICE_WORKER_FILE,
 } from './pwaPrecachePlugin';
+import { OG_IMAGE_FILE, ROBOTS_FILE, SITEMAP_FILE } from './seoConfig';
 
 const tempRoots: string[] = [];
 
@@ -245,6 +246,42 @@ describe('pwaPrecachePlugin', () => {
       'icons/foo..bar.png',
       'index.html',
     ]);
+  });
+
+  it('excludes og-image.png, sitemap.xml, and robots.txt from publicDir and bundle without changing CACHE_NAME', () => {
+    const publicDir = makeTempDir();
+    writeFileSync(join(publicDir, 'manifest.webmanifest'), '{}', 'utf8');
+
+    const baselineSw = buildSwAssetSource(publicDir, makeBaseBundle());
+    const baseline = parseGeneratedSw(baselineSw);
+
+    // Add SEO assets into publicDir and verify exclusions + unchanged CACHE_NAME.
+    writeFileSync(join(publicDir, OG_IMAGE_FILE), Buffer.from([1, 2, 3, 4]));
+    writeFileSync(join(publicDir, SITEMAP_FILE), '<urlset></urlset>', 'utf8');
+    writeFileSync(join(publicDir, ROBOTS_FILE), 'User-agent: *\n', 'utf8');
+    const withPublicSeo = parseGeneratedSw(
+      buildSwAssetSource(publicDir, makeBaseBundle()),
+    );
+    expect(withPublicSeo.precachePaths).toEqual(baseline.precachePaths);
+    expect(withPublicSeo.cacheName).toBe(baseline.cacheName);
+
+    // Emit SEO assets (including mixed case) in bundle and mutate their bytes.
+    const withBundleSeo = parseGeneratedSw(
+      buildSwAssetSource(
+        publicDir,
+        makeBaseBundle({
+          [OG_IMAGE_FILE]: { type: 'asset', source: new Uint8Array([9, 8, 7]) },
+          [SITEMAP_FILE]: { type: 'asset', source: '<urlset v="2"></urlset>' },
+          [ROBOTS_FILE]: { type: 'asset', source: 'User-agent: *\nAllow: /\n' },
+          'OG-IMAGE.PNG': { type: 'asset', source: new Uint8Array([5]) },
+        }),
+      ),
+    );
+    expect(withBundleSeo.precachePaths).toEqual(baseline.precachePaths);
+    expect(withBundleSeo.precachePaths).not.toContain(OG_IMAGE_FILE);
+    expect(withBundleSeo.precachePaths).not.toContain(SITEMAP_FILE);
+    expect(withBundleSeo.precachePaths).not.toContain(ROBOTS_FILE);
+    expect(withBundleSeo.cacheName).toBe(baseline.cacheName);
   });
 
   it('rejects symlinks in publicDir while skipping excluded dot-directories', () => {
