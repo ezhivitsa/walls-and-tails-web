@@ -149,4 +149,12 @@
     min-height: 2.75rem;
     padding: 0.55rem 1rem;
   }
+
+  .menu__subtle-button:lang(ru),
+  .menu__subtle-button:lang(es),
+  .menu__subtle-button:lang(pt),
+  .menu__subtle-button:lang(de),
+  .menu__subtle-button:lang(fr) {
+    padding-inline: 0.85rem;
+  }
 }
