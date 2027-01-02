@@ -66,9 +66,22 @@ function buildHttpsRedirect(request: Request, url: URL): Response | null {
   });
 }
 
-/** Attaches shared security headers to an `ASSETS` response. */
+/** Reports whether `status` is a cacheable asset payload response. */
+function isCacheableAssetStatus(status: number): boolean {
+  return (status >= 200 && status < 300) || status === 304;
+}
+
+/**
+ * Attaches shared security headers to an `ASSETS` response and strips
+ * `Cache-Control` from non-2xx/304 responses (Cloudflare's `env.ASSETS`
+ * binding still applies `public/_headers` rules such as `/assets/*`
+ * `immutable` to 404 misses).
+ */
 function applyAssetHeaders(response: Response): Response {
   const headers = buildSecurityHeaders(response.headers);
+  if (!isCacheableAssetStatus(response.status)) {
+    headers.delete('cache-control');
+  }
   const body = NULL_BODY_STATUSES.has(response.status) ? null : response.body;
   return new Response(body, {
     status: response.status,

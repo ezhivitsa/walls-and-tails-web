@@ -206,6 +206,25 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     });
   }
 
+  it('strips immutable Cache-Control inherited from ASSETS on /assets/* 404 misses', async () => {
+    const notFoundEnv = makeStubEnv(
+      () =>
+        new Response('Not Found', {
+          status: 404,
+          headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+        }),
+    ).env;
+
+    const response = await worker.fetch(
+      new Request(`${PROD_ORIGIN}/assets/missing.js`),
+      notFoundEnv,
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get('cache-control')).toBeNull();
+    expectSecurityHeaders(response);
+  });
+
   it('returns 500 with security headers, no-store, and structured log on ASSETS.fetch rejection', async () => {
     const env: WorkerEnv = {
       ASSETS: {
