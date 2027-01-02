@@ -12,11 +12,7 @@ import {
   CLOUDFLARE_SECURITY_HEADERS,
   CLOUDFLARE_SW_CACHE_CONTROL,
 } from '../scripts/hostingConfig';
-import worker, {
-  type AssetsFetcher,
-  TEST_ONLY,
-  type WorkerEnv,
-} from './index';
+import worker, { type AssetsFetcher, TEST_ONLY, type WorkerEnv } from './index';
 
 const { isLoopbackHostname } = TEST_ONLY;
 
@@ -231,8 +227,8 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
   });
 
   it('clones immutable response headers on 307 redirects without throwing', async () => {
-    const redirectEnv = makeStubEnv(() =>
-      Response.redirect(`${PROD_ORIGIN}/`, 307),
+    const redirectEnv = makeStubEnv(
+      () => Response.redirect(`${PROD_ORIGIN}/`, 307),
     ).env;
     const response = await worker.fetch(
       new Request(`${PROD_ORIGIN}/index.html`),
