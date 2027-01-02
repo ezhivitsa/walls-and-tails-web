@@ -2324,7 +2324,47 @@ describe('FallbackDatabase and createDatabase', () => {
     const idbFactory = createTestIndexedDb();
     const realIdb = new IndexedDbDatabase({ indexedDb: idbFactory });
     const directLocal = new LocalStorageDatabase(createTestLocalStorage());
-    const db = new FallbackDatabase([realIdb, directLocal]);
+    const cloneSpy = spyOn(globalThis, 'structuredClone');
+    let innerStoreClones = 0;
+
+    // Track clones inside delegated IDB store calls so wrapper-side counts do
+    // not depend on whether fake-indexeddb uses globalThis.structuredClone.
+    const trackedPrimary: ManagedDatabase = {
+      snapshotAll: () => realIdb.snapshotAll(),
+      restoreAll: (snapshot) => realIdb.restoreAll(snapshot),
+      close: () => realIdb.close(),
+      transaction: (options, work) =>
+        realIdb.transaction(options, (realTx) => {
+          if (options.mode !== DbTransactionMode.READ_WRITE) {
+            return work(realTx);
+          }
+          return work({
+            store: (name) => {
+              const realStore = realTx.store(name);
+              return {
+                ...realStore,
+                put: async (value, key) => {
+                  const before = cloneSpy.mock.calls.length;
+                  try {
+                    return await realStore.put(value, key);
+                  } finally {
+                    innerStoreClones += cloneSpy.mock.calls.length - before;
+                  }
+                },
+                add: async (value) => {
+                  const before = cloneSpy.mock.calls.length;
+                  try {
+                    return await realStore.add(value);
+                  } finally {
+                    innerStoreClones += cloneSpy.mock.calls.length - before;
+                  }
+                },
+              };
+            },
+          });
+        }),
+    };
+    const db = new FallbackDatabase([trackedPrimary, directLocal]);
 
     let addReads = 0;
     const countedRow = {
@@ -2342,18 +2382,27 @@ describe('FallbackDatabase and createDatabase', () => {
     };
 
     try {
-      await db.transaction(
+      const wrapperClones = await db.transaction(
         { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
         async (tx) => {
+          const beforePut = cloneSpy.mock.calls.length - innerStoreClones;
           await tx
             .store(ObjectStoreName.GAME_STATE)
             .put(countedGameRecord, GameStateRecordKey.ACTIVE);
+          const afterPut = cloneSpy.mock.calls.length - innerStoreClones;
           await tx.store(ObjectStoreName.LEADERBOARD).add(countedRow);
+          const afterAdd = cloneSpy.mock.calls.length - innerStoreClones;
+          return {
+            put: afterPut - beforePut,
+            add: afterAdd - afterPut,
+          };
         },
       );
+      expect(wrapperClones).toEqual({ put: 1, add: 0 });
       expect(primaryPutReads).toBe(1);
       expect(addReads).toBe(1);
     } finally {
+      cloneSpy.mockRestore();
       db.close();
     }
   });

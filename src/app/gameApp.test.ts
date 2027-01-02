@@ -201,7 +201,7 @@ async function seedAndContinue(db: Database, state: GameState, runId?: string) {
   return mounted;
 }
 
-/** Mounts `app` over storage pausing commands matching `gatedType`. */
+/** Mounts `app` pausing one in-flight `gatedType` command at a time. */
 function mountGatedWriteApp(
   db: Database,
   baseStorage: GameStorage,
@@ -219,6 +219,9 @@ function mountGatedWriteApp(
     commandBus: {
       dispatch: async (command) => {
         if (command.type === gatedType) {
+          if (releaseWrite !== null) {
+            throw new Error(`Expected only one ${gatedType} write in flight`);
+          }
           await new Promise<void>((resolve) => {
             releaseWrite = resolve;
           });
@@ -238,10 +241,12 @@ function mountGatedWriteApp(
     errors,
     getCloseCalls: () => closeCalls,
     releaseWrite: () => {
-      if (releaseWrite === null) {
+      const release = releaseWrite;
+      if (release === null) {
         throw new Error('Expected gated write to be in flight');
       }
-      releaseWrite();
+      releaseWrite = null;
+      release();
     },
   };
 }
@@ -2607,13 +2612,9 @@ describe('createGameApp', () => {
     const baseStorage = createGameStorage({ database: db });
     const dispatchedLocales: Locale[] = [];
     let releaseFirstWrite: (() => void) | null = null;
-    let closeCalls = 0;
     const controlledStorage: GameStorage = {
       queryBus: baseStorage.queryBus,
-      close: () => {
-        closeCalls += 1;
-        baseStorage.close();
-      },
+      close: () => baseStorage.close(),
       commandBus: {
         dispatch: async (command) => {
           if (command.type === CommandType.SET_LOCALE) {
@@ -2648,39 +2649,23 @@ describe('createGameApp', () => {
     ).toBe(Locale.EN);
 
     // In-flight SET_LOCALE settling after destroy() closes storage again.
-    let releaseFinalWrite: (() => void) | null = null;
     const secondDb = new MemoryDatabase();
     const secondBase = createGameStorage({ database: secondDb });
-    closeCalls = 0;
-    const closingStorage: GameStorage = {
-      queryBus: secondBase.queryBus,
-      close: () => {
-        closeCalls += 1;
-        secondBase.close();
-      },
-      commandBus: {
-        dispatch: async (command) => {
-          if (command.type === CommandType.SET_LOCALE) {
-            await new Promise<void>((resolve) => {
-              releaseFinalWrite = resolve;
-            });
-          }
-          await secondBase.commandBus.dispatch(command);
-        },
-      },
-    };
-    const second = mountTestAppWithOptions(secondDb, {
-      storageOverride: closingStorage,
-    });
+    const second = mountGatedWriteApp(
+      secondDb,
+      secondBase,
+      CommandType.SET_LOCALE,
+    );
     await second.app.init();
 
     second.getUi().callbacks.onChangeLocale(Locale.RU);
     second.app.destroy();
-    expect(closeCalls).toBe(1);
+    expect(second.getCloseCalls()).toBe(1);
 
-    (releaseFinalWrite as (() => void) | null)?.();
+    second.releaseWrite();
     await flushAsyncWork();
-    expect(closeCalls).toBe(2);
+    expect(second.getCloseCalls()).toBe(2);
+    expect(second.errors).toEqual([]);
     app.destroy();
   });
 
