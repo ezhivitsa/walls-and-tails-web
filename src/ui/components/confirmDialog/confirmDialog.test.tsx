@@ -22,7 +22,11 @@ import {
   getRequiredElement,
   renderWithUiStore,
 } from 'src/ui/testing/testUtils';
-import { ActiveModal, BaseScreen, type ConfirmResetContext } from 'src/ui/types';
+import {
+  ActiveModal,
+  BaseScreen,
+  type ConfirmResetContext,
+} from 'src/ui/types';
 
 import { ConfirmDialog } from './confirmDialog';
 import styles from './confirmDialog.module.css';
