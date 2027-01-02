@@ -12,6 +12,8 @@ import {
 import {
   type BoardHintContext,
   type CaptureNoticeInput,
+  type ConfirmResetContext,
+  ConfirmResetKind,
   type GameOverStats,
   type LeaderboardEntryDto,
   TutorialProceedAction,
@@ -151,6 +153,18 @@ export const UI_CAPTURE_NOTICE_STREAK_FAST: CaptureNoticeInput = {
 export const UI_GAME_OVER_STATS: GameOverStats = {
   captures: 14,
   bestStreak: 5,
+};
+
+/** Confirmation modal context fixture for restarting a live score > 0 run. */
+export const UI_CONFIRM_RESTART_CONTEXT: ConfirmResetContext = {
+  kind: ConfirmResetKind.RESTART_RUN,
+  score: 70,
+};
+
+/** Confirmation modal context fixture for replacing a saved run from Menu. */
+export const UI_CONFIRM_NEW_GAME_CONTEXT: ConfirmResetContext = {
+  kind: ConfirmResetKind.NEW_GAME,
+  score: 120,
 };
 
 /**

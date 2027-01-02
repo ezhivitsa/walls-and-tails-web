@@ -31,8 +31,9 @@ export type TutorialSceneSession = Pick<
  * Behavior contract implemented for each full-viewport `BaseScreen`.
  *
  * Caller preconditions by hook category:
- * - Idle unobstructed actions (`onMove`, `onOpenHint`, `onTutorialProceed`,
- *   `onTutorialSkip`): invoked via `runActiveScreenAction()` only when
+ * - Idle unobstructed actions (`onMove`, `onOpenHint`, `onOpenSettings`,
+ *   `onReloadGame`, `onTutorialProceed`, `onTutorialSkip`): invoked via
+ *   `runActiveScreenAction()` only when
  *   `!destroyed && !transitionPending && activeModal === null`.
  * - Unobstructed `Escape` (`onEscape`): invoked when `activeModal === null`
  *   (the target transition itself guards `destroyed` and `transitionPending`).
@@ -59,6 +60,8 @@ export interface ScreenHandler {
   readonly onOpenHint?: () => void;
   /** Opens Settings (full screen on Main Menu; modal dialog on Playing). */
   readonly onOpenSettings?: () => void;
+  /** Restarts or confirms restart of the active Playing run when idle. */
+  readonly onReloadGame?: () => void;
   /** Advances or completes the active tutorial board when idle on Tutorial. */
   readonly onTutorialProceed?: () => void;
   /** Skips the active tutorial when idle on Tutorial with no modal. */
@@ -76,6 +79,7 @@ export interface ScreenHandlerDeps {
   readonly openBoardGuide: () => void;
   readonly openSettingsScreen: () => void;
   readonly openSettingsDialog: () => void;
+  readonly reloadGame: () => void;
   readonly skipTutorial: (origin: TutorialOrigin) => void;
 }
 
@@ -90,6 +94,7 @@ export function createScreenHandlers(
     openBoardGuide,
     openSettingsScreen,
     openSettingsDialog,
+    reloadGame,
     skipTutorial,
   } = deps;
 
@@ -116,6 +121,7 @@ export function createScreenHandlers(
       },
       onOpenHint: openBoardGuide,
       onOpenSettings: openSettingsDialog,
+      onReloadGame: reloadGame,
     },
     [BaseScreen.TUTORIAL]: {
       onMove: (direction) => {

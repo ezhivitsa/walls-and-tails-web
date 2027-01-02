@@ -478,6 +478,24 @@ function formatLockedTargetFeedback(
   );
 }
 
+/** Formats Spanish restart-confirmation body prose for a positive score. */
+function formatRestartDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Tu partida actual (${score} ${pluralizePoints(score)}) terminará y se ` +
+    'guardará en la clasificación.'
+  );
+}
+
+/** Formats Spanish new-game confirmation body prose for a positive saved score. */
+function formatNewGameDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Tu partida guardada (${score} ${pluralizePoints(score)}) terminará y se ` +
+    'guardará en la clasificación.'
+  );
+}
+
 /** Static compile-time-verified neutral Spanish (`es`) message catalog. */
 export const ES_MESSAGES: MessageCatalog = {
   document: {
@@ -522,6 +540,16 @@ export const ES_MESSAGES: MessageCatalog = {
     bestStreakLabel: 'Mejor racha:',
     tryAgain: 'Intentar de nuevo',
     goToMenu: 'Ir al menú',
+  },
+  confirmReset: {
+    restartTitle: '¿Reiniciar partida?',
+    restartConfirm: 'Reiniciar',
+    restartCancel: 'Seguir jugando',
+    formatRestartDescription,
+    newGameTitle: '¿Empezar nueva partida?',
+    newGameConfirm: 'Nueva partida',
+    newGameCancel: 'Cancelar',
+    formatNewGameDescription,
   },
   leaderboard: {
     title: 'Clasificación',

@@ -10,6 +10,8 @@ import {
   UI_CAPTURE_NOTICE_BASE,
   UI_CAPTURE_NOTICE_FAST,
   UI_CAPTURE_NOTICE_STREAK_FAST,
+  UI_CONFIRM_NEW_GAME_CONTEXT,
+  UI_CONFIRM_RESTART_CONTEXT,
   UI_GAME_OVER_STATS,
   UI_HINT_CONTEXT_CAPTURE,
   UI_LEADERBOARD_ENTRIES,
@@ -24,6 +26,9 @@ import {
   selectBusy,
   selectCanContinue,
   selectCaptureNotice,
+  selectConfirmResetContext,
+  selectConfirmResetSoundAnnouncement,
+  selectConfirmResetVisible,
   selectGameOverScore,
   selectGameOverSoundAnnouncement,
   selectGameOverStats,
@@ -87,6 +92,7 @@ interface ViewSelectorExpectation {
   readonly settingsScreenVisible?: boolean;
   readonly settingsScreenCovered?: boolean;
   readonly settingsDialogVisible?: boolean;
+  readonly confirmResetVisible?: boolean;
   readonly hintVisible: boolean;
   readonly tutorialVisible: boolean;
   readonly tutorialCoveredWhenLoaded: boolean;
@@ -330,6 +336,46 @@ const VIEW_SELECTOR_CASES: readonly ViewSelectorExpectation[] = [
     tutorialVisible: false,
     tutorialCoveredWhenLoaded: false,
   },
+  {
+    label: 'PLAYING + CONFIRM_RESET modal',
+    baseScreen: BaseScreen.PLAYING,
+    activeModal: ActiveModal.CONFIRM_RESET,
+    hasActiveModal: true,
+    playingLayout: true,
+    hudVisible: true,
+    hudCovered: true,
+    hudInertWhenIdle: true,
+    stageCovered: true,
+    menuVisible: false,
+    menuCovered: false,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    leaderboardCovered: false,
+    confirmResetVisible: true,
+    hintVisible: false,
+    tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
+  },
+  {
+    label: 'MAIN_MENU + CONFIRM_RESET modal',
+    baseScreen: BaseScreen.MAIN_MENU,
+    activeModal: ActiveModal.CONFIRM_RESET,
+    hasActiveModal: true,
+    playingLayout: false,
+    hudVisible: false,
+    hudCovered: false,
+    hudInertWhenIdle: false,
+    stageCovered: true,
+    menuVisible: true,
+    menuCovered: true,
+    gameOverVisible: false,
+    leaderboardVisible: false,
+    leaderboardCovered: false,
+    confirmResetVisible: true,
+    hintVisible: false,
+    tutorialVisible: false,
+    tutorialCoveredWhenLoaded: false,
+  },
 ];
 
 describe('Redux Toolkit UI store', () => {
@@ -506,6 +552,27 @@ describe('Redux Toolkit UI store', () => {
     );
     ui.setView(BaseScreen.PLAYING);
     expect(selectSettingsDialogSoundAnnouncement(store.getState())).toBeNull();
+
+    // CONFIRM_RESET without context keeps dialog closed, routing to shell
+    // until setContext opens the dialog (clearing the stale status).
+    ui.setView(BaseScreen.MAIN_MENU, ActiveModal.CONFIRM_RESET);
+    ui.setSoundEnabled(true);
+    expect(selectShellSoundAnnouncement(store.getState())).toBe(
+      SoundAnnouncementKind.ON,
+    );
+    expect(selectConfirmResetSoundAnnouncement(store.getState())).toBeNull();
+    ui.confirmReset.setContext(UI_CONFIRM_NEW_GAME_CONTEXT);
+    expect(selectShellSoundAnnouncement(store.getState())).toBeNull();
+    expect(selectConfirmResetSoundAnnouncement(store.getState())).toBeNull();
+
+    // Toggling while Confirm Reset is open routes strictly into Confirm Reset.
+    ui.setSoundEnabled(false);
+    expect(selectShellSoundAnnouncement(store.getState())).toBeNull();
+    expect(selectConfirmResetSoundAnnouncement(store.getState())).toBe(
+      SoundAnnouncementKind.OFF,
+    );
+    ui.setView(BaseScreen.MAIN_MENU);
+    expect(selectConfirmResetSoundAnnouncement(store.getState())).toBeNull();
   });
 
   it('defers busy-time sound announcements to the destination non-busy view without re-announcing old toggles', () => {
@@ -599,6 +666,9 @@ describe('Redux Toolkit UI store', () => {
       );
       expect(selectSettingsDialogVisible(idleState)).toBe(
         expected.settingsDialogVisible ?? false,
+      );
+      expect(selectConfirmResetVisible(idleState)).toBe(
+        expected.confirmResetVisible ?? false,
       );
       expect(selectHintVisible(idleState)).toBe(expected.hintVisible);
       expect(selectTutorialVisible(idleState)).toBe(expected.tutorialVisible);
@@ -736,6 +806,16 @@ describe('Redux Toolkit UI store', () => {
     );
     ui.setView(BaseScreen.MAIN_MENU);
     expect(selectHintContext(store.getState())).toBeNull();
+
+    // Setting confirmReset context clones fields, survives entering
+    // CONFIRM_RESET, and clears automatically when leaving CONFIRM_RESET.
+    ui.confirmReset.setContext(UI_CONFIRM_RESTART_CONTEXT);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
+    const storedConfirm = selectConfirmResetContext(store.getState());
+    expect(storedConfirm).toEqual(UI_CONFIRM_RESTART_CONTEXT);
+    expect(storedConfirm).not.toBe(UI_CONFIRM_RESTART_CONTEXT);
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectConfirmResetContext(store.getState())).toBeNull();
 
     // Setting tutorial state before entering TUTORIAL preserves it across
     // modal overlays, clones nested prompt/feedback, and clears on leaving.

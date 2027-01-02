@@ -22,6 +22,8 @@ import {
 import {
   ActiveModal,
   BaseScreen,
+  type ConfirmResetContext,
+  ConfirmResetKind,
   type GameUi,
   type GameUiCallbacks,
 } from '../ui';
@@ -260,6 +262,9 @@ class WallsAndTailsApp implements GameApp {
       openSettingsDialog: () => {
         this.openSettingsDialog();
       },
+      reloadGame: () => {
+        this.handleReloadGame();
+      },
       skipTutorial: (origin) => {
         void this.exitTutorial(origin, /* completed= */ false);
       },
@@ -328,7 +333,15 @@ class WallsAndTailsApp implements GameApp {
       onCloseHint: () => {
         this.closeHint();
       },
-      onReloadGame: startRun,
+      onReloadGame: () => {
+        this.runActiveScreenAction((screen) => screen.onReloadGame?.());
+      },
+      onConfirmReset: () => {
+        void this.confirmReset();
+      },
+      onCancelConfirmReset: () => {
+        this.cancelConfirmReset();
+      },
       onOpenMenu: this.openMainMenuAction,
       onTryAgain: startRun,
       onBackToMenu: this.openMainMenuAction,
@@ -558,18 +571,98 @@ class WallsAndTailsApp implements GameApp {
     }
   }
 
-  /** Checks first-run tutorial eligibility on `New Game` before starting. */
+  /** Resets input, stores confirmation context, and opens `ConfirmDialog`. */
+  private openConfirmReset(
+    baseScreen: BaseScreen,
+    context: ConfirmResetContext,
+  ): void {
+    this.input.reset();
+    this.ui.confirmReset.setContext(context);
+    this.setView(baseScreen, ActiveModal.CONFIRM_RESET);
+  }
+
+  /** Starts first-run tutorial when eligible, otherwise starts a fresh run. */
+  private async startNewGameOrTutorial(): Promise<(() => void) | void> {
+    const shouldShow = await this.storage.queryBus.execute({
+      type: QueryType.SHOULD_SHOW_TUTORIAL,
+    });
+    if (this.destroyed) {
+      return;
+    }
+    if (shouldShow) {
+      this.tutorial.start(TutorialOrigin.FIRST_RUN_NEW_GAME);
+      return;
+    }
+    return this.enterFreshPlayingRun();
+  }
+
+  /** Guards New Game with confirmation when a saved run has `score > 0`. */
   private async handleNewGame(): Promise<void> {
     await this.runTransition(async () => {
-      const shouldShow = await this.storage.queryBus.execute({
-        type: QueryType.SHOULD_SHOW_TUTORIAL,
+      if (
+        this.destroyed ||
+        this.baseScreen !== BaseScreen.MAIN_MENU ||
+        this.activeModal !== null
+      ) {
+        return;
+      }
+      const saved = await this.storage.queryBus.execute({
+        type: QueryType.GET_SAVED_GAME,
       });
       if (this.destroyed) {
         return;
       }
-      if (shouldShow) {
-        this.tutorial.start(TutorialOrigin.FIRST_RUN_NEW_GAME);
+      const resumable = canContinueSavedGame(saved);
+      this.ui.menu.setCanContinue(resumable);
+      if (saved !== null && resumable && saved.score > 0) {
+        this.openConfirmReset(BaseScreen.MAIN_MENU, {
+          kind: ConfirmResetKind.NEW_GAME,
+          score: saved.score,
+        });
         return;
+      }
+      return this.startNewGameOrTutorial();
+    });
+  }
+
+  /** Prompts before restarting when active `score > 0`, else restarts directly. */
+  private handleReloadGame(): void {
+    const activeState = this.playSession.getActiveState();
+    if (activeState !== null && activeState.score > 0) {
+      this.openConfirmReset(BaseScreen.PLAYING, {
+        kind: ConfirmResetKind.RESTART_RUN,
+        score: activeState.score,
+      });
+      return;
+    }
+    void this.startFreshRun();
+  }
+
+  /** Dismisses the reset confirmation modal back to its underlying screen. */
+  private cancelConfirmReset(): void {
+    if (
+      this.destroyed ||
+      this.transitionPending ||
+      this.activeModal !== ActiveModal.CONFIRM_RESET
+    ) {
+      return;
+    }
+    this.input.reset();
+    this.setView(this.baseScreen);
+  }
+
+  /** Confirms a destructive reset inside a serialized transition. */
+  private async confirmReset(): Promise<void> {
+    if (
+      this.destroyed ||
+      this.transitionPending ||
+      this.activeModal !== ActiveModal.CONFIRM_RESET
+    ) {
+      return;
+    }
+    await this.runTransition(() => {
+      if (this.destroyed || this.activeModal !== ActiveModal.CONFIRM_RESET) {
+        return Promise.resolve();
       }
       return this.enterFreshPlayingRun();
     });

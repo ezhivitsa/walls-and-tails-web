@@ -12,6 +12,7 @@ import {
   BaseScreen,
   type BoardHintContext,
   type CaptureNoticeInput,
+  type ConfirmResetContext,
   type GameOverStats,
   type GameUiState,
   type LeaderboardEntryDto,
@@ -37,6 +38,7 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   canContinue: false,
   menuFocusToken: 0,
   hintContext: null,
+  confirmResetContext: null,
   tutorialState: null,
   tutorialFocusToken: 0,
   gameOverScore: 0,
@@ -60,6 +62,12 @@ function resolveOpenModal(state: GameUiState): ActiveModal | null {
   ) {
     return null;
   }
+  if (
+    state.activeModal === ActiveModal.CONFIRM_RESET &&
+    state.confirmResetContext === null
+  ) {
+    return null;
+  }
   return state.activeModal;
 }
 
@@ -73,6 +81,9 @@ const uiSlice = createSlice({
       state.activeModal = action.payload.activeModal;
       if (action.payload.activeModal !== ActiveModal.BOARD_GUIDE) {
         state.hintContext = null;
+      }
+      if (action.payload.activeModal !== ActiveModal.CONFIRM_RESET) {
+        state.confirmResetContext = null;
       }
       if (action.payload.baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
@@ -148,6 +159,17 @@ const uiSlice = createSlice({
     setHintContext(state, action: PayloadAction<BoardHintContext>) {
       const prevOpenModal = resolveOpenModal(state);
       state.hintContext = { ...action.payload };
+      if (resolveOpenModal(state) !== prevOpenModal) {
+        state.soundAnnouncement = null;
+        state.soundAnnouncementModal = null;
+      }
+    },
+    setConfirmResetContext(state, action: PayloadAction<ConfirmResetContext>) {
+      const prevOpenModal = resolveOpenModal(state);
+      state.confirmResetContext = {
+        kind: action.payload.kind,
+        score: action.payload.score,
+      };
       if (resolveOpenModal(state) !== prevOpenModal) {
         state.soundAnnouncement = null;
         state.soundAnnouncementModal = null;

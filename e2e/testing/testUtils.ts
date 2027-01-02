@@ -6,8 +6,12 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 import { AppTestAction, BOARD_RENDER_EVENT } from 'src/dev';
 import {
+  CONFIRM_RESET_CONFIRM_BUTTON_ID,
+  CONFIRM_RESET_ELEMENT_ID,
   GAME_CANVAS_ELEMENT_ID,
   HUD_ELEMENT_ID,
+  HUD_RELOAD_BUTTON_ID,
+  HUD_SCORE_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   STAGE_ELEMENT_ID,
 } from 'src/domIds';
@@ -145,6 +149,19 @@ export async function openSeededPlayState(
   await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await waitForCanvasStageMatch(page);
+}
+
+/**
+ * Clicks `#hud-reload` on a `score > 0` run, confirms `#confirm-reset`, and
+ * waits for `#hud-score` to reset to `'0'`.
+ */
+export async function confirmRestartLiveRun(page: Page): Promise<void> {
+  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+  const dialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
+  await expect(dialog).toBeVisible();
+  await page.locator(`#${CONFIRM_RESET_CONFIRM_BUTTON_ID}`).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
 }
 
 /**

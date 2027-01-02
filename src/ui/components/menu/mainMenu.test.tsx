@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { act, fireEvent, screen } from '@testing-library/react';
+import { createRef } from 'react';
 
 import {
   MAIN_MENU_ELEMENT_ID,
@@ -20,6 +21,7 @@ import {
 } from 'src/ui/testing/testUtils';
 import { ActiveModal, BaseScreen } from 'src/ui/types';
 
+import buttonStyles from '../button/sketchButton.module.css';
 import { MainMenu } from './mainMenu';
 import styles from './mainMenu.module.css';
 
@@ -204,5 +206,50 @@ describe('MainMenu', () => {
       ui.setView(BaseScreen.MAIN_MENU);
     });
     expect(document.activeElement).toBe(newGameBtn);
+  });
+
+  it('promotes Continue Game to PRIMARY when canContinue is true without changing button order and attaches newGameButtonRef', () => {
+    const newGameButtonRef = createRef<HTMLButtonElement>();
+    const { container, ui } = renderWithUiStore(
+      <MainMenu newGameButtonRef={newGameButtonRef} />,
+    );
+
+    const newGameBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      MENU_NEW_GAME_BUTTON_ID,
+    );
+    const continueBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      MENU_CONTINUE_BUTTON_ID,
+    );
+    const primaryNav = screen.getByRole('navigation', {
+      name: 'Primary actions',
+    });
+
+    expect(newGameButtonRef.current).toBe(newGameBtn);
+    expect(
+      newGameBtn.classList.contains(buttonStyles['sketch-button--primary']),
+    ).toBe(true);
+    expect(
+      continueBtn.classList.contains(buttonStyles['sketch-button--primary']),
+    ).toBe(false);
+
+    act(() => {
+      ui.menu.setCanContinue(true);
+    });
+
+    expect(
+      newGameBtn.classList.contains(buttonStyles['sketch-button--primary']),
+    ).toBe(false);
+    expect(
+      continueBtn.classList.contains(buttonStyles['sketch-button--primary']),
+    ).toBe(true);
+    expect(
+      Array.from(primaryNav.querySelectorAll('button')).map((btn) => btn.id),
+    ).toEqual([
+      MENU_NEW_GAME_BUTTON_ID,
+      MENU_CONTINUE_BUTTON_ID,
+      MENU_LEADERBOARD_BUTTON_ID,
+    ]);
   });
 });

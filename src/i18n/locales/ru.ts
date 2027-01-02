@@ -501,6 +501,18 @@ function formatLockedTargetFeedback(
   );
 }
 
+/** Formats Russian restart-confirmation body prose for a positive score. */
+function formatRestartDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return `Текущая игра (счёт ${score}) завершится и сохранится в рекордах.`;
+}
+
+/** Formats Russian new-game confirmation body prose for a positive saved score. */
+function formatNewGameDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return `Сохранённая игра (счёт ${score}) завершится и сохранится в рекордах.`;
+}
+
 /** Static compile-time-verified Russian (`ru`) message catalog. */
 export const RU_MESSAGES: MessageCatalog = {
   document: {
@@ -545,6 +557,16 @@ export const RU_MESSAGES: MessageCatalog = {
     bestStreakLabel: 'Лучшая серия:',
     tryAgain: 'Попробовать снова',
     goToMenu: 'Главное меню',
+  },
+  confirmReset: {
+    restartTitle: 'Начать заново?',
+    restartConfirm: 'Начать заново',
+    restartCancel: 'Продолжить',
+    formatRestartDescription,
+    newGameTitle: 'Начать новую игру?',
+    newGameConfirm: 'Начать новую игру',
+    newGameCancel: 'Отмена',
+    formatNewGameDescription,
   },
   leaderboard: {
     title: 'Рекорды',

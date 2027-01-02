@@ -25,6 +25,8 @@ interface SketchDialogBaseProps {
   readonly open: boolean;
   /** Optional DOM `id` placed on the native `<dialog>` element. */
   readonly id?: string;
+  /** Optional element ID referenced by `aria-describedby` on `<dialog>`. */
+  readonly ariaDescribedBy?: string;
   /** Disables interaction and defers initial focus while `true`. */
   readonly inert?: boolean;
   /** Optional extra BEM class appended to the outer `<dialog>` element. */
@@ -457,10 +459,10 @@ function DialogStatusRegion({ message }: { readonly message: string }) {
 
 /** Renders a controlled translucent paper modal dialog with focus safety. */
 export function SketchDialog(props: SketchDialogProps): ReactElement {
-  const { open, id, ariaLabelledBy, ariaLabel, inert = false } = props;
-  const { className, cardClassName, initialFocusRef, returnFocusRef } = props;
-  const { restoreFocusOnClose = false, onCancel, statusAnnouncement } = props;
-  const { children } = props;
+  const { open, id, ariaLabelledBy, ariaLabel, ariaDescribedBy } = props;
+  const { inert = false, className, cardClassName, initialFocusRef } = props;
+  const { returnFocusRef, restoreFocusOnClose = false, onCancel } = props;
+  const { statusAnnouncement, children } = props;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelHandledRef = useRef(false);
   const latestRef = useLatestDialogProps({
@@ -484,6 +486,7 @@ export function SketchDialog(props: SketchDialogProps): ReactElement {
       className={buildDialogClassName(open, className)}
       aria-labelledby={ariaLabelledBy}
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       inert={inert}
     >
       <div className={buildCardClassName(cardClassName)}>{children}</div>

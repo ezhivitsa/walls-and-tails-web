@@ -434,6 +434,24 @@ function formatLockedTargetFeedback(
   );
 }
 
+/** Formats English restart-confirmation body prose for a positive score. */
+function formatRestartDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Your current game (score ${score}) will end and be saved to the ` +
+    'Leaderboard.'
+  );
+}
+
+/** Formats English new-game confirmation body prose for a positive saved score. */
+function formatNewGameDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Your saved game (score ${score}) will end and be saved to the ` +
+    'Leaderboard.'
+  );
+}
+
 /** Static compile-time-verified English (`en`) message catalog. */
 export const EN_MESSAGES: MessageCatalog = {
   document: {
@@ -478,6 +496,16 @@ export const EN_MESSAGES: MessageCatalog = {
     bestStreakLabel: 'Best streak:',
     tryAgain: 'Try Again',
     goToMenu: 'Go to Menu',
+  },
+  confirmReset: {
+    restartTitle: 'Restart game?',
+    restartConfirm: 'Restart',
+    restartCancel: 'Keep Playing',
+    formatRestartDescription,
+    newGameTitle: 'Start a new game?',
+    newGameConfirm: 'Start New Game',
+    newGameCancel: 'Cancel',
+    formatNewGameDescription,
   },
   leaderboard: {
     title: 'Leaderboard',

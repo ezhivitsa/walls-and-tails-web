@@ -22,6 +22,7 @@ export enum BaseScreen {
 /** Top-layer modal `<dialog>` overlaid on top of the active `BaseScreen`. */
 export enum ActiveModal {
   BOARD_GUIDE = 'board_guide',
+  CONFIRM_RESET = 'confirm_reset',
   GAME_OVER = 'game_over',
   SETTINGS = 'settings',
 }
@@ -79,6 +80,18 @@ export interface BoardHintContext {
   readonly hasWrapWalls: boolean;
 }
 
+/** Destructive action awaiting player confirmation in `ConfirmDialog`. */
+export enum ConfirmResetKind {
+  RESTART_RUN = 'restart_run',
+  NEW_GAME = 'new_game',
+}
+
+/** Context rendered by `ConfirmDialog` for a destructive reset prompt. */
+export interface ConfirmResetContext {
+  readonly kind: ConfirmResetKind;
+  readonly score: number;
+}
+
 /** Semantic screen-reader announcement emitted on sound toggle. */
 export enum SoundAnnouncementKind {
   ON = 'on',
@@ -131,6 +144,8 @@ export interface GameUiCallbacks {
   readonly onOpenHint: () => void;
   readonly onCloseHint: () => void;
   readonly onReloadGame: () => void;
+  readonly onConfirmReset: () => void;
+  readonly onCancelConfirmReset: () => void;
   readonly onOpenMenu: () => void;
   readonly onToggleSound: () => void;
   readonly onChangeLocale: (locale: Locale) => void;
@@ -155,6 +170,11 @@ export interface MainMenuView {
 /** Mounted contextual Board Guide dialog view controller. */
 export interface BoardGuideView {
   setContext(context: BoardHintContext): void;
+}
+
+/** Mounted destructive-reset confirmation modal view controller. */
+export interface ConfirmResetView {
+  setContext(context: ConfirmResetContext): void;
 }
 
 /** Mounted interactive Tutorial chrome view controller. */
@@ -191,15 +211,16 @@ export interface GameUi {
   readonly stage: StageView;
   readonly menu: MainMenuView;
   readonly hint: BoardGuideView;
+  readonly confirmReset: ConfirmResetView;
   readonly tutorial: TutorialView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
   readonly settings: SettingsView;
   /**
    * Sets `baseScreen` and `activeModal` atomically. Omitting `activeModal`
-   * closes any open modal (`null`), leaving `BOARD_GUIDE` or `TUTORIAL` clears
-   * `hintContext` or `tutorialState`, and every transition clears
-   * `captureNotice`.
+   * closes any open modal (`null`), leaving `BOARD_GUIDE`, `CONFIRM_RESET`, or
+   * `TUTORIAL` clears `hintContext`, `confirmResetContext`, or `tutorialState`,
+   * and every transition clears `captureNotice`.
    */
   setView(baseScreen: BaseScreen, activeModal?: ActiveModal | null): void;
   setBusy(busy: boolean): void;
@@ -225,6 +246,7 @@ export interface GameUiState {
   readonly canContinue: boolean;
   readonly menuFocusToken: number;
   readonly hintContext: BoardHintContext | null;
+  readonly confirmResetContext: ConfirmResetContext | null;
   readonly tutorialState: TutorialViewState | null;
   readonly tutorialFocusToken: number;
   readonly gameOverScore: number;

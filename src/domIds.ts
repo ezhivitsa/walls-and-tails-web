@@ -21,6 +21,12 @@ export const BOARD_GUIDE_ELEMENT_ID = 'board-guide';
 export const BOARD_GUIDE_HEADING_ID = 'board-guide-heading';
 export const BOARD_GUIDE_CLOSE_BUTTON_ID = 'board-guide-close';
 
+export const CONFIRM_RESET_ELEMENT_ID = 'confirm-reset';
+export const CONFIRM_RESET_HEADING_ID = 'confirm-reset-heading';
+export const CONFIRM_RESET_BODY_ID = 'confirm-reset-body';
+export const CONFIRM_RESET_CONFIRM_BUTTON_ID = 'confirm-reset-confirm';
+export const CONFIRM_RESET_CANCEL_BUTTON_ID = 'confirm-reset-cancel';
+
 export const MAIN_MENU_ELEMENT_ID = 'main-menu';
 export const MENU_NEW_GAME_BUTTON_ID = 'menu-new-game';
 export const MENU_CONTINUE_BUTTON_ID = 'menu-continue';

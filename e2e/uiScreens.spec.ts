@@ -10,6 +10,11 @@ import {
   BOARD_GUIDE_CLOSE_BUTTON_ID,
   BOARD_GUIDE_ELEMENT_ID,
   BOARD_GUIDE_HEADING_ID,
+  CONFIRM_RESET_BODY_ID,
+  CONFIRM_RESET_CANCEL_BUTTON_ID,
+  CONFIRM_RESET_CONFIRM_BUTTON_ID,
+  CONFIRM_RESET_ELEMENT_ID,
+  CONFIRM_RESET_HEADING_ID,
   GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_BEST_STREAK_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
@@ -58,6 +63,7 @@ import {
   TUTORIAL_SKIP_BUTTON_ID,
   TUTORIAL_TITLE_ELEMENT_ID,
 } from 'src/domIds';
+import { Locale } from 'src/i18n';
 import { calculateViewportLayout } from 'src/renderer';
 import type { LeaderboardEntry } from 'src/storage';
 import {
@@ -78,6 +84,7 @@ import {
   assertNoCardOverflowBothAxes,
   assertNoHorizontalOverflow,
   attachAppErrorCollector,
+  confirmRestartLiveRun,
   dispatchAppTestEvent,
   type ElementOverflow,
   openSeededPlayState,
@@ -1178,11 +1185,10 @@ test('supports full New Game, reload persistence, Continue, and Reload flow', as
   await waitForCanvasStageMatch(page);
   expect(await readCanvasDataUrl(page)).toBe(initialBoardPng);
 
-  // Resume a score-70 run, click Reload, and confirm score 70 is logged.
+  // Resume a score-70 run, confirm Reload, and confirm score 70 is logged.
   await openSeededPlayState(page, E2E_MIDGAME_STATE);
   await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('70');
-  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
+  await confirmRestartLiveRun(page);
 
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
   await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
@@ -2446,8 +2452,7 @@ test('awards fast par bonus, builds ×2/×3/×4/×5 streak with zero CLS, clears
   // Freeze virtual clock before starting a fresh run via Reload so Round 1
   // starts deterministically at t=0ms with head (0,0) and target (0,2).
   await pauseClockNow(page);
-  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
-  await expect(hudScore).toHaveText('0');
+  await confirmRestartLiveRun(page);
 
   // Round 1: fast capture within desktop par (+10 base + 2 fast = +12).
   await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
@@ -2561,8 +2566,7 @@ test('distinguishes touch par from desktop par through real browser pointer and 
   // Pure touch capture at 3250ms (> 3150ms desktop par, <= 4000ms touch par)
   // earns the +2 Fast bonus.
   await pauseClockNow(page);
-  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
-  await expect(hudScore).toHaveText('0');
+  await confirmRestartLiveRun(page);
   await page.clock.runFor(TOUCH_ONLY_PAR_ELAPSED_MS);
   await swipeStageWithPointerType(page, {
     dx: STAGE_SWIPE_DISTANCE_PX,
@@ -2579,8 +2583,7 @@ test('distinguishes touch par from desktop par through real browser pointer and 
 
   // Hybrid input (keyboard first step, touch capture) at 3250ms latches
   // desktop par and awards +10 base only.
-  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
-  await expect(hudScore).toHaveText('0');
+  await confirmRestartLiveRun(page);
   await page.clock.runFor(TOUCH_ONLY_PAR_ELAPSED_MS);
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await swipeStageWithPointerType(page, {
@@ -2608,8 +2611,7 @@ test('forfeits only the active round speed bonus when browser visibilitychange r
   const scoreNotice = page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`);
 
   await pauseClockNow(page);
-  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
-  await expect(hudScore).toHaveText('0');
+  await confirmRestartLiveRun(page);
 
   // Exercise real createBrowserAppLifecycle() via document visibilitychange.
   await page.evaluate(() => {
@@ -2659,8 +2661,7 @@ test('keeps compact-landscape ScoreNotice pill inside viewport and clear of boar
 
     // Trigger the longest capture notice pill ("+15 · ×4 · Fast").
     await pauseClockNow(page);
-    await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
-    await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
+    await confirmRestartLiveRun(page);
     await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
     await page.keyboard.press(ARROW_RIGHT_KEY);
     await page.keyboard.press(ARROW_RIGHT_KEY);
@@ -2739,5 +2740,315 @@ test('breaks captureStreak back to 0 on 0-step reset with zero layout shift', as
   await expect(hudStreak).toHaveText('');
   await expect(scoreNotice).toBeHidden();
   expect(await readHudMetrics(page)).toEqual(baseline);
+  expect(appErrors).toEqual([]);
+});
+
+test('promotes Continue Game to PRIMARY styling when a saved run exists without changing button order', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.goto(APP_URL);
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+
+  const newGameBtn = page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`);
+  const continueBtn = page.locator(`#${MENU_CONTINUE_BUTTON_ID}`);
+  const readNavIds = () =>
+    page
+      .locator(`#${MAIN_MENU_ELEMENT_ID} nav button`)
+      .evaluateAll((buttons) => buttons.map((button) => button.id));
+
+  expect(await readNavIds()).toEqual([
+    MENU_NEW_GAME_BUTTON_ID,
+    MENU_CONTINUE_BUTTON_ID,
+    MENU_LEADERBOARD_BUTTON_ID,
+  ]);
+  await expect(newGameBtn).toHaveCSS('border-color', 'rgb(45, 138, 86)');
+  await expect(newGameBtn).toHaveCSS(
+    'background-color',
+    'rgba(45, 138, 86, 0.1)',
+  );
+  await expect(continueBtn).toBeDisabled();
+
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_SAVED_GAME,
+    state: E2E_MIDGAME_STATE,
+  });
+  await page.reload();
+  await expect(continueBtn).toBeEnabled();
+
+  expect(await readNavIds()).toEqual([
+    MENU_NEW_GAME_BUTTON_ID,
+    MENU_CONTINUE_BUTTON_ID,
+    MENU_LEADERBOARD_BUTTON_ID,
+  ]);
+  await expect(continueBtn).toHaveCSS('border-color', 'rgb(45, 138, 86)');
+  await expect(continueBtn).toHaveCSS(
+    'background-color',
+    'rgba(45, 138, 86, 0.1)',
+  );
+  await expect(newGameBtn).toHaveCSS('border-color', 'rgb(85, 97, 153)');
+  await expect(newGameBtn).toHaveCSS('background-color', 'rgb(250, 249, 245)');
+  expect(appErrors).toEqual([]);
+});
+
+test('guards Main Menu New Game with confirmation for score > 0 and starts immediately at score 0', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.goto(APP_URL);
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_SAVED_GAME,
+    state: E2E_MIDGAME_STATE,
+  });
+  await page.reload();
+
+  const newGameBtn = page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`);
+  const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
+  const cancelBtn = page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`);
+  const confirmBtn = page.locator(`#${CONFIRM_RESET_CONFIRM_BUTTON_ID}`);
+  const dialogStatus = confirmDialog.locator('[role="status"]');
+
+  await newGameBtn.click();
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toHaveAttribute(
+    'aria-labelledby',
+    CONFIRM_RESET_HEADING_ID,
+  );
+  await expect(confirmDialog).toHaveAttribute(
+    'aria-describedby',
+    CONFIRM_RESET_BODY_ID,
+  );
+  await expect(page.locator(`#${CONFIRM_RESET_HEADING_ID}`)).toHaveText(
+    'Start a new game?',
+  );
+  await expect(page.locator(`#${CONFIRM_RESET_BODY_ID}`)).toContainText(
+    'score 70',
+  );
+  await expect(cancelBtn).toBeFocused();
+
+  // Danger hover tint stays red rather than falling back to blue hover.
+  await confirmBtn.hover();
+  await expect(confirmBtn).toHaveCSS(
+    'background-color',
+    'rgba(201, 59, 59, 0.16)',
+  );
+
+  // KeyM announces sound toggle inside the open top-layer confirmation dialog.
+  await page.keyboard.press(KEY_M);
+  await expect(dialogStatus).toHaveText('Sound effects off');
+  await page.keyboard.press(KEY_M);
+  await expect(dialogStatus).toHaveText('Sound effects on');
+
+  // Cancel button restores focus to #menu-new-game without losing the save.
+  await cancelBtn.click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(newGameBtn).toBeFocused();
+  await expect(page.locator(`#${MENU_CONTINUE_BUTTON_ID}`)).toBeEnabled();
+
+  // Escape dismissal also restores focus to #menu-new-game.
+  await newGameBtn.click();
+  await expect(confirmDialog).toBeVisible();
+  await page.keyboard.press(ESCAPE_KEY);
+  await expect(confirmDialog).toBeHidden();
+  await expect(newGameBtn).toBeFocused();
+
+  // Confirming archives score 70 and starts fresh play with #stage focused.
+  await newGameBtn.click();
+  await expect(confirmDialog).toBeVisible();
+  await confirmBtn.click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
+  await expect(page.locator(`#${STAGE_ELEMENT_ID}`)).toBeFocused();
+
+  await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  await expect(
+    page
+      .locator(`#${LEADERBOARD_LIST_ELEMENT_ID}`)
+      .getByTestId(LEADERBOARD_SCORE_TEST_ID)
+      .first(),
+  ).toHaveText('70');
+  await page.locator(`#${LEADERBOARD_BACK_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+
+  // Score-0 saved run starts immediately without opening #confirm-reset.
+  await newGameBtn.click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
+  expect(appErrors).toEqual([]);
+});
+
+test('guards in-game Restart for score > 0 with focus recovery, speed-bonus forfeit, and instant score-0 restart', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+  });
+  await page.clock.install({ time: new Date(INITIAL_SCORING_CLOCK_ISO) });
+  await page.goto(APP_URL);
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SET_TUTORIAL_DISMISSED,
+    dismissed: true,
+  });
+
+  const reloadBtn = page.locator(`#${HUD_RELOAD_BUTTON_ID}`);
+  const hudScore = page.locator(`#${HUD_SCORE_ELEMENT_ID}`);
+  const scoreNotice = page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`);
+  const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
+  const cancelBtn = page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`);
+  const confirmBtn = page.locator(`#${CONFIRM_RESET_CONFIRM_BUTTON_ID}`);
+
+  // Start fresh at score 0: Reload stays instant without confirmation.
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await pauseClockNow(page);
+  await reloadBtn.click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(hudScore).toHaveText('0');
+
+  // Round 1 fast capture earns +12 -> score > 0.
+  await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(hudScore).toHaveText('12');
+  await expect(scoreNotice).toHaveText('+12 · Fast');
+
+  // Score > 0 Reload opens confirmation with safe Cancel focus and forfeits speed bonus.
+  await reloadBtn.click();
+  await expect(confirmDialog).toBeVisible();
+  await expect(page.locator(`#${CONFIRM_RESET_HEADING_ID}`)).toHaveText(
+    'Restart game?',
+  );
+  await expect(page.locator(`#${CONFIRM_RESET_BODY_ID}`)).toContainText(
+    'score 12',
+  );
+  await expect(cancelBtn).toBeFocused();
+  await expect(scoreNotice).toBeHidden();
+
+  // Cancelling restores focus to #hud-reload without dropping run.
+  await cancelBtn.click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(reloadBtn).toBeFocused();
+  await expect(hudScore).toHaveText('12');
+
+  // Round 2 captured well within par receives no Fast bonus (forfeited on modal open).
+  await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(hudScore).toHaveText('23');
+  await expect(scoreNotice).toHaveText('+11 · ×2');
+
+  // Confirming archives score 23 and focuses #stage (never leaving #hud-reload focused).
+  await reloadBtn.click();
+  await expect(confirmDialog).toBeVisible();
+  await confirmBtn.click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(hudScore).toHaveText('0');
+  await expect(page.locator(`#${STAGE_ELEMENT_ID}`)).toBeFocused();
+  await expect(reloadBtn).not.toBeFocused();
+
+  await page.clock.resume();
+  await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  await expect(
+    page
+      .locator(`#${LEADERBOARD_LIST_ELEMENT_ID}`)
+      .getByTestId(LEADERBOARD_SCORE_TEST_ID)
+      .first(),
+  ).toHaveText('23');
+  expect(appErrors).toEqual([]);
+});
+
+test('keeps ConfirmDialog overflow-free at 320x568 and 844x390 across EN and RU for both reset kinds', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
+  const cancelBtn = page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`);
+  const confirmBtn = page.locator(`#${CONFIRM_RESET_CONFIRM_BUTTON_ID}`);
+  const viewports = [
+    { width: 320, height: 568 },
+    { width: 844, height: 390 },
+  ] as const;
+
+  for (const locale of [Locale.EN, Locale.RU]) {
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await page.goto(APP_URL);
+      await dispatchAppTestEvent(page, {
+        action: AppTestAction.SEED_SAVED_GAME,
+        state: E2E_MIDGAME_STATE,
+      });
+      await page.reload();
+
+      if (locale === Locale.RU) {
+        await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+        await page
+          .locator(`#${SETTINGS_SCREEN_LANGUAGE_SELECT_ID}`)
+          .selectOption(Locale.RU);
+        await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
+        await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+      }
+
+      // Main Menu NEW_GAME confirmation modal.
+      await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+      await expect(confirmDialog).toBeVisible();
+      await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
+      const newGameCancelBox = await readElementBox(
+        page,
+        CONFIRM_RESET_CANCEL_BUTTON_ID,
+      );
+      const newGameConfirmBox = await readElementBox(
+        page,
+        CONFIRM_RESET_CONFIRM_BUTTON_ID,
+      );
+      expect(newGameCancelBox.height).toBeGreaterThanOrEqual(
+        MIN_TOUCH_TARGET_PX,
+      );
+      expect(newGameConfirmBox.height).toBeGreaterThanOrEqual(
+        MIN_TOUCH_TARGET_PX,
+      );
+      assertBoxesDisjoint(
+        newGameCancelBox,
+        newGameConfirmBox,
+        `${locale} ${viewport.width}x${viewport.height} NEW_GAME buttons`,
+      );
+      await cancelBtn.click();
+      await expect(confirmDialog).toBeHidden();
+
+      // In-game RESTART_RUN confirmation modal.
+      await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
+      await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+      await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+      await expect(confirmDialog).toBeVisible();
+      await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
+      const restartCancelBox = await readElementBox(
+        page,
+        CONFIRM_RESET_CANCEL_BUTTON_ID,
+      );
+      const restartConfirmBox = await readElementBox(
+        page,
+        CONFIRM_RESET_CONFIRM_BUTTON_ID,
+      );
+      expect(restartCancelBox.height).toBeGreaterThanOrEqual(
+        MIN_TOUCH_TARGET_PX,
+      );
+      expect(restartConfirmBox.height).toBeGreaterThanOrEqual(
+        MIN_TOUCH_TARGET_PX,
+      );
+      assertBoxesDisjoint(
+        restartCancelBox,
+        restartConfirmBox,
+        `${locale} ${viewport.width}x${viewport.height} RESTART_RUN buttons`,
+      );
+      await expect(confirmBtn).toBeVisible();
+      await cancelBtn.click();
+      await expect(confirmDialog).toBeHidden();
+    }
+  }
   expect(appErrors).toEqual([]);
 });

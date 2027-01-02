@@ -12,6 +12,9 @@ import { AppTestAction, BOARD_ONLY_QUERY_PARAM } from 'src/dev';
 import {
   BOARD_GUIDE_CLOSE_BUTTON_ID,
   BOARD_GUIDE_ELEMENT_ID,
+  CONFIRM_RESET_CANCEL_BUTTON_ID,
+  CONFIRM_RESET_CONFIRM_BUTTON_ID,
+  CONFIRM_RESET_ELEMENT_ID,
   GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
@@ -503,6 +506,19 @@ async function expectForcedPlayAndDialogs(page: Page): Promise<void> {
   await page.locator(`#${SETTINGS_CLOSE_BUTTON_ID}`).click();
   await expect(page.locator(`#${SETTINGS_DIALOG_ELEMENT_ID}`)).toBeHidden();
 
+  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+  await expectForcedDialogChrome(
+    page,
+    CONFIRM_RESET_ELEMENT_ID,
+    'Confirm Reset',
+  );
+  await expectHoverUsesHighlightPair(
+    page,
+    `#${CONFIRM_RESET_CONFIRM_BUTTON_ID}`,
+  );
+  await page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`).click();
+  await expect(page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`)).toBeHidden();
+
   await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await expectForcedDialogChrome(page, GAME_OVER_ELEMENT_ID, 'Game Over');
@@ -572,6 +588,15 @@ test('exposes one active h1 per screen, keeps modal dialogs at h2, uses role="im
   );
   await page.locator(`#${SETTINGS_CLOSE_BUTTON_ID}`).click();
   await expect(settingsDialog).toBeHidden();
+
+  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+  const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog.getByRole('heading', { level: 2 })).toHaveText(
+    'Restart game?',
+  );
+  await page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`).click();
+  await expect(confirmDialog).toBeHidden();
 
   await page.keyboard.press(ARROW_RIGHT_KEY);
   const gameOverDialog = page.locator(`#${GAME_OVER_ELEMENT_ID}`);

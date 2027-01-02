@@ -13,6 +13,9 @@ import {
   BOARD_GUIDE_CLOSE_BUTTON_ID,
   BOARD_GUIDE_ELEMENT_ID,
   BOARD_GUIDE_HEADING_ID,
+  CONFIRM_RESET_CANCEL_BUTTON_ID,
+  CONFIRM_RESET_CONFIRM_BUTTON_ID,
+  CONFIRM_RESET_ELEMENT_ID,
   GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_BEST_STREAK_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
@@ -78,6 +81,7 @@ import {
   assertNoHorizontalOverflow,
   assertNoOverflowBothAxes,
   attachAppErrorCollector,
+  confirmRestartLiveRun,
   dispatchAppTestEvent,
   openSeededPlayState,
   pauseClockNow,
@@ -588,8 +592,7 @@ async function assertHudLayoutClean(page: Page, label: string): Promise<void> {
 /** Triggers a 4-capture streak (`+15 · ×4 · Быстро`) under `Math.random = 0`. */
 async function triggerMaxStreakFastCapture(page: Page): Promise<void> {
   await pauseClockNow(page);
-  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('0');
+  await confirmRestartLiveRun(page);
   await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
   const moves = [
     ARROW_RIGHT_KEY,
@@ -1236,6 +1239,24 @@ async function verifyWave2PlayDialogs(
   );
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
+
+  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
+  const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
+  await expect(confirmDialog).toBeVisible();
+  await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
+  await assertMinTouchTargets(
+    page,
+    [CONFIRM_RESET_CANCEL_BUTTON_ID, CONFIRM_RESET_CONFIRM_BUTTON_ID],
+    `${spec.locale} ${viewportLabel} ConfirmRestart`,
+  );
+  assertBoxesDisjoint(
+    await readElementBox(page, CONFIRM_RESET_CANCEL_BUTTON_ID),
+    await readElementBox(page, CONFIRM_RESET_CONFIRM_BUTTON_ID),
+    `${spec.locale} ${viewportLabel} ConfirmRestart buttons`,
+  );
+  await page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`).click();
+  await expect(confirmDialog).toBeHidden();
+
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 }
@@ -1316,6 +1337,24 @@ async function verifyWave2AllScreens(
   expect(Math.abs(howToPlayBox.y - settingsBox.y)).toBeLessThanOrEqual(1);
 
   await verifyWave2SettingsScreen(page, `${spec.locale} ${viewportLabel}`);
+
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
+  await expect(confirmDialog).toBeVisible();
+  await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
+  await assertMinTouchTargets(
+    page,
+    [CONFIRM_RESET_CANCEL_BUTTON_ID, CONFIRM_RESET_CONFIRM_BUTTON_ID],
+    `${spec.locale} ${viewportLabel} ConfirmNewGame`,
+  );
+  assertBoxesDisjoint(
+    await readElementBox(page, CONFIRM_RESET_CANCEL_BUTTON_ID),
+    await readElementBox(page, CONFIRM_RESET_CONFIRM_BUTTON_ID),
+    `${spec.locale} ${viewportLabel} ConfirmNewGame buttons`,
+  );
+  await page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`).click();
+  await expect(confirmDialog).toBeHidden();
+
   await verifyWave2Leaderboard(page, spec, viewportLabel);
   await verifyLocalizedTutorialFlow(page, spec.tutorial, viewportLabel);
   await verifyWave2PlayDialogs(page, spec, viewportLabel);

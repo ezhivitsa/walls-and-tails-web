@@ -9,6 +9,8 @@ import { act, fireEvent } from '@testing-library/react';
 import {
   APP_LOADER_ELEMENT_ID,
   BOARD_GUIDE_CLOSE_BUTTON_ID,
+  CONFIRM_RESET_CANCEL_BUTTON_ID,
+  CONFIRM_RESET_CONFIRM_BUTTON_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_OVER_MENU_BUTTON_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
@@ -178,6 +180,12 @@ describe('mountReactGameUi and GameUiShell', () => {
         getRequiredElement(mountNode, BOARD_GUIDE_CLOSE_BUTTON_ID),
       );
       fireEvent.click(getRequiredElement(mountNode, HUD_RELOAD_BUTTON_ID));
+      fireEvent.click(
+        getRequiredElement(mountNode, CONFIRM_RESET_CONFIRM_BUTTON_ID),
+      );
+      fireEvent.click(
+        getRequiredElement(mountNode, CONFIRM_RESET_CANCEL_BUTTON_ID),
+      );
       fireEvent.click(getRequiredElement(mountNode, HUD_MENU_BUTTON_ID));
       fireEvent.click(
         getRequiredElement(mountNode, GAME_OVER_TRY_AGAIN_BUTTON_ID),
@@ -205,6 +213,8 @@ describe('mountReactGameUi and GameUiShell', () => {
         'open-hint',
         'close-hint',
         'reload',
+        'confirm-reset',
+        'cancel-confirm-reset',
         'open-menu',
         'try-again',
         'back-to-menu',

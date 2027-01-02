@@ -38,6 +38,11 @@ export function createRecordingCallbacks(
     onOpenHint: bind('open-hint', overrides.onOpenHint),
     onCloseHint: bind('close-hint', overrides.onCloseHint),
     onReloadGame: bind('reload', overrides.onReloadGame),
+    onConfirmReset: bind('confirm-reset', overrides.onConfirmReset),
+    onCancelConfirmReset: bind(
+      'cancel-confirm-reset',
+      overrides.onCancelConfirmReset,
+    ),
     onOpenMenu: bind('open-menu', overrides.onOpenMenu),
     onTryAgain: bind('try-again', overrides.onTryAgain),
     onBackToMenu: bind('back-to-menu', overrides.onBackToMenu),

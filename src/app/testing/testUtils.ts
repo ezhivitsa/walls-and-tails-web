@@ -13,6 +13,7 @@ import {
   BaseScreen,
   type BoardHintContext,
   type CaptureNotice,
+  type ConfirmResetContext,
   type GameOverStats,
   type GameUi,
   type GameUiCallbacks,
@@ -60,6 +61,8 @@ export interface MockUiHarness {
     menuFocusCount: number;
     hintContext: BoardHintContext | null;
     hintSetContextCount: number;
+    confirmResetContext: ConfirmResetContext | null;
+    confirmResetSetContextCount: number;
     tutorialState: TutorialViewState | null;
     tutorialSetStateCount: number;
     tutorialFocusCount: number;
@@ -191,6 +194,8 @@ function createInitialMockUiState(
     menuFocusCount: 0,
     hintContext: null,
     hintSetContextCount: 0,
+    confirmResetContext: null,
+    confirmResetSetContextCount: 0,
     tutorialState: null,
     tutorialSetStateCount: 0,
     tutorialFocusCount: 0,
@@ -257,15 +262,21 @@ function createMockPrimaryViews(
   };
 }
 
-/** Builds mock Board Guide and Tutorial views wired to `state`. */
+/** Builds mock Board Guide, Confirm Reset, and Tutorial views wired to `state`. */
 function createMockGuideViews(
   state: MockUiHarness['state'],
-): Pick<GameUi, 'hint' | 'tutorial'> {
+): Pick<GameUi, 'hint' | 'confirmReset' | 'tutorial'> {
   return {
     hint: {
       setContext: (context) => {
         state.hintContext = context;
         state.hintSetContextCount += 1;
+      },
+    },
+    confirmReset: {
+      setContext: (context) => {
+        state.confirmResetContext = context;
+        state.confirmResetSetContextCount += 1;
       },
     },
     tutorial: {
@@ -339,6 +350,9 @@ export function createMockUi(
       // Mirrors uiSlice.setView clearing verified in uiStore.test.ts.
       if (activeModal !== ActiveModal.BOARD_GUIDE) {
         state.hintContext = null;
+      }
+      if (activeModal !== ActiveModal.CONFIRM_RESET) {
+        state.confirmResetContext = null;
       }
       if (baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;

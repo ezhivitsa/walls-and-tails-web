@@ -466,6 +466,24 @@ function formatLockedTargetFeedback(
   );
 }
 
+/** Formats German restart-confirmation body prose for a positive score. */
+function formatRestartDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Dein aktuelles Spiel (${score} ${pluralizePoints(score)}) endet und ` +
+    'wird in der Bestenliste gespeichert.'
+  );
+}
+
+/** Formats German new-game confirmation body prose for a positive saved score. */
+function formatNewGameDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Dein gespeichertes Spiel (${score} ${pluralizePoints(score)}) endet ` +
+    'und wird in der Bestenliste gespeichert.'
+  );
+}
+
 /** Static compile-time-verified German (`de`) message catalog. */
 export const DE_MESSAGES: MessageCatalog = {
   document: {
@@ -510,6 +528,16 @@ export const DE_MESSAGES: MessageCatalog = {
     bestStreakLabel: 'Beste Serie:',
     tryAgain: 'Nochmal spielen',
     goToMenu: 'Hauptmenü',
+  },
+  confirmReset: {
+    restartTitle: 'Spiel neu starten?',
+    restartConfirm: 'Neu starten',
+    restartCancel: 'Weiterspielen',
+    formatRestartDescription,
+    newGameTitle: 'Neues Spiel starten?',
+    newGameConfirm: 'Neues Spiel',
+    newGameCancel: 'Abbrechen',
+    formatNewGameDescription,
   },
   leaderboard: {
     title: 'Bestenliste',

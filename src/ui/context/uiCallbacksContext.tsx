@@ -84,6 +84,8 @@ function createGameplayForwarders(
   | 'onOpenHint'
   | 'onCloseHint'
   | 'onReloadGame'
+  | 'onConfirmReset'
+  | 'onCancelConfirmReset'
   | 'onOpenMenu'
   | 'onToggleSound'
   | 'onChangeLocale'
@@ -99,6 +101,12 @@ function createGameplayForwarders(
     },
     onReloadGame: () => {
       slot.current?.onReloadGame();
+    },
+    onConfirmReset: () => {
+      slot.current?.onConfirmReset();
+    },
+    onCancelConfirmReset: () => {
+      slot.current?.onCancelConfirmReset();
     },
     onOpenMenu: () => {
       slot.current?.onOpenMenu();

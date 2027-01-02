@@ -33,6 +33,7 @@ function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
   const openBoardGuide = mock(() => {});
   const openSettingsScreen = mock(() => {});
   const openSettingsDialog = mock(() => {});
+  const reloadGame = mock(() => {});
   const skipTutorial = mock(() => {});
 
   const screens = createScreenHandlers({
@@ -42,6 +43,7 @@ function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
     openBoardGuide,
     openSettingsScreen,
     openSettingsDialog,
+    reloadGame,
     skipTutorial,
   });
 
@@ -53,6 +55,7 @@ function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
     openBoardGuide,
     openSettingsScreen,
     openSettingsDialog,
+    reloadGame,
     skipTutorial,
     setTutorialOrigin: (origin: TutorialOrigin | null) => {
       activeOrigin = origin;
@@ -77,6 +80,7 @@ describe('createScreenHandlers', () => {
         onVisibilityHidden: expect.any(Function),
         onOpenHint: expect.any(Function),
         onOpenSettings: expect.any(Function),
+        onReloadGame: expect.any(Function),
       },
       [BaseScreen.TUTORIAL]: {
         onMove: expect.any(Function),
@@ -107,6 +111,7 @@ describe('createScreenHandlers', () => {
     playing.onVisibilityHidden?.();
     playing.onOpenHint?.();
     playing.onOpenSettings?.();
+    playing.onReloadGame?.();
 
     expect(harness.playSession.handleMove).toHaveBeenCalledWith(
       Direction.LEFT,
@@ -118,6 +123,7 @@ describe('createScreenHandlers', () => {
     expect(harness.playSession.forfeitRoundSpeedBonus).toHaveBeenCalledTimes(2);
     expect(harness.openBoardGuide).toHaveBeenCalledTimes(1);
     expect(harness.openSettingsDialog).toHaveBeenCalledTimes(1);
+    expect(harness.reloadGame).toHaveBeenCalledTimes(1);
   });
 
   it('delegates TUTORIAL hooks and skips only when an active origin is present', () => {

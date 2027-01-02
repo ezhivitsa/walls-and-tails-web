@@ -8,6 +8,7 @@ import { assertSupportedLocale, type Locale } from 'src/i18n';
 
 import type {
   BoardGuideView,
+  ConfirmResetView,
   GameHudView,
   GameOverOverlayView,
   GameUi,
@@ -60,6 +61,7 @@ interface PrimaryControllers {
 
 interface SecondaryControllers {
   readonly hint: BoardGuideView;
+  readonly confirmReset: ConfirmResetView;
   readonly tutorial: TutorialView;
   readonly gameOver: GameOverOverlayView;
   readonly leaderboard: LeaderboardView;
@@ -117,6 +119,11 @@ function createSecondaryControllers(
     hint: {
       setContext: (context) => {
         dispatch(uiActions.setHintContext(context));
+      },
+    },
+    confirmReset: {
+      setContext: (context) => {
+        dispatch(uiActions.setConfirmResetContext(context));
       },
     },
     tutorial: {

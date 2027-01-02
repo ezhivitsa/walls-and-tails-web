@@ -202,6 +202,18 @@ export interface GameOverMessages {
   readonly goToMenu: string;
 }
 
+/** Localized destructive-reset confirmation modal strings (`ConfirmDialog`). */
+export interface ConfirmResetMessages {
+  readonly restartTitle: string;
+  readonly restartConfirm: string;
+  readonly restartCancel: string;
+  formatRestartDescription(score: number): string;
+  readonly newGameTitle: string;
+  readonly newGameConfirm: string;
+  readonly newGameCancel: string;
+  formatNewGameDescription(score: number): string;
+}
+
 /** Localized Top-10 Leaderboard screen strings and date placeholder. */
 export interface LeaderboardMessages {
   readonly title: string;
@@ -302,6 +314,7 @@ export interface MessageCatalog {
   readonly hud: HudMessages;
   readonly scoreNotice: ScoreNoticeMessages;
   readonly gameOver: GameOverMessages;
+  readonly confirmReset: ConfirmResetMessages;
   readonly leaderboard: LeaderboardMessages;
   readonly settings: SettingsMessages;
   readonly boardGuide: BoardGuideMessages;

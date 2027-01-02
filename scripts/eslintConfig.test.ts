@@ -775,6 +775,35 @@ describe('eslint.config.js architectural invariants', () => {
       "import { SketchButton } from '../button';\nexport const B = SketchButton;\n",
       'no-restricted-imports',
     );
+
+    // ConfirmDialog is a connected screen component allowed Redux/domIds/state/context,
+    // while leaf components cannot import it.
+    const confirmDialogPath =
+      'src/ui/components/confirmDialog/confirmDialog.tsx';
+    await expectRuleClean(
+      confirmDialogPath,
+      [
+        "import { useSelector } from 'react-redux';",
+        "import { CONFIRM_RESET_ELEMENT_ID } from 'src/domIds';",
+        "import { useUiCallbacks } from 'src/ui/context';",
+        "import { selectConfirmResetVisible } from 'src/ui/state';",
+        'export const items = [useSelector, CONFIRM_RESET_ELEMENT_ID, useUiCallbacks, selectConfirmResetVisible];',
+        '',
+      ].join('\n'),
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      leafPath,
+      "import { ConfirmDialog } from '../confirmDialog';\nexport const D = ConfirmDialog;\n",
+      'no-restricted-imports',
+      'connected screen or shell',
+    );
+    await expectRuleError(
+      leafPath,
+      "import { ConfirmDialog } from 'src/ui/components/confirmDialog';\nexport const D = ConfirmDialog;\n",
+      'no-restricted-imports',
+      'connected screen or shell',
+    );
   });
 
   it('fails closed on flat UI component files, new UI folders, and pure UI test helpers', async () => {
