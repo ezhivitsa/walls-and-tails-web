@@ -44,20 +44,20 @@ count, awards points, and spawns a new target on another square.
 
 The target's outer ring reflects whether it can be captured right now:
 
-| Ring                                                                                                                      | Active Head   | Meaning                                                                  |
+|                                                           Ring                                                            |  Active Head  | Meaning                                                                  |
 | :-----------------------------------------------------------------------------------------------------------------------: | :-----------: | :----------------------------------------------------------------------- |
-| <img src="e2e/__snapshots__/laptop/target-AddTailRemoveTwoWall.png" alt="Open target with solid green ring" width="40" /> | `1` or `2`    | **Open:** Step onto the target to capture it and score.                  |
-| <img src="e2e/__snapshots__/laptop/target-locked.png" alt="Locked target with dashed green ring" width="40" />            | `3` or higher | **Locked:** Blocks movement until you count down to `2` or `1`.          |
-| <img src="e2e/__snapshots__/laptop/target-passive.png" alt="Passive target with muted sage ring" width="40" />            | `0`           | **Reset phase:** Stepping through it resets the round without capturing. |
+| <img src="e2e/__snapshots__/laptop/target-AddTailRemoveTwoWall.png" alt="Open target with solid green ring" width="40" /> |  `1` or `2`   | **Open:** Step onto the target to capture it and score.                  |
+|      <img src="e2e/__snapshots__/laptop/target-locked.png" alt="Locked target with dashed green ring" width="40" />       | `3` or higher | **Locked:** Blocks movement until you count down to `2` or `1`.          |
+|      <img src="e2e/__snapshots__/laptop/target-passive.png" alt="Passive target with muted sage ring" width="40" />       |      `0`      | **Reset phase:** Stepping through it resets the round without capturing. |
 
 #### Target Pickups
 
-| Icon                                                                                                                            | Effect                          | Red Walls | Next Starting Steps |
+|                                                              Icon                                                               | Effect                          | Red Walls | Next Starting Steps |
 | :-----------------------------------------------------------------------------------------------------------------------------: | :------------------------------ | :-------: | :-----------------: |
-| <img src="e2e/__snapshots__/laptop/target-AddWall.png" alt="Add a red wall target icon" width="44" />                           | **Add a red wall**              | `+1`      | Same                |
-| <img src="e2e/__snapshots__/laptop/target-RemoveWall.png" alt="Remove a red wall target icon" width="44" />                     | **Remove a red wall**           | `-1`      | Same                |
-| <img src="e2e/__snapshots__/laptop/target-AddTailRemoveTwoWall.png" alt="Longer tail, remove 2 walls target icon" width="44" /> | **Longer tail, remove 2 walls** | `-2`      | `+1`                |
-| <img src="e2e/__snapshots__/laptop/target-RemoveTailAddWall.png" alt="Shorter tail, add a wall target icon" width="44" />       | **Shorter tail, add a wall**    | `+1`      | `-1` (min `3`)      |
+|              <img src="e2e/__snapshots__/laptop/target-AddWall.png" alt="Add a red wall target icon" width="44" />              | **Add a red wall**              |   `+1`    |        Same         |
+|           <img src="e2e/__snapshots__/laptop/target-RemoveWall.png" alt="Remove a red wall target icon" width="44" />           | **Remove a red wall**           |   `-1`    |        Same         |
+| <img src="e2e/__snapshots__/laptop/target-AddTailRemoveTwoWall.png" alt="Longer tail, remove 2 walls target icon" width="44" /> | **Longer tail, remove 2 walls** |   `-2`    |        `+1`         |
+|    <img src="e2e/__snapshots__/laptop/target-RemoveTailAddWall.png" alt="Shorter tail, add a wall target icon" width="44" />    | **Shorter tail, add a wall**    |   `+1`    |   `-1` (min `3`)    |
 
 ### 0-Step Reset
 
