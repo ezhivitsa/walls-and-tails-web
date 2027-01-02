@@ -578,6 +578,50 @@ describe('createBrowserGtagTracker', () => {
     ]);
   });
 
+  it('retries deferred config on a later re-grant if dataLayer.push throws transiently', () => {
+    const host = createFakeBrowserHost();
+    const errors: unknown[] = [];
+    const tracker = createBrowserGtagTracker({
+      measurementId: TEST_MEASUREMENT_ID,
+      windowTarget: host.windowTarget,
+      documentTarget: host.documentTarget,
+      onError: (err) => {
+        errors.push(err);
+      },
+    });
+
+    tracker.setConsent(/* granted= */ true);
+    tracker.setConsent(/* granted= */ false);
+    host.appendedScripts[0]!.onload?.();
+
+    const layer = host.windowTarget.dataLayer as unknown[];
+    const originalPush = layer.push.bind(layer);
+    let blockConfigPush = true;
+    layer.push = (...items: unknown[]) => {
+      const first = toArgArray(items[0])[0];
+      if (blockConfigPush && first === 'config') {
+        throw new Error('transient config push error');
+      }
+      return originalPush(...items);
+    };
+
+    tracker.setConsent(/* granted= */ true);
+    expect(errors).toHaveLength(1);
+    const configsAfterFailedRegrant = layer
+      .map(toArgArray)
+      .filter((args) => args[0] === 'config');
+    expect(configsAfterFailedRegrant).toHaveLength(1);
+
+    // Restoring push and toggling revoke -> grant retries config once.
+    blockConfigPush = false;
+    tracker.setConsent(/* granted= */ false);
+    tracker.setConsent(/* granted= */ true);
+    const configsAfterRetry = layer
+      .map(toArgArray)
+      .filter((args) => args[0] === 'config');
+    expect(configsAfterRetry).toHaveLength(2);
+  });
+
   it('drops pre-revoke buffered events when revoked and re-granted before onload', () => {
     const host = createFakeBrowserHost();
     const tracker = createBrowserGtagTracker({
@@ -763,7 +807,68 @@ describe('createBrowserGtagTracker', () => {
     expect(createdScripts[0]!.onload).toBeNull();
     expect(createdScripts[0]!.onerror).toBeNull();
 
-    // 4. Null and throwing global window/document objects fail silently.
+    // 4. Throwing window.location, window.dataLayer, document.referrer,
+    // document.cookie getter/setter, and document.createElement forward errors
+    // to onError without escaping.
+    const domErrors: unknown[] = [];
+    const throwingWindow = {} as GtagWindowTarget;
+    Object.defineProperty(throwingWindow, 'location', {
+      get() {
+        throw new Error('location blocked');
+      },
+    });
+    Object.defineProperty(throwingWindow, 'dataLayer', {
+      get() {
+        throw new Error('dataLayer blocked');
+      },
+      set() {
+        throw new Error('dataLayer readonly');
+      },
+    });
+    const throwingDoc = {
+      head: {
+        appendChild() {
+          throw new Error('appendChild blocked');
+        },
+      },
+      createElement() {
+        throw new Error('createElement blocked');
+      },
+    } as unknown as GtagDocumentTarget;
+    Object.defineProperty(throwingDoc, 'referrer', {
+      get() {
+        throw new Error('referrer blocked');
+      },
+    });
+    Object.defineProperty(throwingDoc, 'cookie', {
+      get() {
+        throw new Error('cookie blocked');
+      },
+      set() {
+        throw new Error('cookie readonly');
+      },
+    });
+    const throwingDomTracker = createBrowserGtagTracker({
+      measurementId: TEST_MEASUREMENT_ID,
+      windowTarget: throwingWindow,
+      documentTarget: throwingDoc,
+      onError: (err) => {
+        domErrors.push(err);
+      },
+    });
+    expect(() =>
+      throwingDomTracker.setConsent(/* granted= */ true),
+    ).not.toThrow();
+    expect(() =>
+      throwingDomTracker.track({ name: AnalyticsEventName.GAME_CONTINUE }),
+    ).not.toThrow();
+    expect(() =>
+      throwingDomTracker.setConsent(/* granted= */ false),
+    ).not.toThrow();
+    expect(() => throwingDomTracker.destroy()).not.toThrow();
+    expect(domErrors.length).toBeGreaterThanOrEqual(2);
+
+    // 5. Null and throwing global window/document objects fail silently.
     const nullTargetTracker = createBrowserGtagTracker({
       measurementId: TEST_MEASUREMENT_ID,
       windowTarget: null,

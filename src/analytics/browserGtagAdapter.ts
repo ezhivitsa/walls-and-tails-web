@@ -378,14 +378,16 @@ class BrowserGtagTracker implements AnalyticsTracker {
     this.setGaDisableFlag(/* disabled= */ false);
     this.safeCallGtag('consent', 'update', CONSENT_ANALYTICS_GRANTED);
     if (this.configSkippedWhileDisabled) {
-      this.configSkippedWhileDisabled = false;
       const location = readLocation(this.getWindowTarget());
       const referrer = readReferrer(this.getDocumentTarget());
-      this.safeCallGtag(
+      const emitted = this.safeCallGtag(
         'config',
         this.measurementId,
         buildConfigParams(location, referrer),
       );
+      if (emitted) {
+        this.configSkippedWhileDisabled = false;
+      }
     }
     if (this.scriptState === ScriptLoadState.FAILED) {
       this.injectGtagScript();
@@ -548,15 +550,17 @@ class BrowserGtagTracker implements AnalyticsTracker {
     this.safeCallGtag('event', event.name);
   }
 
-  /** Invokes `gtagFn` inside `try/catch` so analytics never throws into callers. */
-  private safeCallGtag(...args: readonly unknown[]): void {
+  /** Invokes `gtagFn` inside `try/catch`, returning whether the call succeeded. */
+  private safeCallGtag(...args: readonly unknown[]): boolean {
     if (this.gtagFn === null) {
-      return;
+      return false;
     }
     try {
       this.gtagFn(...args);
+      return true;
     } catch (error) {
       this.reportError(error);
+      return false;
     }
   }
 

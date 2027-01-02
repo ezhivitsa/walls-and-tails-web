@@ -558,28 +558,92 @@ interface GameStateSyncResult {
   readonly appliedKeys: Readonly<Record<string, number>>;
 }
 
-/** Reads live keys whose revision exceeds `incomingClearRev` and incoming. */
+/** Caches pre-`clear()` live consent state for fail-closed tie-breaking. */
+async function resolveClearLiveStates(
+  gameStore: DatabaseStore,
+  liveRevs: SyncRevisions,
+  syncKeys: readonly string[],
+): Promise<Map<string, GameKeyVersionCandidate>> {
+  const cached = new Map<string, GameKeyVersionCandidate>();
+  const consentKey = GameStateRecordKey.ANALYTICS_CONSENT;
+  if (
+    Object.hasOwn(liveRevs.gameStateKeys, consentKey) ||
+    syncKeys.includes(consentKey)
+  ) {
+    cached.set(
+      consentKey,
+      await resolveLiveKeyState(gameStore, liveRevs, consentKey),
+    );
+  }
+  return cached;
+}
+
+/** Looks up pre-`clear()` live candidate state for `key`. */
+function getClearLiveState(
+  key: string,
+  liveRevs: SyncRevisions,
+  cachedLiveStates: ReadonlyMap<string, GameKeyVersionCandidate>,
+): GameKeyVersionCandidate {
+  const cached = cachedLiveStates.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  return {
+    effectiveRev: getTrackedKeyRevision(liveRevs, key),
+    present: true,
+    value: undefined,
+  };
+}
+
+/** Reports whether a live key beats `incomingClearRev` and any in-scope incoming value. */
+function shouldPreserveLiveKey(
+  key: string,
+  liveState: GameKeyVersionCandidate,
+  request: ConditionalSyncRequest,
+): boolean {
+  const clearBaseline: GameKeyVersionCandidate = {
+    effectiveRev: request.revisions.gameStateClearRev,
+    present: false,
+    value: undefined,
+  };
+  if (!isGameKeyFresher(key, liveState, clearBaseline)) {
+    return false;
+  }
+  const inScope = request.scope.allGameKeys || request.scope.gameKeys.has(key);
+  if (!inScope) {
+    return true;
+  }
+  const incomingKeyed = request.clean[ObjectStoreName.GAME_STATE].keyed;
+  const incomingState: GameKeyVersionCandidate = {
+    effectiveRev: effectiveGameKeyRevision(
+      incomingKeyed,
+      request.revisions,
+      key,
+    ),
+    present: Object.hasOwn(incomingKeyed, key),
+    value: incomingKeyed[key],
+  };
+  return !isGameKeyFresher(key, incomingState, liveState);
+}
+
+/** Reads live keys that should survive a newer `incomingClearRev`. */
 async function collectPreservedLiveKeys(
   gameStore: DatabaseStore,
   liveRevs: SyncRevisions,
   request: ConditionalSyncRequest,
+  cachedLiveStates: ReadonlyMap<string, GameKeyVersionCandidate>,
 ): Promise<Map<string, unknown>> {
-  const incomingClearRev = request.revisions.gameStateClearRev;
-  const incomingKeyed = request.clean[ObjectStoreName.GAME_STATE].keyed;
   const preserved = new Map<string, unknown>();
-  for (const [key, rev] of Object.entries(liveRevs.gameStateKeys)) {
-    const incomingEff = effectiveGameKeyRevision(
-      incomingKeyed,
-      request.revisions,
-      key,
-    );
-    const inScope =
-      request.scope.allGameKeys || request.scope.gameKeys.has(key);
-    if (rev > incomingClearRev && (!inScope || rev >= incomingEff)) {
-      const value = await gameStore.get(key);
-      if (value !== undefined) {
-        preserved.set(key, value);
-      }
+  for (const key of Object.keys(liveRevs.gameStateKeys)) {
+    const liveState = getClearLiveState(key, liveRevs, cachedLiveStates);
+    if (!shouldPreserveLiveKey(key, liveState, request)) {
+      continue;
+    }
+    const cached = cachedLiveStates.get(key);
+    const value =
+      cached !== undefined ? cached.value : await gameStore.get(key);
+    if (value !== undefined) {
+      preserved.set(key, value);
     }
   }
   return preserved;
@@ -593,27 +657,47 @@ async function applyClearRevInTx(
 ): Promise<GameStateSyncResult> {
   const incomingClearRev = request.revisions.gameStateClearRev;
   const incomingKeyed = request.clean[ObjectStoreName.GAME_STATE].keyed;
+  const syncKeys = collectSyncGameKeys(request);
+  const cachedLiveStates = await resolveClearLiveStates(
+    gameStore,
+    liveRevs,
+    syncKeys,
+  );
   const preserved = await collectPreservedLiveKeys(
     gameStore,
     liveRevs,
     request,
+    cachedLiveStates,
   );
   await gameStore.clear();
   for (const [key, value] of preserved.entries()) {
     await gameStore.put(value, key);
   }
   const appliedKeys: Record<string, number> = {};
-  for (const key of collectSyncGameKeys(request)) {
+  for (const key of syncKeys) {
+    const incomingPresent = Object.hasOwn(incomingKeyed, key);
+    const incomingValue = incomingKeyed[key];
     const incomingEff = effectiveGameKeyRevision(
       incomingKeyed,
       request.revisions,
       key,
     );
-    if (incomingEff <= getTrackedKeyRevision(liveRevs, key)) {
+    const liveState = getClearLiveState(key, liveRevs, cachedLiveStates);
+    if (
+      !isGameKeyFresher(
+        key,
+        {
+          effectiveRev: incomingEff,
+          present: incomingPresent,
+          value: incomingValue,
+        },
+        liveState,
+      )
+    ) {
       continue;
     }
-    if (Object.hasOwn(incomingKeyed, key)) {
-      await gameStore.put(incomingKeyed[key], key);
+    if (incomingPresent) {
+      await gameStore.put(incomingValue, key);
     }
     if (incomingEff > incomingClearRev) {
       appliedKeys[key] = incomingEff;
