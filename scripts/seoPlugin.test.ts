@@ -214,9 +214,9 @@ describe('seoPlugin', () => {
     expect(plugin.apply).toBe('build');
     expect(plugin.enforce).toBeUndefined();
     const transformHook = plugin.transformIndexHtml;
-    expect(
-      typeof transformHook === 'object' ? transformHook.order : null,
-    ).toBe('post');
+    const transformOrder =
+      typeof transformHook === 'object' ? transformHook.order : null;
+    expect(transformOrder).toBe('post');
     expect(typeof plugin.generateBundle).toBe('function');
   });
 
