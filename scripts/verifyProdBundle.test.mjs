@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateSync } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
@@ -1032,43 +1032,31 @@ describe('verifyProdBundle', () => {
       }
       return buf;
     };
-    const crc32Table = Array.from({ length: 256 }, (_, byte) => {
-      let crc = byte;
-      for (let bit = 0; bit < 8; bit += 1) {
-        crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
-      }
-      return crc >>> 0;
-    });
-    const computeCrc32 = (bytes) => {
-      let crc = 0xffffffff;
-      for (const byte of bytes) {
-        crc = crc32Table[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-      }
-      return (crc ^ 0xffffffff) >>> 0;
-    };
     const makeValidChunk = (type, data = Buffer.alloc(0)) => {
       const header = Buffer.alloc(8);
       header.writeUInt32BE(data.length, 0);
       header.write(type, 4, 4, 'ascii');
       const crc = Buffer.alloc(4);
-      crc.writeUInt32BE(
-        computeCrc32(Buffer.concat([header.subarray(4), data])),
-        0,
-      );
+      crc.writeUInt32BE(crc32(Buffer.concat([header.subarray(4), data])), 0);
       return Buffer.concat([header, data, crc]);
     };
     const makeValidPngFrame = (size, opts = {}) => {
       const bitDepth = opts.bitDepth ?? 8;
-      const colorType = opts.colorType ?? 6;
       const idatPayload =
         opts.idatData ?? deflateSync(Buffer.alloc((1 + size * 4) * size));
       const chunkFn = opts.badCrc ? makeChunk : makeValidChunk;
       return buildPng([
-        chunkFn('IHDR', makeIhdr(size, size, colorType, bitDepth)),
+        chunkFn('IHDR', makeIhdr(size, size, 6, bitDepth)),
         ...(opts.extraChunks ?? []),
         chunkFn('IDAT', idatPayload),
         chunkFn('IEND'),
       ]);
+    };
+    const makeBadFilterRowIdat = (size, badRow) => {
+      const rowStride = 1 + size * 4;
+      const raw = Buffer.alloc(rowStride * size);
+      raw[badRow * rowStride] = 5;
+      return deflateSync(raw);
     };
 
     it('rejects missing favicon.ico', () => {
@@ -1087,6 +1075,7 @@ describe('verifyProdBundle', () => {
     });
 
     it('accepts valid PNG-encoded 16, 32, and 48 favicon.ico frames', () => {
+      expect(crc32(Buffer.from('IEND'))).toBe(0xae426082);
       const { distDir } = createFixture();
       writeFileSync(
         join(distDir, 'favicon.ico'),
@@ -1320,6 +1309,21 @@ describe('verifyProdBundle', () => {
           { w: 48, h: 48, payload: makeValidPngFrame(48) },
         ]),
         pattern: /invalid PNG pixel data length/,
+      },
+      {
+        label: 'PNG frame with invalid scanline filter byte on a later row',
+        bytes: buildIco([
+          {
+            w: 16,
+            h: 16,
+            payload: makeValidPngFrame(16, {
+              idatData: makeBadFilterRowIdat(16, 5),
+            }),
+          },
+          { w: 32, h: 32, payload: makeValidPngFrame(32) },
+          { w: 48, h: 48, payload: makeValidPngFrame(48) },
+        ]),
+        pattern: /invalid PNG scanline filter 5 on row 5/,
       },
       {
         label: 'oversized favicon.ico (> 32 KiB)',

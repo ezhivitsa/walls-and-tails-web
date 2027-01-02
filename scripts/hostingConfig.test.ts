@@ -96,8 +96,22 @@ describe('hostingConfig constants', () => {
   });
 });
 
+/** Reports whether a positive `run_worker_first` pattern matches `rulePath`. */
+function positivePatternCoversPath(pattern: string, rulePath: string): boolean {
+  if (pattern.startsWith('!')) {
+    return false;
+  }
+  if (pattern === '/*' || pattern === rulePath) {
+    return true;
+  }
+  if (pattern.endsWith('/*')) {
+    return rulePath.startsWith(pattern.slice(0, -1));
+  }
+  return false;
+}
+
 describe('wrangler.jsonc Worker and Static Assets routing contract', () => {
-  it('binds worker/index.ts to ASSETS with asset-first static exclusions', () => {
+  it('binds worker/index.ts to ASSETS with positive Worker-first entry routes', () => {
     const parsed = parseWranglerConfig();
     expect(parsed.error).toBeUndefined();
     expect(parsed.config).toEqual(
@@ -109,13 +123,11 @@ describe('wrangler.jsonc Worker and Static Assets routing contract', () => {
           binding: 'ASSETS',
           not_found_handling: 'none',
           run_worker_first: [
-            '/*',
-            '!/assets/*',
-            '!/icons/*',
-            '!/favicon.ico',
-            '!/favicon.svg',
-            '!/manifest.webmanifest',
-            '!/sw.js',
+            '/',
+            '/index.html',
+            '/robots.txt',
+            '/sitemap.xml',
+            '/og-image.png',
           ],
         }),
       }),
@@ -129,7 +141,11 @@ describe('wrangler.jsonc Worker and Static Assets routing contract', () => {
       const parsed = parseWranglerConfig();
       expect(parsed.error).toBeUndefined();
       const runWorkerFirst: string[] = parsed.config.assets.run_worker_first;
-      expect(runWorkerFirst).toContain(`!${rule.path}`);
+      expect(
+        runWorkerFirst.some((pattern) =>
+          positivePatternCoversPath(pattern, rule.path),
+        ),
+      ).toBe(false);
     });
   }
 });

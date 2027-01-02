@@ -86,9 +86,10 @@ export interface CloudflareHeaderRuleSpec {
 /**
  * Required Cloudflare Static Assets `_headers` rules verified 1-to-1 against
  * `dist/_headers` by `scripts/verifyProdBundle.mjs`. Every non-`/*` rule path
- * stays excluded from `run_worker_first` in `wrangler.jsonc` (pinned by
- * `scripts/hostingConfig.test.ts`), while `worker/index.ts` attaches
- * `CLOUDFLARE_SECURITY_HEADERS` to Worker-first responses.
+ * stays outside `run_worker_first` in `wrangler.jsonc` so existing files serve
+ * asset-first (pinned by `scripts/hostingConfig.test.ts`), while
+ * `worker/index.ts` attaches `CLOUDFLARE_SECURITY_HEADERS` to Worker-first and
+ * fallback responses.
  */
 export const REQUIRED_CLOUDFLARE_HEADER_RULES: readonly CloudflareHeaderRuleSpec[] =
   [

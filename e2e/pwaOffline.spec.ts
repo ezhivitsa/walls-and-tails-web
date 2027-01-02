@@ -117,22 +117,17 @@ function parseManifestPayload(raw: unknown): ManifestPayload {
   };
 }
 
-/** Loads `url` in an `Image` element inside Chromium and returns dimensions. */
-async function decodeIconInBrowser(
+/** Decodes `url` via `HTMLImageElement.decode()` in Chromium and returns size. */
+function decodeIconInBrowser(
   page: Page,
   url: string,
 ): Promise<{ width: number; height: number }> {
-  return page.evaluate(
-    (src) =>
-      new Promise<{ width: number; height: number }>((resolve, reject) => {
-        const img = new Image();
-        img.onload = () =>
-          resolve({ width: img.naturalWidth, height: img.naturalHeight });
-        img.onerror = () => reject(new Error(`Failed to decode ${src}`));
-        img.src = src;
-      }),
-    url,
-  );
+  return page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    return { width: img.naturalWidth, height: img.naturalHeight };
+  }, url);
 }
 
 /** Verifies the manifest link, JSON metadata fields, and HTTP 200 icons. */
@@ -179,6 +174,11 @@ async function verifyManifestAndIcons(page: Page): Promise<void> {
   const svgResponse = await page.request.get(faviconSvgUrl);
   expect(svgResponse.status(), faviconSvgUrl).toBe(200);
   expect(svgResponse.headers()['content-type']).toContain('image/svg+xml');
+  const icoResponse = await page.request.get(faviconIcoUrl);
+  expect(icoResponse.status(), faviconIcoUrl).toBe(200);
+  expect(icoResponse.headers()['content-type']).toMatch(
+    /^image\/(?:x-icon|vnd\.microsoft\.icon)(?:;|$)/i,
+  );
 
   const icoSize = await decodeIconInBrowser(page, faviconIcoUrl);
   expect(icoSize.width).toBeGreaterThan(0);
@@ -190,7 +190,6 @@ async function verifyManifestAndIcons(page: Page): Promise<void> {
 
   const assetUrls = [
     ...manifest.icons.map((icon) => new URL(icon.src, manifestUrl).href),
-    faviconIcoUrl,
     new URL('./icons/apple-touch-icon.png', page.url()).href,
   ];
   for (const assetUrl of assetUrls) {

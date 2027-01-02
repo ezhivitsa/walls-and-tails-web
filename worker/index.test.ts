@@ -152,10 +152,16 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     expectSecurityHeaders(response);
   });
 
-  it('forwards conditional request headers and preserves 304 null-body on Worker-first /', async () => {
+  it('forwards conditional request headers and preserves 304 null-body and Cache-Control on Worker-first /', async () => {
     const { env, calls } = makeStubEnv((req) => {
       if (req.headers.get('if-none-match') === '"v1"') {
-        return new Response(null, { status: 304, headers: { etag: '"v1"' } });
+        return new Response(null, {
+          status: 304,
+          headers: {
+            etag: '"v1"',
+            'cache-control': 'public, max-age=0, must-revalidate',
+          },
+        });
       }
       return new Response('full-body', { status: 200 });
     });
@@ -170,6 +176,9 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     expect(calls).toHaveLength(1);
     expect(response.status).toBe(304);
     expect(response.headers.get('etag')).toBe('"v1"');
+    expect(response.headers.get('cache-control')).toBe(
+      'public, max-age=0, must-revalidate',
+    );
     expectSecurityHeaders(response);
   });
 

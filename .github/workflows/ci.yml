@@ -46,6 +46,7 @@ jobs:
         run: bunx wrangler deploy --dry-run
 
       - name: Verify Worker and Static Assets routing (wrangler dev smoke test)
+        timeout-minutes: 2
         run: bun run verify:worker-routing
 
       - name: Upload resolved Bun lockfile for downstream jobs
