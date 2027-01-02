@@ -21,7 +21,10 @@ import {
   VALID_MIDGAME_STATE,
   VALID_ZERO_SCORE_STATE,
 } from 'src/storage/testing/testData';
-import { createClockPinner } from 'src/storage/testing/testUtils';
+import {
+  createClockPinner,
+  createValidationCountingState,
+} from 'src/storage/testing/testUtils';
 import {
   GAME_STATE_RECORD_VERSION,
   GameStateRecordKey,
@@ -253,5 +256,43 @@ describe('StartNewRunHandler', () => {
         scoreVersion: LEADERBOARD_SCORE_VERSION,
       },
     ]);
+  });
+
+  it('validates nextState once via preparePlayable without re-validating inside the transaction', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+    const counted = createValidationCountingState(VALID_ZERO_SCORE_STATE);
+    const prepareSpy = spyOn(gameStateRepo, 'preparePlayable');
+    const savePreparedSpy = spyOn(gameStateRepo, 'savePreparedInTransaction');
+    const assertSpy = spyOn(gameStateRepo, 'assertPlayable');
+    const saveInTxSpy = spyOn(gameStateRepo, 'saveInTransaction');
+
+    try {
+      await handler.handle({
+        type: CommandType.START_NEW_RUN,
+        nextState: counted.state,
+        runId: 'run-start-once',
+      });
+      expect(counted.getValidationCount()).toBe(1);
+      expect(prepareSpy).toHaveBeenCalledTimes(1);
+      expect(savePreparedSpy).toHaveBeenCalledTimes(1);
+      expect(assertSpy).toHaveBeenCalledTimes(0);
+      expect(saveInTxSpy).toHaveBeenCalledTimes(0);
+      expect(await gameStateRepo.findActiveRun()).toEqual({
+        state: VALID_ZERO_SCORE_STATE,
+        runId: 'run-start-once',
+      });
+    } finally {
+      prepareSpy.mockRestore();
+      savePreparedSpy.mockRestore();
+      assertSpy.mockRestore();
+      saveInTxSpy.mockRestore();
+    }
   });
 });

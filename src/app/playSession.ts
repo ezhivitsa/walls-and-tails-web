@@ -1,10 +1,11 @@
 /**
  * Live gameplay session controller (`src/app/playSession.ts`).
  *
- * Owns the active `GameState`, per-write CAS `runId` token, FIFO persistence
- * queue, `RunConflictError` recovery signal, ephemeral round par timer, and
- * error-isolated synchronous `PlaySessionListener` fan-out so `gameApp.ts`
- * stays a thin screen and transition router.
+ * Owns the active `GameState`, confirmed CAS `lastPersistedRunId`, single-slot
+ * latest-wins coalescing persistence loop, `RunConflictError` recovery signal,
+ * ephemeral round par timer, and error-isolated synchronous
+ * `PlaySessionListener` fan-out so `gameApp.ts` stays a thin screen and
+ * transition router.
  */
 import {
   type BlockedMoveOutcome,
@@ -59,6 +60,18 @@ function toBoardRenderState(state: GameState): BoardRenderState {
   };
 }
 
+/** Discriminator for the single coalescing move-persistence slot. */
+enum PendingWriteKind {
+  SAVE = 'save',
+  GAME_OVER = 'game_over',
+}
+
+/** Latest unstarted move write waiting for the active drain loop. */
+interface PendingPersistWrite {
+  readonly kind: PendingWriteKind;
+  readonly state: GameState;
+}
+
 /** Non-ignored move outcome emitted synchronously to session listeners. */
 export type ResolvedPlayMoveOutcome = BlockedMoveOutcome | MovedMoveOutcome;
 
@@ -70,9 +83,9 @@ export type ResolvedPlayMoveOutcome = BlockedMoveOutcome | MovedMoveOutcome;
  * isolated and forwarded to `PlaySessionOptions.onError` (when not destroyed),
  * so failing side-effect subscribers (SFX, HUD projection, analytics, or replay
  * recorder) never abort core state updates, board rendering, remaining
- * listeners, or FIFO `persistChain` writes. Returned Promises are not awaited,
- * and detached fire-and-forget async tasks not returned must catch their own
- * rejections.
+ * listeners, or queued move persistence writes. Returned Promises are not
+ * awaited, and detached fire-and-forget async tasks not returned must catch
+ * their own rejections.
  */
 export interface PlaySessionListener {
   /** Fired after a fresh run persists and enters play, before board render. */
@@ -124,6 +137,8 @@ export interface PlaySessionOptions {
    * `continueSavedRun()` storage failures still reject directly to callers.
    */
   readonly onError?: (error: unknown) => void;
+  /** Optional hook run when an in-flight write settles after `destroy()`. */
+  readonly onDestroyedDrainComplete?: () => void;
 }
 
 /** Owns live game state, CAS persistence writes, board renders, & hooks. */
@@ -138,13 +153,17 @@ export class PlaySessionController {
   private readonly onEnterGameOver: () => void;
   private readonly onRunConflict: () => void;
   private readonly onError?: (error: unknown) => void;
+  private readonly onDestroyedDrainComplete?: () => void;
   private readonly listeners = new Set<PlaySessionListener>();
   private activeState: GameState | null = null;
-  private activeRunId: string | null = null;
+  /** Last confirmed persisted CAS runId (`null` for legacy v1 or cleared). */
+  private lastPersistedRunId: string | null = null;
   /** Round start timestamp in ms, or `null` when speed bonus is ineligible. */
   private roundStartMs: number | null = null;
   private roundTimingProfile: TimingProfile = TimingProfile.TOUCH;
-  private persistChain: Promise<void> = Promise.resolve();
+  private pendingWrite: PendingPersistWrite | null = null;
+  private activeDrain: Promise<void> | null = null;
+  private draining = false;
   private destroyed = false;
 
   /** Constructs a live play session bound to shared board, storage, & router. */
@@ -159,6 +178,7 @@ export class PlaySessionController {
     this.onEnterGameOver = options.onEnterGameOver;
     this.onRunConflict = options.onRunConflict;
     this.onError = options.onError;
+    this.onDestroyedDrainComplete = options.onDestroyedDrainComplete;
   }
 
   /**
@@ -212,7 +232,11 @@ export class PlaySessionController {
    */
   clear(): void {
     this.activeState = null;
-    this.activeRunId = null;
+    // Keep the confirmed CAS token intact while an in-flight drain continues
+    // so any trailing coalesced write still targets the last persisted runId.
+    if (!this.draining) {
+      this.lastPersistedRunId = null;
+    }
     this.resetRoundTiming();
   }
 
@@ -225,18 +249,19 @@ export class PlaySessionController {
     this.roundStartMs = null;
   }
 
-  /** Resolves once all previously queued move persistence writes finish. */
+  /** Resolves once any in-flight or coalesced move persistence finishes. */
   drainPendingWrites(): Promise<void> {
-    return this.persistChain;
+    return this.activeDrain ?? Promise.resolve();
   }
 
   /**
-   * Marks the controller destroyed, releases lifecycle listeners, and clears
-   * active run references without destroying `board` or closing `storage`
-   * (both remain caller-owned).
+   * Marks the controller destroyed, drops unstarted coalesced writes, releases
+   * lifecycle listeners, and clears active run references without destroying
+   * `board` or closing `storage` (both remain caller-owned).
    */
   destroy(): void {
     this.destroyed = true;
+    this.pendingWrite = null;
     this.listeners.clear();
     this.clear();
   }
@@ -404,16 +429,12 @@ export class PlaySessionController {
     nextProfile: TimingProfile,
     source: MoveInputSource,
   ): void {
-    const expectedRunId = this.activeRunId;
     if (outcome.becameGameOver) {
       this.presentGameOver(outcome);
-      this.enqueuePersist(() =>
-        this.storage.commandBus.dispatch({
-          type: CommandType.RECORD_GAME_OVER,
-          state: outcome.nextState,
-          expectedRunId,
-        }),
-      );
+      this.enqueuePersist({
+        kind: PendingWriteKind.GAME_OVER,
+        state: outcome.nextState,
+      });
       this.notifyListeners((listener) =>
         listener.onMoveResolved?.(outcome, source),
       );
@@ -422,21 +443,15 @@ export class PlaySessionController {
       );
       return;
     }
-    const nextRunId = createRunId();
-    // Render frame 0 before committing state/runId/timing/storage so a throwing
-    // synchronous draw leaves memory, UI, and CAS runId aligned with canvas.
+    // Render frame 0 before committing state/timing/storage so a throwing
+    // synchronous draw leaves memory, UI, and CAS state aligned with canvas.
     this.board.animateMove(outcome);
     this.activeState = outcome.nextState;
-    this.activeRunId = nextRunId;
     this.updatePostMoveTiming(outcome, nextProfile);
-    this.enqueuePersist(() =>
-      this.storage.commandBus.dispatch({
-        type: CommandType.SAVE_GAME_STATE,
-        state: outcome.nextState,
-        runId: nextRunId,
-        expectedRunId,
-      }),
-    );
+    this.enqueuePersist({
+      kind: PendingWriteKind.SAVE,
+      state: outcome.nextState,
+    });
     this.notifyListeners((listener) =>
       listener.onMoveResolved?.(outcome, source),
     );
@@ -450,7 +465,7 @@ export class PlaySessionController {
     notifyHook: (listener: PlaySessionListener) => unknown,
   ): void {
     this.activeState = state;
-    this.activeRunId = runId;
+    this.lastPersistedRunId = runId;
     if (speedEligible) {
       this.startEligibleRound();
     } else {
@@ -471,7 +486,8 @@ export class PlaySessionController {
     this.resetInput();
     this.board.animateMove(outcome);
     this.activeState = nextState;
-    this.activeRunId = null;
+    // Keep `lastPersistedRunId` intact until `RECORD_GAME_OVER` succeeds so
+    // any in-flight save + trailing game-over write preserve CAS continuity.
     this.resetRoundTiming();
     this.gameOver.setFinalScore(nextState.score);
     this.gameOver.setStats({
@@ -518,29 +534,95 @@ export class PlaySessionController {
     }
   }
 
-  /** Serializes async move writes FIFO and recovers cleanly on tab conflict. */
-  private enqueuePersist(task: () => Promise<void>): void {
-    const run = async (): Promise<void> => {
-      if (this.destroyed) {
-        return;
-      }
-      try {
-        await task();
-      } catch (error) {
-        this.handlePersistError(error);
-      }
-    };
-    this.persistChain = this.persistChain.then(run, run);
+  /**
+   * Stores `write` in the single coalescing slot and starts draining
+   * synchronously when idle so immediate moves dispatch without delay and
+   * listeners calling `drainPendingWrites()` observe the active write.
+   */
+  private enqueuePersist(write: PendingPersistWrite): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.pendingWrite = write;
+    if (this.draining) {
+      return;
+    }
+    const drain = this.drainPendingPersist();
+    if (this.draining) {
+      this.activeDrain = drain;
+    }
   }
 
-  /** Handles persistence failures, deferring conflict recovery out of queue. */
+  /** Dispatches one persistence command using the confirmed CAS token. */
+  private startPersistCommand(
+    write: PendingPersistWrite,
+    nextRunId: string | undefined,
+  ): Promise<void> {
+    if (write.kind === PendingWriteKind.GAME_OVER) {
+      return this.storage.commandBus.dispatch({
+        type: CommandType.RECORD_GAME_OVER,
+        state: write.state,
+        expectedRunId: this.lastPersistedRunId,
+      });
+    }
+    return this.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: write.state,
+      runId: nextRunId,
+      expectedRunId: this.lastPersistedRunId,
+    });
+  }
+
+  /** Updates `lastPersistedRunId` strictly after a dispatched write succeeds. */
+  private recordPersistedRunId(nextRunId: string | undefined): void {
+    if (!this.destroyed) {
+      this.lastPersistedRunId = nextRunId ?? null;
+    }
+  }
+
+  /** Drains the single coalescing write slot sequentially until idle. */
+  private async drainPendingPersist(): Promise<void> {
+    this.draining = true;
+    try {
+      while (!this.destroyed && this.pendingWrite !== null) {
+        const write = this.pendingWrite;
+        this.pendingWrite = null;
+        const nextRunId =
+          write.kind === PendingWriteKind.SAVE ? createRunId() : undefined;
+        try {
+          await this.startPersistCommand(write, nextRunId);
+          this.recordPersistedRunId(nextRunId);
+        } catch (error) {
+          this.handlePersistError(error);
+        }
+      }
+    } finally {
+      this.finishPersistDrain();
+    }
+  }
+
+  /** Resets drain state, clears deferred CAS token, and fires destroy hook. */
+  private finishPersistDrain(): void {
+    this.draining = false;
+    this.activeDrain = null;
+    if (this.activeState === null) {
+      this.lastPersistedRunId = null;
+    }
+    if (this.destroyed) {
+      this.onDestroyedDrainComplete?.();
+    }
+  }
+
+  /** Handles persistence failures, discarding queued writes on tab conflict. */
   private handlePersistError(error: unknown): void {
     if (this.destroyed) {
       return;
     }
     if (error instanceof RunConflictError) {
-      // Schedule in a single microtask so onRunConflict fires out of
-      // persistChain (avoiding deadlock) yet before drainPendingWrites settles.
+      this.pendingWrite = null;
+      // Schedule in a single microtask so onRunConflict fires after the drain
+      // clears in finally (avoiding deadlock) yet before drainPendingWrites
+      // callers resume.
       void Promise.resolve().then(() => {
         if (!this.destroyed) {
           this.onRunConflict();

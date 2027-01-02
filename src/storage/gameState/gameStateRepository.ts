@@ -17,6 +17,7 @@ import {
 } from '../db';
 import { GameStateRecordKey } from '../types';
 import {
+  type GameStateRecord,
   type SavedGameRun,
   toGameStateRecord,
   validateGameStateRun,
@@ -26,6 +27,37 @@ import {
   createTutorialDismissalRecord,
   validateTutorialDismissed,
 } from './tutorialValidator';
+
+const PREPARED_GAME_STATE_BRAND: unique symbol = Symbol('PreparedGameState');
+
+/**
+ * Opaque handle wrapping a `GameState` (and optional `runId`) already
+ * validated by `GameStateRepository.preparePlayable()` for single-pass
+ * persistence via `savePreparedInTransaction()`.
+ */
+export interface PreparedGameState {
+  readonly [PREPARED_GAME_STATE_BRAND]: true;
+}
+
+const PREPARED_RECORDS = new WeakMap<PreparedGameState, GameStateRecord>();
+
+/** Wraps a validated `GameStateRecord` in an opaque `PreparedGameState`. */
+function createPreparedGameState(record: GameStateRecord): PreparedGameState {
+  const token = Object.freeze({
+    [PREPARED_GAME_STATE_BRAND]: true as const,
+  });
+  PREPARED_RECORDS.set(token, record);
+  return token;
+}
+
+/** Unwraps a repository-issued `PreparedGameState` or throws `RangeError`. */
+function unwrapPreparedGameState(prepared: PreparedGameState): GameStateRecord {
+  const record = PREPARED_RECORDS.get(prepared);
+  if (record === undefined) {
+    throw new RangeError('Expected a PreparedGameState from preparePlayable');
+  }
+  return record;
+}
 
 /** Thrown when a stale tab tries to update/finish a replaced or deleted run. */
 export class RunConflictError extends Error {
@@ -45,6 +77,12 @@ export interface SaveForRunOptions {
 
 /** Repository contract for managing the active resumable `GameState`. */
 export interface GameStateRepository {
+  /**
+   * Validates that `state` is a playable `PLAYING` state and any provided
+   * `runId` is non-empty (throws `RangeError`), returning an opaque handle
+   * for single-pass persistence via `savePreparedInTransaction()`.
+   */
+  preparePlayable(state: GameState, runId?: string): PreparedGameState;
   /**
    * Validates that `state` is a playable `PLAYING` state and any provided
    * `runId` is non-empty (throws `RangeError`).
@@ -92,6 +130,11 @@ export interface GameStateRepository {
   ): Promise<SavedGameRun>;
   /** Persists `{ version: 1, dismissed: true }` in `tx` unless already set. */
   dismissTutorialInTransaction(tx: DatabaseTransaction): Promise<void>;
+  /** Writes a pre-validated `PreparedGameState` inside an existing tx. */
+  savePreparedInTransaction(
+    tx: DatabaseTransaction,
+    prepared: PreparedGameState,
+  ): Promise<void>;
   /** Validates and writes a playable `GameState` inside an existing tx. */
   saveInTransaction(
     tx: DatabaseTransaction,
@@ -109,6 +152,15 @@ export class DatabaseGameStateRepository implements GameStateRepository {
   /** Creates a GameStateRepository backed by any `Database` implementation. */
   constructor(db: Database) {
     this.db = db;
+  }
+
+  /**
+   * Validates that `state` is a playable `PLAYING` state and any provided
+   * `runId` is non-empty (throws `RangeError`), returning an opaque handle
+   * for single-pass persistence via `savePreparedInTransaction()`.
+   */
+  preparePlayable(state: GameState, runId?: string): PreparedGameState {
+    return createPreparedGameState(toGameStateRecord(state, runId));
   }
 
   /**
@@ -168,16 +220,25 @@ export class DatabaseGameStateRepository implements GameStateRepository {
       .put(createTutorialDismissalRecord(), GameStateRecordKey.TUTORIAL);
   }
 
+  /** Writes a pre-validated `PreparedGameState` inside an existing tx. */
+  async savePreparedInTransaction(
+    tx: DatabaseTransaction,
+    prepared: PreparedGameState,
+  ): Promise<void> {
+    const record = unwrapPreparedGameState(prepared);
+    await tx
+      .store(ObjectStoreName.GAME_STATE)
+      .put(record, GameStateRecordKey.ACTIVE);
+  }
+
   /** Validates and writes a playable `GameState` inside an existing tx. */
   async saveInTransaction(
     tx: DatabaseTransaction,
     state: GameState,
     runId?: string,
   ): Promise<void> {
-    const record = toGameStateRecord(state, runId);
-    await tx
-      .store(ObjectStoreName.GAME_STATE)
-      .put(record, GameStateRecordKey.ACTIVE);
+    const prepared = this.preparePlayable(state, runId);
+    await this.savePreparedInTransaction(tx, prepared);
   }
 
   /** Deletes the active run inside an existing transaction. */
@@ -253,21 +314,21 @@ export class DatabaseGameStateRepository implements GameStateRepository {
     );
   }
 
-  /** Validates and persists a playable `GameState` in a read-write tx. */
+  /** Validates once upfront and persists a playable `GameState` in a tx. */
   async save(state: GameState, runId?: string): Promise<void> {
-    toGameStateRecord(state, runId);
+    const prepared = this.preparePlayable(state, runId);
     await this.db.transaction(
       {
         stores: [ObjectStoreName.GAME_STATE],
         mode: DbTransactionMode.READ_WRITE,
       },
-      (tx) => this.saveInTransaction(tx, state, runId),
+      (tx) => this.savePreparedInTransaction(tx, prepared),
     );
   }
 
   /** Saves only if the persisted active run matches `expectedRunId`. */
   async saveForRun(options: SaveForRunOptions): Promise<void> {
-    toGameStateRecord(options.state, options.runId);
+    const prepared = this.preparePlayable(options.state, options.runId);
     await this.db.transaction(
       {
         stores: [ObjectStoreName.GAME_STATE],
@@ -275,7 +336,7 @@ export class DatabaseGameStateRepository implements GameStateRepository {
       },
       async (tx) => {
         await this.assertActiveRunInTransaction(tx, options.expectedRunId);
-        await this.saveInTransaction(tx, options.state, options.runId);
+        await this.savePreparedInTransaction(tx, prepared);
       },
     );
   }

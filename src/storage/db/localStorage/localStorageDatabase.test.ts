@@ -787,4 +787,188 @@ describe('LocalStorageDatabase', () => {
       },
     });
   });
+
+  it('reads each physical localStorage key once per commit in writePhysicalSegments', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.restoreAll({
+      [ObjectStoreName.GAME_STATE]: {
+        keyed: {
+          [GameStateRecordKey.ACTIVE]: { score: 5 },
+          [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+        },
+        rows: [],
+      },
+      [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: [{ score: 10 }] },
+    });
+
+    const getItemSpy = spyOn(handle.storage, 'getItem');
+    try {
+      await db.restoreAll({
+        [ObjectStoreName.GAME_STATE]: {
+          keyed: {
+            [GameStateRecordKey.ACTIVE]: { score: 12 },
+            [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+          },
+          rows: [],
+        },
+        [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: [{ score: 10 }] },
+      });
+
+      const readCounts = new Map<string, number>();
+      for (const [key] of getItemSpy.mock.calls) {
+        readCounts.set(key, (readCounts.get(key) ?? 0) + 1);
+      }
+      expect(getItemSpy).toHaveBeenCalledTimes(6);
+      expect(readCounts).toEqual(
+        new Map<string, number>([
+          [LocalStorageKey.LEADERBOARD, 1],
+          [LocalStorageKey.GAME_STATE, 1],
+          [LocalStorageKey.TUTORIAL, 1],
+          [LocalStorageKey.LOCALE, 1],
+          [LocalStorageKey.SOUND, 1],
+          [LocalStorageKey.SYNC_META, 1],
+        ]),
+      );
+    } finally {
+      getItemSpy.mockRestore();
+    }
+  });
+
+  it('reads each GAME_STATE physical segment once when a transactional delete removes a populated envelope', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.restoreAll({
+      [ObjectStoreName.GAME_STATE]: {
+        keyed: {
+          [GameStateRecordKey.ACTIVE]: { score: 5 },
+          [GameStateRecordKey.TUTORIAL]: { version: 1, dismissed: true },
+        },
+        rows: [],
+      },
+      [ObjectStoreName.LEADERBOARD]: { keyed: {}, rows: [] },
+    });
+    expect(handle.getRaw(LocalStorageKey.GAME_STATE)).not.toBeNull();
+
+    const getItemSpy = spyOn(handle.storage, 'getItem');
+    const removeItemSpy = spyOn(handle.storage, 'removeItem');
+    try {
+      await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        async (tx) => {
+          await tx
+            .store(ObjectStoreName.GAME_STATE)
+            .delete(GameStateRecordKey.ACTIVE);
+          // Clear reads performed while loading the staged store so only the
+          // commit-time writePhysicalSegments reads are counted.
+          getItemSpy.mockClear();
+          removeItemSpy.mockClear();
+        },
+      );
+
+      const readCounts = new Map<string, number>();
+      for (const [key] of getItemSpy.mock.calls) {
+        readCounts.set(key, (readCounts.get(key) ?? 0) + 1);
+      }
+      expect(getItemSpy).toHaveBeenCalledTimes(5);
+      expect(readCounts).toEqual(
+        new Map<string, number>([
+          [LocalStorageKey.GAME_STATE, 1],
+          [LocalStorageKey.TUTORIAL, 1],
+          [LocalStorageKey.LOCALE, 1],
+          [LocalStorageKey.SOUND, 1],
+          [LocalStorageKey.SYNC_META, 1],
+        ]),
+      );
+      expect(removeItemSpy).toHaveBeenCalledTimes(1);
+      expect(removeItemSpy).toHaveBeenCalledWith(LocalStorageKey.GAME_STATE);
+      expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
+      expect(handle.getRaw(LocalStorageKey.TUTORIAL)).not.toBeNull();
+    } finally {
+      getItemSpy.mockRestore();
+      removeItemSpy.mockRestore();
+    }
+  });
+
+  it('returns unaliased fresh objects from snapshotAll() without structuredClone overhead', async () => {
+    const handle = createFaultyLocalStorage();
+    const db = new LocalStorageDatabase(handle.storage);
+
+    await db.transaction(
+      { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+      async (tx) => {
+        const gameStore = tx.store(ObjectStoreName.GAME_STATE);
+        await gameStore.put(
+          { score: 20, nested: { cells: [1, 2] } },
+          GameStateRecordKey.ACTIVE,
+        );
+        await gameStore.put(
+          {
+            __wallsAndTailsSyncMeta: true,
+            version: 1,
+            gameStateClearRev: 0,
+            gameStateKeys: { [GameStateRecordKey.ACTIVE]: 2 },
+            leaderboard: 1,
+          },
+          SYNC_META_RECORD_KEY,
+        );
+        await tx
+          .store(ObjectStoreName.LEADERBOARD)
+          .add({ score: 50, tags: ['best'] });
+      },
+    );
+
+    const cloneSpy = spyOn(globalThis, 'structuredClone');
+    try {
+      const first = await db.snapshotAll();
+      expect(cloneSpy).not.toHaveBeenCalled();
+
+      const firstActive = first[ObjectStoreName.GAME_STATE].keyed[
+        GameStateRecordKey.ACTIVE
+      ] as { score: number; nested: { cells: number[] } };
+      const firstMeta = first[ObjectStoreName.GAME_STATE].keyed[
+        SYNC_META_RECORD_KEY
+      ] as { gameStateKeys: Record<string, number> };
+      const firstRow = first[ObjectStoreName.LEADERBOARD].rows[0] as {
+        score: number;
+        tags: string[];
+      };
+      firstActive.score = 999;
+      firstActive.nested.cells.push(99);
+      firstMeta.gameStateKeys[GameStateRecordKey.ACTIVE] = 999;
+      firstRow.score = 999;
+      firstRow.tags.push('mutated');
+
+      const second = await db.snapshotAll();
+      expect(cloneSpy).not.toHaveBeenCalled();
+      expect(
+        second[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
+      ).toEqual({ score: 20, nested: { cells: [1, 2] } });
+      expect(
+        second[ObjectStoreName.GAME_STATE].keyed[SYNC_META_RECORD_KEY],
+      ).toEqual({
+        __wallsAndTailsSyncMeta: true,
+        version: 1,
+        gameStateClearRev: 0,
+        gameStateKeys: { [GameStateRecordKey.ACTIVE]: 2 },
+        leaderboard: 1,
+      });
+      expect(second[ObjectStoreName.LEADERBOARD].rows).toEqual([
+        { score: 50, tags: ['best'] },
+      ]);
+      expect(second[ObjectStoreName.GAME_STATE].keyed).not.toBe(
+        first[ObjectStoreName.GAME_STATE].keyed,
+      );
+      expect(second[ObjectStoreName.LEADERBOARD].rows).not.toBe(
+        first[ObjectStoreName.LEADERBOARD].rows,
+      );
+    } finally {
+      cloneSpy.mockRestore();
+    }
+  });
 });

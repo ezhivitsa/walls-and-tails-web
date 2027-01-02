@@ -201,6 +201,56 @@ async function seedAndContinue(db: Database, state: GameState, runId?: string) {
   return mounted;
 }
 
+/** Mounts `app` pausing one in-flight `gatedType` command at a time. */
+function mountGatedWriteApp(
+  db: Database,
+  baseStorage: GameStorage,
+  gatedType: CommandType,
+) {
+  let closeCalls = 0;
+  let releaseWrite: (() => void) | null = null;
+  const errors: unknown[] = [];
+  const controlledStorage: GameStorage = {
+    queryBus: baseStorage.queryBus,
+    close: () => {
+      closeCalls += 1;
+      baseStorage.close();
+    },
+    commandBus: {
+      dispatch: async (command) => {
+        if (command.type === gatedType) {
+          if (releaseWrite !== null) {
+            throw new Error(`Expected only one ${gatedType} write in flight`);
+          }
+          await new Promise<void>((resolve) => {
+            releaseWrite = resolve;
+          });
+        }
+        await baseStorage.commandBus.dispatch(command);
+      },
+    },
+  };
+  const mounted = mountTestAppWithOptions(db, {
+    storageOverride: controlledStorage,
+    onError: (error) => {
+      errors.push(error);
+    },
+  });
+  return {
+    ...mounted,
+    errors,
+    getCloseCalls: () => closeCalls,
+    releaseWrite: () => {
+      const release = releaseWrite;
+      if (release === null) {
+        throw new Error('Expected gated write to be in flight');
+      }
+      releaseWrite = null;
+      release();
+    },
+  };
+}
+
 /** Plays all 6 guided moves across Boards 1–3, stopping on Board 3 end. */
 function completeAllTutorialBoards(
   input: MockInputHarness,
@@ -1847,41 +1897,45 @@ describe('createGameApp', () => {
   it('closes storage again after an in-flight sound write settles during destroy()', async () => {
     const db = new MemoryDatabase();
     const baseStorage = createGameStorage({ database: db });
-    let closeCalls = 0;
-    let releaseWrite: (() => void) | null = null;
-    const errors: unknown[] = [];
-    const controlledStorage: GameStorage = {
-      queryBus: baseStorage.queryBus,
-      close: () => {
-        closeCalls += 1;
-        baseStorage.close();
-      },
-      commandBus: {
-        dispatch: async (command) => {
-          if (command.type === CommandType.SET_SOUND_ENABLED) {
-            await new Promise<void>((resolve) => {
-              releaseWrite = resolve;
-            });
-          }
-          await baseStorage.commandBus.dispatch(command);
-        },
-      },
-    };
-    const { app, getUi } = mountTestAppWithOptions(db, {
-      storageOverride: controlledStorage,
-      onError: (error) => {
-        errors.push(error);
-      },
-    });
+    const { app, getUi, getCloseCalls, releaseWrite, errors } =
+      mountGatedWriteApp(db, baseStorage, CommandType.SET_SOUND_ENABLED);
     await app.init();
 
     getUi().callbacks.onToggleSound();
     app.destroy();
-    expect(closeCalls).toBe(1);
+    expect(getCloseCalls()).toBe(1);
 
-    (releaseWrite as (() => void) | null)?.();
+    releaseWrite();
     await flushAsyncWork();
-    expect(closeCalls).toBe(2);
+    expect(getCloseCalls()).toBe(2);
+    expect(errors).toEqual([]);
+  });
+
+  it('closes storage again after an in-flight move write settles during same-tick destroy()', async () => {
+    const db = new MemoryDatabase();
+    const baseStorage = createGameStorage({ database: db });
+    await baseStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ZERO_SCORE_STATE,
+      runId: 'run-destroy-move-0',
+    });
+    const { app, getUi, getInput, getCloseCalls, releaseWrite, errors } =
+      mountGatedWriteApp(db, baseStorage, CommandType.SAVE_GAME_STATE);
+    await app.init();
+
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+
+    // Move starts draining synchronously; same-tick destroy must re-close once
+    // the in-flight write settles so IndexedDB handles cannot stay reopened.
+    getInput().triggerMove(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
+    app.destroy();
+    expect(getCloseCalls()).toBe(1);
+
+    releaseWrite();
+    await flushAsyncWork();
+    expect(getCloseCalls()).toBe(2);
     expect(errors).toEqual([]);
   });
 
@@ -2558,13 +2612,9 @@ describe('createGameApp', () => {
     const baseStorage = createGameStorage({ database: db });
     const dispatchedLocales: Locale[] = [];
     let releaseFirstWrite: (() => void) | null = null;
-    let closeCalls = 0;
     const controlledStorage: GameStorage = {
       queryBus: baseStorage.queryBus,
-      close: () => {
-        closeCalls += 1;
-        baseStorage.close();
-      },
+      close: () => baseStorage.close(),
       commandBus: {
         dispatch: async (command) => {
           if (command.type === CommandType.SET_LOCALE) {
@@ -2599,39 +2649,23 @@ describe('createGameApp', () => {
     ).toBe(Locale.EN);
 
     // In-flight SET_LOCALE settling after destroy() closes storage again.
-    let releaseFinalWrite: (() => void) | null = null;
     const secondDb = new MemoryDatabase();
     const secondBase = createGameStorage({ database: secondDb });
-    closeCalls = 0;
-    const closingStorage: GameStorage = {
-      queryBus: secondBase.queryBus,
-      close: () => {
-        closeCalls += 1;
-        secondBase.close();
-      },
-      commandBus: {
-        dispatch: async (command) => {
-          if (command.type === CommandType.SET_LOCALE) {
-            await new Promise<void>((resolve) => {
-              releaseFinalWrite = resolve;
-            });
-          }
-          await secondBase.commandBus.dispatch(command);
-        },
-      },
-    };
-    const second = mountTestAppWithOptions(secondDb, {
-      storageOverride: closingStorage,
-    });
+    const second = mountGatedWriteApp(
+      secondDb,
+      secondBase,
+      CommandType.SET_LOCALE,
+    );
     await second.app.init();
 
     second.getUi().callbacks.onChangeLocale(Locale.RU);
     second.app.destroy();
-    expect(closeCalls).toBe(1);
+    expect(second.getCloseCalls()).toBe(1);
 
-    (releaseFinalWrite as (() => void) | null)?.();
+    second.releaseWrite();
     await flushAsyncWork();
-    expect(closeCalls).toBe(2);
+    expect(second.getCloseCalls()).toBe(2);
+    expect(second.errors).toEqual([]);
     app.destroy();
   });
 

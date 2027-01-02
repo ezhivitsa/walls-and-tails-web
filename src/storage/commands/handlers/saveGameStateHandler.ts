@@ -31,9 +31,9 @@ export class SaveGameStateHandler implements SaveGameStateContract {
       command.state.status === GameStatus.GAME_OVER ||
       isGameOver(command.state);
     const nextRunId = resolveNextRunId(command);
-    if (!isTerminal) {
-      this.deps.gameStateRepo.assertPlayable(command.state, nextRunId);
-    }
+    const prepared = isTerminal
+      ? null
+      : this.deps.gameStateRepo.preparePlayable(command.state, nextRunId);
 
     await this.deps.db.transaction(
       {
@@ -47,14 +47,10 @@ export class SaveGameStateHandler implements SaveGameStateContract {
             command.expectedRunId,
           );
         }
-        if (isTerminal) {
+        if (prepared === null) {
           await this.deps.gameStateRepo.deleteInTransaction(tx);
         } else {
-          await this.deps.gameStateRepo.saveInTransaction(
-            tx,
-            command.state,
-            nextRunId,
-          );
+          await this.deps.gameStateRepo.savePreparedInTransaction(tx, prepared);
         }
         await this.deps.gameStateRepo.dismissTutorialInTransaction(tx);
       },

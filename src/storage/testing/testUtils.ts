@@ -6,6 +6,8 @@
 import { spyOn } from 'bun:test';
 import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
 
+import type { GameState } from 'src/game';
+
 import {
   type Database,
   DomExceptionName,
@@ -511,4 +513,25 @@ export function createClockPinner(): ClockPinner {
       callCount = 0;
     },
   };
+}
+
+/** Result of wrapping a `GameState` to count validation passes via `round`. */
+export interface ValidationCountingState {
+  readonly state: GameState;
+  readonly getValidationCount: () => number;
+}
+
+/** Wraps a `GameState` with a getter counting `round` reads per validation. */
+export function createValidationCountingState(
+  base: GameState,
+): ValidationCountingState {
+  let reads = 0;
+  const state: GameState = {
+    ...base,
+    get round() {
+      reads += 1;
+      return base.round;
+    },
+  };
+  return { state, getValidationCount: () => reads };
 }

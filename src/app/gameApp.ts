@@ -233,6 +233,9 @@ class WallsAndTailsApp implements GameApp {
       onError: (error) => {
         this.notifyError(error);
       },
+      onDestroyedDrainComplete: () => {
+        this.storage.close();
+      },
     });
     session.subscribe(createPlayHudListener(this.ui.hud));
     session.subscribe(createPlaySoundListener(this.soundPlayer));
@@ -467,7 +470,7 @@ class WallsAndTailsApp implements GameApp {
     }
     await this.playSession.drainPendingWrites();
     // PlaySessionController schedules onRunConflict in a single microtask
-    // before persistChain settles, so conflictDuringTransition is set here.
+    // before drainPendingWrites() settles, so conflictDuringTransition is set here.
     const conflicted = this.conflictDuringTransition;
     this.conflictDuringTransition = false;
     if (this.destroyed) {
