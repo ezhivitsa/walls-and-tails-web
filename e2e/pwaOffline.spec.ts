@@ -52,6 +52,7 @@ const DIRECTIONAL_KEYS = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
 const REQUIRED_PRECACHED_FILES = [
   'index.html',
   'manifest.webmanifest',
+  'favicon.ico',
   'favicon.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -116,6 +117,19 @@ function parseManifestPayload(raw: unknown): ManifestPayload {
   };
 }
 
+/** Decodes `url` via `HTMLImageElement.decode()` in Chromium and returns size. */
+function decodeIconInBrowser(
+  page: Page,
+  url: string,
+): Promise<{ width: number; height: number }> {
+  return page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    return { width: img.naturalWidth, height: img.naturalHeight };
+  }, url);
+}
+
 /** Verifies the manifest link, JSON metadata fields, and HTTP 200 icons. */
 async function verifyManifestAndIcons(page: Page): Promise<void> {
   const manifestHref = await page
@@ -138,9 +152,44 @@ async function verifyManifestAndIcons(page: Page): Promise<void> {
   );
   expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 
+  // Headless Chromium does not perform tab-strip favicon fetches, so verify
+  // exact `<head>` icon markup order (ICO fallback before SVG) plus live
+  // browser image decoding and Content-Type for both icons here.
+  const iconLinks = await page
+    .locator('head link[rel="icon"]')
+    .evaluateAll((elements) =>
+      elements.map((el) => ({
+        href: el.getAttribute('href'),
+        sizes: el.getAttribute('sizes'),
+        type: el.getAttribute('type'),
+      })),
+    );
+  expect(iconLinks).toEqual([
+    { href: './favicon.ico', sizes: '48x48', type: null },
+    { href: './favicon.svg', sizes: null, type: 'image/svg+xml' },
+  ]);
+
+  const faviconSvgUrl = new URL('./favicon.svg', page.url()).href;
+  const faviconIcoUrl = new URL('./favicon.ico', page.url()).href;
+  const svgResponse = await page.request.get(faviconSvgUrl);
+  expect(svgResponse.status(), faviconSvgUrl).toBe(200);
+  expect(svgResponse.headers()['content-type']).toContain('image/svg+xml');
+  const icoResponse = await page.request.get(faviconIcoUrl);
+  expect(icoResponse.status(), faviconIcoUrl).toBe(200);
+  expect(icoResponse.headers()['content-type']).toMatch(
+    /^image\/(?:x-icon|vnd\.microsoft\.icon)(?:;|$)/i,
+  );
+
+  const icoSize = await decodeIconInBrowser(page, faviconIcoUrl);
+  expect(icoSize.width).toBeGreaterThan(0);
+  expect(icoSize.height).toBeGreaterThan(0);
+  expect(await decodeIconInBrowser(page, faviconSvgUrl)).toEqual({
+    width: 72,
+    height: 72,
+  });
+
   const assetUrls = [
     ...manifest.icons.map((icon) => new URL(icon.src, manifestUrl).href),
-    new URL('./favicon.svg', page.url()).href,
     new URL('./icons/apple-touch-icon.png', page.url()).href,
   ];
   for (const assetUrl of assetUrls) {

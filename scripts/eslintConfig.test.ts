@@ -1270,6 +1270,98 @@ describe('eslint.config.js architectural invariants', () => {
     );
   });
 
+  describe('enforces Worker runtime import and global isolation', () => {
+    it('allows hostingConfig imports and Fetch globals in worker/index.ts', async () => {
+      await expectRuleClean(
+        'worker/index.ts',
+        "import { CLOUDFLARE_SECURITY_HEADERS } from '../scripts/hostingConfig';\nexport const h = CLOUDFLARE_SECURITY_HEADERS;\n",
+        'no-restricted-imports',
+      );
+      await expectRuleClean(
+        'worker/index.ts',
+        'export const run = (req: Request) => globalThis.fetch(new Request(new URL(req.url), { headers: new Headers() }));\n',
+        'no-restricted-globals',
+      );
+    });
+
+    it('blocks slice imports in worker/index.ts', async () => {
+      await expectRuleError(
+        'worker/index.ts',
+        "import { Direction } from 'src/game';\nexport const d = Direction;\n",
+        'no-restricted-imports',
+        'worker/ production code',
+      );
+    });
+
+    for (const badGlobal of [
+      'window',
+      'Bun',
+      'Buffer',
+      'process',
+      'location',
+      'history',
+      'XMLHttpRequest',
+      'DOMParser',
+      'alert',
+      'confirm',
+      'prompt',
+    ]) {
+      it(`blocks bare ${badGlobal} in worker/index.ts`, async () => {
+        await expectRuleError(
+          'worker/index.ts',
+          `export const bad = ${badGlobal};\n`,
+          'no-restricted-globals',
+        );
+      });
+    }
+
+    for (const { label, snippet } of [
+      {
+        label: 'globalThis.location',
+        snippet: 'export const href = globalThis.location.href;\n',
+      },
+      {
+        label: 'self.XMLHttpRequest',
+        snippet: 'export const ctor = self.XMLHttpRequest;\n',
+      },
+      {
+        label: 'globalThis.process',
+        snippet: 'export const env = globalThis.process;\n',
+      },
+      {
+        label: 'self.window',
+        snippet: 'export const w = self.window;\n',
+      },
+    ]) {
+      it(`blocks qualified ${label} in worker/index.ts`, async () => {
+        await expectRuleError(
+          'worker/index.ts',
+          snippet,
+          'no-restricted-globals',
+        );
+      });
+    }
+
+    it('allows bun:test and hostingConfig in worker/index.test.ts while blocking slice imports and DOM globals', async () => {
+      await expectRuleClean(
+        'worker/index.test.ts',
+        "import { expect } from 'bun:test';\nimport { CLOUDFLARE_SECURITY_HEADERS } from '../scripts/hostingConfig';\nexport const pair = [expect, CLOUDFLARE_SECURITY_HEADERS];\n",
+        'no-restricted-imports',
+      );
+      await expectRuleError(
+        'worker/index.test.ts',
+        "import { Direction } from 'src/game';\nexport const d = Direction;\n",
+        'no-restricted-imports',
+        'worker/ tests',
+      );
+      await expectRuleError(
+        'worker/index.test.ts',
+        'export const w = window;\n',
+        'no-restricted-globals',
+      );
+    });
+  });
+
   it('preserves DEEP_RELATIVE, simple-import-sort, react-hooks, complexity, and max-depth', async () => {
     await expectRuleError(
       'src/storage/queries/handlers/getSavedGameHandler.ts',

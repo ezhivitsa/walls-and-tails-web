@@ -12,7 +12,8 @@ import tseslint from 'typescript-eslint';
  * - L1 (Peer Drivers & Representation): `renderer`, `input`, `storage`,
  *   `audio`, `pwa`, `ui`
  * - L2 (Orchestration): `app`
- * - L3 (Composition Root & Tooling): `main.ts`, `dev`, `e2e`, `scripts`
+ * - L3 (Composition Root & Tooling): `main.ts`, `dev`, `e2e`, `scripts`,
+ *   `worker`
  *
  * Enforces cross-slice public barrels, CQRS isolation, UI purity/direction
  * guards, and global restrictions without policing intra-slice subfolder
@@ -63,13 +64,32 @@ const AUDIO_ADAPTER_GLOBALS = [
     checkGlobalObject: true,
   },
 ];
-const PURE_GLOBALS = [
-  'error',
+const PURE_GLOBAL_NAMES = [
   ...BASE_RESTRICTED_GLOBALS,
   'localStorage',
   'indexedDB',
   'AudioContext',
   'webkitAudioContext',
+];
+const PURE_GLOBALS = ['error', ...PURE_GLOBAL_NAMES];
+const WORKER_GLOBALS = [
+  'error',
+  {
+    globals: [
+      ...PURE_GLOBAL_NAMES,
+      'Bun',
+      'Buffer',
+      'process',
+      'location',
+      'history',
+      'XMLHttpRequest',
+      'DOMParser',
+      'alert',
+      'confirm',
+      'prompt',
+    ],
+    checkGlobalObject: true,
+  },
 ];
 const GAME_PURE_GLOBALS = [
   ...PURE_GLOBALS,
@@ -873,6 +893,38 @@ const ENTRY_AND_TOOLING_RULES = [
   rule({
     files: ['vite.config.ts', 'scripts/**/*.{mjs,ts}'],
     patterns: [DEEP_RELATIVE, rootDeepSlice('pwa')],
+  }),
+  rule({
+    files: ['worker/**/*.ts'],
+    ignores: [TEST_GLOB],
+    patterns: [
+      DEEP_RELATIVE,
+      NO_REACT,
+      NO_TESTING,
+      {
+        regex: '^(?!\\./|\\.\\./scripts/hostingConfig(?:\\.[cm]?[jt]s)?$)',
+        message:
+          'worker/ production code may only import local worker modules and ' +
+          '../scripts/hostingConfig.',
+      },
+    ],
+    globalsRule: WORKER_GLOBALS,
+  }),
+  rule({
+    files: ['worker/**/*.test.ts'],
+    patterns: [
+      DEEP_RELATIVE,
+      NO_REACT,
+      NO_EXTERNAL_TESTING,
+      {
+        regex:
+          '^(?!\\./|\\.\\./scripts/hostingConfig(?:\\.[cm]?[jt]s)?$|bun:test$)',
+        message:
+          'worker/ tests may only import bun:test, local worker modules, and ' +
+          '../scripts/hostingConfig.',
+      },
+    ],
+    globalsRule: PURE_GLOBALS,
   }),
   rule({
     files: ['src/**/*.{ts,tsx}'],
