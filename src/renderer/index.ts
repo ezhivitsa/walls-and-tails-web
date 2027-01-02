@@ -336,7 +336,9 @@ class MountedBoardController implements BoardCanvas {
       try {
         this.renderer.render(this.currentLayout, this.boardState);
       } catch {
-        // Best-effort resting snap; preserve original failure for onError.
+        // Best-effort resting snap failed; invalidate viewport deduplication so
+        // a follow-up same-size ResizeObserver callback repaints cleanly.
+        this.viewport?.invalidate();
       }
     }
     this.onError?.(error);

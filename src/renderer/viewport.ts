@@ -299,6 +299,7 @@ export class CanvasViewport {
   private resizeObserver: ResizeObserver | null = null;
   private attached = false;
   private lastEmittedLayout: ViewportLayout | null = null;
+  private layoutEpoch = 0;
   private readonly handleWindowResize: () => void;
   private readonly handleContextRestored: () => void;
 
@@ -331,7 +332,6 @@ export class CanvasViewport {
     }
 
     try {
-      this.attached = true;
       if (typeof ResizeObserver !== 'undefined') {
         this.resizeObserver = new ResizeObserver(() => {
           this.handleResizeObserver();
@@ -348,6 +348,7 @@ export class CanvasViewport {
         CONTEXT_RESTORED_EVENT,
         this.handleContextRestored,
       );
+      this.attached = true;
 
       return this.update();
     } catch (error) {
@@ -360,6 +361,7 @@ export class CanvasViewport {
   detach(): void {
     this.attached = false;
     this.lastEmittedLayout = null;
+    this.layoutEpoch += 1;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     window.removeEventListener(RESIZE_EVENT, this.handleWindowResize);
@@ -367,6 +369,15 @@ export class CanvasViewport {
       CONTEXT_RESTORED_EVENT,
       this.handleContextRestored,
     );
+  }
+
+  /**
+   * Clears cached layout deduplication so the next `ResizeObserver` callback
+   * emits unconditionally, even if called from inside `onResize`.
+   */
+  invalidate(): void {
+    this.lastEmittedLayout = null;
+    this.layoutEpoch += 1;
   }
 
   /**
@@ -448,12 +459,14 @@ export class CanvasViewport {
       return layout;
     }
 
-    // Clear before invoking onResize and commit strictly after it returns so
-    // any throwing subscriber leaves no stale layout that could suppress a
-    // retry or fallback resize back to the prior dimensions.
+    // Clear before invoking onResize and commit strictly after a clean return
+    // with no intervening invalidate()/detach() so failed paints never
+    // suppress a subsequent retry or revert ResizeObserver callback.
+    this.layoutEpoch += 1;
+    const epoch = this.layoutEpoch;
     this.lastEmittedLayout = null;
     this.onResize(layout);
-    if (this.attached) {
+    if (this.attached && this.layoutEpoch === epoch) {
       this.lastEmittedLayout = layout;
     }
     return layout;

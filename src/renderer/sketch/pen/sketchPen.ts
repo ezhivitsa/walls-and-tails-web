@@ -88,7 +88,7 @@ const DASHED_PRIMARY_REVEAL_END = 0.85;
 const DASHED_SECONDARY_REVEAL_START = 0.35;
 
 /** Maximum synthesized stroke sets retained per `SketchPen` (strict LRU). */
-export const STROKE_CACHE_MAX_ENTRIES = 256;
+const STROKE_CACHE_MAX_ENTRIES = 256;
 
 enum StrokeCacheKind {
   LINE = 'L',
@@ -296,13 +296,14 @@ function buildRibbonEdges(points: readonly SketchPoint[]): RibbonEdges {
 
 /**
  * Bounded per-`SketchPen` exact-key strict-LRU cache pairing synthesized
- * strokes with Pen-owned pre-expanded `RibbonEdges`. External `SketchStroke`
- * objects passed directly to `SketchPen.drawStroke()` are never inserted, so
+ * strokes with lazy Pen-owned `RibbonEdges`. Owned strokes are registered as
+ * `null` on insert and expanded on first paint; external `SketchStroke` objects
+ * passed directly to `SketchPen.drawStroke()` are never inserted, so
  * caller-mutated strokes always expand fresh ribbons.
  */
 class StrokeGeometryCache {
   private readonly entries = new Map<string, readonly SketchStroke[]>();
-  private readonly ribbons = new WeakMap<SketchStroke, RibbonEdges>();
+  private readonly ribbons = new WeakMap<SketchStroke, RibbonEdges | null>();
   private readonly maxEntries: number;
 
   /** Creates an empty bounded strict-LRU stroke and ribbon cache. */
@@ -310,41 +311,67 @@ class StrokeGeometryCache {
     this.maxEntries = maxEntries;
   }
 
-  /** Returns cached strokes for `key`, synthesizing and caching on miss. */
-  getOrBuild(
-    key: string,
-    build: () => readonly SketchStroke[],
-  ): readonly SketchStroke[] {
+  /** Returns cached strokes for `key` and promotes the entry to MRU on hit. */
+  get(key: string): readonly SketchStroke[] | undefined {
     const existing = this.entries.get(key);
     if (existing !== undefined) {
       // Refresh recency on every hit so hot resting entities survive transient
       // misses from animated gliding heads or pulsing rings.
       this.entries.delete(key);
       this.entries.set(key, existing);
-      return existing;
     }
-
-    const strokes = build();
-    this.insert(key, strokes);
-    return strokes;
+    return existing;
   }
 
-  /** Returns precomputed ribbon edges only for Pen-owned cached strokes. */
-  getRibbon(stroke: SketchStroke): RibbonEdges | undefined {
-    return this.ribbons.get(stroke);
-  }
-
-  /** Stores newly synthesized strokes and precomputes their ribbon contours. */
-  private insert(key: string, strokes: readonly SketchStroke[]): void {
+  /**
+   * Stores newly synthesized strokes under strict-LRU admission and marks
+   * multi-point passes for lazy ribbon expansion on first paint.
+   *
+   * Immediate admission keeps newly placed resting strokes warm on frame 2;
+   * visible resting entities refresh every frame so transient animated misses
+   * cycle through the LRU tail without thrashing the active board.
+   */
+  insert(
+    key: string,
+    strokes: readonly SketchStroke[],
+  ): readonly SketchStroke[] {
     if (this.entries.size >= this.maxEntries) {
       this.evictOldest();
     }
     for (const stroke of strokes) {
       if (stroke.points.length > 1) {
-        this.ribbons.set(stroke, buildRibbonEdges(stroke.points));
+        this.ribbons.set(stroke, null);
       }
     }
     this.entries.set(key, strokes);
+    return strokes;
+  }
+
+  /**
+   * Returns cached ribbon edges for a Pen-owned stroke (expanding lazily on
+   * first paint), or expands fresh without caching for external/sliced strokes.
+   */
+  resolveRibbon(stroke: SketchStroke): RibbonEdges {
+    const cached = this.ribbons.get(stroke);
+    if (cached !== undefined) {
+      if (cached !== null) {
+        return cached;
+      }
+      const built = buildRibbonEdges(stroke.points);
+      this.ribbons.set(stroke, built);
+      return built;
+    }
+    return buildRibbonEdges(stroke.points);
+  }
+
+  /** Drops all cached strokes and Pen-owned ribbon associations. */
+  clear(): void {
+    for (const strokes of this.entries.values()) {
+      for (const stroke of strokes) {
+        this.ribbons.delete(stroke);
+      }
+    }
+    this.entries.clear();
   }
 
   /** Evicts the least-recently-used key and drops its Pen-owned ribbons. */
@@ -485,6 +512,11 @@ export class SketchPen {
     }
   }
 
+  /** Drops all cached stroke geometry and ribbon contours held by this pen. */
+  clearCache(): void {
+    this.geometryCache.clear();
+  }
+
   /**
    * Renders a single variable-width SketchStroke as a smooth filled ink ribbon
    * so stroke thickness varies naturally along its path. Multiplies the
@@ -507,9 +539,7 @@ export class SketchPen {
         return;
       }
 
-      const edges =
-        this.geometryCache.getRibbon(stroke) ?? buildRibbonEdges(points);
-      this.fillRibbon(edges);
+      this.fillRibbon(this.geometryCache.resolveRibbon(stroke));
     });
   }
 
@@ -682,9 +712,10 @@ export class SketchPen {
     segment: Segment,
     options: SketchStrokeOptions,
   ): readonly SketchStroke[] {
-    return this.geometryCache.getOrBuild(
-      buildLineCacheKey(segment, options),
-      () => buildHandDrawnLine(segment, options),
+    const key = buildLineCacheKey(segment, options);
+    return (
+      this.geometryCache.get(key) ??
+      this.geometryCache.insert(key, buildHandDrawnLine(segment, options))
     );
   }
 
@@ -693,9 +724,10 @@ export class SketchPen {
     circle: Circle,
     options: SketchStrokeOptions,
   ): readonly SketchStroke[] {
-    return this.geometryCache.getOrBuild(
-      buildCircleCacheKey(circle, options),
-      () => buildHandDrawnCircle(circle, options),
+    const key = buildCircleCacheKey(circle, options);
+    return (
+      this.geometryCache.get(key) ??
+      this.geometryCache.insert(key, buildHandDrawnCircle(circle, options))
     );
   }
 
@@ -704,9 +736,13 @@ export class SketchPen {
     circle: Circle,
     options: SketchDashedCircleOptions,
   ): readonly SketchStroke[] {
-    return this.geometryCache.getOrBuild(
-      buildDashedCircleCacheKey(circle, options),
-      () => buildHandDrawnDashedCircle(circle, options),
+    const key = buildDashedCircleCacheKey(circle, options);
+    return (
+      this.geometryCache.get(key) ??
+      this.geometryCache.insert(
+        key,
+        buildHandDrawnDashedCircle(circle, options),
+      )
     );
   }
 
@@ -854,3 +890,8 @@ export class SketchPen {
     }
   }
 }
+
+/** Internal cache sizing constant exposed only for unit tests. */
+export const TEST_ONLY = {
+  STROKE_CACHE_MAX_ENTRIES,
+};

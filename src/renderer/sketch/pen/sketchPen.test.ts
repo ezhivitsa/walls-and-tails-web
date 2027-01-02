@@ -5,13 +5,15 @@
  */
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
-import { createMockCanvasContext } from 'src/renderer/testing/testUtils';
-
 import {
-  type ClipRect,
-  SketchPen,
-  STROKE_CACHE_MAX_ENTRIES,
-} from './sketchPen';
+  createMockCanvasContext,
+  requireItem,
+} from 'src/renderer/testing/testUtils';
+
+import type { SketchStroke } from '../noise';
+import { type ClipRect, SketchPen, TEST_ONLY } from './sketchPen';
+
+const { STROKE_CACHE_MAX_ENTRIES } = TEST_ONLY;
 
 const TEST_INK_COLOR = '#2f323b';
 const TEST_GRAIN_COLOR = 'rgb(130 122 106 / 6%)';
@@ -664,17 +666,8 @@ describe('SketchPen', () => {
       overtraceCount: 1,
     };
 
-    interface CapturedStroke {
-      readonly points: readonly {
-        readonly x: number;
-        readonly y: number;
-        readonly width: number;
-      }[];
-      readonly alpha: number;
-    }
-
     interface CapturedDrawResult {
-      readonly strokes: readonly CapturedStroke[];
+      readonly strokes: readonly SketchStroke[];
       readonly clipCalls: number;
       readonly fillCalls: number;
     }
@@ -684,7 +677,7 @@ describe('SketchPen', () => {
     ): CapturedDrawResult {
       const mockCtx = createMockCanvasContext();
       const pen = new SketchPen(mockCtx.ctx);
-      const strokes: CapturedStroke[] = [];
+      const strokes: SketchStroke[] = [];
       const originalDrawStroke = pen.drawStroke.bind(pen);
       spyOn(pen, 'drawStroke').mockImplementation((stroke, color) => {
         strokes.push(stroke);
@@ -950,12 +943,12 @@ describe('SketchPen', () => {
       return ops;
     }
 
-    /** Captures the exact `SketchStroke` object references passed to `drawStroke`. */
+    /** Captures exact `SketchStroke` references passed to `drawStroke`. */
     function captureStrokeRefs(
       pen: SketchPen,
       draw: () => void,
-    ): readonly unknown[] {
-      const refs: unknown[] = [];
+    ): readonly SketchStroke[] {
+      const refs: SketchStroke[] = [];
       const originalDrawStroke = pen.drawStroke.bind(pen);
       const spy = spyOn(pen, 'drawStroke').mockImplementation(
         (stroke, color) => {
@@ -973,8 +966,8 @@ describe('SketchPen', () => {
 
     /** Asserts that two stroke reference lists match element-by-element via `toBe`. */
     function expectSameStrokeRefs(
-      actual: readonly unknown[],
-      expected: readonly unknown[],
+      actual: readonly SketchStroke[],
+      expected: readonly SketchStroke[],
     ): void {
       expect(actual).toHaveLength(expected.length);
       for (const [i, ref] of expected.entries()) {
@@ -982,119 +975,428 @@ describe('SketchPen', () => {
       }
     }
 
-    it('reuses cached strokes and ribbons for exact-key hits and shares reveal entries', () => {
-      const mockCtx = createMockCanvasContext();
-      const pen = new SketchPen(mockCtx.ctx);
-
-      // Line + line reveal share one cached stroke set without re-expanding ribbons.
+    it('reuses cached line strokes and ribbons on exact-key hits with identical paths', () => {
+      const freshCtx = createMockCanvasContext();
+      const freshOps = recordPathCalls(freshCtx.ctx, () => {
+        new SketchPen(freshCtx.ctx).drawLine(segment, '#222', lineOpts);
+      });
+      const warmedCtx = createMockCanvasContext();
+      const pen = new SketchPen(warmedCtx.ctx);
       const firstLine = captureStrokeRefs(pen, () => {
         pen.drawLine(segment, '#111', lineOpts);
       });
       const hypotSpy = spyOn(Math, 'hypot');
-      const secondLine = captureStrokeRefs(pen, () => {
-        pen.drawLine(segment, '#222', lineOpts);
+
+      let secondLine: readonly SketchStroke[] = [];
+      const hitOps = recordPathCalls(warmedCtx.ctx, () => {
+        secondLine = captureStrokeRefs(pen, () => {
+          pen.drawLine(segment, '#222', lineOpts);
+        });
       });
+
       expectSameStrokeRefs(secondLine, firstLine);
       expect(hypotSpy).not.toHaveBeenCalled();
+      expect(hitOps).toEqual(freshOps);
+    });
 
-      // Line reveal reuses cached strokes/ribbons (only 1 hypot for clip quad).
+    it('shares cached line strokes and ribbons with drawLineReveal', () => {
+      const pen = new SketchPen(createMockCanvasContext().ctx);
+      const firstLine = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, '#111', lineOpts);
+      });
+      const hypotSpy = spyOn(Math, 'hypot');
+
       const revealedLine = captureStrokeRefs(pen, () => {
         pen.drawLineReveal(segment, '#111', { ...lineOpts, progress: 0.5 });
       });
-      expectSameStrokeRefs(revealedLine, firstLine);
-      expect(hypotSpy).toHaveBeenCalledTimes(1);
-      hypotSpy.mockRestore();
 
-      // Circle + circle reveal share one entry with zero trig/ribbon re-synthesis.
+      expectSameStrokeRefs(revealedLine, firstLine);
+      // Only 1 Math.hypot call runs for the clip quad on reveal.
+      expect(hypotSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('reuses cached circle strokes across full and reveal draws with identical paths', () => {
+      const freshCtx = createMockCanvasContext();
+      const freshOps = recordPathCalls(freshCtx.ctx, () => {
+        new SketchPen(freshCtx.ctx).drawCircle(circle, '#222', circleOpts);
+      });
+      const warmedCtx = createMockCanvasContext();
+      const pen = new SketchPen(warmedCtx.ctx);
       const firstCircle = captureStrokeRefs(pen, () => {
         pen.drawCircle(circle, '#111', circleOpts);
       });
-      const circleCosSpy = spyOn(Math, 'cos');
-      const circleHypotSpy = spyOn(Math, 'hypot');
-      const secondCircle = captureStrokeRefs(pen, () => {
-        pen.drawCircle(circle, '#222', circleOpts);
+      const cosSpy = spyOn(Math, 'cos');
+      const hypotSpy = spyOn(Math, 'hypot');
+
+      let secondCircle: readonly SketchStroke[] = [];
+      const hitOps = recordPathCalls(warmedCtx.ctx, () => {
+        secondCircle = captureStrokeRefs(pen, () => {
+          pen.drawCircle(circle, '#222', circleOpts);
+        });
       });
       const revealedCircle = captureStrokeRefs(pen, () => {
         pen.drawCircleReveal(circle, '#111', { ...circleOpts, progress: 0.5 });
       });
-      expect(circleCosSpy).not.toHaveBeenCalled();
-      expect(circleHypotSpy).not.toHaveBeenCalled();
-      circleCosSpy.mockRestore();
-      circleHypotSpy.mockRestore();
+
+      expect(cosSpy).not.toHaveBeenCalled();
+      expect(hypotSpy).not.toHaveBeenCalled();
       expectSameStrokeRefs(secondCircle, firstCircle);
       expectSameStrokeRefs(revealedCircle, firstCircle);
+      expect(hitOps).toEqual(freshOps);
+    });
 
-      // Dashed circle + dashed reveal share one entry without re-running trig.
+    it('reuses cached dashed circle strokes and ribbons on exact-key hits', () => {
+      const freshCtx = createMockCanvasContext();
+      const freshOps = recordPathCalls(freshCtx.ctx, () => {
+        new SketchPen(freshCtx.ctx).drawDashedCircle(
+          circle,
+          '#222',
+          dashedOpts,
+        );
+      });
+      const warmedCtx = createMockCanvasContext();
+      const pen = new SketchPen(warmedCtx.ctx);
       const firstDashed = captureStrokeRefs(pen, () => {
         pen.drawDashedCircle(circle, '#111', dashedOpts);
       });
-      const dashedCosSpy = spyOn(Math, 'cos');
-      const dashedHypotSpy = spyOn(Math, 'hypot');
-      const secondDashed = captureStrokeRefs(pen, () => {
-        pen.drawDashedCircle(circle, '#222', dashedOpts);
+      const cosSpy = spyOn(Math, 'cos');
+      const hypotSpy = spyOn(Math, 'hypot');
+
+      let secondDashed: readonly SketchStroke[] = [];
+      const hitOps = recordPathCalls(warmedCtx.ctx, () => {
+        secondDashed = captureStrokeRefs(pen, () => {
+          pen.drawDashedCircle(circle, '#222', dashedOpts);
+        });
       });
-      expect(dashedCosSpy).not.toHaveBeenCalled();
-      expect(dashedHypotSpy).not.toHaveBeenCalled();
-      dashedHypotSpy.mockRestore();
-      pen.drawDashedCircleReveal(circle, '#111', {
-        ...dashedOpts,
-        progress: 0.5,
-      });
-      expect(dashedCosSpy).not.toHaveBeenCalled();
-      dashedCosSpy.mockRestore();
+
+      expect(cosSpy).not.toHaveBeenCalled();
+      expect(hypotSpy).not.toHaveBeenCalled();
       expectSameStrokeRefs(secondDashed, firstDashed);
+      expect(hitOps).toEqual(freshOps);
     });
 
-    it('keeps keys unquantized and isolates caches per SketchPen instance', () => {
+    it('lazily expands dashed circle ribbons on cold partial reveal and reuses completed dashes', () => {
+      // Cold reveal at 0.01 paints only one short prefix, avoiding eager
+      // ribbon expansion across all 12 invisible full dashes.
+      const coldPen = new SketchPen(createMockCanvasContext().ctx);
+      const coldHypotSpy = spyOn(Math, 'hypot');
+      coldPen.drawDashedCircleReveal(circle, '#111', {
+        ...dashedOpts,
+        progress: 0.01,
+      });
+      expect(coldHypotSpy.mock.calls.length).toBeLessThan(10);
+      coldHypotSpy.mockRestore();
+
+      // Warmed single-pass reveal at 0.85 completes all 6 dashes using the
+      // exact cached SketchStroke refs and cached ribbons (zero trig/hypot).
+      const singlePassOpts = { ...dashedOpts, overtraceCount: 0 };
+      const pen = new SketchPen(createMockCanvasContext().ctx);
+      const fullRefs = captureStrokeRefs(pen, () => {
+        pen.drawDashedCircle(circle, '#111', singlePassOpts);
+      });
+      const cosSpy = spyOn(Math, 'cos');
+      const hypotSpy = spyOn(Math, 'hypot');
+      const completedRevealRefs = captureStrokeRefs(pen, () => {
+        pen.drawDashedCircleReveal(circle, '#111', {
+          ...singlePassOpts,
+          progress: 0.85,
+        });
+      });
+
+      expect(cosSpy).not.toHaveBeenCalled();
+      expect(hypotSpy).not.toHaveBeenCalled();
+      expectSameStrokeRefs(completedRevealRefs, fullRefs);
+    });
+
+    it('isolates caches per SketchPen instance', () => {
       const penA = new SketchPen(createMockCanvasContext().ctx);
       const penB = new SketchPen(createMockCanvasContext().ctx);
 
-      const baseLine = captureStrokeRefs(penA, () => {
+      const refsA = captureStrokeRefs(penA, () => {
         penA.drawLine(segment, TEST_INK_COLOR, lineOpts);
       });
-      const subPixelLine = captureStrokeRefs(penA, () => {
-        penA.drawLine(
-          {
-            from: { x: segment.from.x + 1e-4, y: segment.from.y },
-            to: segment.to,
-          },
-          TEST_INK_COLOR,
-          lineOpts,
-        );
-      });
-      const otherPenLine = captureStrokeRefs(penB, () => {
+      const refsB = captureStrokeRefs(penB, () => {
         penB.drawLine(segment, TEST_INK_COLOR, lineOpts);
       });
 
-      expect(subPixelLine[0]).not.toBe(baseLine[0]);
-      expect(otherPenLine[0]).not.toBe(baseLine[0]);
-      expect(otherPenLine).toEqual(baseLine);
-
-      const baseCircle = captureStrokeRefs(penA, () => {
-        penA.drawCircle(circle, TEST_INK_COLOR, circleOpts);
-      });
-      const subPixelCircle = captureStrokeRefs(penA, () => {
-        penA.drawCircle(
-          { ...circle, cx: circle.cx + 1e-4 },
-          TEST_INK_COLOR,
-          circleOpts,
-        );
-      });
-      expect(subPixelCircle[0]).not.toBe(baseCircle[0]);
-
-      const baseDashed = captureStrokeRefs(penA, () => {
-        penA.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts);
-      });
-      const dutyChangedDashed = captureStrokeRefs(penA, () => {
-        penA.drawDashedCircle(circle, TEST_INK_COLOR, {
-          ...dashedOpts,
-          dashDuty: 0.5601,
-        });
-      });
-      expect(dutyChangedDashed[0]).not.toBe(baseDashed[0]);
+      expect(refsB[0]).not.toBe(refsA[0]);
+      expect(refsB).toEqual(refsA);
     });
 
-    it('protects recently hit entries under strict-LRU eviction above cap', () => {
+    const keyVariantCases: readonly {
+      readonly label: string;
+      readonly drawBase: (pen: SketchPen) => void;
+      readonly drawVariant: (pen: SketchPen) => void;
+    }[] = [
+      {
+        label: 'line from.x (sub-pixel)',
+        drawBase: (p) => p.drawLine(segment, TEST_INK_COLOR, lineOpts),
+        drawVariant: (p) =>
+          p.drawLine(
+            {
+              from: { x: segment.from.x + 1e-4, y: segment.from.y },
+              to: segment.to,
+            },
+            TEST_INK_COLOR,
+            lineOpts,
+          ),
+      },
+      {
+        label: 'line from.y',
+        drawBase: (p) => p.drawLine(segment, TEST_INK_COLOR, lineOpts),
+        drawVariant: (p) =>
+          p.drawLine(
+            {
+              from: { x: segment.from.x, y: segment.from.y + 1 },
+              to: segment.to,
+            },
+            TEST_INK_COLOR,
+            lineOpts,
+          ),
+      },
+      {
+        label: 'line to.x',
+        drawBase: (p) => p.drawLine(segment, TEST_INK_COLOR, lineOpts),
+        drawVariant: (p) =>
+          p.drawLine(
+            {
+              from: segment.from,
+              to: { x: segment.to.x + 1, y: segment.to.y },
+            },
+            TEST_INK_COLOR,
+            lineOpts,
+          ),
+      },
+      {
+        label: 'line to.y',
+        drawBase: (p) => p.drawLine(segment, TEST_INK_COLOR, lineOpts),
+        drawVariant: (p) =>
+          p.drawLine(
+            {
+              from: segment.from,
+              to: { x: segment.to.x, y: segment.to.y + 1 },
+            },
+            TEST_INK_COLOR,
+            lineOpts,
+          ),
+      },
+      {
+        label: 'line baseWidth',
+        drawBase: (p) => p.drawLine(segment, TEST_INK_COLOR, lineOpts),
+        drawVariant: (p) =>
+          p.drawLine(segment, TEST_INK_COLOR, { ...lineOpts, baseWidth: 4.5 }),
+      },
+      {
+        label: 'line wobble',
+        drawBase: (p) => p.drawLine(segment, TEST_INK_COLOR, lineOpts),
+        drawVariant: (p) =>
+          p.drawLine(segment, TEST_INK_COLOR, { ...lineOpts, wobble: 1.8 }),
+      },
+      {
+        label: 'line seed',
+        drawBase: (p) => p.drawLine(segment, TEST_INK_COLOR, lineOpts),
+        drawVariant: (p) =>
+          p.drawLine(segment, TEST_INK_COLOR, { ...lineOpts, seed: 99 }),
+      },
+      {
+        label: 'line segments',
+        drawBase: (p) => p.drawLine(segment, TEST_INK_COLOR, lineOpts),
+        drawVariant: (p) =>
+          p.drawLine(segment, TEST_INK_COLOR, { ...lineOpts, segments: 20 }),
+      },
+      {
+        label: 'line retraceCount',
+        drawBase: (p) => p.drawLine(segment, TEST_INK_COLOR, lineOpts),
+        drawVariant: (p) =>
+          p.drawLine(segment, TEST_INK_COLOR, { ...lineOpts, retraceCount: 2 }),
+      },
+      {
+        label: 'circle cx (sub-pixel)',
+        drawBase: (p) => p.drawCircle(circle, TEST_INK_COLOR, circleOpts),
+        drawVariant: (p) =>
+          p.drawCircle(
+            { ...circle, cx: circle.cx + 1e-4 },
+            TEST_INK_COLOR,
+            circleOpts,
+          ),
+      },
+      {
+        label: 'circle cy',
+        drawBase: (p) => p.drawCircle(circle, TEST_INK_COLOR, circleOpts),
+        drawVariant: (p) =>
+          p.drawCircle(
+            { ...circle, cy: circle.cy + 1 },
+            TEST_INK_COLOR,
+            circleOpts,
+          ),
+      },
+      {
+        label: 'circle radius',
+        drawBase: (p) => p.drawCircle(circle, TEST_INK_COLOR, circleOpts),
+        drawVariant: (p) =>
+          p.drawCircle(
+            { ...circle, radius: circle.radius + 3 },
+            TEST_INK_COLOR,
+            circleOpts,
+          ),
+      },
+      {
+        label: 'circle baseWidth',
+        drawBase: (p) => p.drawCircle(circle, TEST_INK_COLOR, circleOpts),
+        drawVariant: (p) =>
+          p.drawCircle(circle, TEST_INK_COLOR, {
+            ...circleOpts,
+            baseWidth: 4.5,
+          }),
+      },
+      {
+        label: 'circle wobble',
+        drawBase: (p) => p.drawCircle(circle, TEST_INK_COLOR, circleOpts),
+        drawVariant: (p) =>
+          p.drawCircle(circle, TEST_INK_COLOR, { ...circleOpts, wobble: 2 }),
+      },
+      {
+        label: 'circle seed',
+        drawBase: (p) => p.drawCircle(circle, TEST_INK_COLOR, circleOpts),
+        drawVariant: (p) =>
+          p.drawCircle(circle, TEST_INK_COLOR, { ...circleOpts, seed: 99 }),
+      },
+      {
+        label: 'circle segments',
+        drawBase: (p) => p.drawCircle(circle, TEST_INK_COLOR, circleOpts),
+        drawVariant: (p) =>
+          p.drawCircle(circle, TEST_INK_COLOR, { ...circleOpts, segments: 24 }),
+      },
+      {
+        label: 'circle retraceCount',
+        drawBase: (p) => p.drawCircle(circle, TEST_INK_COLOR, circleOpts),
+        drawVariant: (p) =>
+          p.drawCircle(circle, TEST_INK_COLOR, {
+            ...circleOpts,
+            retraceCount: 2,
+          }),
+      },
+      {
+        label: 'dashed circle cx',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(
+            { ...circle, cx: circle.cx + 1e-4 },
+            TEST_INK_COLOR,
+            dashedOpts,
+          ),
+      },
+      {
+        label: 'dashed circle cy',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(
+            { ...circle, cy: circle.cy + 1 },
+            TEST_INK_COLOR,
+            dashedOpts,
+          ),
+      },
+      {
+        label: 'dashed circle radius',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(
+            { ...circle, radius: circle.radius + 3 },
+            TEST_INK_COLOR,
+            dashedOpts,
+          ),
+      },
+      {
+        label: 'dashed circle baseWidth',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(circle, TEST_INK_COLOR, {
+            ...dashedOpts,
+            baseWidth: 4.5,
+          }),
+      },
+      {
+        label: 'dashed circle wobble',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(circle, TEST_INK_COLOR, {
+            ...dashedOpts,
+            wobble: 2,
+          }),
+      },
+      {
+        label: 'dashed circle seed',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(circle, TEST_INK_COLOR, {
+            ...dashedOpts,
+            seed: 99,
+          }),
+      },
+      {
+        label: 'dashed circle segments',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(circle, TEST_INK_COLOR, {
+            ...dashedOpts,
+            segments: 96,
+          }),
+      },
+      {
+        label: 'dashed circle dashCount',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(circle, TEST_INK_COLOR, {
+            ...dashedOpts,
+            dashCount: 8,
+          }),
+      },
+      {
+        label: 'dashed circle dashDuty (sub-pixel)',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(circle, TEST_INK_COLOR, {
+            ...dashedOpts,
+            dashDuty: 0.5601,
+          }),
+      },
+      {
+        label: 'dashed circle overtraceCount',
+        drawBase: (p) => p.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts),
+        drawVariant: (p) =>
+          p.drawDashedCircle(circle, TEST_INK_COLOR, {
+            ...dashedOpts,
+            overtraceCount: 2,
+          }),
+      },
+    ];
+
+    for (const { label, drawBase, drawVariant } of keyVariantCases) {
+      it(`misses cache and paints exact geometry when ${label} changes`, () => {
+        const warmedCtx = createMockCanvasContext();
+        const warmedPen = new SketchPen(warmedCtx.ctx);
+        const baseRefs = captureStrokeRefs(warmedPen, () => {
+          drawBase(warmedPen);
+        });
+
+        let variantRefs: readonly SketchStroke[] = [];
+        const warmedVariantOps = recordPathCalls(warmedCtx.ctx, () => {
+          variantRefs = captureStrokeRefs(warmedPen, () => {
+            drawVariant(warmedPen);
+          });
+        });
+
+        const freshCtx = createMockCanvasContext();
+        const freshVariantOps = recordPathCalls(freshCtx.ctx, () => {
+          drawVariant(new SketchPen(freshCtx.ctx));
+        });
+
+        expect(variantRefs[0]).not.toBe(baseRefs[0]);
+        expect(warmedVariantOps).toEqual(freshVariantOps);
+      });
+    }
+
+    it('protects recently hit entries and drops evicted ribbons under strict-LRU eviction', () => {
       const mockCtx = createMockCanvasContext();
       const pen = new SketchPen(mockCtx.ctx);
       const compactOpts = {
@@ -1127,6 +1429,17 @@ describe('SketchPen', () => {
         seed: STROKE_CACHE_MAX_ENTRIES + 1,
       });
 
+      // Retained stroke A still hits its cached ribbon; evicted stroke B does not.
+      const retainedAHypot = spyOn(Math, 'hypot');
+      pen.drawStroke(requireItem(entryA, /* index= */ 0), TEST_INK_COLOR);
+      expect(retainedAHypot).not.toHaveBeenCalled();
+      retainedAHypot.mockRestore();
+
+      const evictedBHypot = spyOn(Math, 'hypot');
+      pen.drawStroke(requireItem(entryB, /* index= */ 0), TEST_INK_COLOR);
+      expect(evictedBHypot).toHaveBeenCalled();
+      evictedBHypot.mockRestore();
+
       const survivingA = captureStrokeRefs(pen, () => {
         pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed: 1 });
       });
@@ -1137,6 +1450,54 @@ describe('SketchPen', () => {
       expect(survivingA[0]).toBe(entryA[0]);
       expect(rebuiltB[0]).not.toBe(entryB[0]);
       expect(rebuiltB).toEqual(entryB);
+    });
+
+    it('preserves full-cache entries when drawDashedCircle throws RangeError', () => {
+      const pen = new SketchPen(createMockCanvasContext().ctx);
+      const compactOpts = {
+        baseWidth: 2,
+        wobble: 0.5,
+        segments: 2,
+        retraceCount: 0,
+      };
+      const oldest = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed: 1 });
+      });
+      for (let seed = 2; seed <= STROKE_CACHE_MAX_ENTRIES; seed += 1) {
+        pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed });
+      }
+
+      const invalidOpts = { ...dashedOpts, dashCount: 0 };
+      expect(() =>
+        pen.drawDashedCircle(circle, TEST_INK_COLOR, invalidOpts),
+      ).toThrow(RangeError);
+      expect(() =>
+        pen.drawDashedCircle(circle, TEST_INK_COLOR, invalidOpts),
+      ).toThrow(RangeError);
+
+      const afterInvalid = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed: 1 });
+      });
+      expect(afterInvalid[0]).toBe(oldest[0]);
+    });
+
+    it('clears cached strokes and Pen-owned ribbons on clearCache()', () => {
+      const pen = new SketchPen(createMockCanvasContext().ctx);
+      const firstLine = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, TEST_INK_COLOR, lineOpts);
+      });
+
+      pen.clearCache();
+
+      const hypotSpy = spyOn(Math, 'hypot');
+      pen.drawStroke(requireItem(firstLine, /* index= */ 0), TEST_INK_COLOR);
+      expect(hypotSpy).toHaveBeenCalled();
+
+      const rebuiltLine = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, TEST_INK_COLOR, lineOpts);
+      });
+      expect(rebuiltLine[0]).not.toBe(firstLine[0]);
+      expect(rebuiltLine).toEqual(firstLine);
     });
 
     it('never caches ribbons for external SketchStroke inputs passed to drawStroke', () => {
