@@ -1,7 +1,7 @@
 // Cloudflare Workers + Static Assets configuration.
-// Production deploys run from GitHub Actions (`ci.yml` `deploy` job on `main`
-// after `check`, `unit-tests`, and `screenshot-tests`); PR previews run via
-// Cloudflare Workers Builds (`SKIP_DEPENDENCY_INSTALL=true`, build
+// Production deploys run from GitHub Actions (`deploy.yml` calling `ci.yml` on
+// `main` after `check`, `unit-tests`, and `screenshot-tests`); PR previews run
+// via Cloudflare Workers Builds (`SKIP_DEPENDENCY_INSTALL=true`, build
 // `bun install && bun run build && bun run verify:prod-bundle`, preview
 // `npx wrangler versions upload`). D1 bindings and Worker API entrypoint
 // (`main`) for `/api/*` will be added in follow-up #77 PRs.
