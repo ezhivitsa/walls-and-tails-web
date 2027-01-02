@@ -85,6 +85,7 @@ import {
 
 const DIST_INDEX_PATH = resolve('dist', 'index.html');
 const UI_READY_TIMEOUT_MS = DEFAULT_APP_TEST_TIMEOUT_MS;
+const TRACE_STOP_TIMEOUT_MS = 30_000;
 const RESTING_WARMUP_BURSTS = 2;
 const RESTING_TIMED_BURSTS = 20;
 const RESTING_RENDERS_PER_BURST = 5;
@@ -97,9 +98,10 @@ const PERSISTENCE_TRIALS = 20;
 const PERSISTENCE_TRIAL_SCORE_STEP = 100;
 const MIN_PERCENTILE_SAMPLES = 20;
 const CALIBRATION_WARMUP_MS = 10;
+const CALIBRATION_MIN_BASELINE_MS = CALIBRATION_THROTTLE_BASE_MS * 0.5;
 const CALIBRATION_THROTTLE_SAMPLES = 3;
 const MAX_CALIBRATION_ITERATIONS = 500_000_000;
-const MAX_CALIBRATION_SCALE_ATTEMPTS = 4;
+const MAX_CALIBRATION_SCALE_ATTEMPTS = 10;
 const TRACE_CATEGORIES = ['devtools.timeline'];
 const SIGINT_EXIT_CODE = 130;
 const SIGTERM_EXIT_CODE = 143;
@@ -266,11 +268,43 @@ async function startPreviewServer(
   };
 }
 
+/** Sends `Emulation.setCPUThrottlingRate` with a host timeout. */
+async function setCpuThrottle(
+  cdp: CDPSession,
+  rate: number,
+  label: string,
+): Promise<void> {
+  await withHostTimeout(
+    cdp.send('Emulation.setCPUThrottlingRate', { rate }),
+    UI_READY_TIMEOUT_MS,
+    label,
+  );
+}
+
 /** Applies Chromium CPU throttling rate when configured above 1x. */
 async function applyCpuThrottle(cdp: CDPSession, rate: number): Promise<void> {
   if (rate > 1) {
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    await setCpuThrottle(cdp, rate, 'apply CPU throttle');
   }
+}
+
+/** Starts Chromium `devtools.timeline` tracing with a host timeout. */
+function startTimelineTrace(browser: Browser, page: Page): Promise<void> {
+  return withHostTimeout(
+    browser.startTracing(page, { categories: TRACE_CATEGORIES }),
+    UI_READY_TIMEOUT_MS,
+    'start Chromium tracing',
+  );
+}
+
+/** Stops Chromium tracing with a host timeout and returns UTF-8 trace JSON. */
+async function stopTimelineTrace(browser: Browser): Promise<string> {
+  const buffer = await withHostTimeout(
+    browser.stopTracing(),
+    TRACE_STOP_TIMEOUT_MS,
+    'stop Chromium tracing',
+  );
+  return buffer.toString('utf8');
 }
 
 /** Waits until `#game-canvas` has non-zero backing size & matching stage CSS. */
@@ -295,6 +329,11 @@ async function waitForContinueButtonEnabled(page: Page): Promise<void> {
   );
 }
 
+interface TimedCalibrationParams {
+  readonly targetMs: number;
+  readonly maxIterations: number;
+}
+
 interface TimedCalibrationSample {
   readonly elapsedMs: number;
   readonly iterations: number;
@@ -306,19 +345,22 @@ interface FixedCalibrationSample {
   readonly checksum: number;
 }
 
-/** Runs a timed main-thread calibration spin inside one `requestAnimationFrame`. */
+/**
+ * Runs a timed main-thread calibration spin inside one `requestAnimationFrame`.
+ * Kept self-contained for `page.evaluate()` serialization.
+ */
 function runTimedCalibrationFrame(
-  targetMs: number,
+  params: TimedCalibrationParams,
 ): Promise<TimedCalibrationSample> {
   return new Promise((resolveFrame) => {
     requestAnimationFrame(() => {
       const start = performance.now();
       let checksum = 0;
       let iterations = 0;
-      while (iterations < 500_000_000) {
+      while (iterations < params.maxIterations) {
         if (
           (iterations & 1023) === 0 &&
-          performance.now() - start >= targetMs
+          performance.now() - start >= params.targetMs
         ) {
           break;
         }
@@ -334,7 +376,10 @@ function runTimedCalibrationFrame(
   });
 }
 
-/** Runs a fixed deterministic loop count inside one `requestAnimationFrame`. */
+/**
+ * Runs a fixed deterministic loop count inside one `requestAnimationFrame`.
+ * Kept self-contained for `page.evaluate()` serialization.
+ */
 function runFixedWorkCalibrationFrame(
   iterations: number,
 ): Promise<FixedCalibrationSample> {
@@ -360,7 +405,10 @@ function invokeTimedCalibrationFrame(
   label: string,
 ): Promise<TimedCalibrationSample> {
   return withHostTimeout(
-    page.evaluate(runTimedCalibrationFrame, targetMs),
+    page.evaluate(runTimedCalibrationFrame, {
+      targetMs,
+      maxIterations: MAX_CALIBRATION_ITERATIONS,
+    }),
     UI_READY_TIMEOUT_MS,
     label,
   );
@@ -393,88 +441,144 @@ async function calibrateTimedTraceFrame(
     CALIBRATION_WARMUP_MS,
     `${profileName} calibration warmup`,
   );
-  await browser.startTracing(page, { categories: TRACE_CATEGORIES });
+  await startTimelineTrace(browser, page);
   const sample = await invokeTimedCalibrationFrame(
     page,
     CALIBRATION_TARGET_MS,
     `${profileName} calibration frame`,
   );
-  const traceBuffer = await browser.stopTracing();
-  const durations = extractAnimationFrameDurationsMs(
-    traceBuffer.toString('utf8'),
-  );
+  const traceJson = await stopTimelineTrace(browser);
+  const durations = extractAnimationFrameDurationsMs(traceJson);
   const matchedTraceMs = assertRealClockCalibration({
     callbackElapsedMs: sample.elapsedMs,
     traceDurationsMs: durations,
-    minTargetMs: CALIBRATION_TARGET_MS,
     profileName,
   });
   return { callbackElapsedMs: sample.elapsedMs, matchedTraceMs };
 }
 
-/** Scales fixed-work iterations until the unthrottled loop reaches >= 10 ms. */
+/** Computes the next fixed-work iteration count toward the 20 ms target. */
+function nextCalibrationIterations(
+  iterations: number,
+  elapsedMs: number,
+): number {
+  const multiplier = Math.min(
+    8,
+    Math.ceil(CALIBRATION_THROTTLE_BASE_MS / elapsedMs),
+  );
+  return Math.min(iterations * multiplier, MAX_CALIBRATION_ITERATIONS);
+}
+
+/** Scales fixed-work iterations to >= 10 ms, up to the iteration cap. */
 async function scaleFixedWorkIterations(
   page: Page,
   initialIterations: number,
   profileName: string,
-): Promise<{ readonly iterations: number; readonly checksum: number }> {
-  let iterations = Math.min(
-    Math.max(1, initialIterations),
-    MAX_CALIBRATION_ITERATIONS,
-  );
+): Promise<{
+  readonly iterations: number;
+  readonly checksum: number;
+  readonly attempts: number;
+}> {
+  let iterations = initialIterations;
   let sample = await invokeFixedCalibrationFrame(
     page,
     iterations,
     `${profileName} fixed-work warmup`,
   );
-  const minBaselineMs = CALIBRATION_THROTTLE_BASE_MS * 0.5;
+  let attempts = 0;
   for (
-    let attempt = 0;
-    attempt < MAX_CALIBRATION_SCALE_ATTEMPTS &&
-    sample.elapsedMs < minBaselineMs &&
+    ;
+    attempts < MAX_CALIBRATION_SCALE_ATTEMPTS &&
+    sample.elapsedMs < CALIBRATION_MIN_BASELINE_MS &&
     iterations < MAX_CALIBRATION_ITERATIONS;
-    attempt += 1
+    attempts += 1
   ) {
-    const multiplier = Math.min(
-      8,
-      Math.max(
-        2,
-        Math.ceil(
-          CALIBRATION_THROTTLE_BASE_MS / Math.max(sample.elapsedMs, 0.5),
-        ),
-      ),
-    );
-    iterations = Math.min(iterations * multiplier, MAX_CALIBRATION_ITERATIONS);
+    iterations = nextCalibrationIterations(iterations, sample.elapsedMs);
     sample = await invokeFixedCalibrationFrame(
       page,
       iterations,
-      `${profileName} fixed-work rescale ${attempt + 1}`,
+      `${profileName} fixed-work rescale ${attempts + 1}`,
     );
   }
-  return { iterations, checksum: sample.checksum };
+  return { iterations, checksum: sample.checksum, attempts };
 }
 
-/** Restores CDP CPU throttle without masking a primary failure from `try`. */
-async function restoreCpuThrottle(
-  cdp: CDPSession,
-  rate: number,
-  profileName: string,
-  suppressError: boolean,
-): Promise<void> {
-  try {
-    await withHostTimeout(
-      cdp.send('Emulation.setCPUThrottlingRate', { rate }),
-      UI_READY_TIMEOUT_MS,
-      `${profileName} restore CPU throttle`,
+/** Collects fixed-work calibration samples at `iterations` and returns median. */
+async function sampleFixedWorkMedian(
+  page: Page,
+  iterations: number,
+  expectedChecksum: number,
+  labelPrefix: string,
+): Promise<number> {
+  const samples: number[] = [];
+  for (let i = 0; i < CALIBRATION_THROTTLE_SAMPLES; i += 1) {
+    const sample = await invokeFixedCalibrationFrame(
+      page,
+      iterations,
+      `${labelPrefix} sample ${i + 1}`,
     );
-  } catch (error) {
-    if (!suppressError) {
-      throw error;
+    if (sample.checksum !== expectedChecksum) {
+      throw new Error(`${labelPrefix} checksum drift.`);
     }
+    samples.push(sample.elapsedMs);
   }
+  return summarizeDurations(samples).p50Ms;
 }
 
-/** Measures warmed fixed-work baseline samples at 1x and restores CDP throttle. */
+/** Scales and validates a warmed fixed-work baseline median >= 10 ms. */
+async function collectScaledBaseline(
+  page: Page,
+  initialIterations: number,
+  profileName: string,
+): Promise<{
+  readonly iterations: number;
+  readonly baselineMedianMs: number;
+  readonly checksum: number;
+}> {
+  const labelPrefix = `${profileName} baseline`;
+  let { iterations, checksum, attempts } = await scaleFixedWorkIterations(
+    page,
+    initialIterations,
+    profileName,
+  );
+  let baselineMedianMs = await sampleFixedWorkMedian(
+    page,
+    iterations,
+    checksum,
+    labelPrefix,
+  );
+  for (
+    ;
+    attempts < MAX_CALIBRATION_SCALE_ATTEMPTS &&
+    baselineMedianMs < CALIBRATION_MIN_BASELINE_MS &&
+    iterations < MAX_CALIBRATION_ITERATIONS;
+    attempts += 1
+  ) {
+    iterations = nextCalibrationIterations(iterations, baselineMedianMs);
+    const warmup = await invokeFixedCalibrationFrame(
+      page,
+      iterations,
+      `${labelPrefix} rescale warmup ${attempts + 1}`,
+    );
+    checksum = warmup.checksum;
+    baselineMedianMs = await sampleFixedWorkMedian(
+      page,
+      iterations,
+      checksum,
+      labelPrefix,
+    );
+  }
+  if (baselineMedianMs < CALIBRATION_MIN_BASELINE_MS) {
+    throw new Error(
+      `Profile "${profileName}" baseline median ` +
+        `${baselineMedianMs.toFixed(2)} ms remained below ` +
+        `${CALIBRATION_MIN_BASELINE_MS} ms after ${iterations} iterations.`,
+    );
+  }
+  return { iterations, baselineMedianMs, checksum };
+}
+
+/** Measures warmed fixed-work baseline samples at 1x, then restores throttle. */
 async function measureUnthrottledBaseline(
   page: Page,
   cdp: CDPSession,
@@ -484,60 +588,38 @@ async function measureUnthrottledBaseline(
   readonly baselineMedianMs: number;
   readonly checksum: number;
 }> {
-  let succeeded = false;
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  try {
-    await invokeTimedCalibrationFrame(
-      page,
-      CALIBRATION_WARMUP_MS,
-      `${profile.name} baseline warmup`,
-    );
-    const probe = await invokeTimedCalibrationFrame(
-      page,
-      CALIBRATION_THROTTLE_BASE_MS,
-      `${profile.name} baseline probe`,
-    );
-    if (
-      !Number.isFinite(probe.elapsedMs) ||
-      probe.elapsedMs < CALIBRATION_THROTTLE_BASE_MS ||
-      probe.iterations <= 0
-    ) {
-      throw new Error(
-        `Profile "${profile.name}" baseline probe failed ` +
-          `(elapsed=${String(probe.elapsedMs)} ms, iterations=${probe.iterations}).`,
-      );
-    }
-    const { iterations, checksum } = await scaleFixedWorkIterations(
-      page,
-      probe.iterations,
-      profile.name,
-    );
-    const samples: number[] = [];
-    for (let i = 0; i < CALIBRATION_THROTTLE_SAMPLES; i += 1) {
-      const sample = await invokeFixedCalibrationFrame(
-        page,
-        iterations,
-        `${profile.name} baseline sample ${i + 1}`,
-      );
-      if (sample.checksum !== checksum) {
-        throw new Error(`Profile "${profile.name}" baseline checksum drift.`);
-      }
-      samples.push(sample.elapsedMs);
-    }
-    succeeded = true;
-    return {
-      iterations,
-      baselineMedianMs: summarizeDurations(samples).p50Ms,
-      checksum,
-    };
-  } finally {
-    await restoreCpuThrottle(
-      cdp,
-      profile.cpuThrottleRate,
-      profile.name,
-      !succeeded,
+  await setCpuThrottle(cdp, 1, `${profile.name} reset CPU throttle`);
+  await invokeTimedCalibrationFrame(
+    page,
+    CALIBRATION_WARMUP_MS,
+    `${profile.name} baseline warmup`,
+  );
+  const probe = await invokeTimedCalibrationFrame(
+    page,
+    CALIBRATION_THROTTLE_BASE_MS,
+    `${profile.name} baseline probe`,
+  );
+  if (
+    !Number.isFinite(probe.elapsedMs) ||
+    probe.elapsedMs < CALIBRATION_THROTTLE_BASE_MS ||
+    probe.iterations <= 0
+  ) {
+    throw new Error(
+      `Profile "${profile.name}" baseline probe failed ` +
+        `(elapsed=${String(probe.elapsedMs)} ms, iterations=${probe.iterations}).`,
     );
   }
+  const baseline = await collectScaledBaseline(
+    page,
+    probe.iterations,
+    profile.name,
+  );
+  await setCpuThrottle(
+    cdp,
+    profile.cpuThrottleRate,
+    `${profile.name} restore CPU throttle`,
+  );
+  return baseline;
 }
 
 /** Verifies both CDP CPU throttling slowdown and timed trace/clock alignment. */
@@ -546,21 +628,12 @@ async function calibrateThrottledClock(
 ): Promise<ClockCalibrationResult> {
   const { browser, page, cdp, profile } = context;
   const baseline = await measureUnthrottledBaseline(page, cdp, profile);
-  const throttledSamples: number[] = [];
-
-  for (let i = 0; i < CALIBRATION_THROTTLE_SAMPLES; i += 1) {
-    const sample = await invokeFixedCalibrationFrame(
-      page,
-      baseline.iterations,
-      `${profile.name} throttled sample ${i + 1}`,
-    );
-    if (sample.checksum !== baseline.checksum) {
-      throw new Error(`Profile "${profile.name}" throttled checksum drift.`);
-    }
-    throttledSamples.push(sample.elapsedMs);
-  }
-
-  const throttledMedianMs = summarizeDurations(throttledSamples).p50Ms;
+  const throttledMedianMs = await sampleFixedWorkMedian(
+    page,
+    baseline.iterations,
+    baseline.checksum,
+    `${profile.name} throttled`,
+  );
   const observedThrottleRatio = assertObservedThrottleRatio({
     requestedRate: profile.cpuThrottleRate,
     baselineMedianMs: baseline.baselineMedianMs,
@@ -873,12 +946,12 @@ async function measureStepGlideFrames(
 
   for (let trial = 0; trial < totalTrials; trial += 1) {
     await loadSeededPlayRun(context, scenario.burstState);
-    await browser.startTracing(page, { categories: TRACE_CATEGORIES });
+    await startTimelineTrace(browser, page);
     for (const direction of scenario.stepGlideDirections) {
       await page.keyboard.press(directionToKeyCode(direction));
       await sleepMs(profile.stepSettleMs);
     }
-    const traceBuffer = await browser.stopTracing();
+    const traceJson = await stopTimelineTrace(browser);
     await dispatchAppTestEvent(page, {
       action: AppTestAction.DRAIN_PENDING_WRITES,
     });
@@ -889,9 +962,7 @@ async function measureStepGlideFrames(
     );
 
     if (trial >= STEP_GLIDE_WARMUP_TRIALS) {
-      const parsed = extractAnimatedTraceDurationsMs(
-        traceBuffer.toString('utf8'),
-      );
+      const parsed = extractAnimatedTraceDurationsMs(traceJson);
       rafSamplesMs.push(...parsed.frames);
       frame0SamplesMs.push(...parsed.frame0);
     }
@@ -923,10 +994,10 @@ async function measureCaptureFrames(
 
   for (let trial = 0; trial < totalTrials; trial += 1) {
     await loadSeededPlayRun(context, scenario.captureState);
-    await browser.startTracing(page, { categories: TRACE_CATEGORIES });
+    await startTimelineTrace(browser, page);
     await page.keyboard.press(captureKey);
     await sleepMs(profile.captureSettleMs);
-    const traceBuffer = await browser.stopTracing();
+    const traceJson = await stopTimelineTrace(browser);
     await dispatchAppTestEvent(page, {
       action: AppTestAction.DRAIN_PENDING_WRITES,
     });
@@ -938,9 +1009,7 @@ async function measureCaptureFrames(
       );
     }
     if (trial >= CAPTURE_WARMUP_TRIALS) {
-      const parsed = extractAnimatedTraceDurationsMs(
-        traceBuffer.toString('utf8'),
-      );
+      const parsed = extractAnimatedTraceDurationsMs(traceJson);
       rafSamplesMs.push(...parsed.frames);
       frame0SamplesMs.push(...parsed.frame0);
     }
@@ -1101,37 +1170,20 @@ async function measureRapidBurstPersistence(
   };
 }
 
-/** Restores reduced-motion emulation without masking a primary failure. */
-async function restoreReducedMotion(
-  page: Page,
-  suppressError: boolean,
-): Promise<void> {
-  try {
-    await withHostTimeout(
-      page.emulateMedia({ reducedMotion: 'no-preference' }),
-      UI_READY_TIMEOUT_MS,
-      'restore reducedMotion media',
-    );
-  } catch (error) {
-    if (!suppressError) {
-      throw error;
-    }
-  }
-}
-
-/** Measures persistence under `reducedMotion: 'reduce'` and restores media. */
+/**
+ * Measures persistence under `reducedMotion: 'reduce'`. Must remain the final
+ * phase in `runProfilePhases` because the profile context closes immediately
+ * afterward without restoring media emulation.
+ */
 async function measureIsolatedPersistence(
   context: ProfileBenchmarkContext,
 ): Promise<PersistenceBurstSummary> {
-  let succeeded = false;
-  await context.page.emulateMedia({ reducedMotion: 'reduce' });
-  try {
-    const result = await measureRapidBurstPersistence(context);
-    succeeded = true;
-    return result;
-  } finally {
-    await restoreReducedMotion(context.page, !succeeded);
-  }
+  await withHostTimeout(
+    context.page.emulateMedia({ reducedMotion: 'reduce' }),
+    UI_READY_TIMEOUT_MS,
+    'enable reducedMotion media',
+  );
+  return measureRapidBurstPersistence(context);
 }
 
 /** Runs all benchmark measurement phases for one configured profile context. */

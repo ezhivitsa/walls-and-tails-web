@@ -36,7 +36,7 @@ export const RAPID_BURST_MOVE_COUNT = 10;
 /** Default local preview port used when `scripts/perfBenchmark.ts` spawns Vite. */
 export const DEFAULT_BENCHMARK_PORT = 4174;
 
-/** Target wall duration (ms) for unthrottled rAF trace/clock calibration. */
+/** Target wall duration (ms) for rAF trace/clock calibration on all profiles. */
 export const CALIBRATION_TARGET_MS = 50;
 
 /** Target 1x baseline duration (ms) for fixed-work CPU-throttle calibration. */
@@ -149,7 +149,6 @@ export interface ClockCalibrationResult {
 export interface RealClockCalibrationParams {
   readonly callbackElapsedMs: number;
   readonly traceDurationsMs: readonly number[];
-  readonly minTargetMs: number;
   readonly profileName: string;
 }
 
@@ -438,7 +437,7 @@ function resolveTraceEvents(parsed: unknown): readonly unknown[] {
 
 /** Builds a thread-scoped key for metadata filtering and paired `B`/`E` spans. */
 function threadKey(event: Record<string, unknown>): string {
-  return `${String(event.pid ?? '')}:${String(event.tid ?? '')}`;
+  return `${String(event.pid)}:${String(event.tid)}`;
 }
 
 /** Reports whether `event` explicitly carries the `devtools.timeline` category. */
@@ -638,19 +637,21 @@ export function extractAnimatedTraceDurationsMs(
 
 /**
  * Verifies that an isolated rAF calibration callback reached at least
- * `minTargetMs` on real monotonic `performance.now()` and aligns with at least
- * one `CrRendererMain` `FireAnimationFrame` trace sample.
+ * `CALIBRATION_TARGET_MS` on real monotonic `performance.now()` and aligns
+ * with at least one `CrRendererMain` `FireAnimationFrame` trace sample.
  */
 export function assertRealClockCalibration({
   callbackElapsedMs,
   traceDurationsMs,
-  minTargetMs,
   profileName,
 }: RealClockCalibrationParams): number {
-  if (!Number.isFinite(callbackElapsedMs) || callbackElapsedMs < minTargetMs) {
+  if (
+    !Number.isFinite(callbackElapsedMs) ||
+    callbackElapsedMs < CALIBRATION_TARGET_MS
+  ) {
     throw new Error(
       `Profile "${profileName}" trace calibration callback did not reach ` +
-        `${minTargetMs} ms (got ${String(callbackElapsedMs)} ms).`,
+        `${CALIBRATION_TARGET_MS} ms (got ${String(callbackElapsedMs)} ms).`,
     );
   }
   const minTraceMs = callbackElapsedMs * CALIBRATION_MIN_TRACE_RATIO;
@@ -697,7 +698,8 @@ export function assertObservedThrottleRatio({
   if (requestedRate > 1 && ratio < minExpectedRatio) {
     throw new Error(
       `Profile "${profileName}" requested ${requestedRate}x CPU throttle ` +
-        `but fixed-work median slowed by only ${ratio.toFixed(2)}x ` +
+        `but fixed-work median slowed by only ${ratio.toFixed(2)}x, ` +
+        `expected at least ${minExpectedRatio.toFixed(3)}x ` +
         `(${baselineMedianMs.toFixed(2)} ms -> ${throttledMedianMs.toFixed(2)} ms).`,
     );
   }

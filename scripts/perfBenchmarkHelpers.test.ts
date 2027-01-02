@@ -37,7 +37,6 @@ import {
   assertRealClockCalibration,
   type BenchmarkReport,
   buildDenseActiveWalls,
-  CALIBRATION_TARGET_MS,
   createDenseBenchmarkScenario,
   DEFAULT_BENCHMARK_PORT,
   DENSE_BENCHMARK_TAIL_LENGTH,
@@ -399,6 +398,14 @@ describe('perfBenchmarkHelpers', () => {
         ph: 'X',
         dur: 9999,
       },
+      {
+        cat: 'devtools.timeline',
+        name: 'FireAnimationFrame',
+        ph: 'X',
+        pid: '3',
+        tid: 7,
+        dur: 8200,
+      },
       { name: 'FireAnimationFrame', ph: 'X', pid: 3, tid: 7, dur: 1200 },
     ]);
     expect(extractAnimationFrameDurationsMs(rawArrayWithRenderer)).toEqual([
@@ -481,7 +488,6 @@ describe('perfBenchmarkHelpers', () => {
       assertRealClockCalibration({
         callbackElapsedMs: 52,
         traceDurationsMs: [0.4, 58.2],
-        minTargetMs: CALIBRATION_TARGET_MS,
         profileName: 'desktop',
       }),
     ).toBe(58.2);
@@ -489,7 +495,6 @@ describe('perfBenchmarkHelpers', () => {
       assertRealClockCalibration({
         callbackElapsedMs: 0,
         traceDurationsMs: [300],
-        minTargetMs: CALIBRATION_TARGET_MS,
         profileName: 'desktop',
       }),
     ).toThrow(/did not reach 50 ms/);
@@ -497,7 +502,6 @@ describe('perfBenchmarkHelpers', () => {
       assertRealClockCalibration({
         callbackElapsedMs: Number.NaN,
         traceDurationsMs: [60],
-        minTargetMs: CALIBRATION_TARGET_MS,
         profileName: 'desktop',
       }),
     ).toThrow(/did not reach 50 ms/);
@@ -505,7 +509,6 @@ describe('perfBenchmarkHelpers', () => {
       assertRealClockCalibration({
         callbackElapsedMs: 2,
         traceDurationsMs: [499],
-        minTargetMs: CALIBRATION_TARGET_MS,
         profileName: 'desktop',
       }),
     ).toThrow(/did not reach 50 ms/);
@@ -513,7 +516,6 @@ describe('perfBenchmarkHelpers', () => {
       assertRealClockCalibration({
         callbackElapsedMs: 52,
         traceDurationsMs: [1.2, 4.0],
-        minTargetMs: CALIBRATION_TARGET_MS,
         profileName: 'desktop',
       }),
     ).toThrow(/calibration mismatch/);
@@ -521,7 +523,6 @@ describe('perfBenchmarkHelpers', () => {
       assertRealClockCalibration({
         callbackElapsedMs: 52,
         traceDurationsMs: [499],
-        minTargetMs: CALIBRATION_TARGET_MS,
         profileName: 'desktop',
       }),
     ).toThrow(/calibration mismatch/);
@@ -549,7 +550,7 @@ describe('perfBenchmarkHelpers', () => {
         throttledMedianMs: 34,
         profileName: 'mobile-throttled',
       }),
-    ).toThrow(/slowed by only 1\.70x/);
+    ).toThrow(/slowed by only 1\.70x, expected at least 1\.750x/);
     expect(() =>
       assertObservedThrottleRatio({
         requestedRate: 2,
