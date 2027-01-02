@@ -58,6 +58,16 @@
   background-color: var(--color-primary-tint-hover);
 }
 
+.sketch-button--danger {
+  border-color: var(--color-wall-ink);
+  background-color: var(--color-danger-tint);
+  color: var(--color-ink-strong);
+}
+
+.sketch-button--danger:hover:not(:disabled) {
+  background-color: var(--color-danger-tint-hover);
+}
+
 .sketch-button--subtle {
   border-width: 1.5px;
   border-color: var(--color-subtle-border);
@@ -92,7 +102,8 @@
     box-shadow: none;
   }
 
-  .sketch-button--primary {
+  .sketch-button--primary,
+  .sketch-button--danger {
     border-color: highlight;
   }
 

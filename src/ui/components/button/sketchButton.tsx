@@ -10,6 +10,7 @@ import styles from './sketchButton.module.css';
 export enum SketchButtonVariant {
   DEFAULT = 'default',
   PRIMARY = 'primary',
+  DANGER = 'danger',
   ICON = 'icon',
   SUBTLE = 'subtle',
 }
@@ -24,12 +25,14 @@ export interface SketchButtonProps extends NativeButtonProps {
 
 const BASE_CLASS = styles['sketch-button'];
 const PRIMARY_CLASS = styles['sketch-button--primary'];
+const DANGER_CLASS = styles['sketch-button--danger'];
 const ICON_CLASS = styles['sketch-button--icon'];
 const SUBTLE_CLASS = styles['sketch-button--subtle'];
 
 const VARIANT_CLASSES: Readonly<Record<SketchButtonVariant, string>> = {
   [SketchButtonVariant.DEFAULT]: BASE_CLASS,
   [SketchButtonVariant.PRIMARY]: `${BASE_CLASS} ${PRIMARY_CLASS}`,
+  [SketchButtonVariant.DANGER]: `${BASE_CLASS} ${DANGER_CLASS}`,
   [SketchButtonVariant.ICON]: `${BASE_CLASS} ${ICON_CLASS}`,
   [SketchButtonVariant.SUBTLE]: `${BASE_CLASS} ${SUBTLE_CLASS}`,
 };

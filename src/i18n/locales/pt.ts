@@ -488,6 +488,24 @@ function formatLockedTargetFeedback(
   );
 }
 
+/** Formats Portuguese restart-confirmation body prose for a positive score. */
+function formatRestartDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Seu jogo atual (${score} ${pluralizePoints(score)}) será encerrado. A ` +
+    'pontuação vai para os recordes se entrar no top 10.'
+  );
+}
+
+/** Formats Portuguese new-game confirmation body prose for a positive saved score. */
+function formatNewGameDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Seu jogo salvo (${score} ${pluralizePoints(score)}) será encerrado. A ` +
+    'pontuação vai para os recordes se entrar no top 10.'
+  );
+}
+
 /** Static compile-time-verified Brazilian Portuguese (`pt`) message catalog. */
 export const PT_MESSAGES: MessageCatalog = {
   document: {
@@ -532,6 +550,16 @@ export const PT_MESSAGES: MessageCatalog = {
     bestStreakLabel: 'Melhor sequência:',
     tryAgain: 'Jogar novamente',
     goToMenu: 'Ir ao menu',
+  },
+  confirmReset: {
+    restartTitle: 'Reiniciar jogo?',
+    restartConfirm: 'Reiniciar',
+    restartCancel: 'Continuar jogando',
+    formatRestartDescription,
+    newGameTitle: 'Iniciar novo jogo?',
+    newGameConfirm: 'Novo jogo',
+    newGameCancel: 'Cancelar',
+    formatNewGameDescription,
   },
   leaderboard: {
     title: 'Recordes',

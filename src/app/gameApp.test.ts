@@ -28,7 +28,12 @@ import {
   QueryType,
 } from '../storage';
 import { TutorialFeedbackCode } from '../tutorial';
-import { ActiveModal, BaseScreen, TutorialProceedAction } from '../ui';
+import {
+  ActiveModal,
+  BaseScreen,
+  ConfirmResetKind,
+  TutorialProceedAction,
+} from '../ui';
 import { createGameApp } from './gameApp';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
@@ -339,7 +344,7 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('Reload archives unfinished non-zero score and resets', async () => {
+  it('Reload prompts confirmation for score > 0, then archives and resets on confirm', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
       Date.parse(APP_SAMPLE_TIMESTAMP),
     );
@@ -352,21 +357,33 @@ describe('createGameApp', () => {
     expect(getUi().state.hudScore).toBe(66);
 
     getUi().callbacks.onReloadGame();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    expect(getUi().state.confirmResetContext).toEqual({
+      kind: ConfirmResetKind.RESTART_RUN,
+      score: 66,
+    });
+    expect(app.getActiveState()?.score).toBe(66);
+
+    const stageFocusBefore = getUi().state.stageFocusCount;
+    getUi().callbacks.onConfirmReset();
     await flushAsyncWork();
 
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.confirmResetContext).toBeNull();
     expect(app.getActiveState()?.score).toBe(0);
     expect(getUi().state.hudScore).toBe(0);
     expect(getUi().state.hudStreak).toBe(0);
     expect(getUi().state.captureNotice).toBeNull();
+    expect(getUi().state.stageFocusCount).toBe(stageFocusBefore + 1);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
     app.destroy();
   });
 
-  it('New Game from Main Menu archives unfinished non-zero score and resets', async () => {
+  it('New Game from Main Menu prompts confirmation for score > 0, then archives and resets on confirm', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
       Date.parse(APP_SAMPLE_TIMESTAMP),
     );
@@ -385,9 +402,24 @@ describe('createGameApp', () => {
     getUi().callbacks.onNewGame();
     await flushAsyncWork();
 
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    expect(getUi().state.confirmResetContext).toEqual({
+      kind: ConfirmResetKind.NEW_GAME,
+      score: 66,
+    });
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+
+    getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
     expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.confirmResetContext).toBeNull();
     expect(app.getActiveState()?.score).toBe(0);
+    expect(getUi().state.stageFocusCount).toBe(1);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
@@ -402,7 +434,7 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('drains queued capture move write before Reload archives the score', async () => {
+  it('drains queued capture move write before confirmed Reload archives the score', async () => {
     dateNowSpy = spyOn(Date, 'now').mockReturnValue(
       Date.parse(APP_SAMPLE_TIMESTAMP),
     );
@@ -413,12 +445,19 @@ describe('createGameApp', () => {
       'run-capture',
     );
 
-    // Move RIGHT captures target (score 40 -> 50), then Reload fires immediately.
+    // Move RIGHT captures target (score 40 -> 50), then Reload prompts with 50.
     getInput().triggerMove(Direction.RIGHT);
     getUi().callbacks.onReloadGame();
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    expect(getUi().state.confirmResetContext).toEqual({
+      kind: ConfirmResetKind.RESTART_RUN,
+      score: 50,
+    });
+    getUi().callbacks.onConfirmReset();
     await flushAsyncWork();
 
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
     expect(app.getActiveState()?.score).toBe(0);
     expect(
       await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
@@ -526,8 +565,11 @@ describe('createGameApp', () => {
     const tabB = mountTestApp(sharedDb);
     await tabB.app.init();
 
-    // Tab B starts a new game: archives run-shared-1 (score 66) & saves run 2.
+    // Tab B starts a new game: prompts for score 66, then archives & saves run 2.
     tabB.getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(tabB.app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    tabB.getUi().callbacks.onConfirmReset();
     await flushAsyncWork();
     const tabBState = tabB.app.getActiveState();
     expect(tabBState).not.toBeNull();
@@ -626,9 +668,11 @@ describe('createGameApp', () => {
     });
     expect(tabASavedRun?.state.score).toBe(50);
 
-    // Tab B queues a stale move and clicks Reload before the conflict settles.
+    // Tab B queues a stale move, opens Reload confirm, and confirms before conflict settles.
     tabB.getInput().triggerMove(Direction.LEFT);
     tabB.getUi().callbacks.onReloadGame();
+    expect(tabB.app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    tabB.getUi().callbacks.onConfirmReset();
     await flushAsyncWork();
 
     expect(
@@ -1143,7 +1187,7 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('bypasses tutorial via a single eligibility query and self-stamps dismissal for returning players', async () => {
+  it('checks saved run then bypasses tutorial via a single eligibility query and self-stamps dismissal for returning players', async () => {
     const db = new MemoryDatabase();
     const seedStorage = createGameStorage({ database: db });
     await seedStorage.commandBus.dispatch({
@@ -1167,7 +1211,10 @@ describe('createGameApp', () => {
     await flushAsyncWork();
 
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
-    expect(queries).toEqual([QueryType.SHOULD_SHOW_TUTORIAL]);
+    expect(queries).toEqual([
+      QueryType.GET_SAVED_RUN,
+      QueryType.SHOULD_SHOW_TUTORIAL,
+    ]);
     expect(commands).toEqual([CommandType.START_NEW_RUN]);
     expect(
       await storage.queryBus.execute({
@@ -2928,5 +2975,662 @@ describe('createGameApp', () => {
     expect(getUi().state.stageFocusCount).toBe(5);
 
     app.destroy();
+  });
+
+  it('starts immediately without confirmation when active or saved score is 0', async () => {
+    const db = new MemoryDatabase();
+    const { app, storage, getUi } = await seedAndContinue(
+      db,
+      APP_ZERO_SCORE_STATE,
+      'run-zero-reload',
+    );
+    expect(app.getActiveState()?.score).toBe(0);
+
+    // Score-0 in-game Reload restarts immediately without opening ConfirmDialog.
+    getUi().callbacks.onReloadGame();
+    expect(app.getActiveModal()).toBeNull();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(app.getActiveState()?.score).toBe(0);
+
+    // Score-0 Main Menu New Game also starts immediately without confirmation.
+    getUi().callbacks.onOpenMenu();
+    await flushAsyncWork();
+    expect(getUi().state.canContinue).toBe(true);
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(
+      await storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+    app.destroy();
+  });
+
+  it('cancelling RESTART_RUN confirmation preserves the active run and forfeits only that round speed bonus', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const db = new MemoryDatabase();
+    const fakeClock = createFakeClock(/* initialMs= */ 500);
+    const { app, storage, getUi, getInput } = mountTestAppWithOptions(db, {
+      clock: fakeClock.clock,
+    });
+    await storage.commandBus.dispatch({ type: CommandType.DISMISS_TUTORIAL });
+    await app.init();
+
+    // Round 1 fast capture builds score 12 (> 0) and moves into Round 2.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    fakeClock.advance(200);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+    expect(getUi().state.hudScore).toBe(12);
+
+    const stateBeforeReload = app.getActiveState();
+    const stageFocusBefore = getUi().state.stageFocusCount;
+    const resetsBefore = getInput().getResetCount();
+
+    // Opening RESTART_RUN confirmation pauses play, clears notice, and forfeits speed bonus.
+    getUi().callbacks.onReloadGame();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    expect(getUi().state.confirmResetContext).toEqual({
+      kind: ConfirmResetKind.RESTART_RUN,
+      score: 12,
+    });
+    expect(getUi().state.captureNotice).toBeNull();
+    expect(getInput().isMoveEnabled()).toBe(false);
+    expect(getInput().isEscapeEnabled()).toBe(false);
+    expect(getInput().getResetCount()).toBe(resetsBefore + 1);
+
+    // Cancelling returns to active play without dropping run or stealing stage focus.
+    getUi().callbacks.onCancelConfirmReset();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.confirmResetContext).toBeNull();
+    expect(app.getActiveState()).toEqual(stateBeforeReload);
+    expect(getUi().state.stageFocusCount).toBe(stageFocusBefore);
+    expect(getInput().isMoveEnabled()).toBe(true);
+
+    // Round 2 captured well within desktop par earns +10 + 1 streak + 0 fast (forfeited).
+    fakeClock.advance(200);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+    expect(getUi().state.hudScore).toBe(23);
+    expect(getUi().state.captureNotice?.timeBonus).toBe(0);
+    expect(getUi().state.captureNotice?.streakBonus).toBe(1);
+    app.destroy();
+  });
+
+  it('detects cross-tab stale canContinue on Main Menu New Game and supports cancelling cleanly', async () => {
+    const sharedDb = new MemoryDatabase();
+    const { app, getUi } = mountTestApp(sharedDb);
+    await app.init();
+    expect(getUi().state.canContinue).toBe(false);
+
+    // Another tab saves a score-66 run while this tab still shows canContinue === false.
+    const otherTabStorage = createGameStorage({ database: sharedDb });
+    await otherTabStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-other-tab',
+    });
+
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+
+    expect(getUi().state.canContinue).toBe(true);
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    expect(getUi().state.confirmResetContext).toEqual({
+      kind: ConfirmResetKind.NEW_GAME,
+      score: 66,
+    });
+
+    getUi().callbacks.onCancelConfirmReset();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.confirmResetContext).toBeNull();
+    expect(getUi().state.canContinue).toBe(true);
+    expect(
+      await otherTabStorage.queryBus.execute({
+        type: QueryType.GET_SAVED_GAME,
+      }),
+    ).toEqual(APP_ONE_MOVE_FROM_GAME_OVER);
+    app.destroy();
+  });
+
+  it('handles destroy() mid-await during handleNewGame GET_SAVED_RUN cleanly', async () => {
+    const db = new MemoryDatabase();
+    const realStorage = createGameStorage({ database: db });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-mid-await',
+    });
+    let releaseSavedRun: (() => void) | null = null;
+    const queries: QueryType[] = [];
+    const deferredStorage: GameStorage = {
+      queryBus: {
+        async execute(query) {
+          queries.push(query.type);
+          if (query.type === QueryType.GET_SAVED_RUN) {
+            await new Promise<void>((resolve) => {
+              releaseSavedRun = resolve;
+            });
+          }
+          return realStorage.queryBus.execute(query);
+        },
+      },
+      commandBus: realStorage.commandBus,
+      close: () => realStorage.close(),
+    };
+
+    const { app, getUi } = mountTestAppWithOptions(db, {
+      storageOverride: deferredStorage,
+      initialCanContinue: false,
+    });
+    await app.init();
+
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(queries).toEqual([QueryType.GET_SAVED_RUN]);
+
+    app.destroy();
+    (releaseSavedRun as (() => void) | null)?.();
+    await flushAsyncWork();
+
+    expect(queries).toEqual([QueryType.GET_SAVED_RUN]);
+    expect(getUi().state.canContinue).toBe(false);
+    expect(getUi().state.activeModal).toBeNull();
+    expect(getUi().state.confirmResetSetContextCount).toBe(0);
+  });
+
+  it('redirects to Main Menu when a CAS RunConflictError settles while ConfirmDialog is open', async () => {
+    const sharedDb = new MemoryDatabase();
+    const tabA = await seedAndContinue(
+      sharedDb,
+      APP_ONE_MOVE_FROM_CAPTURE,
+      'run-conflict-open-modal',
+    );
+    const tabB = mountTestApp(sharedDb);
+    await tabB.app.init();
+    tabB.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    const tabASavedRun = await tabA.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+
+    // Tab B queues a stale move and opens ConfirmDialog without confirming;
+    // the background write conflict redirects Tab B cleanly to Main Menu.
+    tabB.getInput().triggerMove(Direction.LEFT);
+    tabB.getUi().callbacks.onReloadGame();
+    expect(tabB.app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    await flushAsyncWork();
+
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(tabB.app.getActiveModal()).toBeNull();
+    expect(tabB.getUi().state.confirmResetContext).toBeNull();
+    expect(tabB.getUi().state.canContinue).toBe(true);
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual(tabASavedRun);
+    tabA.app.destroy();
+    tabB.app.destroy();
+  });
+
+  it('ignores reload outside PLAYING and ignores confirm/cancel outside CONFIRM_RESET or after destroy', async () => {
+    const db = new MemoryDatabase();
+    const { app, getUi } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_GAME_OVER,
+      'run-guards',
+    );
+
+    // confirm/cancel while no modal is open must no-op.
+    getUi().callbacks.onCancelConfirmReset();
+    getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(app.getActiveState()?.score).toBe(66);
+
+    // onReloadGame while BOARD_GUIDE is open must no-op.
+    getUi().callbacks.onOpenHint();
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
+    getUi().callbacks.onReloadGame();
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
+    getUi().callbacks.onCloseHint();
+
+    // onReloadGame on MAIN_MENU must no-op.
+    getUi().callbacks.onOpenMenu();
+    await flushAsyncWork();
+    getUi().callbacks.onReloadGame();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(app.getActiveModal()).toBeNull();
+
+    // After destroy, confirm/cancel/reload must all no-op.
+    app.destroy();
+    getUi().callbacks.onReloadGame();
+    getUi().callbacks.onConfirmReset();
+    getUi().callbacks.onCancelConfirmReset();
+    await flushAsyncWork();
+    expect(app.getActiveModal()).toBeNull();
+  });
+
+  it('aborts stale idle Restart and New Game confirms via RunConflictError when another tab advances the run', async () => {
+    const sharedDb = new MemoryDatabase();
+    const tabA = await seedAndContinue(
+      sharedDb,
+      APP_ONE_MOVE_FROM_CAPTURE,
+      'run-idle-conflict',
+    );
+    const tabBErrors: unknown[] = [];
+    const tabB = mountTestApp(sharedDb, undefined, (error) => {
+      tabBErrors.push(error);
+    });
+    await tabB.app.init();
+    tabB.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    // Idle Tab B opens Restart confirmation with no queued move, then Tab A advances.
+    tabB.getUi().callbacks.onReloadGame();
+    expect(tabB.app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    const tabASavedRun = await tabA.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+
+    tabB.getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+
+    expect(tabBErrors).toEqual([]);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(tabB.app.getActiveModal()).toBeNull();
+    expect(tabB.getUi().state.canContinue).toBe(true);
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual(tabASavedRun);
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+
+    // Same cross-tab CAS guard applies when confirming Main Menu New Game.
+    tabB.getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(tabB.app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+
+    tabA.getInput().triggerMove(Direction.LEFT);
+    await flushAsyncWork();
+    const tabANewerRun = await tabA.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+
+    tabB.getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+
+    expect(tabBErrors).toEqual([]);
+    expect(tabB.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(tabB.app.getActiveModal()).toBeNull();
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual(tabANewerRun);
+    expect(
+      await tabA.storage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+    tabA.app.destroy();
+    tabB.app.destroy();
+  });
+
+  it('skips SHOULD_SHOW_TUTORIAL on a resumable score-0 save and guards empty/score-0 resets against concurrent tab writes', async () => {
+    const db = new MemoryDatabase();
+    const realStorage = createGameStorage({ database: db });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ZERO_SCORE_STATE,
+      runId: 'run-zero-save',
+    });
+    const {
+      storage: spyStorage,
+      queries,
+      commands,
+    } = createSpyStorage(realStorage);
+
+    const { app, getUi } = mountTestApp(db, spyStorage);
+    await app.init();
+    queries.length = 0;
+    commands.length = 0;
+
+    // Resumable score-0 save needs only GET_SAVED_RUN before START_NEW_RUN.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(queries).toEqual([QueryType.GET_SAVED_RUN]);
+    expect(commands).toEqual([CommandType.START_NEW_RUN]);
+
+    // Idle score-0 HUD Reload rejects overwriting another tab's newer run.
+    const otherTabStorage = createGameStorage({ database: db });
+    await otherTabStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-other-tab-score',
+    });
+    getUi().callbacks.onReloadGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(getUi().state.canContinue).toBe(true);
+    expect(
+      await otherTabStorage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual({
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-other-tab-score',
+    });
+    app.destroy();
+
+    // Concurrent empty-slot New Game aborts cleanly if another tab saves first.
+    const emptyDb = new MemoryDatabase();
+    const emptyRealStorage = createGameStorage({ database: emptyDb });
+    await emptyRealStorage.commandBus.dispatch({
+      type: CommandType.DISMISS_TUTORIAL,
+    });
+    let releaseStart: (() => void) | null = null;
+    const gatedStorage: GameStorage = {
+      queryBus: emptyRealStorage.queryBus,
+      commandBus: {
+        async dispatch(command) {
+          if (command.type === CommandType.START_NEW_RUN) {
+            await new Promise<void>((resolve) => {
+              releaseStart = resolve;
+            });
+          }
+          return emptyRealStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => emptyRealStorage.close(),
+    };
+    const errors: unknown[] = [];
+    const raceTab = mountTestAppWithOptions(emptyDb, {
+      storageOverride: gatedStorage,
+      onError: (error) => errors.push(error),
+    });
+    await raceTab.app.init();
+
+    raceTab.getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    await emptyRealStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-raced-in',
+    });
+    (releaseStart as (() => void) | null)?.();
+    await flushAsyncWork();
+
+    expect(errors).toEqual([]);
+    expect(raceTab.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(raceTab.getUi().state.canContinue).toBe(true);
+    expect(
+      await emptyRealStorage.queryBus.execute({
+        type: QueryType.GET_SAVED_RUN,
+      }),
+    ).toEqual({
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-raced-in',
+    });
+    raceTab.app.destroy();
+  });
+
+  it('archives the displayed live score on confirmed Restart even if a prior capture save failed', async () => {
+    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
+      Date.parse(APP_SAMPLE_TIMESTAMP),
+    );
+    const db = new MemoryDatabase();
+    const realStorage = createGameStorage({ database: db });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-before-failed-capture',
+    });
+    let failNextSave = true;
+    const errors: unknown[] = [];
+    const flakyStorage: GameStorage = {
+      queryBus: realStorage.queryBus,
+      commandBus: {
+        dispatch(command) {
+          if (command.type === CommandType.SAVE_GAME_STATE && failNextSave) {
+            failNextSave = false;
+            return Promise.reject(new Error('transient save failure'));
+          }
+          return realStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+
+    const { app, getUi, getInput } = mountTestAppWithOptions(db, {
+      storageOverride: flakyStorage,
+      onError: (error) => errors.push(error),
+    });
+    await app.init();
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    // Capture raises live score from 40 -> 50 while SAVE_GAME_STATE rejects.
+    getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    expect(errors).toHaveLength(1);
+    const liveScore = app.getActiveState()!.score;
+    expect(liveScore).toBeGreaterThan(APP_ONE_MOVE_FROM_CAPTURE.score);
+
+    getUi().callbacks.onReloadGame();
+    expect(getUi().state.confirmResetContext?.score).toBe(liveScore);
+    getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveState()?.score).toBe(0);
+    expect(
+      await realStorage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([{ score: liveScore, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    app.destroy();
+  });
+
+  it('preserves state on confirmReset() storage failure and supports both retry and cancel recovery across origins', async () => {
+    dateNowSpy = spyOn(Date, 'now').mockReturnValue(
+      Date.parse(APP_SAMPLE_TIMESTAMP),
+    );
+    const db = new MemoryDatabase();
+    const realStorage = createGameStorage({ database: db });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-fail-confirm',
+    });
+    let remainingStartFailures = 1;
+    const errors: unknown[] = [];
+    const flakyStorage: GameStorage = {
+      queryBus: realStorage.queryBus,
+      commandBus: {
+        dispatch(command) {
+          if (
+            command.type === CommandType.START_NEW_RUN &&
+            remainingStartFailures > 0
+          ) {
+            remainingStartFailures -= 1;
+            return Promise.reject(new Error('storage write failed'));
+          }
+          return realStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+
+    // Origin 1: RESTART_RUN failure -> Cancel keeps run playable.
+    const { app, getUi } = mountTestAppWithOptions(db, {
+      storageOverride: flakyStorage,
+      onError: (error) => errors.push(error),
+    });
+    await app.init();
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    const stageFocusBefore = getUi().state.stageFocusCount;
+
+    getUi().callbacks.onReloadGame();
+    getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+
+    expect(errors).toHaveLength(1);
+    expect(getUi().state.busy).toBe(false);
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    expect(app.getActiveState()?.score).toBe(66);
+    expect(getUi().state.stageFocusCount).toBe(stageFocusBefore);
+    expect(
+      await realStorage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+
+    getUi().callbacks.onCancelConfirmReset();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(app.getActiveState()?.score).toBe(66);
+
+    // Origin 2: NEW_GAME failure -> retry Confirm succeeds with single archive.
+    getUi().callbacks.onOpenMenu();
+    await flushAsyncWork();
+    remainingStartFailures = 1;
+
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+
+    getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+    expect(errors).toHaveLength(2);
+    expect(getUi().state.busy).toBe(false);
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    expect(
+      await realStorage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([]);
+
+    getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+    expect(errors).toHaveLength(2);
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(app.getActiveState()?.score).toBe(0);
+    expect(
+      await realStorage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual([{ score: 66, endedAt: APP_SAMPLE_TIMESTAMP }]);
+    app.destroy();
+  });
+
+  it('ignores re-entrant confirm and cancel calls while a confirm transition is pending', async () => {
+    const db = new MemoryDatabase();
+    const realStorage = createGameStorage({ database: db });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-reentrant',
+    });
+    let releaseStart: (() => void) | null = null;
+    let startCalls = 0;
+    const gatedStorage: GameStorage = {
+      queryBus: realStorage.queryBus,
+      commandBus: {
+        async dispatch(command) {
+          if (command.type === CommandType.START_NEW_RUN) {
+            startCalls += 1;
+            await new Promise<void>((resolve) => {
+              releaseStart = resolve;
+            });
+          }
+          return realStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+
+    const { app, getUi } = mountTestAppWithOptions(db, {
+      storageOverride: gatedStorage,
+    });
+    await app.init();
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+
+    getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+    expect(getUi().state.busy).toBe(true);
+    expect(startCalls).toBe(1);
+
+    // Re-entrant confirm and cancel while busy must be ignored.
+    getUi().callbacks.onConfirmReset();
+    getUi().callbacks.onCancelConfirmReset();
+    expect(app.getActiveModal()).toBe(ActiveModal.CONFIRM_RESET);
+    expect(startCalls).toBe(1);
+
+    (releaseStart as (() => void) | null)?.();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(startCalls).toBe(1);
+    app.destroy();
+  });
+
+  it('redirects Game Over Try Again to Main Menu without overwriting another tab live run', async () => {
+    const sharedDb = new MemoryDatabase();
+    const seedStorage = createGameStorage({ database: sharedDb });
+    await seedStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-game-over-tab-a',
+    });
+    const errors: unknown[] = [];
+    const tabA = mountTestApp(sharedDb, undefined, (error) => {
+      errors.push(error);
+    });
+    await tabA.app.init();
+    tabA.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    // Tab A finishes to Game Over, clearing the active slot.
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    expect(tabA.app.getActiveModal()).toBe(ActiveModal.GAME_OVER);
+    const boardAfterGameOver = await tabA.storage.queryBus.execute({
+      type: QueryType.GET_LEADERBOARD,
+    });
+
+    // Tab B starts and saves a new scored run in the cleared slot.
+    const tabBStorage = createGameStorage({ database: sharedDb });
+    await tabBStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-live-tab-b',
+    });
+
+    // Tab A clicks Try Again -> RunConflictError redirects to Main Menu safely.
+    tabA.getUi().callbacks.onTryAgain();
+    await flushAsyncWork();
+
+    expect(errors).toEqual([]);
+    expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(tabA.app.getActiveModal()).toBeNull();
+    expect(tabA.getUi().state.canContinue).toBe(true);
+    expect(
+      await tabBStorage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual({
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-live-tab-b',
+    });
+    expect(
+      await tabBStorage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual(boardAfterGameOver);
+    tabA.app.destroy();
   });
 });

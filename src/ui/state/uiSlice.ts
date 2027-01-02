@@ -12,6 +12,7 @@ import {
   BaseScreen,
   type BoardHintContext,
   type CaptureNoticeInput,
+  type ConfirmResetContext,
   type GameOverStats,
   type GameUiState,
   type LeaderboardEntryDto,
@@ -37,6 +38,8 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   canContinue: false,
   menuFocusToken: 0,
   hintContext: null,
+  confirmResetContext: null,
+  confirmResetSuppressReturnFocus: false,
   tutorialState: null,
   tutorialFocusToken: 0,
   gameOverScore: 0,
@@ -60,7 +63,36 @@ function resolveOpenModal(state: GameUiState): ActiveModal | null {
   ) {
     return null;
   }
+  if (
+    state.activeModal === ActiveModal.CONFIRM_RESET &&
+    state.confirmResetContext === null
+  ) {
+    return null;
+  }
   return state.activeModal;
+}
+
+/**
+ * Computes whether closing `CONFIRM_RESET` suppresses trigger return focus
+ * (true on busy, cross-screen, or modal-switch closes; false on idle Cancel or
+ * when entering `CONFIRM_RESET`).
+ */
+function resolveConfirmResetSuppressFocus(
+  state: GameUiState,
+  prevBaseScreen: BaseScreen,
+  prevActiveModal: ActiveModal | null,
+): boolean {
+  if (state.activeModal === ActiveModal.CONFIRM_RESET) {
+    return false;
+  }
+  if (prevActiveModal === ActiveModal.CONFIRM_RESET) {
+    return (
+      state.busy ||
+      state.baseScreen !== prevBaseScreen ||
+      state.activeModal !== null
+    );
+  }
+  return state.confirmResetSuppressReturnFocus;
 }
 
 const uiSlice = createSlice({
@@ -69,10 +101,20 @@ const uiSlice = createSlice({
   reducers: {
     setView(state, action: PayloadAction<UiViewState>) {
       const prevOpenModal = resolveOpenModal(state);
+      const prevBaseScreen = state.baseScreen;
+      const prevActiveModal = state.activeModal;
       state.baseScreen = action.payload.baseScreen;
       state.activeModal = action.payload.activeModal;
+      state.confirmResetSuppressReturnFocus = resolveConfirmResetSuppressFocus(
+        state,
+        prevBaseScreen,
+        prevActiveModal,
+      );
       if (action.payload.activeModal !== ActiveModal.BOARD_GUIDE) {
         state.hintContext = null;
+      }
+      if (action.payload.activeModal !== ActiveModal.CONFIRM_RESET) {
+        state.confirmResetContext = null;
       }
       if (action.payload.baseScreen !== BaseScreen.TUTORIAL) {
         state.tutorialState = null;
@@ -148,6 +190,17 @@ const uiSlice = createSlice({
     setHintContext(state, action: PayloadAction<BoardHintContext>) {
       const prevOpenModal = resolveOpenModal(state);
       state.hintContext = { ...action.payload };
+      if (resolveOpenModal(state) !== prevOpenModal) {
+        state.soundAnnouncement = null;
+        state.soundAnnouncementModal = null;
+      }
+    },
+    setConfirmResetContext(state, action: PayloadAction<ConfirmResetContext>) {
+      const prevOpenModal = resolveOpenModal(state);
+      state.confirmResetContext = {
+        kind: action.payload.kind,
+        score: action.payload.score,
+      };
       if (resolveOpenModal(state) !== prevOpenModal) {
         state.soundAnnouncement = null;
         state.soundAnnouncementModal = null;

@@ -7,6 +7,7 @@ export {
   type SketchButtonProps,
   SketchButtonVariant,
 } from './button';
+export { ConfirmDialog, type ConfirmDialogProps } from './confirmDialog';
 export { SketchDialog, type SketchDialogProps } from './dialog';
 export { GameOverDialog } from './gameOver';
 export { GameHud, type GameHudProps } from './hud';
@@ -22,7 +23,7 @@ export {
   type SoundIconProps,
 } from './icons';
 export { LeaderboardScreen } from './leaderboard';
-export { MainMenu } from './menu';
+export { MainMenu, type MainMenuProps } from './menu';
 export { MenuEmblem } from './menuEmblem';
 export { ScoreNotice } from './scoreNotice';
 export {

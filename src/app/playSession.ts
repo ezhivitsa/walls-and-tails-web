@@ -108,6 +108,18 @@ export interface PlaySessionListener {
 export interface StartFreshRunOptions {
   /** Reject with `RunConflictError` if another tab already saved a run. */
   readonly requireEmptyActiveSlot?: boolean;
+  /** Reject with `RunConflictError` if the active run identity differs. */
+  readonly expectedRunId?: string | null;
+  /**
+   * When true alongside `expectedRunId`, permits an already-empty active slot
+   * while still rejecting any occupied slot with a different `runId`.
+   */
+  readonly allowEmptyActiveSlot?: boolean;
+  /**
+   * Optional live score to archive when strict `expectedRunId` matches an
+   * active run (preserves displayed score after a failed prior move write).
+   */
+  readonly archiveScoreOverride?: number;
 }
 
 /** Dependencies and screen-transition callbacks for `PlaySessionController`. */
@@ -207,6 +219,11 @@ export class PlaySessionController {
     return this.activeState;
   }
 
+  /** Returns the last confirmed persisted CAS `runId`, or `null`. */
+  getLastPersistedRunId(): string | null {
+    return this.lastPersistedRunId;
+  }
+
   /** Projects the active run into coordinate-free Board Guide context. */
   getBoardHintContext(): BoardHintContext | null {
     if (this.destroyed || this.activeState === null) {
@@ -284,8 +301,8 @@ export class PlaySessionController {
 
   /**
    * Starts a fresh run, atomically archiving any unfinished score > 0 unless
-   * `options.requireEmptyActiveSlot` rejects an occupied slot with
-   * `RunConflictError`.
+   * an active-slot precondition in `options` (`requireEmptyActiveSlot` or
+   * `expectedRunId`) fails with `RunConflictError`.
    *
    * Callers must serialize calls and await `drainPendingWrites()` first so
    * queued move writes settle before archiving. Rejects on storage failure,
@@ -302,6 +319,9 @@ export class PlaySessionController {
       nextState,
       runId,
       requireEmptyActiveSlot: options.requireEmptyActiveSlot,
+      expectedRunId: options.expectedRunId,
+      allowEmptyActiveSlot: options.allowEmptyActiveSlot,
+      archiveScoreOverride: options.archiveScoreOverride,
     });
     if (!this.destroyed) {
       this.presentPlayingState(

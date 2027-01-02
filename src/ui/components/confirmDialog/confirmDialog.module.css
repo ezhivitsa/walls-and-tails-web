@@ -1,0 +1,79 @@
+/*
+ * Scoped BEM styles for the reusable destructive-reset `ConfirmDialog` modal
+ * (`src/ui/components/confirmDialog/confirmDialog.tsx`).
+ */
+
+.confirm-dialog__card {
+  align-items: center;
+  gap: 1rem;
+  max-width: 22rem;
+  padding: 1.5rem 1.4rem;
+  border-color: var(--color-wall-ink);
+  box-shadow: var(--danger-shadow);
+  text-align: center;
+}
+
+.confirm-dialog__title {
+  margin: 0;
+  color: var(--color-ink-strong);
+  font-size: clamp(1.25rem, 4vmin, 1.55rem);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.confirm-dialog__body {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.confirm-dialog__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  width: 100%;
+}
+
+.confirm-dialog__button {
+  width: 100%;
+  min-height: 2.85rem;
+  padding: 0.65rem 1rem;
+  font-size: 0.98rem;
+  letter-spacing: 0.03em;
+}
+
+@media (orientation: landscape) and (height <= 500px) {
+  .confirm-dialog__card {
+    gap: 0.8rem;
+    max-width: 24rem;
+    padding: 1.2rem 1.4rem;
+  }
+
+  .confirm-dialog__card:lang(ru),
+  .confirm-dialog__card:lang(es),
+  .confirm-dialog__card:lang(pt),
+  .confirm-dialog__card:lang(de),
+  .confirm-dialog__card:lang(fr) {
+    max-width: 28rem;
+  }
+
+  .confirm-dialog__actions {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .confirm-dialog__button {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .confirm-dialog__button:lang(ru),
+  .confirm-dialog__button:lang(es),
+  .confirm-dialog__button:lang(pt),
+  .confirm-dialog__button:lang(de),
+  .confirm-dialog__button:lang(fr) {
+    overflow-wrap: anywhere;
+  }
+}

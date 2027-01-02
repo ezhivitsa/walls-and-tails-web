@@ -20,6 +20,7 @@ export {
   type BoardGuideMessages,
   type CanvasMessages,
   type CaptureAnnouncementParams,
+  type ConfirmResetMessages,
   type DocumentMessages,
   type EffectiveTargetSummaryParams,
   type GameOverMessages,

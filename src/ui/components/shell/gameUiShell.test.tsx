@@ -9,10 +9,14 @@ import { createRef } from 'react';
 import {
   BOARD_GUIDE_CLOSE_BUTTON_ID,
   BOARD_GUIDE_ELEMENT_ID,
+  CONFIRM_RESET_CANCEL_BUTTON_ID,
+  CONFIRM_RESET_CONFIRM_BUTTON_ID,
+  CONFIRM_RESET_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
   GAME_ROOT_ELEMENT_ID,
   HUD_ELEMENT_ID,
   HUD_HINT_BUTTON_ID,
+  HUD_RELOAD_BUTTON_ID,
   HUD_SCORE_ELEMENT_ID,
   HUD_SETTINGS_BUTTON_ID,
   HUD_STREAK_ELEMENT_ID,
@@ -38,6 +42,8 @@ import {
 import { Locale } from 'src/i18n';
 import {
   UI_CAPTURE_NOTICE_STREAK_FAST,
+  UI_CONFIRM_NEW_GAME_CONTEXT,
+  UI_CONFIRM_RESTART_CONTEXT,
   UI_HINT_CONTEXT_CAPTURE,
   UI_TUTORIAL_AWAITING_STATE,
   UI_TUTORIAL_COMPLETE_STATE,
@@ -594,5 +600,100 @@ describe('GameUiShell', () => {
       ui.setView(BaseScreen.PLAYING);
     });
     expect(document.activeElement).toBe(hintBtn);
+  });
+
+  it('wires ConfirmDialog return focus to #menu-new-game/#hud-reload on cancel, suppresses focus leak on busy confirm, and announces KeyM inside dialog', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui, calls } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const newGameBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      MENU_NEW_GAME_BUTTON_ID,
+    );
+    const reloadBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      HUD_RELOAD_BUTTON_ID,
+    );
+    const menu = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
+    const hud = getRequiredElement(container, HUD_ELEMENT_ID);
+    const confirmDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      CONFIRM_RESET_ELEMENT_ID,
+    );
+    const cancelBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      CONFIRM_RESET_CANCEL_BUTTON_ID,
+    );
+    const confirmBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      CONFIRM_RESET_CONFIRM_BUTTON_ID,
+    );
+    const confirmStatus = confirmDialog.querySelector('[role="status"]');
+
+    // Main Menu New Game -> ConfirmDialog -> Cancel restores #menu-new-game.
+    act(() => {
+      ui.menu.setCanContinue(true);
+      ui.confirmReset.setContext(UI_CONFIRM_NEW_GAME_CONTEXT);
+      ui.setView(BaseScreen.MAIN_MENU, ActiveModal.CONFIRM_RESET);
+    });
+    expect(confirmDialog.open).toBe(true);
+    expect(menu.inert).toBe(true);
+    expect(menu.getAttribute('aria-hidden')).toBe('true');
+    expect(document.activeElement).toBe(cancelBtn);
+
+    act(() => {
+      ui.setSoundEnabled(false);
+    });
+    expect(confirmStatus?.textContent).toBe('Sound effects off');
+
+    fireEvent.click(cancelBtn);
+    expect(calls).toEqual(['cancel-confirm-reset']);
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU);
+    });
+    expect(confirmDialog.open).toBe(false);
+    expect(confirmStatus?.textContent).toBe('');
+    expect(document.activeElement).toBe(newGameBtn);
+
+    // Playing Restart -> ConfirmDialog -> Cancel restores #hud-reload.
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    act(() => {
+      ui.confirmReset.setContext(UI_CONFIRM_RESTART_CONTEXT);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
+    });
+    expect(confirmDialog.open).toBe(true);
+    expect(hud.inert).toBe(true);
+    expect(hud.getAttribute('aria-hidden')).toBe('true');
+    expect(stageRef.current?.inert).toBe(true);
+    expect(document.activeElement).toBe(cancelBtn);
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(reloadBtn);
+
+    // Playing Restart -> Confirm focuses #stage without ever calling #hud-reload.focus(),
+    // even when setBusy(true), setView(PLAYING), setBusy(false), and stage.focus() batch.
+    const reloadFocusSpy = spyOn(reloadBtn, 'focus');
+    act(() => {
+      ui.confirmReset.setContext(UI_CONFIRM_RESTART_CONTEXT);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
+    });
+    fireEvent.click(confirmBtn);
+    expect(calls).toEqual(['cancel-confirm-reset', 'confirm-reset']);
+    act(() => {
+      ui.setBusy(true);
+      ui.setView(BaseScreen.PLAYING);
+      ui.setBusy(false);
+      ui.stage.focus();
+    });
+    expect(confirmDialog.open).toBe(false);
+    expect(reloadFocusSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(stageRef.current);
   });
 });

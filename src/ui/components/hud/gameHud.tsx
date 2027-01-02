@@ -38,6 +38,8 @@ export interface GameHudProps {
   readonly settingsButtonRef?: RefObject<HTMLButtonElement | null>;
   /** Optional ref attached to the Board Guide button for return focus. */
   readonly hintButtonRef?: RefObject<HTMLButtonElement | null>;
+  /** Optional ref attached to the Restart button for return focus. */
+  readonly reloadButtonRef?: RefObject<HTMLButtonElement | null>;
 }
 
 interface HudIconButtonProps {
@@ -52,6 +54,7 @@ interface HudIconButtonProps {
 interface HudActionsProps {
   readonly settingsButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly hintButtonRef?: RefObject<HTMLButtonElement | null>;
+  readonly reloadButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly messages: HudMessages;
 }
 
@@ -83,6 +86,7 @@ function HudIconButton({
 function HudActions({
   settingsButtonRef,
   hintButtonRef,
+  reloadButtonRef,
   messages,
 }: HudActionsProps) {
   const { onOpenSettings, onOpenHint, onOpenMenu, onReloadGame } =
@@ -118,6 +122,7 @@ function HudActions({
       <HudIconButton
         id={HUD_RELOAD_BUTTON_ID}
         label={messages.restartGameLabel}
+        buttonRef={reloadButtonRef}
         onClick={onReloadGame}
       >
         <ReloadIcon />
@@ -169,6 +174,7 @@ function HudReadout({ messages }: { readonly messages: HudMessages }) {
 export function GameHud({
   settingsButtonRef,
   hintButtonRef,
+  reloadButtonRef,
 }: GameHudProps = {}): ReactElement {
   const visible = useSelector(selectHudVisible);
   const inert = useSelector(selectHudInert);
@@ -192,6 +198,7 @@ export function GameHud({
       <HudActions
         settingsButtonRef={settingsButtonRef}
         hintButtonRef={hintButtonRef}
+        reloadButtonRef={reloadButtonRef}
         messages={hud}
       />
     </header>

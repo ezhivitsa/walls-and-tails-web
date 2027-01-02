@@ -1073,4 +1073,25 @@ describe('SketchDialog', () => {
       'Sound effects off',
     );
   });
+
+  it('forwards optional ariaDescribedBy to aria-describedby and omits it when undefined', () => {
+    const { container, rerender } = render(
+      <SketchDialog open ariaLabel="Confirm dialog">
+        <p id="confirm-body">Description</p>
+      </SketchDialog>,
+    );
+    const dialog = getDialog(container);
+    expect(dialog.hasAttribute('aria-describedby')).toBe(false);
+
+    rerender(
+      <SketchDialog
+        open
+        ariaLabel="Confirm dialog"
+        ariaDescribedBy="confirm-body"
+      >
+        <p id="confirm-body">Description</p>
+      </SketchDialog>,
+    );
+    expect(dialog.getAttribute('aria-describedby')).toBe('confirm-body');
+  });
 });

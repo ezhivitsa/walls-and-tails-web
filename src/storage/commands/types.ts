@@ -78,6 +78,21 @@ export interface StartNewRunCommand {
    * exists instead of overwriting and archiving it.
    */
   readonly requireEmptyActiveSlot?: boolean;
+  /**
+   * When defined (including `null` for legacy untagged saves), rejects with
+   * `RunConflictError` if the persisted active run identity differs.
+   */
+  readonly expectedRunId?: string | null;
+  /**
+   * When true alongside `expectedRunId`, permits an already-empty active slot
+   * while still rejecting any occupied slot with a different `runId`.
+   */
+  readonly allowEmptyActiveSlot?: boolean;
+  /**
+   * Optional live score floor; archives `Math.max(storedScore, override)` when
+   * strict `expectedRunId` matches an active run (covers failed move writes).
+   */
+  readonly archiveScoreOverride?: number;
 }
 
 /** Marks the interactive tutorial as permanently dismissed (idempotent). */

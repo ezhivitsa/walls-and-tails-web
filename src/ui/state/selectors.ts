@@ -9,6 +9,7 @@ import {
   BaseScreen,
   type BoardHintContext,
   type CaptureNotice,
+  type ConfirmResetContext,
   type GameOverStats,
   type GameUiState,
   type LeaderboardEntryDto,
@@ -65,6 +66,7 @@ function hasValidActiveModal(activeModal: ActiveModal | null): boolean {
     case null:
       return false;
     case ActiveModal.BOARD_GUIDE:
+    case ActiveModal.CONFIRM_RESET:
     case ActiveModal.GAME_OVER:
     case ActiveModal.SETTINGS:
       return true;
@@ -147,6 +149,15 @@ export function selectBoardGuideSoundAnnouncement(
   state: UiRootState,
 ): SoundAnnouncementKind | null {
   return state.ui.soundAnnouncementModal === ActiveModal.BOARD_GUIDE
+    ? state.ui.soundAnnouncement
+    : null;
+}
+
+/** Selects semantic Confirm Reset modal sound status announcement kind. */
+export function selectConfirmResetSoundAnnouncement(
+  state: UiRootState,
+): SoundAnnouncementKind | null {
+  return state.ui.soundAnnouncementModal === ActiveModal.CONFIRM_RESET
     ? state.ui.soundAnnouncement
     : null;
 }
@@ -316,6 +327,25 @@ export function selectHintVisible(state: UiRootState): boolean {
 /** Selects the coordinate-free context rendered by `BoardGuideDialog`. */
 export function selectHintContext(state: UiRootState): BoardHintContext | null {
   return state.ui.hintContext;
+}
+
+/** Selects whether the destructive-reset confirmation modal is visible. */
+export function selectConfirmResetVisible(state: UiRootState): boolean {
+  return state.ui.activeModal === ActiveModal.CONFIRM_RESET;
+}
+
+/** Selects the active reset confirmation context, or `null` when absent. */
+export function selectConfirmResetContext(
+  state: UiRootState,
+): ConfirmResetContext | null {
+  return state.ui.confirmResetContext;
+}
+
+/** Selects whether closing `ConfirmDialog` must suppress trigger focus. */
+export function selectConfirmResetSuppressReturnFocus(
+  state: UiRootState,
+): boolean {
+  return state.ui.confirmResetSuppressReturnFocus;
 }
 
 /** Selects whether the interactive `TUTORIAL` chrome is visible. */

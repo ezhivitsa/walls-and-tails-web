@@ -1,8 +1,9 @@
 /**
  * Root React UI shell rendering all non-game screens (`GameHud`,
  * `TutorialChrome`, `ScoreNotice`, `MainMenu`, `SettingsScreen`,
- * `SettingsDialog`, `BoardGuideDialog`, `GameOverDialog`, `LeaderboardScreen`)
- * around the stable Canvas2D stage (`src/ui/components/shell/`).
+ * `SettingsDialog`, `BoardGuideDialog`, `ConfirmDialog`, `GameOverDialog`,
+ * `LeaderboardScreen`) around the stable Canvas2D stage
+ * (`src/ui/components/shell/`).
  */
 import { memo, type RefObject, useRef } from 'react';
 import { useSelector } from 'react-redux';
@@ -29,6 +30,7 @@ import visuallyHiddenStyles from 'src/ui/styles/visuallyHidden.module.css';
 import { formatSoundAnnouncement } from 'src/ui/utils';
 
 import { BoardGuideDialog } from '../boardGuide';
+import { ConfirmDialog } from '../confirmDialog';
 import { GameOverDialog } from '../gameOver';
 import { GameHud } from '../hud';
 import { LeaderboardScreen } from '../leaderboard';
@@ -112,6 +114,8 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
   const { canvas } = getMessages(locale);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const hintButtonRef = useRef<HTMLButtonElement>(null);
+  const newGameButtonRef = useRef<HTMLButtonElement>(null);
+  const reloadButtonRef = useRef<HTMLButtonElement>(null);
   const rootClass = playingLayout
     ? `${styles.game} ${styles['game--playing']}`
     : styles.game;
@@ -133,6 +137,7 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
       <GameHud
         settingsButtonRef={settingsButtonRef}
         hintButtonRef={hintButtonRef}
+        reloadButtonRef={reloadButtonRef}
       />
       <TutorialChrome />
       <div className={styles['game__stage-slot']}>
@@ -145,10 +150,14 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
         />
         <ScoreNotice />
       </div>
-      <MainMenu />
+      <MainMenu newGameButtonRef={newGameButtonRef} />
       <SettingsScreen />
       <SettingsDialog returnFocusRef={settingsButtonRef} />
       <BoardGuideDialog returnFocusRef={hintButtonRef} />
+      <ConfirmDialog
+        newGameButtonRef={newGameButtonRef}
+        reloadButtonRef={reloadButtonRef}
+      />
       <GameOverDialog />
       <LeaderboardScreen />
       <ShellSoundStatus />

@@ -53,6 +53,13 @@ describe('GameHud', () => {
     expect(header.getAttribute('aria-hidden')).toBe('true');
 
     act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
+    });
+    expect(header.hidden).toBe(false);
+    expect(header.inert).toBe(true);
+    expect(header.getAttribute('aria-hidden')).toBe('true');
+
+    act(() => {
       ui.setView(BaseScreen.PLAYING);
       ui.setBusy(true);
     });
@@ -168,10 +175,12 @@ describe('GameHud', () => {
   it('renders Settings, Board Guide, Menu, divider, and Restart in touch-safe order and invokes callbacks', () => {
     const settingsButtonRef = createRef<HTMLButtonElement>();
     const hintButtonRef = createRef<HTMLButtonElement>();
+    const reloadButtonRef = createRef<HTMLButtonElement>();
     const { container, ui, calls } = renderWithUiStore(
       <GameHud
         settingsButtonRef={settingsButtonRef}
         hintButtonRef={hintButtonRef}
+        reloadButtonRef={reloadButtonRef}
       />,
     );
     act(() => {
@@ -187,6 +196,9 @@ describe('GameHud', () => {
     );
     expect(hintButtonRef.current).toBe(
       getRequiredElement<HTMLButtonElement>(container, HUD_HINT_BUTTON_ID),
+    );
+    expect(reloadButtonRef.current).toBe(
+      getRequiredElement<HTMLButtonElement>(container, HUD_RELOAD_BUTTON_ID),
     );
     expect(settingsBtn.id).toBe(HUD_SETTINGS_BUTTON_ID);
     expect(settingsBtn.getAttribute('title')).toBe('Settings');

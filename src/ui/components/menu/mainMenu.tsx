@@ -29,6 +29,12 @@ import { SettingsIcon } from '../icons';
 import { MenuEmblem } from '../menuEmblem';
 import styles from './mainMenu.module.css';
 
+/** Props accepted by the `MainMenu` screen overlay. */
+export interface MainMenuProps {
+  /** Optional ref attached to `#menu-new-game` for modal return focus. */
+  readonly newGameButtonRef?: RefObject<HTMLButtonElement | null>;
+}
+
 interface MenuFocusOptions {
   readonly visible: boolean;
   readonly inert: boolean;
@@ -74,7 +80,7 @@ function useMenuFocus(options: MenuFocusOptions): void {
   }, [focusToken, visible, inert, canContinue, continueRef, newGameRef]);
 }
 
-/** Renders the Continue Game button with disabled guard. */
+/** Renders the Continue Game button with disabled guard and primary emphasis. */
 function ContinueMenuButton({
   canContinue,
   label,
@@ -85,6 +91,9 @@ function ContinueMenuButton({
     <SketchButton
       id={MENU_CONTINUE_BUTTON_ID}
       ref={buttonRef}
+      variant={
+        canContinue ? SketchButtonVariant.PRIMARY : SketchButtonVariant.DEFAULT
+      }
       className={styles.menu__button}
       disabled={!canContinue}
       onClick={() => {
@@ -141,7 +150,11 @@ function MenuActions({
       <SketchButton
         id={MENU_NEW_GAME_BUTTON_ID}
         ref={newGameRef}
-        variant={SketchButtonVariant.PRIMARY}
+        variant={
+          canContinue
+            ? SketchButtonVariant.DEFAULT
+            : SketchButtonVariant.PRIMARY
+        }
         className={styles.menu__button}
         onClick={onNewGame}
       >
@@ -180,7 +193,7 @@ function buildMenuClass(visible: boolean): string {
 }
 
 /** Renders the hand-drawn notebook Main Menu overlay. */
-export function MainMenu() {
+export function MainMenu({ newGameButtonRef }: MainMenuProps = {}) {
   const visible = useSelector(selectMenuVisible);
   const canContinue = useSelector(selectCanContinue);
   const covered = useSelector(selectMenuCovered);
@@ -188,7 +201,8 @@ export function MainMenu() {
   const focusToken = useSelector(selectMenuFocusToken);
   const locale = useSelector(selectLocale);
   const { menu } = getMessages(locale);
-  const newGameRef = useRef<HTMLButtonElement>(null);
+  const localNewGameRef = useRef<HTMLButtonElement>(null);
+  const newGameRef = newGameButtonRef ?? localNewGameRef;
   const continueRef = useRef<HTMLButtonElement>(null);
 
   useMenuFocus({

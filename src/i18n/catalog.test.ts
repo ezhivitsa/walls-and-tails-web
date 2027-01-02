@@ -230,12 +230,19 @@ describe('localeMetadata and catalog registry', () => {
       }
     });
 
-    it(`keeps all ${locale} Board Guide and tutorial prose free of internal English jargon`, () => {
+    it(`keeps all ${locale} Board Guide, confirmReset, and tutorial prose free of internal English jargon`, () => {
       const catalog = getMessages(locale);
       const samples: string[] = [
         ...collectStaticStrings(catalog.boardGuide, 'boardGuide').map(
           ([, text]) => text,
         ),
+        ...collectStaticStrings(catalog.confirmReset, 'confirmReset').map(
+          ([, text]) => text,
+        ),
+        catalog.confirmReset.formatRestartDescription(/* score= */ 1),
+        catalog.confirmReset.formatRestartDescription(/* score= */ 70),
+        catalog.confirmReset.formatNewGameDescription(/* score= */ 1),
+        catalog.confirmReset.formatNewGameDescription(/* score= */ 120),
         ...collectStaticStrings(catalog.tutorial, 'tutorial').map(
           ([, text]) => text,
         ),
@@ -350,6 +357,20 @@ describe('English catalog parity with baseline UI copy', () => {
     ).toBe('Plus 15 points, streak 4, fast bonus');
     expect(en.gameOver.tryAgain).toBe('Try Again');
     expect(en.gameOver.goToMenu).toBe('Go to Menu');
+    expect(en.confirmReset.restartTitle).toBe('Restart game?');
+    expect(en.confirmReset.restartConfirm).toBe('Restart');
+    expect(en.confirmReset.restartCancel).toBe('Keep Playing');
+    expect(en.confirmReset.formatRestartDescription(/* score= */ 70)).toBe(
+      'Your current game (score 70) will end. Its score is saved to the ' +
+        'Leaderboard if it makes the Top 10.',
+    );
+    expect(en.confirmReset.newGameTitle).toBe('Start a new game?');
+    expect(en.confirmReset.newGameConfirm).toBe('Start New Game');
+    expect(en.confirmReset.newGameCancel).toBe('Cancel');
+    expect(en.confirmReset.formatNewGameDescription(/* score= */ 120)).toBe(
+      'Your saved game (score 120) will end. Its score is saved to the ' +
+        'Leaderboard if it makes the Top 10.',
+    );
     expect(en.leaderboard.emptyRowLabel).toBe('Empty');
     expect(en.leaderboard.datePlaceholder).toBe('--/--/----');
   });
@@ -1038,6 +1059,20 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
     });
     expect(ru.gameOver.tryAgain).toBe('Попробовать снова');
     expect(ru.gameOver.goToMenu).toBe('Главное меню');
+    expect(ru.confirmReset.restartTitle).toBe('Начать заново?');
+    expect(ru.confirmReset.restartConfirm).toBe('Начать заново');
+    expect(ru.confirmReset.restartCancel).toBe('Продолжить');
+    expect(ru.confirmReset.formatRestartDescription(/* score= */ 70)).toBe(
+      'Текущая игра (счёт 70) завершится. Результат попадёт в рекорды, если ' +
+        'войдёт в топ-10.',
+    );
+    expect(ru.confirmReset.newGameTitle).toBe('Начать новую игру?');
+    expect(ru.confirmReset.newGameConfirm).toBe('Начать новую игру');
+    expect(ru.confirmReset.newGameCancel).toBe('Отмена');
+    expect(ru.confirmReset.formatNewGameDescription(/* score= */ 120)).toBe(
+      'Сохранённая игра (счёт 120) завершится. Результат попадёт в рекорды, ' +
+        'если войдёт в топ-10.',
+    );
     expect(
       ru.tutorial.chrome.formatProgressAriaLabel({
         boardNumber: 2,
@@ -1145,6 +1180,19 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         totalBoards: 3,
       }),
     ).toBe('Tablero 2 de 3');
+    expect(es.confirmReset.restartTitle).toBe('¿Reiniciar partida?');
+    expect(es.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      '(1 punto)',
+    );
+    expect(es.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      'si entra en el top 10',
+    );
+    expect(es.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      '(70 puntos)',
+    );
+    expect(es.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      'si entra en el top 10',
+    );
   });
 
   it('uses plural Portuguese nouns for zero (0 pontos, 0 paredes) and singular only for 1', () => {
@@ -1241,6 +1289,19 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         totalBoards: 3,
       }),
     ).toBe('Tabuleiro 1 de 3');
+    expect(pt.confirmReset.restartTitle).toBe('Reiniciar jogo?');
+    expect(pt.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      '(1 ponto)',
+    );
+    expect(pt.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      'se entrar no top 10',
+    );
+    expect(pt.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      '(70 pontos)',
+    );
+    expect(pt.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      'se entrar no top 10',
+    );
   });
 
   it('formats concise German copy, 2-form plurals, and DD.MM.YYYY placeholder', () => {
@@ -1326,6 +1387,19 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         totalBoards: 3,
       }),
     ).toBe('Spielfeld 3 von 3');
+    expect(de.confirmReset.restartTitle).toBe('Spiel neu starten?');
+    expect(de.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      '(1 Punkt)',
+    );
+    expect(de.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      'wenn es die Top 10 erreicht',
+    );
+    expect(de.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      '(70 Punkte)',
+    );
+    expect(de.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      'wenn es die Top 10 erreicht',
+    );
   });
 
   it('formats standard French copy with CLDR 0/1 singular and 2+ plural nouns', () => {
@@ -1435,6 +1509,19 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         totalBoards: 3,
       }),
     ).toBe('Plateau 2 sur 3');
+    expect(fr.confirmReset.restartTitle).toBe('Recommencer la partie\u00A0?');
+    expect(fr.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      '(1 point)',
+    );
+    expect(fr.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      "s'il atteint le top 10",
+    );
+    expect(fr.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      '(70 points)',
+    );
+    expect(fr.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      "s'il atteint le top 10",
+    );
   });
 });
 
@@ -1478,6 +1565,14 @@ describe('Catalog numeric and enum validation', () => {
           totalBoards: 3,
         }),
       ).toThrow(RangeError);
+      for (const badScore of [0, -1, 1.5, Number.NaN]) {
+        expect(() =>
+          catalog.confirmReset.formatRestartDescription(badScore),
+        ).toThrow(RangeError);
+        expect(() =>
+          catalog.confirmReset.formatNewGameDescription(badScore),
+        ).toThrow(RangeError);
+      }
     });
 
     it(`rejects invalid Board Guide enums and bounds (including CAPTURE maxSeizableStep) in ${locale}`, () => {

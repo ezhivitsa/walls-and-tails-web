@@ -482,6 +482,24 @@ function formatLockedTargetFeedback(
   );
 }
 
+/** Formats French restart-confirmation body prose for a positive score. */
+function formatRestartDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Votre partie en cours (${score} ${pluralizePoints(score)}) prendra fin. ` +
+    "Le score entrera au classement s'il atteint le top 10."
+  );
+}
+
+/** Formats French new-game confirmation body prose for a positive saved score. */
+function formatNewGameDescription(score: number): string {
+  assertMinInteger(score, /* min= */ 1, 'score');
+  return (
+    `Votre partie sauvegardée (${score} ${pluralizePoints(score)}) prendra ` +
+    "fin. Le score entrera au classement s'il atteint le top 10."
+  );
+}
+
 /** Static compile-time-verified French (`fr`) message catalog. */
 export const FR_MESSAGES: MessageCatalog = {
   document: {
@@ -526,6 +544,16 @@ export const FR_MESSAGES: MessageCatalog = {
     bestStreakLabel: 'Meilleure série\u00A0:',
     tryAgain: 'Rejouer',
     goToMenu: 'Menu principal',
+  },
+  confirmReset: {
+    restartTitle: 'Recommencer la partie\u00A0?',
+    restartConfirm: 'Recommencer',
+    restartCancel: 'Continuer',
+    formatRestartDescription,
+    newGameTitle: 'Nouvelle partie\u00A0?',
+    newGameConfirm: 'Nouvelle partie',
+    newGameCancel: 'Annuler',
+    formatNewGameDescription,
   },
   leaderboard: {
     title: 'Classement',

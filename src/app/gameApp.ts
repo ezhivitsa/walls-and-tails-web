@@ -18,10 +18,12 @@ import {
   type GameStorage,
   QueryType,
   RunConflictError,
+  type SavedGameRun,
 } from '../storage';
 import {
   ActiveModal,
   BaseScreen,
+  ConfirmResetKind,
   type GameUi,
   type GameUiCallbacks,
 } from '../ui';
@@ -44,6 +46,15 @@ import {
   TutorialSessionController,
 } from './tutorialController';
 import type { AppLifecycle, GameApp, GameAppOptions, GameClock } from './types';
+
+type PendingConfirmReset =
+  | {
+      readonly kind: ConfirmResetKind.NEW_GAME;
+      readonly expectedRunId: string | null;
+    }
+  | {
+      readonly kind: ConfirmResetKind.RESTART_RUN;
+    };
 
 /** Coordinates top-level base screens, modals, transitions, and sessions. */
 class WallsAndTailsApp implements GameApp {
@@ -70,6 +81,7 @@ class WallsAndTailsApp implements GameApp {
   };
   private baseScreen: BaseScreen = BaseScreen.MAIN_MENU;
   private activeModal: ActiveModal | null = null;
+  private pendingConfirmReset: PendingConfirmReset | null = null;
   private locale: Locale;
   private soundEnabled: boolean;
   private initPromise: Promise<void> | null = null;
@@ -184,6 +196,7 @@ class WallsAndTailsApp implements GameApp {
       return;
     }
     this.destroyed = true;
+    this.pendingConfirmReset = null;
     this.soundWriteQueue.destroy();
     this.localeWriteQueue.destroy();
     this.conflictDuringTransition = false;
@@ -260,6 +273,9 @@ class WallsAndTailsApp implements GameApp {
       openSettingsDialog: () => {
         this.openSettingsDialog();
       },
+      reloadGame: () => {
+        this.handleReloadGame();
+      },
       skipTutorial: (origin) => {
         void this.exitTutorial(origin, /* completed= */ false);
       },
@@ -311,7 +327,7 @@ class WallsAndTailsApp implements GameApp {
         this.runActiveScreenAction((screen) => screen.onOpenSettings?.());
       },
       onCloseSettings: () => {
-        this.closeSettingsDialog();
+        this.closeModal(ActiveModal.SETTINGS);
       },
       onOpenTutorial: () => {
         void this.openTutorialReplay();
@@ -326,9 +342,17 @@ class WallsAndTailsApp implements GameApp {
         this.runActiveScreenAction((screen) => screen.onOpenHint?.());
       },
       onCloseHint: () => {
-        this.closeHint();
+        this.closeModal(ActiveModal.BOARD_GUIDE);
       },
-      onReloadGame: startRun,
+      onReloadGame: () => {
+        this.runActiveScreenAction((screen) => screen.onReloadGame?.());
+      },
+      onConfirmReset: () => {
+        void this.confirmReset();
+      },
+      onCancelConfirmReset: () => {
+        this.closeModal(ActiveModal.CONFIRM_RESET);
+      },
       onOpenMenu: this.openMainMenuAction,
       onTryAgain: startRun,
       onBackToMenu: this.openMainMenuAction,
@@ -454,6 +478,9 @@ class WallsAndTailsApp implements GameApp {
     }
     this.baseScreen = baseScreen;
     this.activeModal = activeModal;
+    if (activeModal !== ActiveModal.CONFIRM_RESET) {
+      this.pendingConfirmReset = null;
+    }
     this.ui.setView(baseScreen, activeModal);
   }
 
@@ -544,7 +571,12 @@ class WallsAndTailsApp implements GameApp {
 
   /** Starts a fresh run via `PlaySessionController` inside a transition. */
   private async startFreshRun(): Promise<void> {
-    await this.runTransition(() => this.enterFreshPlayingRun());
+    await this.runTransition(() =>
+      this.startFreshRunGuardingConflict({
+        expectedRunId: this.playSession.getLastPersistedRunId(),
+        allowEmptyActiveSlot: true,
+      }),
+    );
   }
 
   /** Persists tutorial dismissal without trapping the player on write error. */
@@ -558,21 +590,131 @@ class WallsAndTailsApp implements GameApp {
     }
   }
 
-  /** Checks first-run tutorial eligibility on `New Game` before starting. */
+  /** Resets input, stores confirmation context, and opens `ConfirmDialog`. */
+  private openConfirmReset(
+    baseScreen: BaseScreen,
+    score: number,
+    pending: PendingConfirmReset,
+  ): void {
+    this.pendingConfirmReset = pending;
+    this.input.reset();
+    this.ui.confirmReset.setContext({ kind: pending.kind, score });
+    this.setView(baseScreen, ActiveModal.CONFIRM_RESET);
+  }
+
+  /** Starts a fresh run with CAS guards, returning to menu on conflict. */
+  private async startFreshRunGuardingConflict(
+    options: StartFreshRunOptions,
+  ): Promise<(() => void) | void> {
+    try {
+      return await this.enterFreshPlayingRun(options);
+    } catch (error) {
+      if (error instanceof RunConflictError) {
+        return this.destroyed ? undefined : this.loadMainMenu();
+      }
+      throw error;
+    }
+  }
+
+  /** Starts first-run tutorial when eligible, otherwise starts a fresh run. */
+  private async startNewGameOrTutorial(
+    options: StartFreshRunOptions,
+  ): Promise<(() => void) | void> {
+    const shouldShow = await this.storage.queryBus.execute({
+      type: QueryType.SHOULD_SHOW_TUTORIAL,
+    });
+    if (this.destroyed) {
+      return;
+    }
+    if (shouldShow) {
+      this.tutorial.start(TutorialOrigin.FIRST_RUN_NEW_GAME);
+      return;
+    }
+    return this.startFreshRunGuardingConflict(options);
+  }
+
+  /** Resolves Main Menu `New Game` against the freshly queried saved run. */
+  private handleNewGameWithSavedRun(
+    savedRun: SavedGameRun | null,
+  ): Promise<(() => void) | void> | void {
+    const resumable = savedRun !== null && canContinueSavedGame(savedRun.state);
+    this.ui.menu.setCanContinue(resumable);
+    if (savedRun !== null && resumable) {
+      if (savedRun.state.score > 0) {
+        this.openConfirmReset(BaseScreen.MAIN_MENU, savedRun.state.score, {
+          kind: ConfirmResetKind.NEW_GAME,
+          expectedRunId: savedRun.runId,
+        });
+        return;
+      }
+      // Any valid active save already bypasses the first-run tutorial.
+      return this.startFreshRunGuardingConflict({
+        expectedRunId: savedRun.runId,
+      });
+    }
+    return this.startNewGameOrTutorial(
+      savedRun !== null
+        ? { expectedRunId: savedRun.runId }
+        : { requireEmptyActiveSlot: true },
+    );
+  }
+
+  /** Guards New Game with confirmation when a saved run has `score > 0`. */
   private async handleNewGame(): Promise<void> {
     await this.runTransition(async () => {
-      const shouldShow = await this.storage.queryBus.execute({
-        type: QueryType.SHOULD_SHOW_TUTORIAL,
+      if (
+        this.destroyed ||
+        this.baseScreen !== BaseScreen.MAIN_MENU ||
+        this.activeModal !== null
+      ) {
+        return;
+      }
+      const savedRun = await this.storage.queryBus.execute({
+        type: QueryType.GET_SAVED_RUN,
       });
       if (this.destroyed) {
         return;
       }
-      if (shouldShow) {
-        this.tutorial.start(TutorialOrigin.FIRST_RUN_NEW_GAME);
-        return;
-      }
-      return this.enterFreshPlayingRun();
+      return this.handleNewGameWithSavedRun(savedRun);
     });
+  }
+
+  /** Prompts before restarting when active `score > 0`, else restarts directly. */
+  private handleReloadGame(): void {
+    const activeState = this.playSession.getActiveState();
+    if (activeState !== null && activeState.score > 0) {
+      this.openConfirmReset(BaseScreen.PLAYING, activeState.score, {
+        kind: ConfirmResetKind.RESTART_RUN,
+      });
+      return;
+    }
+    void this.startFreshRun();
+  }
+
+  /** Builds post-drain CAS options for the confirmed destructive reset. */
+  private resolveConfirmResetOptions(): StartFreshRunOptions {
+    if (this.pendingConfirmReset?.kind === ConfirmResetKind.NEW_GAME) {
+      return { expectedRunId: this.pendingConfirmReset.expectedRunId };
+    }
+    const activeState = this.playSession.getActiveState();
+    return {
+      expectedRunId: this.playSession.getLastPersistedRunId(),
+      archiveScoreOverride: activeState?.score,
+    };
+  }
+
+  /** Confirms a destructive reset inside a serialized transition. */
+  private async confirmReset(): Promise<void> {
+    if (
+      this.destroyed ||
+      this.transitionPending ||
+      this.activeModal !== ActiveModal.CONFIRM_RESET
+    ) {
+      return;
+    }
+    await this.runTransition(() =>
+      this.startFreshRunGuardingConflict(this.resolveConfirmResetOptions()),
+    );
   }
 
   /** Launches a storage-blind tutorial replay from Main Menu `How to Play`. */
@@ -590,15 +732,8 @@ class WallsAndTailsApp implements GameApp {
   }
 
   /** Starts the first live run, returning to menu if another tab saved one. */
-  private async startFirstRunAfterTutorial(): Promise<(() => void) | void> {
-    try {
-      return await this.enterFreshPlayingRun({ requireEmptyActiveSlot: true });
-    } catch (error) {
-      if (error instanceof RunConflictError) {
-        return this.destroyed ? undefined : this.loadMainMenu();
-      }
-      throw error;
-    }
+  private startFirstRunAfterTutorial(): Promise<(() => void) | void> {
+    return this.startFreshRunGuardingConflict({ requireEmptyActiveSlot: true });
   }
 
   /** Completes or skips the tutorial per origin in a serialized transition. */
@@ -681,12 +816,12 @@ class WallsAndTailsApp implements GameApp {
     this.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
   }
 
-  /** Closes the Board Guide modal back to active play without dropping run. */
-  private closeHint(): void {
+  /** Dismisses `modal` back to its underlying screen when idle and active. */
+  private closeModal(modal: ActiveModal): void {
     if (
       this.destroyed ||
       this.transitionPending ||
-      this.activeModal !== ActiveModal.BOARD_GUIDE
+      this.activeModal !== modal
     ) {
       return;
     }
@@ -714,19 +849,6 @@ class WallsAndTailsApp implements GameApp {
   private openSettingsDialog(): void {
     this.input.reset();
     this.setView(BaseScreen.PLAYING, ActiveModal.SETTINGS);
-  }
-
-  /** Closes the Settings modal dialog back to active play without dropping run. */
-  private closeSettingsDialog(): void {
-    if (
-      this.destroyed ||
-      this.transitionPending ||
-      this.activeModal !== ActiveModal.SETTINGS
-    ) {
-      return;
-    }
-    this.input.reset();
-    this.setView(this.baseScreen);
   }
 
   /** Refreshes Continue Game enablement via QueryBus and shows Main Menu. */
