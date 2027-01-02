@@ -139,6 +139,20 @@ async function verifyManifestAndIcons(page: Page): Promise<void> {
   );
   expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 
+  const iconLinks = await page
+    .locator('head link[rel="icon"]')
+    .evaluateAll((elements) =>
+      elements.map((el) => ({
+        href: el.getAttribute('href'),
+        sizes: el.getAttribute('sizes'),
+        type: el.getAttribute('type'),
+      })),
+    );
+  expect(iconLinks).toEqual([
+    { href: './favicon.ico', sizes: '48x48', type: null },
+    { href: './favicon.svg', sizes: null, type: 'image/svg+xml' },
+  ]);
+
   const assetUrls = [
     ...manifest.icons.map((icon) => new URL(icon.src, manifestUrl).href),
     new URL('./favicon.ico', page.url()).href,

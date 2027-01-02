@@ -627,6 +627,20 @@ describe('verifyProdBundle', () => {
         mutate: (raw) => raw.replace('  X-Frame-Options: DENY\n', ''),
         pattern: /rule "\/\*" must declare one "x-frame-options: DENY"/,
       },
+      {
+        label: 'unexpected extra rule block',
+        mutate: (raw) => `${raw}\n/extra/*\n  X-Test: 1\n`,
+        pattern: /declares unexpected rule block "\/extra\/\*"/,
+      },
+      {
+        label: 'unexpected extra header in /* rule',
+        mutate: (raw) =>
+          raw.replace(
+            '  X-Frame-Options: DENY\n',
+            '  X-Frame-Options: DENY\n  X-Extra: 1\n',
+          ),
+        pattern: /rule "\/\*" declares unexpected header "x-extra"/,
+      },
     ];
 
     for (const testCase of headerMutationCases) {
@@ -982,12 +996,12 @@ describe('verifyProdBundle', () => {
     }
   });
 
-  it('rejects missing, malformed, wrong-size, or corrupted favicon.ico files', () => {
-    const buildIco = (entries) => {
+  describe('validates favicon.ico', () => {
+    const buildIco = (entries, headerOpts = {}) => {
       const header = Buffer.alloc(6);
-      header.writeUInt16LE(0, 0);
-      header.writeUInt16LE(1, 2);
-      header.writeUInt16LE(entries.length, 4);
+      header.writeUInt16LE(headerOpts.reserved ?? 0, 0);
+      header.writeUInt16LE(headerOpts.type ?? 1, 2);
+      header.writeUInt16LE(headerOpts.count ?? entries.length, 4);
       const dir = Buffer.alloc(entries.length * 16);
       let offset = 6 + dir.length;
       const payloads = [];
@@ -1003,41 +1017,82 @@ describe('verifyProdBundle', () => {
       }
       return Buffer.concat([header, dir, ...payloads]);
     };
-    const makeDib = (w, h, hdrSize = 40) => {
-      const buf = Buffer.alloc(40);
-      buf.writeUInt32LE(hdrSize, 0);
-      buf.writeInt32LE(w, 4);
-      buf.writeInt32LE(h * 2, 8);
+    const makeDib = (w, h, opts = {}) => {
+      const andRowBytes = Math.ceil(w / 32) * 4;
+      const fullSize = 40 + w * h * 4 + andRowBytes * h;
+      const buf = Buffer.alloc(opts.byteLength ?? fullSize);
+      if (buf.length >= 40) {
+        buf.writeUInt32LE(opts.headerSize ?? 40, 0);
+        buf.writeInt32LE(opts.width ?? w, 4);
+        buf.writeInt32LE(opts.height ?? h * 2, 8);
+        buf.writeUInt16LE(opts.planes ?? 1, 12);
+        buf.writeUInt16LE(opts.bitCount ?? 32, 14);
+        buf.writeUInt32LE(opts.compression ?? 0, 16);
+      }
       return buf;
     };
+    const makeValidPngFrame = (size, extraChunks = []) =>
+      buildPng([
+        makeChunk('IHDR', makeIhdr(size, size, 6)),
+        ...extraChunks,
+        makeChunk('IDAT', Buffer.from([1, 2, 3])),
+        makeChunk('IEND'),
+      ]);
 
-    const missing = createFixture();
-    rmSync(join(missing.distDir, 'favicon.ico'));
-    expect(() => verifyPwaAssets(missing.distDir)).toThrow(/missing.*favicon/);
+    it('rejects missing favicon.ico', () => {
+      const { distDir } = createFixture();
+      rmSync(join(distDir, 'favicon.ico'));
+      expect(() => verifyPwaAssets(distDir)).toThrow(/missing.*favicon/);
+    });
 
-    const pngEncoded = createFixture();
-    writeFileSync(
-      join(pngEncoded.distDir, 'favicon.ico'),
-      buildIco(
-        [16, 32, 48].map((sz) => ({
-          w: sz,
-          h: sz,
-          payload: Buffer.concat([PNG_SIGNATURE, Buffer.alloc(8)]),
-        })),
-      ),
-    );
-    expect(() => verifyPwaAssets(pngEncoded.distDir)).not.toThrow();
+    it('rejects non-canonical uppercase FAVICON.ICO case alias', () => {
+      const { distDir } = createFixture();
+      writeFileSync(join(distDir, 'FAVICON.ICO'), Buffer.alloc(6));
+      expect(() => verifyPwaAssets(distDir)).toThrow(
+        /unexpected non-canonical favicon ICO filename/,
+      );
+    });
+
+    it('accepts valid PNG-encoded 16, 32, and 48 favicon.ico frames', () => {
+      const { distDir } = createFixture();
+      writeFileSync(
+        join(distDir, 'favicon.ico'),
+        buildIco(
+          [16, 32, 48].map((sz) => ({
+            w: sz,
+            h: sz,
+            payload: makeValidPngFrame(sz),
+          })),
+        ),
+      );
+      expect(() => verifyPwaAssets(distDir)).not.toThrow();
+    });
 
     const invalidCases = [
       {
+        label: 'truncated ICO header (< 6 bytes)',
         bytes: Buffer.from([0, 0, 1]),
         pattern: /not a valid ICO file/,
       },
       {
+        label: 'non-icon CUR type header',
         bytes: Buffer.from([0, 0, 2, 0, 3, 0]),
         pattern: /invalid ICO header/,
       },
       {
+        label: 'non-zero reserved ICO header field',
+        bytes: buildIco(
+          [16, 32, 48].map((sz) => ({
+            w: sz,
+            h: sz,
+            payload: makeDib(sz, sz),
+          })),
+          { reserved: 1 },
+        ),
+        pattern: /invalid ICO header/,
+      },
+      {
+        label: 'fewer than 3 icon entries',
         bytes: buildIco([
           { w: 16, h: 16, payload: makeDib(16, 16) },
           { w: 32, h: 32, payload: makeDib(32, 32) },
@@ -1045,6 +1100,7 @@ describe('verifyProdBundle', () => {
         pattern: /must contain 3 icon sizes/,
       },
       {
+        label: 'non-square 16x32 icon entry',
         bytes: buildIco([
           { w: 16, h: 32, payload: makeDib(16, 32) },
           { w: 32, h: 32, payload: makeDib(32, 32) },
@@ -1053,6 +1109,7 @@ describe('verifyProdBundle', () => {
         pattern: /must be square/,
       },
       {
+        label: 'unexpected icon sizes [16, 32, 64]',
         bytes: buildIco([
           { w: 16, h: 16, payload: makeDib(16, 16) },
           { w: 32, h: 32, payload: makeDib(32, 32) },
@@ -1061,14 +1118,34 @@ describe('verifyProdBundle', () => {
         pattern: /do not match expected \[16, 32, 48\]/,
       },
       {
+        label: 'duplicate icon sizes [16, 16, 48]',
         bytes: buildIco([
-          { w: 16, h: 16, payload: makeDib(16, 16), offset: 9999 },
+          { w: 16, h: 16, payload: makeDib(16, 16) },
+          { w: 16, h: 16, payload: makeDib(16, 16) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /do not match expected \[16, 32, 48\]/,
+      },
+      {
+        label: 'out-of-bounds entry offset',
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(16, 16), offset: 99999 },
           { w: 32, h: 32, payload: makeDib(32, 32) },
           { w: 48, h: 48, payload: makeDib(48, 48) },
         ]),
         pattern: /out-of-bounds icon entry payload/,
       },
       {
+        label: 'overlapping entry payload byte ranges',
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(16, 16), size: 1144 },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /overlapping icon entry payload byte ranges/,
+      },
+      {
+        label: 'truncated DIB header (< 40 bytes)',
         bytes: buildIco([
           { w: 16, h: 16, payload: Buffer.alloc(12) },
           { w: 32, h: 32, payload: makeDib(32, 32) },
@@ -1077,19 +1154,100 @@ describe('verifyProdBundle', () => {
         pattern: /truncated DIB header/,
       },
       {
+        label: 'mismatched DIB header dimensions',
         bytes: buildIco([
-          { w: 16, h: 16, payload: makeDib(32, 32) },
+          { w: 16, h: 16, payload: makeDib(16, 16, { width: 32, height: 64 }) },
           { w: 32, h: 32, payload: makeDib(32, 32) },
           { w: 48, h: 48, payload: makeDib(48, 48) },
         ]),
         pattern: /invalid DIB header/,
       },
+      {
+        label: 'non-1 DIB color planes',
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(16, 16, { planes: 2 }) },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /must be 32-bit BI_RGB/,
+      },
+      {
+        label: '8-bit paletted DIB frame',
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(16, 16, { bitCount: 8 }) },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /must be 32-bit BI_RGB/,
+      },
+      {
+        label: 'compressed DIB frame',
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(16, 16, { compression: 3 }) },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /must be 32-bit BI_RGB/,
+      },
+      {
+        label: 'truncated DIB pixel data (header-only 40 bytes)',
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(16, 16, { byteLength: 40 }) },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /truncated DIB pixel data/,
+      },
+      {
+        label: 'corrupt signature-only PNG frame',
+        bytes: buildIco([
+          {
+            w: 16,
+            h: 16,
+            payload: Buffer.concat([PNG_SIGNATURE, Buffer.alloc(8)]),
+          },
+          { w: 32, h: 32, payload: makeValidPngFrame(32) },
+          { w: 48, h: 48, payload: makeValidPngFrame(48) },
+        ]),
+        pattern: /trailing PNG bytes/,
+      },
+      {
+        label: 'PNG frame with mismatched IHDR dimensions',
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeValidPngFrame(32) },
+          { w: 32, h: 32, payload: makeValidPngFrame(32) },
+          { w: 48, h: 48, payload: makeValidPngFrame(48) },
+        ]),
+        pattern: /dimensions 32x32 do not match directory entry 16x16/,
+      },
+      {
+        label: 'PNG frame with forbidden tEXt metadata chunk',
+        bytes: buildIco([
+          {
+            w: 16,
+            h: 16,
+            payload: makeValidPngFrame(16, [
+              makeChunk('tEXt', Buffer.from('comment\0hi')),
+            ]),
+          },
+          { w: 32, h: 32, payload: makeValidPngFrame(32) },
+          { w: 48, h: 48, payload: makeValidPngFrame(48) },
+        ]),
+        pattern: /non-deterministic PNG chunk tEXt/,
+      },
+      {
+        label: 'oversized favicon.ico (> 32 KiB)',
+        bytes: Buffer.alloc(32 * 1024 + 1),
+        pattern: /exceeds maximum/,
+      },
     ];
 
-    for (const { bytes, pattern } of invalidCases) {
-      const { distDir } = createFixture();
-      writeFileSync(join(distDir, 'favicon.ico'), bytes);
-      expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
+    for (const { label, bytes, pattern } of invalidCases) {
+      it(`rejects ${label}`, () => {
+        const { distDir } = createFixture();
+        writeFileSync(join(distDir, 'favicon.ico'), bytes);
+        expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
+      });
     }
   });
 
@@ -1098,17 +1256,49 @@ describe('verifyProdBundle', () => {
       {
         label: 'rel="manifest" replaced with alternate',
         replace: ['rel="manifest"', 'rel="alternate"'],
-        pattern: /missing required <link rel="manifest">/,
+        pattern:
+          /missing required <link rel="manifest" href="\.\/manifest\.webmanifest">/,
       },
       {
         label: 'favicon.ico wrong sizes',
         replace: ['sizes="48x48"', 'sizes="32x32"'],
-        pattern: /missing required <link rel="icon">/,
+        pattern: /missing required <link rel="icon" href="\.\/favicon\.ico">/,
+      },
+      {
+        label: 'favicon.svg wrong type',
+        replace: ['type="image/svg+xml"', 'type="image/png"'],
+        pattern: /missing required <link rel="icon" href="\.\/favicon\.svg">/,
+      },
+      {
+        label: 'reversed favicon.svg before favicon.ico order',
+        replace: [
+          '<link rel="icon" href="./favicon.ico" sizes="48x48" />\n' +
+            '    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />',
+          '<link rel="icon" type="image/svg+xml" href="./favicon.svg" />\n' +
+            '    <link rel="icon" href="./favicon.ico" sizes="48x48" />',
+        ],
+        pattern:
+          /must declare \.\/favicon\.ico before \.\/favicon\.svg in <head>/,
+      },
+      {
+        label: 'favicon.svg link moved into body outside head',
+        mutate: (html) =>
+          html
+            .replace(
+              '<link rel="icon" type="image/svg+xml" href="./favicon.svg" />',
+              '',
+            )
+            .replace(
+              '</body>',
+              '<link rel="icon" type="image/svg+xml" href="./favicon.svg" /></body>',
+            ),
+        pattern: /missing required <link rel="icon" href="\.\/favicon\.svg">/,
       },
       {
         label: 'apple-touch-icon wrong sizes',
         replace: ['sizes="180x180"', 'sizes="120x120"'],
-        pattern: /missing required <link rel="apple-touch-icon">/,
+        pattern:
+          /missing required <link rel="apple-touch-icon" href="\.\/icons\/apple-touch-icon\.png">/,
       },
       {
         label: 'apple-mobile-web-app-capable set to no',
@@ -1171,7 +1361,8 @@ describe('verifyProdBundle', () => {
           '<link rel="manifest" href="./manifest.webmanifest" />',
           '<!-- <link rel="manifest" href="./manifest.webmanifest" /> -->',
         ],
-        pattern: /missing required <link rel="manifest">/,
+        pattern:
+          /missing required <link rel="manifest" href="\.\/manifest\.webmanifest">/,
       },
       {
         label: 'external stylesheet link in head',
@@ -1487,15 +1678,18 @@ describe('verifyProdBundle', () => {
       },
     ];
 
-    for (const { label, replace, pattern } of htmlCases) {
-      it(`rejects ${label}`, () => {
+    for (const testCase of htmlCases) {
+      it(`rejects ${testCase.label}`, () => {
         const { distDir } = createFixture();
         const htmlPath = join(distDir, 'index.html');
         const original = readFileSync(htmlPath, 'utf8');
-        const mutated = original.replace(replace[0], replace[1]);
+        const mutated =
+          'mutate' in testCase && testCase.mutate
+            ? testCase.mutate(original)
+            : original.replace(testCase.replace[0], testCase.replace[1]);
         expect(mutated).not.toBe(original);
         writeFileSync(htmlPath, mutated, 'utf8');
-        expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
+        expect(() => verifyPwaAssets(distDir)).toThrow(testCase.pattern);
       });
     }
   });

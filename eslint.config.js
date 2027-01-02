@@ -12,7 +12,8 @@ import tseslint from 'typescript-eslint';
  * - L1 (Peer Drivers & Representation): `renderer`, `input`, `storage`,
  *   `audio`, `pwa`, `ui`
  * - L2 (Orchestration): `app`
- * - L3 (Composition Root & Tooling): `main.ts`, `dev`, `e2e`, `scripts`
+ * - L3 (Composition Root & Tooling): `main.ts`, `dev`, `e2e`, `scripts`,
+ *   `worker`
  *
  * Enforces cross-slice public barrels, CQRS isolation, UI purity/direction
  * guards, and global restrictions without policing intra-slice subfolder
@@ -70,6 +71,19 @@ const PURE_GLOBALS = [
   'indexedDB',
   'AudioContext',
   'webkitAudioContext',
+];
+const WORKER_GLOBALS = [
+  ...PURE_GLOBALS,
+  'Bun',
+  'Buffer',
+  'process',
+  'location',
+  'history',
+  'XMLHttpRequest',
+  'DOMParser',
+  'alert',
+  'confirm',
+  'prompt',
 ];
 const GAME_PURE_GLOBALS = [
   ...PURE_GLOBALS,
@@ -888,7 +902,7 @@ const ENTRY_AND_TOOLING_RULES = [
           '../scripts/hostingConfig.',
       },
     ],
-    globalsRule: PURE_GLOBALS,
+    globalsRule: WORKER_GLOBALS,
   }),
   rule({
     files: ['worker/**/*.test.ts'],

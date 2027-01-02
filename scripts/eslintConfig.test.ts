@@ -1273,14 +1273,49 @@ describe('eslint.config.js architectural invariants', () => {
       "import { CLOUDFLARE_SECURITY_HEADERS } from '../scripts/hostingConfig';\nexport const h = CLOUDFLARE_SECURITY_HEADERS;\n",
       'no-restricted-imports',
     );
+    await expectRuleClean(
+      'worker/index.ts',
+      'export const run = (req: Request) => new Response(new URL(req.url).pathname, { headers: new Headers() });\n',
+      'no-restricted-globals',
+    );
     await expectRuleError(
       'worker/index.ts',
       "import { Direction } from 'src/game';\nexport const d = Direction;\n",
       'no-restricted-imports',
       'worker/ production code',
     );
+    for (const badGlobal of [
+      'window',
+      'Bun',
+      'Buffer',
+      'process',
+      'location',
+      'history',
+      'XMLHttpRequest',
+      'DOMParser',
+      'alert',
+      'confirm',
+      'prompt',
+    ]) {
+      await expectRuleError(
+        'worker/index.ts',
+        `export const bad = ${badGlobal};\n`,
+        'no-restricted-globals',
+      );
+    }
+    await expectRuleClean(
+      'worker/index.test.ts',
+      "import { expect } from 'bun:test';\nimport { CLOUDFLARE_SECURITY_HEADERS } from '../scripts/hostingConfig';\nexport const pair = [expect, CLOUDFLARE_SECURITY_HEADERS];\n",
+      'no-restricted-imports',
+    );
     await expectRuleError(
-      'worker/index.ts',
+      'worker/index.test.ts',
+      "import { Direction } from 'src/game';\nexport const d = Direction;\n",
+      'no-restricted-imports',
+      'worker/ tests',
+    );
+    await expectRuleError(
+      'worker/index.test.ts',
       'export const w = window;\n',
       'no-restricted-globals',
     );

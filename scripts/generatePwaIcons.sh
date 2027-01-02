@@ -127,7 +127,7 @@ main() {
     finalize_png "${raw_ico_png}" "${final_ico_png}" false "${PAPER_HEX}"
     ico_pngs+=("${final_ico_png}")
   done
-  magick "${ico_pngs[@]}" "${FAVICON_ICO}"
+  magick "${ico_pngs[@]}" -type TrueColorAlpha "${FAVICON_ICO}"
 
   echo "Generated 4 metadata-stripped PNG icons in ${ICONS_DIR} and ${FAVICON_ICO}."
 }

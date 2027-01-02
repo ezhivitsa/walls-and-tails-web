@@ -42,6 +42,9 @@ jobs:
       - name: Verify production bundle (E2E hooks stripped, PWA assets valid)
         run: bun run verify:prod-bundle
 
+      - name: Verify Cloudflare Worker bundle (wrangler dry-run)
+        run: bunx wrangler deploy --dry-run
+
       - name: Upload resolved Bun lockfile for downstream jobs
         uses: actions/upload-artifact@v4
         with:

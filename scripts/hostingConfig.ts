@@ -3,7 +3,7 @@
  * deployment and root-origin PWA manifest identity (`scripts/hostingConfig.ts`).
  *
  * Kept free of Vite or Node imports so Vite build plugins, Playwright E2E
- * specs, and Bun-executed bundle verification scripts
+ * specs, `worker/index.ts`, and Bun-executed bundle verification scripts
  * (`scripts/verifyProdBundle.mjs`) share one source of truth.
  */
 

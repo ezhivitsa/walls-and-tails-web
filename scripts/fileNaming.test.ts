@@ -3,9 +3,9 @@
  * (`scripts/fileNaming.test.ts`).
  *
  * Audits every code, test, CSS Module, and script path under `src/`, `e2e/`
- * (excluding Playwright's `e2e/__snapshots__/` directory), `scripts/`, and
- * `tests/` so new files cannot drift away from the shared `camelCase` naming
- * convention.
+ * (excluding Playwright's `e2e/__snapshots__/` directory), `scripts/`,
+ * `tests/`, and `worker/` so new files cannot drift away from the shared
+ * `camelCase` naming convention.
  */
 import {
   type Dirent,

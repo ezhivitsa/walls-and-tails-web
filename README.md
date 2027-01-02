@@ -212,7 +212,7 @@ guides, PWA/SEO verification, and developer commands live in the
 ```bash
 bun install      # Install dependencies
 bun run dev      # Start local Vite dev server
-bun run test     # Run unit tests (src/ and scripts/)
+bun run test     # Run unit tests (src/, scripts/, and worker/)
 bun run build    # Typecheck and build production bundle
 ```
 

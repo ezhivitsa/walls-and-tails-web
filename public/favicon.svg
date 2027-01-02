@@ -7,8 +7,9 @@
 >
   <!--
     Paths mirror src/ui/components/menuEmblem/menuEmblem.tsx; hex palette
-    matches src/styles/main.css. Regenerate PNGs via scripts/generatePwaIcons.sh.
-    Also keep the inline #app-loader SVG in index.html in sync.
+    matches src/styles/main.css. Regenerate PNGs and favicon.ico via
+    scripts/generatePwaIcons.sh. Also keep the inline #app-loader SVG in
+    index.html in sync.
   -->
   <rect
     x="2"
