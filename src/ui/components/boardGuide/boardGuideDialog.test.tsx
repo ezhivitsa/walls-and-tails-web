@@ -286,4 +286,25 @@ describe('BoardGuideDialog', () => {
       'Звуковые эффекты выключены',
     );
   });
+
+  it('displays live depth-scaled base points from BoardHintContext.captures in EN and RU', () => {
+    const { dialog, ui } = renderOpenedGuide({
+      ...UI_HINT_CONTEXT_CAPTURE,
+      captures: 5,
+    });
+    expect(dialog.textContent).toContain('+11 base points');
+
+    act(() => {
+      ui.hint.setContext({
+        ...UI_HINT_CONTEXT_CAPTURE,
+        captures: 50,
+      });
+    });
+    expect(dialog.textContent).toContain('+20 base points');
+
+    act(() => {
+      ui.setLocale(Locale.RU);
+    });
+    expect(dialog.textContent).toContain('+20 базовых очков');
+  });
 });

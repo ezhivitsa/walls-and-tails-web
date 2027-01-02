@@ -162,6 +162,7 @@ describe('TargetGlyphIcon', () => {
       projectBoardHint({
         headNumber: INITIAL_START_STEPS,
         startSteps: INITIAL_START_STEPS,
+        captures: 0,
         targetType,
         activeWallCount: 4,
         hasWrapWalls: false,

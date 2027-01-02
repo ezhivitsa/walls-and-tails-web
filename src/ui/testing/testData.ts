@@ -37,6 +37,7 @@ export const UI_INVALID_DATE_LEADERBOARD_ENTRY: LeaderboardEntryDto = {
 export const UI_HINT_CONTEXT_CAPTURE: BoardHintContext = {
   headNumber: 1,
   startSteps: 4,
+  captures: 0,
   targetType: TargetType.ADD_TAIL_REMOVE_TWO_WALL,
   activeWallCount: 5,
   hasWrapWalls: true,
@@ -46,6 +47,7 @@ export const UI_HINT_CONTEXT_CAPTURE: BoardHintContext = {
 export const UI_HINT_CONTEXT_COUNTDOWN: BoardHintContext = {
   headNumber: 4,
   startSteps: 5,
+  captures: 0,
   targetType: TargetType.ADD_WALL,
   activeWallCount: 3,
   hasWrapWalls: false,
@@ -55,6 +57,7 @@ export const UI_HINT_CONTEXT_COUNTDOWN: BoardHintContext = {
 export const UI_HINT_CONTEXT_RESET: BoardHintContext = {
   headNumber: 0,
   startSteps: 4,
+  captures: 0,
   targetType: TargetType.REMOVE_TAIL_ADD_WALL,
   activeWallCount: 6,
   hasWrapWalls: true,
@@ -64,6 +67,7 @@ export const UI_HINT_CONTEXT_RESET: BoardHintContext = {
 export const UI_HINT_CONTEXT_NO_TARGET: BoardHintContext = {
   headNumber: 2,
   startSteps: 3,
+  captures: 0,
   targetType: null,
   activeWallCount: 0,
   hasWrapWalls: false,
@@ -131,22 +135,22 @@ export const UI_CAPTURE_NOTICE_FAST: CaptureNoticeInput = {
   streak: 1,
 };
 
-/** Capture notice fixture with base points plus streak bonus (`+12 · ×3`). */
+/** Capture notice fixture with base points plus streak bonus (`+11 · +1 streak`). */
 export const UI_CAPTURE_NOTICE_STREAK: CaptureNoticeInput = {
-  total: 12,
+  total: 11,
   base: 10,
-  streakBonus: 2,
+  streakBonus: 1,
   timeBonus: 0,
   streak: 3,
 };
 
-/** Capture notice fixture with streak and fast bonuses (`+15 · ×4 · Fast`). */
+/** Capture notice fixture with streak and fast bonuses (`+15 · +2 streak · Fast`). */
 export const UI_CAPTURE_NOTICE_STREAK_FAST: CaptureNoticeInput = {
   total: 15,
-  base: 10,
-  streakBonus: 3,
+  base: 11,
+  streakBonus: 2,
   timeBonus: 2,
-  streak: 4,
+  streak: 6,
 };
 
 /** Game Over run summary counters fixture. */

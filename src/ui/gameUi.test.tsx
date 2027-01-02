@@ -83,10 +83,10 @@ describe('mountReactGameUi and GameUiShell', () => {
       ).toBe('33');
       expect(
         getRequiredElement(mountNode, HUD_STREAK_ELEMENT_ID).textContent,
-      ).toBe('×3');
+      ).toBe('+1');
       expect(
         getRequiredElement(mountNode, SCORE_NOTICE_ELEMENT_ID).textContent,
-      ).toBe('+12 · ×3');
+      ).toBe('+11 · +1 streak');
       expect(mountNode.querySelector('canvas')).toBe(initialCanvas);
     } finally {
       act(() => {

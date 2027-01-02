@@ -7,13 +7,15 @@
  * projectors within `src/ui/utils/` consume this primitive.
  */
 
-/** Validates an integer parameter against an inclusive minimum bound. */
+/** Validates a safe integer parameter against an inclusive minimum bound. */
 export function assertMinInteger(
   value: number,
   min: number,
   name: string,
 ): void {
-  if (!Number.isInteger(value) || value < min) {
-    throw new RangeError(`Expected integer ${name} >= ${min}, got ${value}`);
+  if (!Number.isSafeInteger(value) || value < min) {
+    throw new RangeError(
+      `Expected safe integer ${name} >= ${min}, got ${value}`,
+    );
   }
 }

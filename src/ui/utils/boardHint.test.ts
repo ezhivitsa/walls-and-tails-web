@@ -27,6 +27,7 @@ import {
 const BASE_CONTEXT: BoardHintContext = {
   headNumber: INITIAL_START_STEPS,
   startSteps: INITIAL_START_STEPS,
+  captures: 0,
   targetType: TargetType.ADD_WALL,
   activeWallCount: 4,
   hasWrapWalls: false,
@@ -71,6 +72,21 @@ const INVALID_CONTEXT_CASES: readonly {
   {
     label: 'Infinity activeWallCount',
     patch: { activeWallCount: Number.POSITIVE_INFINITY },
+  },
+  { label: 'negative captures', patch: { captures: -1 } },
+  { label: 'fractional captures', patch: { captures: 1.5 } },
+  { label: 'NaN captures', patch: { captures: Number.NaN } },
+  {
+    label: 'Infinity captures',
+    patch: { captures: Number.POSITIVE_INFINITY },
+  },
+  {
+    label: 'unsafe integer captures',
+    patch: { captures: Number.MAX_SAFE_INTEGER + 1 },
+  },
+  {
+    label: 'unsafe integer headNumber',
+    patch: { headNumber: Number.MAX_SAFE_INTEGER + 1 },
   },
   {
     label: 'zero startSteps without a target',
@@ -152,12 +168,55 @@ describe('projectBoardHint', () => {
       expect(hint.stepPhase.kind).toBe(StepPhase.CAPTURE);
       expect(hint.stepPhase.title).toBe(`${capturableHead} — Target open`);
       expect(hint.stepPhase.description).toContain('+10 base points');
+      expect(hint.stepPhase.description).toContain(
+        '+1 per 5 captures, max +20',
+      );
+      expect(hint.stepPhase.description).toContain(
+        'Streaks add +1 at 3 and +2 at 6+',
+      );
       expect(hint.stepPhase.description).toContain('clears your tail');
-      expect(hint.stepPhase.description).toContain('any streak bonus');
       expect(hint.stepPhase.description).toContain(
         "skips this round's speed bonus",
       );
       expectAtMostThreeSentences(hint.stepPhase.description);
+    });
+  }
+
+  for (const [captures, expectedBase] of [
+    [0, 10],
+    [4, 10],
+    [5, 11],
+    [25, 15],
+    [50, 20],
+    [75, 20],
+  ] as const) {
+    it(`reflects live depth-scaled +${expectedBase} base points at captures=${captures} with and without a target`, () => {
+      const withTarget = projectBoardHint(
+        makeContext({ headNumber: 1, captures }),
+      );
+      const withoutTarget = projectBoardHint(
+        makeContext({ headNumber: 1, captures, targetType: null }),
+      );
+      const ruWithTarget = projectBoardHint(
+        makeContext({ headNumber: 1, captures }),
+        Locale.RU,
+      );
+      const ruWithoutTarget = projectBoardHint(
+        makeContext({ headNumber: 1, captures, targetType: null }),
+        Locale.RU,
+      );
+      expect(withTarget.stepPhase.description).toContain(
+        `+${expectedBase} base points`,
+      );
+      expect(withoutTarget.stepPhase.description).toContain(
+        `+${expectedBase} base points`,
+      );
+      expect(ruWithTarget.stepPhase.description).toContain(
+        `+${expectedBase} базовых очков`,
+      );
+      expect(ruWithoutTarget.stepPhase.description).toContain(
+        `+${expectedBase} базовых очков`,
+      );
     });
   }
 
@@ -189,7 +248,9 @@ describe('projectBoardHint', () => {
       'When a green target is on the board',
     );
     expect(hint.stepPhase.description).toContain('+10 base points');
-    expect(hint.stepPhase.description).toContain('any streak bonus');
+    expect(hint.stepPhase.description).toContain(
+      'Streaks add +1 at 3 and +2 at 6+',
+    );
     expect(hint.stepPhase.description).toContain(
       "skips this round's speed bonus",
     );

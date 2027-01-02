@@ -7,8 +7,13 @@
  * Tutorial invariants.
  */
 import {
+  DEPTH_STEP_CAPTURES,
+  MAX_BASE_CAPTURE_SCORE,
+  MAX_STREAK_BONUS,
+  MIN_STREAK_FOR_BONUS,
   MIN_VALID_START_STEPS,
   StepPhase,
+  STREAK_TIER_2_MIN,
   type TargetEffect,
   TargetType,
 } from 'src/game';
@@ -33,6 +38,7 @@ import {
   assertInteger,
   assertMinInteger,
   assertNonZeroInteger,
+  assertValidCaptureAnnouncementParams,
   assertValidTargetSummaryParams,
   formatSignedDelta,
 } from '../validation';
@@ -113,19 +119,26 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
   return `${count} ${noun}`;
 }
 
-/** Formats Spanish HUD streak badge accessible label (`Racha de 2 objetivos`). */
-function formatStreakAriaLabel(streak: number): string {
+/** Formats Spanish HUD streak badge accessible label (`Racha de 3 objetivos, bono +1`). */
+function formatStreakAriaLabel(streak: number, bonus: number): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  return `Racha de ${streak} ${pluralizeTargets(streak)}`;
+  assertMinInteger(bonus, /* min= */ 0, 'bonus');
+  const base = `Racha de ${streak} ${pluralizeTargets(streak)}`;
+  return bonus === 0 ? base : `${base}, bono +${bonus}`;
+}
+
+/** Formats Spanish compact additive streak pill label (`+1 racha`, `+2 racha`). */
+function formatStreakBonusLabel(bonus: number): string {
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `+${bonus} racha`;
 }
 
 /** Formats polite Spanish screen-reader text for a capture score notice. */
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
-  assertMinInteger(params.total, /* min= */ 0, 'total');
+  assertValidCaptureAnnouncementParams(params);
   const parts = [`Más ${params.total} ${pluralizePoints(params.total)}`];
-  if (params.streak !== null) {
-    assertMinInteger(params.streak, /* min= */ 1, 'streak');
-    parts.push(`racha ${params.streak}`);
+  if (params.streak !== null && params.streakBonus !== null) {
+    parts.push(`racha ${params.streak}, bono +${params.streakBonus}`);
   }
   if (params.hasTimeBonus) {
     parts.push('bono rápido');
@@ -165,23 +178,24 @@ function formatCapturePhase(
   assertMinInteger(params.basePoints, /* min= */ 1, 'basePoints');
   assertMinInteger(params.maxSeizableStep, /* min= */ 1, 'maxSeizableStep');
   const pointsLabel = `+${params.basePoints} ${pluralizeBasePoints(params.basePoints)}`;
+  const scoringTail =
+    ` (+1 cada ${DEPTH_STEP_CAPTURES} capturas, hasta ` +
+    `+${MAX_BASE_CAPTURE_SCORE}). La racha suma +1 en ` +
+    `${MIN_STREAK_FOR_BONUS} y +${MAX_STREAK_BONUS} en ` +
+    `${STREAK_TIER_2_MIN}+ (la guía anula el bono de velocidad). Limpia tu ` +
+    'cola; paredes y cola bloquean.';
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {
       title: `${params.headNumber} — Rango de captura`,
       description:
-        `Cuando hay un objetivo verde en el tablero, pisarlo en ${range} ` +
-        `da ${pointsLabel} más cualquier bono de racha (la guía anula el ` +
-        'bono de velocidad de esta ronda). Limpia tu cola; paredes y cola ' +
-        'bloquean.',
+        `Si hay un objetivo verde, pisarlo en ${range} da ` +
+        `${pointsLabel}${scoringTail}`,
     };
   }
   return {
     title: `${params.headNumber} — Objetivo abierto`,
-    description:
-      `Pisa el objetivo para ganar ${pointsLabel} más cualquier bono de ` +
-      'racha (la guía anula el bono de velocidad de esta ronda). Limpia tu ' +
-      'cola; paredes y cola bloquean.',
+    description: `Pisa el objetivo para ganar ${pointsLabel}${scoringTail}`,
   };
 }
 
@@ -531,6 +545,7 @@ export const ES_MESSAGES: MessageCatalog = {
   },
   scoreNotice: {
     fastLabel: 'Rápido',
+    formatStreakBonusLabel,
     formatCaptureAnnouncement,
   },
   gameOver: {

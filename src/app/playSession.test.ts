@@ -1567,6 +1567,7 @@ describe('PlaySessionController', () => {
     expect(harness.session.getBoardHintContext()).toEqual({
       headNumber: 2,
       startSteps: 4,
+      captures: APP_ONE_MOVE_FROM_GAME_OVER.captures,
       targetType: TargetType.ADD_WALL,
       activeWallCount: 2,
       hasWrapWalls: true,
@@ -1615,6 +1616,7 @@ describe('PlaySessionController', () => {
     expect(dupHarness.session.getBoardHintContext()).toEqual({
       headNumber: 2,
       startSteps: 2,
+      captures: 0,
       targetType: TargetType.ADD_WALL,
       activeWallCount: 1,
       hasWrapWalls: false,

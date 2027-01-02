@@ -107,7 +107,7 @@ describe('GameHud', () => {
     expect(scoreRegion?.textContent).toBe('Score:9999');
   });
 
-  it('toggles reserved streak badge visibility only for streaks >= 2 without unmounting its slot', () => {
+  it('toggles reserved additive streak pill visibility only for streaks >= 3 without unmounting its slot', () => {
     const { container, ui } = renderWithUiStore(<GameHud />);
     act(() => {
       ui.setView(BaseScreen.PLAYING);
@@ -126,37 +126,61 @@ describe('GameHud', () => {
     expect(streakEl.getAttribute('role')).toBeNull();
     expect(streakEl.getAttribute('aria-hidden')).toBe('true');
     expect(streakEl.getAttribute('aria-label')).toBeNull();
+    expect(streakEl.getAttribute('title')).toBeNull();
     expect(screen.queryByRole('img', { name: /target streak/i })).toBeNull();
 
-    act(() => {
-      ui.hud.setStreak(1);
-    });
-    expect(getRequiredElement(container, HUD_STREAK_ELEMENT_ID)).toBe(streakEl);
-    expect(streakEl.textContent).toBe('');
-    expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
-      true,
-    );
-    expect(streakEl.getAttribute('role')).toBeNull();
-    expect(streakEl.getAttribute('aria-hidden')).toBe('true');
+    for (const hiddenStreak of [-1, 1, 2]) {
+      act(() => {
+        ui.hud.setStreak(hiddenStreak);
+      });
+      expect(getRequiredElement(container, HUD_STREAK_ELEMENT_ID)).toBe(
+        streakEl,
+      );
+      expect(streakEl.textContent).toBe('');
+      expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
+        true,
+      );
+      expect(streakEl.getAttribute('role')).toBeNull();
+      expect(streakEl.getAttribute('aria-hidden')).toBe('true');
+      expect(streakEl.getAttribute('aria-label')).toBeNull();
+      expect(streakEl.getAttribute('title')).toBeNull();
+    }
 
     act(() => {
-      ui.hud.setStreak(2);
+      ui.hud.setStreak(3);
     });
     expect(getRequiredElement(container, HUD_STREAK_ELEMENT_ID)).toBe(streakEl);
-    expect(streakEl.textContent).toBe('×2');
+    expect(streakEl.textContent).toBe('+1');
     expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
       false,
     );
     expect(streakEl.getAttribute('role')).toBe('img');
     expect(streakEl.getAttribute('aria-hidden')).toBeNull();
-    expect(streakEl.getAttribute('aria-label')).toBe('2 target streak');
-    expect(screen.getByRole('img', { name: '2 target streak' })).toBe(streakEl);
+    expect(streakEl.getAttribute('aria-label')).toBe(
+      '3 target streak, +1 bonus',
+    );
+    expect(streakEl.getAttribute('title')).toBe('3 target streak, +1 bonus');
+    expect(screen.getByRole('img', { name: '3 target streak, +1 bonus' })).toBe(
+      streakEl,
+    );
 
     act(() => {
       ui.hud.setStreak(5);
     });
-    expect(streakEl.textContent).toBe('×5');
-    expect(screen.getByRole('img', { name: '5 target streak' })).toBe(streakEl);
+    expect(streakEl.textContent).toBe('+1');
+    expect(streakEl.getAttribute('title')).toBe('5 target streak, +1 bonus');
+    expect(screen.getByRole('img', { name: '5 target streak, +1 bonus' })).toBe(
+      streakEl,
+    );
+
+    act(() => {
+      ui.hud.setStreak(6);
+    });
+    expect(streakEl.textContent).toBe('+2');
+    expect(streakEl.getAttribute('title')).toBe('6 target streak, +2 bonus');
+    expect(screen.getByRole('img', { name: '6 target streak, +2 bonus' })).toBe(
+      streakEl,
+    );
 
     act(() => {
       ui.hud.setStreak(0);
@@ -169,6 +193,7 @@ describe('GameHud', () => {
     expect(streakEl.getAttribute('role')).toBeNull();
     expect(streakEl.getAttribute('aria-hidden')).toBe('true');
     expect(streakEl.getAttribute('aria-label')).toBeNull();
+    expect(streakEl.getAttribute('title')).toBeNull();
     expect(screen.queryByRole('img', { name: /target streak/i })).toBeNull();
   });
 
@@ -251,31 +276,30 @@ describe('GameHud', () => {
     expect(calls).toEqual(['reload']);
   });
 
-  it('localizes score label, streak aria-label, and icon tooltips live when locale switches to RU', () => {
+  it('localizes score label, streak aria-label/title, and icon tooltips live when locale switches to RU', () => {
     const { container, ui } = renderWithUiStore(<GameHud />);
     act(() => {
       ui.setView(BaseScreen.PLAYING);
       ui.hud.setScore(42);
-      ui.hud.setStreak(2);
+      ui.hud.setStreak(3);
       ui.setLocale(Locale.RU);
     });
 
     const scoreEl = getRequiredElement(container, HUD_SCORE_ELEMENT_ID);
+    const streakEl = getRequiredElement(container, HUD_STREAK_ELEMENT_ID);
     expect(scoreEl.previousElementSibling?.textContent).toBe('Счёт:');
-    expect(
-      getRequiredElement(container, HUD_STREAK_ELEMENT_ID).getAttribute(
-        'aria-label',
-      ),
-    ).toBe('Серия: 2 цели');
+    expect(streakEl.textContent).toBe('+1');
+    expect(streakEl.getAttribute('aria-label')).toBe('Серия: 3 цели, бонус +1');
+    expect(streakEl.getAttribute('title')).toBe('Серия: 3 цели, бонус +1');
 
     act(() => {
-      ui.hud.setStreak(5);
+      ui.hud.setStreak(6);
     });
-    expect(
-      getRequiredElement(container, HUD_STREAK_ELEMENT_ID).getAttribute(
-        'aria-label',
-      ),
-    ).toBe('Серия: 5 целей');
+    expect(streakEl.textContent).toBe('+2');
+    expect(streakEl.getAttribute('aria-label')).toBe(
+      'Серия: 6 целей, бонус +2',
+    );
+    expect(streakEl.getAttribute('title')).toBe('Серия: 6 целей, бонус +2');
 
     const settingsBtn = getRequiredElement(container, HUD_SETTINGS_BUTTON_ID);
     const guideBtn = getRequiredElement(container, HUD_HINT_BUTTON_ID);

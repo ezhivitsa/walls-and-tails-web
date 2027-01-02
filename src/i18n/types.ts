@@ -70,6 +70,8 @@ export interface CaptureAnnouncementParams {
   readonly total: number;
   /** Visible streak count when streak bonus applies, or `null` if omitted. */
   readonly streak: number | null;
+  /** Paired additive streak bonus when visible, or `null` if omitted. */
+  readonly streakBonus: number | null;
   /** Whether the capture earned the fast-capture time bonus. */
   readonly hasTimeBonus: boolean;
 }
@@ -171,7 +173,7 @@ export interface HudMessages {
   readonly boardGuideTitle: string;
   readonly openMainMenuLabel: string;
   readonly restartGameLabel: string;
-  formatStreakAriaLabel(streak: number): string;
+  formatStreakAriaLabel(streak: number, bonus: number): string;
 }
 
 /** Localized Settings screen and modal dialog labels. */
@@ -189,6 +191,7 @@ export interface SettingsMessages {
 /** Localized turn-driven Stage-Overlay capture score notice messages. */
 export interface ScoreNoticeMessages {
   readonly fastLabel: string;
+  formatStreakBonusLabel(bonus: number): string;
   formatCaptureAnnouncement(params: CaptureAnnouncementParams): string;
 }
 

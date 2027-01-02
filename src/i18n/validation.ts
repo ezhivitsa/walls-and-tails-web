@@ -4,30 +4,56 @@
  */
 import { MIN_VALID_START_STEPS } from 'src/game';
 
-import type { EffectiveTargetSummaryParams } from './types';
+import type {
+  CaptureAnnouncementParams,
+  EffectiveTargetSummaryParams,
+} from './types';
 
-/** Validates an integer parameter against an inclusive minimum bound. */
+/** Validates a safe integer parameter against an inclusive minimum bound. */
 export function assertMinInteger(
   value: number,
   min: number,
   name: string,
 ): void {
-  if (!Number.isInteger(value) || value < min) {
-    throw new RangeError(`Expected integer ${name} >= ${min}, got ${value}`);
+  if (!Number.isSafeInteger(value) || value < min) {
+    throw new RangeError(
+      `Expected safe integer ${name} >= ${min}, got ${value}`,
+    );
   }
 }
 
-/** Validates a non-zero integer wall delta (`+1`, `-1`, `-2`, etc.). */
+/** Validates a non-zero safe integer wall delta (`+1`, `-1`, `-2`, etc.). */
 export function assertNonZeroInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value === 0) {
-    throw new RangeError(`Expected non-zero integer ${name}, got ${value}`);
+  if (!Number.isSafeInteger(value) || value === 0) {
+    throw new RangeError(
+      `Expected non-zero safe integer ${name}, got ${value}`,
+    );
   }
 }
 
-/** Validates an arbitrary finite integer parameter (e.g. `startStepsDelta`). */
+/** Validates an arbitrary safe integer parameter (e.g. `startStepsDelta`). */
 export function assertInteger(value: number, name: string): void {
-  if (!Number.isInteger(value)) {
-    throw new RangeError(`Expected integer ${name}, got ${value}`);
+  if (!Number.isSafeInteger(value)) {
+    throw new RangeError(`Expected safe integer ${name}, got ${value}`);
+  }
+}
+
+/** Validates `CaptureAnnouncementParams`, requiring `streak` and `streakBonus` to pair. */
+export function assertValidCaptureAnnouncementParams(
+  params: CaptureAnnouncementParams,
+): void {
+  assertMinInteger(params.total, /* min= */ 0, 'total');
+  const hasStreak = params.streak !== null;
+  const hasBonus = params.streakBonus !== null;
+  if (hasStreak !== hasBonus) {
+    throw new RangeError(
+      'Expected streak and streakBonus to both be null or both >= 1, got ' +
+        `streak=${String(params.streak)}, streakBonus=${String(params.streakBonus)}`,
+    );
+  }
+  if (params.streak !== null && params.streakBonus !== null) {
+    assertMinInteger(params.streak, /* min= */ 1, 'streak');
+    assertMinInteger(params.streakBonus, /* min= */ 1, 'streakBonus');
   }
 }
 

@@ -833,6 +833,7 @@ describe('createGameApp', () => {
     expect(getUi().state.hintContext).toEqual({
       headNumber: 1,
       startSteps: 4,
+      captures: APP_ONE_MOVE_FROM_GAME_OVER.captures,
       targetType: TargetType.ADD_WALL,
       activeWallCount: 2,
       hasWrapWalls: false,
