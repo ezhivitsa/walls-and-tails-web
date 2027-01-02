@@ -3,10 +3,11 @@
  * `dist/` exist, that app CSS (including `.app-noscript` fallback styles) is
  * inlined with no stray `.css` files or `.css`/SEO SW precache entries, that
  * outputs satisfy manifest/icon/HTML/boot-loader/canonical/Open Graph/Twitter/
- * `VideoGame` JSON-LD/`og-image.png` invariants for `VITE_SITE_URL` (defaulting
- * to `DEFAULT_SITE_URL`), and contain none of the quarantined E2E markers (or,
- * with `--expect-present`, verifies every marker appears in an instrumented E2E
- * build while still validating PWA and SEO assets).
+ * `VideoGame` JSON-LD/`og-image.png`/`sitemap.xml`/root-only `robots.txt`
+ * invariants for `VITE_SITE_URL` (defaulting to `DEFAULT_SITE_URL`), and
+ * contain none of the quarantined E2E markers (or, with `--expect-present`,
+ * verifies every marker appears in an instrumented E2E build while still
+ * validating PWA and SEO assets).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -21,19 +22,25 @@ import {
 } from './htmlTokens';
 import { parseGeneratedSw, SERVICE_WORKER_FILE } from './pwaPrecachePlugin';
 import {
+  buildExpectedNameSeoMeta,
+  buildExpectedOgMeta,
+  buildExpectedVideoGameJsonLd,
+  buildRobotsTxt,
+  buildSitemapXml,
   DEFAULT_SITE_URL,
   EXPECTED_SEO_URL_OCCURRENCES,
+  isRootSiteUrl,
   normalizeSiteUrl,
-  OG_IMAGE_ALT,
   OG_IMAGE_FILE,
   OG_IMAGE_HEIGHT,
   OG_IMAGE_MAX_BYTES,
   OG_IMAGE_WIDTH,
+  ROBOTS_FILE,
   SEO_DESCRIPTION,
-  SEO_GENRES,
   SEO_PRECACHE_EXCLUDED_PATHS,
   SEO_SITE_NAME,
   SEO_TITLE,
+  SITEMAP_FILE,
 } from './seoConfig';
 
 const DIST_DIR = 'dist';
@@ -84,27 +91,6 @@ const APP_ROOT_CONTAINER_TAGS = new Set([
   'nav',
   'span',
   'svg',
-]);
-const EXPECTED_JSON_LD_OFFER_KEYS = new Set([
-  '@type',
-  'price',
-  'priceCurrency',
-]);
-const EXPECTED_JSON_LD_KEYS = new Set([
-  '@context',
-  '@type',
-  'name',
-  'description',
-  'url',
-  'image',
-  'genre',
-  'playMode',
-  'gamePlatform',
-  'applicationCategory',
-  'operatingSystem',
-  'isAccessibleForFree',
-  'offers',
-  'inLanguage',
 ]);
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const ALLOWED_SVG_TAGS = new Set(['svg', 'rect', 'path', 'circle']);
@@ -1072,7 +1058,7 @@ function assertAllowedKeys(htmlPath, label, obj, allowedKeys) {
 }
 
 /** Validates the nested Schema.org `Offer` object inside `VideoGame` JSON-LD. */
-function assertJsonLdOffers(htmlPath, offers) {
+function assertJsonLdOffers(htmlPath, offers, expectedOffers) {
   if (!isPlainObject(offers)) {
     fail(`${htmlPath} JSON-LD offers must be a JSON object`);
   }
@@ -1080,13 +1066,8 @@ function assertJsonLdOffers(htmlPath, offers) {
     htmlPath,
     'JSON-LD offers',
     offers,
-    EXPECTED_JSON_LD_OFFER_KEYS,
+    new Set(Object.keys(expectedOffers)),
   );
-  const expectedOffers = {
-    '@type': 'Offer',
-    price: '0',
-    priceCurrency: 'USD',
-  };
   for (const [key, expected] of Object.entries(expectedOffers)) {
     if (offers[key] !== expected) {
       fail(`${htmlPath} JSON-LD offers.${key} must equal "${expected}"`);
@@ -1097,34 +1078,28 @@ function assertJsonLdOffers(htmlPath, offers) {
 /** Verifies the `VideoGame` + `Offer` Schema.org JSON-LD fields in `index.html`. */
 function assertVideoGameJsonLd(htmlPath, tokens, siteUrl) {
   const data = parseUniqueJsonLdScript(htmlPath, tokens);
-  assertAllowedKeys(htmlPath, 'JSON-LD', data, EXPECTED_JSON_LD_KEYS);
-  const expectedFields = {
-    '@context': 'https://schema.org',
-    '@type': 'VideoGame',
-    name: SEO_SITE_NAME,
-    description: SEO_DESCRIPTION,
-    url: siteUrl,
-    image: `${siteUrl}${OG_IMAGE_FILE}`,
-    playMode: 'SinglePlayer',
-    gamePlatform: 'Web browser',
-    applicationCategory: 'GameApplication',
-    operatingSystem: 'Any',
-    isAccessibleForFree: true,
-    inLanguage: 'en',
-  };
-  for (const [key, expected] of Object.entries(expectedFields)) {
-    if (data[key] !== expected) {
-      fail(`${htmlPath} JSON-LD ${key} must equal ${JSON.stringify(expected)}`);
+  const expected = buildExpectedVideoGameJsonLd(siteUrl);
+  assertAllowedKeys(htmlPath, 'JSON-LD', data, new Set(Object.keys(expected)));
+  const {
+    genre: expectedGenres,
+    offers: expectedOffers,
+    ...expectedScalars
+  } = expected;
+  for (const [key, value] of Object.entries(expectedScalars)) {
+    if (data[key] !== value) {
+      fail(`${htmlPath} JSON-LD ${key} must equal ${JSON.stringify(value)}`);
     }
   }
   const hasExpectedGenres =
     Array.isArray(data.genre) &&
-    data.genre.length === SEO_GENRES.length &&
-    SEO_GENRES.every((genre, index) => data.genre[index] === genre);
+    data.genre.length === expectedGenres.length &&
+    expectedGenres.every((genre, index) => data.genre[index] === genre);
   if (!hasExpectedGenres) {
-    fail(`${htmlPath} JSON-LD genre must equal ${JSON.stringify(SEO_GENRES)}`);
+    fail(
+      `${htmlPath} JSON-LD genre must equal ${JSON.stringify(expectedGenres)}`,
+    );
   }
-  assertJsonLdOffers(htmlPath, data.offers);
+  assertJsonLdOffers(htmlPath, data.offers, expectedOffers);
 }
 
 /** Reports whether `token` is a `<noscript class="app-noscript">` element. */
@@ -1287,35 +1262,6 @@ function verifyOgImagePng(distDir) {
   assertOgPngFormat(ogPath, parsePngMetadata(ogPath));
 }
 
-/** Builds expected Open Graph `(property, content)` entries for `siteUrl`. */
-function buildExpectedOgMeta(siteUrl) {
-  const ogImageUrl = `${siteUrl}${OG_IMAGE_FILE}`;
-  return [
-    ['og:type', 'website'],
-    ['og:site_name', SEO_SITE_NAME],
-    ['og:title', SEO_TITLE],
-    ['og:description', SEO_DESCRIPTION],
-    ['og:url', siteUrl],
-    ['og:image', ogImageUrl],
-    ['og:image:width', String(OG_IMAGE_WIDTH)],
-    ['og:image:height', String(OG_IMAGE_HEIGHT)],
-    ['og:image:alt', OG_IMAGE_ALT],
-  ];
-}
-
-/** Builds expected name-keyed SEO `(name, content)` entries for `siteUrl`. */
-function buildExpectedNameSeoMeta(siteUrl) {
-  const ogImageUrl = `${siteUrl}${OG_IMAGE_FILE}`;
-  return [
-    ['description', SEO_DESCRIPTION],
-    ['twitter:card', 'summary_large_image'],
-    ['twitter:title', SEO_TITLE],
-    ['twitter:description', SEO_DESCRIPTION],
-    ['twitter:image', ogImageUrl],
-    ['twitter:image:alt', OG_IMAGE_ALT],
-  ];
-}
-
 /** Verifies SEO `<title>`, canonical `<link>`, and `<meta>` tags across doc and `<head>`. */
 function assertSeoHeadMetadata(htmlPath, tokens, headTokens, siteUrl) {
   const expectedOg = buildExpectedOgMeta(siteUrl);
@@ -1353,7 +1299,60 @@ function assertSiteUrlOccurrences(htmlPath, html, siteUrl) {
   }
 }
 
-/** Verifies SEO HTML metadata, VideoGame JSON-LD, noscript, and OG PNG24. */
+/** Rejects non-canonical case variants of `canonicalName` at `distDir` root. */
+function assertNoCaseAliasInDist(distDir, canonicalName, label) {
+  const alias = readdirSync(distDir).find(
+    (entry) => entry.toLowerCase() === canonicalName && entry !== canonicalName,
+  );
+  if (alias) {
+    fail(
+      `unexpected non-canonical ${label} filename ${join(distDir, alias)}; ` +
+        `expected lowercase "${canonicalName}"`,
+    );
+  }
+}
+
+/** Verifies `dist/sitemap.xml` exists and exact-matches `buildSitemapXml`. */
+function verifySitemapXml(distDir, siteUrl) {
+  assertNoCaseAliasInDist(distDir, SITEMAP_FILE, 'SEO sitemap');
+  const sitemapPath = join(distDir, SITEMAP_FILE);
+  if (!existsSync(sitemapPath) || !statSync(sitemapPath).isFile()) {
+    fail(`missing required SEO sitemap ${sitemapPath}`);
+  }
+  const actual = readFileSync(sitemapPath, 'utf8');
+  const expected = buildSitemapXml(siteUrl);
+  if (actual !== expected) {
+    fail(`${sitemapPath} does not match expected sitemap XML for "${siteUrl}"`);
+  }
+}
+
+/** Verifies `dist/robots.txt` is emitted only on root origins and exact-matches. */
+function verifyRobotsTxt(distDir, siteUrl) {
+  const robotsPath = join(distDir, ROBOTS_FILE);
+  if (!isRootSiteUrl(siteUrl)) {
+    const strayEntry = readdirSync(distDir).find(
+      (entry) => entry.toLowerCase() === ROBOTS_FILE,
+    );
+    if (strayEntry) {
+      fail(
+        `unexpected subpath robots policy ${join(distDir, strayEntry)}; ` +
+          'robots.txt must only be emitted for root origins',
+      );
+    }
+    return;
+  }
+  assertNoCaseAliasInDist(distDir, ROBOTS_FILE, 'robots policy');
+  if (!existsSync(robotsPath) || !statSync(robotsPath).isFile()) {
+    fail(`missing required root robots policy ${robotsPath}`);
+  }
+  const actual = readFileSync(robotsPath, 'utf8');
+  const expected = buildRobotsTxt(siteUrl);
+  if (actual !== expected) {
+    fail(`${robotsPath} does not match expected robots.txt for "${siteUrl}"`);
+  }
+}
+
+/** Verifies SEO HTML metadata, VideoGame JSON-LD, noscript, OG PNG24, sitemap, and robots. */
 export function verifySeoAssets(distDir = DIST_DIR, options = {}) {
   const resolvedSiteUrl = normalizeSiteUrl(options.siteUrl);
   const htmlPath = join(distDir, INDEX_HTML_FILE);
@@ -1372,6 +1371,8 @@ export function verifySeoAssets(distDir = DIST_DIR, options = {}) {
   assertInlinedAppNoscriptCss(htmlPath, headTokens);
   assertAppNoscriptFallback(htmlPath, bodyHtml);
   verifyOgImagePng(distDir);
+  verifySitemapXml(distDir, resolvedSiteUrl);
+  verifyRobotsTxt(distDir, resolvedSiteUrl);
 }
 
 /** Verifies all static PWA assets and HTML installability links in `distDir`. */

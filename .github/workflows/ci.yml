@@ -38,6 +38,22 @@ jobs:
       - name: Verify production bundle (E2E hooks stripped, PWA assets valid)
         run: bun run verify:prod-bundle
 
+      - name: Build and verify with custom root-origin VITE_SITE_URL
+        env:
+          VITE_SITE_URL: https://wallsandtails.example
+        run: |
+          read_cache_name() {
+            bun -e "import { readFileSync } from 'node:fs'; import { parseGeneratedSw } from './scripts/pwaPrecachePlugin.ts'; console.log(parseGeneratedSw(readFileSync('dist/sw.js', 'utf8')).cacheName);"
+          }
+          default_cache=$(read_cache_name)
+          bun run build:bundle
+          bun run verify:prod-bundle
+          custom_cache=$(read_cache_name)
+          if [ "$custom_cache" = "$default_cache" ]; then
+            echo "::error::sw.js CACHE_NAME did not change for custom VITE_SITE_URL"
+            exit 1
+          fi
+
   unit-tests:
     runs-on: ubuntu-latest
     steps:
@@ -83,6 +99,13 @@ jobs:
 
       - name: Verify instrumented bundle (E2E markers present, PWA assets valid)
         run: bun run verify:prod-bundle -- --expect-present
+
+      - name: Verify root-origin SEO and offline caching
+        env:
+          VITE_SITE_URL: https://wallsandtails.example
+        run: |
+          bunx playwright test --project=laptop e2e/seo.spec.ts e2e/pwaOffline.spec.ts
+          bun run verify:prod-bundle -- --expect-present
 
       - name: Upload Playwright artifacts
         uses: actions/upload-artifact@v4

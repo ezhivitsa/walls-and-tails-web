@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +18,11 @@ import { afterEach, describe, expect, it } from 'bun:test';
 
 import { buildSwAssetSource } from './pwaPrecachePlugin';
 import {
+  buildRobotsTxt,
+  buildSitemapXml,
   DEFAULT_SITE_URL,
+  isRootSiteUrl,
+  normalizeSiteUrl,
   OG_IMAGE_FILE,
   OG_IMAGE_HEIGHT,
   OG_IMAGE_MAX_BYTES,
@@ -77,14 +82,27 @@ function createFixture(options = {}) {
     'utf8',
   );
   cpSync(PUBLIC_DIR, distDir, { recursive: true });
+  const resolvedSiteUrl = normalizeSiteUrl(options.siteUrl);
   const sourceIndexHtml = readFileSync(ROOT_INDEX_HTML, 'utf8');
   const rewrittenHtml = options.siteUrl
-    ? sourceIndexHtml.replaceAll(DEFAULT_SITE_URL, () => options.siteUrl)
+    ? sourceIndexHtml.replaceAll(DEFAULT_SITE_URL, () => resolvedSiteUrl)
     : sourceIndexHtml;
   const distIndexHtml = options.omitInlinedAppCss
     ? rewrittenHtml
     : rewrittenHtml.replace('</head>', `  ${INLINED_APP_CSS_TAG}\n  </head>`);
   writeFileSync(join(distDir, 'index.html'), distIndexHtml, 'utf8');
+  writeFileSync(
+    join(distDir, SITEMAP_FILE),
+    buildSitemapXml(resolvedSiteUrl),
+    'utf8',
+  );
+  if (isRootSiteUrl(resolvedSiteUrl)) {
+    writeFileSync(
+      join(distDir, ROBOTS_FILE),
+      buildRobotsTxt(resolvedSiteUrl),
+      'utf8',
+    );
+  }
   const jsBody = options.instrumented
     ? `export const markers = ${JSON.stringify(E2E_MARKERS)};\n`
     : 'export const app = "walls-and-tails";\n';
@@ -384,6 +402,12 @@ describe('verifyProdBundle', () => {
     expect(() =>
       verifyProdBundle(e2eMissingOg.distDir, { expectPresent: true }),
     ).toThrow(/missing required Open Graph image/);
+
+    const e2eMissingSitemap = createFixture({ instrumented: true });
+    rmSync(join(e2eMissingSitemap.distDir, SITEMAP_FILE));
+    expect(() =>
+      verifyProdBundle(e2eMissingSitemap.distDir, { expectPresent: true }),
+    ).toThrow(/missing required SEO sitemap/);
   });
 
   it('enforces PNG opacity, metadata, and chunk framing invariants', () => {
@@ -1237,11 +1261,11 @@ describe('verifyProdBundle', () => {
       }
     });
 
-    it('rejects residual DEFAULT_SITE_URL in custom and overlapping-prefix builds', () => {
-      for (const siteUrl of [
-        'https://wallsandtails.example/',
-        `${DEFAULT_SITE_URL}beta/`,
-      ]) {
+    for (const siteUrl of [
+      'https://wallsandtails.example/',
+      `${DEFAULT_SITE_URL}beta/`,
+    ]) {
+      it(`rejects residual DEFAULT_SITE_URL for ${siteUrl}`, () => {
         const { distDir } = createFixture({ siteUrl });
         const htmlPath = join(distDir, 'index.html');
         const original = readFileSync(htmlPath, 'utf8');
@@ -1250,11 +1274,12 @@ describe('verifyProdBundle', () => {
           `<!-- stale ${DEFAULT_SITE_URL} --></body>`,
         );
         writeFileSync(htmlPath, mutated, 'utf8');
+
         expect(() => verifySeoAssets(distDir, { siteUrl })).toThrow(
           /residual default site URL/,
         );
-      }
-    });
+      });
+    }
 
     const seoHtmlCases = [
       {
@@ -1475,7 +1500,8 @@ describe('verifyProdBundle', () => {
         label: 'inlined CSS missing .app-noscript overflow-y: auto rule',
         replace: [
           INLINED_APP_CSS_TAG,
-          '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}</style>',
+          '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}' +
+            '.app-noscript{display:block}</style>',
         ],
         pattern: /inlined CSS must style \.app-noscript with overflow-y: auto/,
       },
@@ -1610,6 +1636,142 @@ describe('verifyProdBundle', () => {
         });
       }
     });
+
+    describe('validates sitemap.xml and root-only robots.txt', () => {
+      it('rejects missing sitemap.xml', () => {
+        const { distDir } = createFixture();
+        rmSync(join(distDir, SITEMAP_FILE));
+        expect(() => verifySeoAssets(distDir)).toThrow(
+          /missing required SEO sitemap/,
+        );
+      });
+
+      const sitemapMutationCases = [
+        {
+          label: 'wrong sitemap.xml namespace',
+          content: buildSitemapXml(DEFAULT_SITE_URL).replace(
+            'http://www.sitemaps.org/schemas/sitemap/0.9',
+            'http://www.sitemaps.org/schemas/sitemap/0.8',
+          ),
+        },
+        {
+          label: 'sitemap.xml containing <lastmod>',
+          content: buildSitemapXml(DEFAULT_SITE_URL).replace(
+            '</loc>',
+            '</loc>\n    <lastmod>2027-01-01</lastmod>',
+          ),
+        },
+        {
+          label: 'sitemap.xml pointing to wrong <loc>',
+          content: buildSitemapXml('https://other.example/'),
+        },
+      ];
+
+      for (const { label, content } of sitemapMutationCases) {
+        it(`rejects ${label}`, () => {
+          const { distDir } = createFixture();
+          writeFileSync(join(distDir, SITEMAP_FILE), content, 'utf8');
+          expect(() => verifySeoAssets(distDir)).toThrow(
+            /does not match expected sitemap XML/,
+          );
+        });
+      }
+
+      for (const siteUrl of [DEFAULT_SITE_URL, 'https://example.com/game/']) {
+        it(`rejects stray robots.txt on subpath deployment ${siteUrl}`, () => {
+          const { distDir } = createFixture({ siteUrl });
+          writeFileSync(
+            join(distDir, ROBOTS_FILE),
+            buildRobotsTxt(siteUrl),
+            'utf8',
+          );
+          expect(() => verifySeoAssets(distDir, { siteUrl })).toThrow(
+            /unexpected subpath robots policy/,
+          );
+        });
+      }
+
+      it('rejects uppercase ROBOTS.TXT on subpath builds', () => {
+        const { distDir } = createFixture();
+        writeFileSync(
+          join(distDir, 'ROBOTS.TXT'),
+          buildRobotsTxt(DEFAULT_SITE_URL),
+          'utf8',
+        );
+        expect(() => verifySeoAssets(distDir)).toThrow(
+          /unexpected subpath robots policy/,
+        );
+      });
+
+      it('rejects dangling robots.txt symlinks on subpath builds', () => {
+        const { distDir } = createFixture();
+        symlinkSync('missing-robots-target', join(distDir, ROBOTS_FILE));
+        expect(() => verifySeoAssets(distDir)).toThrow(
+          /unexpected subpath robots policy/,
+        );
+      });
+
+      it('rejects non-canonical uppercase Sitemap.xml filename', () => {
+        const { distDir } = createFixture();
+        rmSync(join(distDir, SITEMAP_FILE));
+        writeFileSync(
+          join(distDir, 'Sitemap.xml'),
+          buildSitemapXml(DEFAULT_SITE_URL),
+          'utf8',
+        );
+        expect(() => verifySeoAssets(distDir)).toThrow(
+          /unexpected non-canonical SEO sitemap filename/,
+        );
+      });
+
+      it('rejects non-canonical uppercase ROBOTS.TXT filename on root-origin builds', () => {
+        const rootUrl = 'https://wallsandtails.example/';
+        const { distDir } = createFixture({ siteUrl: rootUrl });
+        rmSync(join(distDir, ROBOTS_FILE));
+        writeFileSync(
+          join(distDir, 'ROBOTS.TXT'),
+          buildRobotsTxt(rootUrl),
+          'utf8',
+        );
+        expect(() => verifySeoAssets(distDir, { siteUrl: rootUrl })).toThrow(
+          /unexpected non-canonical robots policy filename/,
+        );
+      });
+
+      it('rejects missing robots.txt on custom root-origin build', () => {
+        const siteUrl = 'https://wallsandtails.example/';
+        const { distDir } = createFixture({ siteUrl });
+        rmSync(join(distDir, ROBOTS_FILE));
+        expect(() => verifySeoAssets(distDir, { siteUrl })).toThrow(
+          /missing required root robots policy/,
+        );
+      });
+
+      const robotsMutationCases = [
+        {
+          label: 'wrong Sitemap URL in robots.txt',
+          content: buildRobotsTxt('https://other.example/'),
+        },
+        {
+          label: 'Disallow: / in robots.txt',
+          content: buildRobotsTxt('https://wallsandtails.example/').replace(
+            'Allow: /',
+            'Disallow: /',
+          ),
+        },
+      ];
+
+      for (const { label, content } of robotsMutationCases) {
+        it(`rejects ${label}`, () => {
+          const siteUrl = 'https://wallsandtails.example/';
+          const { distDir } = createFixture({ siteUrl });
+          writeFileSync(join(distDir, ROBOTS_FILE), content, 'utf8');
+          expect(() => verifySeoAssets(distDir, { siteUrl })).toThrow(
+            /does not match expected robots\.txt/,
+          );
+        });
+      }
+    });
   });
 
   it('exercises the CLI entrypoint as a subprocess for both modes and VITE_SITE_URL', () => {
@@ -1637,6 +1799,15 @@ describe('verifyProdBundle', () => {
       encoding: 'utf8',
     });
     expect(okCustom.status).toBe(0);
+
+    const subpathUrl = 'https://example.com/game/';
+    const subpathProd = createFixture({ siteUrl: subpathUrl });
+    const okSubpath = spawnSync('bun', [SCRIPT_PATH], {
+      cwd: subpathProd.root,
+      env: cleanCliEnv({ VITE_SITE_URL: 'https://example.com/game' }),
+      encoding: 'utf8',
+    });
+    expect(okSubpath.status).toBe(0);
 
     const mismatchEnv = spawnSync('bun', [SCRIPT_PATH], {
       cwd: prod.root,
