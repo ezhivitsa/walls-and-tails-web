@@ -539,7 +539,6 @@ export const PT_MESSAGES: MessageCatalog = {
     listAriaLabel: 'Top 10 pontuações',
     emptyRowLabel: 'Vazio',
     backToMenu: 'Menu principal',
-    emptyRowLabel: 'Vazio',
     datePlaceholder: '--/--/----',
   },
   settings: {
