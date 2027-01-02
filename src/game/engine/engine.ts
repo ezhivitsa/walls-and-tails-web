@@ -583,6 +583,7 @@ function prepareCapture(
 ): ValidatedCapturePreparation {
   const nextCell = assertValidCaptureMove(state, captureMove);
   const scoreBreakdown = computeCaptureScore({
+    currentCaptures: state.captures,
     currentStreak: state.captureStreak,
     startSteps: state.startSteps,
     roundTiming,

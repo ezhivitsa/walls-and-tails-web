@@ -2049,17 +2049,17 @@ describe('createGameApp', () => {
     getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
     expect(getUi().state.captureNotice).toBeNull();
 
-    // Slow capture past desktop par -> +10 base + 1 streak + 0 time = 11.
+    // Slow capture past desktop par -> +10 base + 0 streak + 0 time = 10.
     getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
     await flushAsyncWork();
 
-    expect(getUi().state.hudScore).toBe(23);
+    expect(getUi().state.hudScore).toBe(22);
     expect(getUi().state.hudStreak).toBe(2);
     expect(getUi().state.captureNotice).toEqual({
       token: 2,
-      total: 11,
+      total: 10,
       base: 10,
-      streakBonus: 1,
+      streakBonus: 0,
       timeBonus: 0,
       streak: 2,
     });
@@ -2107,8 +2107,8 @@ describe('createGameApp', () => {
     getInput().triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(getUi().state.captureNotice).toMatchObject({
-      total: 11,
-      streakBonus: 1,
+      total: 10,
+      streakBonus: 0,
       timeBonus: 0,
       streak: 2,
     });
@@ -2120,8 +2120,8 @@ describe('createGameApp', () => {
     getInput().triggerMove(Direction.UP, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(getUi().state.captureNotice).toMatchObject({
-      total: 14,
-      streakBonus: 2,
+      total: 13,
+      streakBonus: 1,
       timeBonus: 2,
       streak: 3,
     });
@@ -2178,8 +2178,8 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(getUi().state.hudStreak).toBe(2);
     expect(getUi().state.captureNotice).toMatchObject({
-      total: 11,
-      streakBonus: 1,
+      total: 10,
+      streakBonus: 0,
       timeBonus: 0,
       streak: 2,
     });
@@ -2202,8 +2202,8 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(getUi().state.hudStreak).toBe(3);
     expect(getUi().state.captureNotice).toMatchObject({
-      total: 12,
-      streakBonus: 2,
+      total: 11,
+      streakBonus: 1,
       timeBonus: 0,
       streak: 3,
     });
@@ -2215,8 +2215,8 @@ describe('createGameApp', () => {
     await flushAsyncWork();
     expect(getUi().state.hudStreak).toBe(4);
     expect(getUi().state.captureNotice).toMatchObject({
-      total: 15,
-      streakBonus: 3,
+      total: 13,
+      streakBonus: 1,
       timeBonus: 2,
       streak: 4,
     });
@@ -2425,8 +2425,8 @@ describe('createGameApp', () => {
       .triggerMove(Direction.LEFT, MoveInputSource.TOUCH);
     await flushAsyncWork();
     expect(hiddenCase.mounted.getUi().state.captureNotice).toMatchObject({
-      total: 13,
-      streakBonus: 1,
+      total: 12,
+      streakBonus: 0,
       timeBonus: 2,
       streak: 2,
     });
@@ -2825,8 +2825,8 @@ describe('createGameApp', () => {
     getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
     await flushAsyncWork();
     expect(getUi().state.captureNotice).toMatchObject({
-      total: 13,
-      streakBonus: 1,
+      total: 12,
+      streakBonus: 0,
       timeBonus: 2,
       streak: 2,
     });

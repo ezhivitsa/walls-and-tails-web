@@ -1,30 +1,49 @@
 /**
  * Pure, deterministic scoring formulas for Walls and Tails (`src/game/scoring/`).
  *
- * Implements the bounded 2-layer scoring model (`F_max = 0`):
- * - Base target capture: `+10` points (`BASE_CAPTURE_SCORE`).
- * - Capture streak (`captureStreak`, consecutive captures without a `0`-step
- *   reset): `1 -> +0`, `2 -> +1`, `3 -> +2`, `4+ -> +3` (`MAX_STREAK_BONUS`).
+ * Implements the bounded depth-scaled scoring model (`F_max = 0`):
+ * - Depth-scaled base target capture: `10 + min(10, floor(captures / 5))`
+ *   (`10..20`, starting at `BASE_CAPTURE_SCORE` and capping at
+ *   `MAX_BASE_CAPTURE_SCORE` from Capture 51 onward).
+ * - Delayed additive capture streak (`captureStreak`, consecutive captures
+ *   without a `0`-step reset): `1..2 -> +0`, `3..5 -> +1`, `6+ -> +2`
+ *   (`MAX_STREAK_BONUS`).
  * - Hidden step-scaled time bonus: flat `+2` points (`TIME_BONUS_POINTS`) when
  *   `elapsedMs <= computeParDurationMs(startSteps, profile)`, else `0`.
  *
- * Capping total per-capture score at `15` (`10 + 3 + 2`) guarantees careful
- * long-term survival dominates reckless rushing.
+ * Capping total per-capture score at `24` (`20 + 2 + 2`) aligns higher payouts
+ * with denser late-game boards and guarantees careful survival dominates
+ * reckless rushing.
  */
 import { type RoundTiming, type ScoreBreakdown, TimingProfile } from '../types';
 
-/** Base points awarded for capturing an open green target (rescaled from +1). */
+/** Opening base points awarded for capturing an open green target (`captures < 5`). */
 export const BASE_CAPTURE_SCORE = 10;
 
-/** Maximum capture-streak bonus points (`1:+0, 2:+1, 3:+2, 4+:+3`). */
-export const MAX_STREAK_BONUS = 3;
+/** Completed captures required per `+1` step in base capture score. */
+export const DEPTH_STEP_CAPTURES = 5;
+
+/** Maximum depth bonus added to `BASE_CAPTURE_SCORE` (reached at 50+ captures). */
+export const MAX_DEPTH_BONUS = 10;
+
+/** Maximum depth-scaled base capture score (`BASE + MAX_DEPTH_BONUS = 20`). */
+export const MAX_BASE_CAPTURE_SCORE = BASE_CAPTURE_SCORE + MAX_DEPTH_BONUS;
+
+/** First 1-based capture streak length that earns a `+1` streak bonus. */
+export const MIN_STREAK_FOR_BONUS = 3;
+
+/** First 1-based capture streak length that earns the `+2` streak bonus tier. */
+export const STREAK_TIER_2_MIN = 6;
+
+/** Maximum capture-streak bonus points (`1..2:+0, 3..5:+1, 6+:+2`). */
+export const MAX_STREAK_BONUS = 2;
 
 /** Flat bonus points awarded when a capture finishes within round par (`F_max = 0`). */
 export const TIME_BONUS_POINTS = 2;
 
-/** Absolute per-capture point ceiling (`BASE + MAX_STREAK + TIME_BONUS = 15`). */
+/** Absolute per-capture point ceiling (`MAX_BASE + MAX_STREAK + TIME_BONUS = 24`). */
 export const MAX_CAPTURE_SCORE =
-  BASE_CAPTURE_SCORE + MAX_STREAK_BONUS + TIME_BONUS_POINTS;
+  MAX_BASE_CAPTURE_SCORE + MAX_STREAK_BONUS + TIME_BONUS_POINTS;
 
 /** Desktop affine par intercept (`T_base`, ms) for planning overhead. */
 export const DESKTOP_PAR_BASE_MS = 1800;
@@ -42,7 +61,9 @@ const MIN_PAR_START_STEPS = 1;
 
 /** Inputs required to compute one target capture's structured score breakdown. */
 export interface CaptureScoreInput {
-  /** Player's `captureStreak` immediately before this capture (`>= 0`). */
+  /** Player's 0-based `captures` count immediately before this capture (`>= 0`). */
+  readonly currentCaptures: number;
+  /** Player's `captureStreak` immediately before this capture (`0..currentCaptures`). */
   readonly currentStreak: number;
   /** Starting step budget of the round being completed (`>= 1`). */
   readonly startSteps: number;
@@ -60,12 +81,30 @@ function assertMinInteger(value: number, min: number, name: string): void {
 }
 
 /**
+ * Computes the depth-scaled base capture score from 0-based pre-capture
+ * `currentCaptures`: `10 + min(10, floor(currentCaptures / 5))` (`10..20`).
+ */
+export function computeBaseCaptureScore(currentCaptures: number): number {
+  assertMinInteger(currentCaptures, /* min= */ 0, 'currentCaptures');
+  return (
+    BASE_CAPTURE_SCORE +
+    Math.min(MAX_DEPTH_BONUS, Math.floor(currentCaptures / DEPTH_STEP_CAPTURES))
+  );
+}
+
+/**
  * Computes the bounded capture-streak bonus for 1-based `nextStreak`:
- * `1 -> 0`, `2 -> 1`, `3 -> 2`, `4+ -> 3` (`MAX_STREAK_BONUS`).
+ * `1..2 -> 0`, `3..5 -> 1`, `6+ -> 2` (`MAX_STREAK_BONUS`).
  */
 export function computeStreakBonus(nextStreak: number): number {
   assertMinInteger(nextStreak, /* min= */ 1, 'nextStreak');
-  return Math.min(MAX_STREAK_BONUS, nextStreak - 1);
+  if (nextStreak < MIN_STREAK_FOR_BONUS) {
+    return 0;
+  }
+  if (nextStreak < STREAK_TIER_2_MIN) {
+    return 1;
+  }
+  return MAX_STREAK_BONUS;
 }
 
 /**
@@ -125,12 +164,20 @@ export function computeTimeBonus(
 
 /**
  * Computes the complete deterministic `ScoreBreakdown` for one target capture.
- * Never scales bonus points by `startSteps` or remaining time.
+ * Enforces safe-integer bounds and `currentStreak <= currentCaptures`, and
+ * never scales bonus points by `startSteps` or remaining time.
  */
 export function computeCaptureScore(input: CaptureScoreInput): ScoreBreakdown {
+  assertMinInteger(input.currentCaptures, /* min= */ 0, 'currentCaptures');
   assertMinInteger(input.currentStreak, /* min= */ 0, 'currentStreak');
+  if (input.currentStreak > input.currentCaptures) {
+    throw new RangeError(
+      `Expected currentStreak (${input.currentStreak}) <= currentCaptures (${input.currentCaptures})`,
+    );
+  }
+  assertMinInteger(input.currentCaptures + 1, /* min= */ 1, 'nextCaptures');
   const nextStreak = input.currentStreak + 1;
-  const base = BASE_CAPTURE_SCORE;
+  const base = computeBaseCaptureScore(input.currentCaptures);
   const streakBonus = computeStreakBonus(nextStreak);
   const timeBonus = computeTimeBonus(input.startSteps, input.roundTiming);
   return {

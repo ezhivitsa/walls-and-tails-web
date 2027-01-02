@@ -565,7 +565,7 @@ describe('PlaySessionController', () => {
       type: CommandType.SAVE_GAME_STATE,
       state: {
         ...APP_ONE_MOVE_FROM_CAPTURE,
-        score: 21,
+        score: 20,
         captures: 2,
         captureStreak: 2,
         bestStreak: 2,
@@ -580,8 +580,8 @@ describe('PlaySessionController', () => {
     const afterCapture = await captureHarness.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
-    // Streak 2 -> 3 awards +10 base + 2 streak bonus = +12 (21 -> 33).
-    expect(afterCapture?.state.score).toBe(33);
+    // Streak 2 -> 3 awards +10 base + 1 streak bonus = +11 (20 -> 31).
+    expect(afterCapture?.state.score).toBe(31);
     expect(afterCapture?.state.captures).toBe(3);
     expect(afterCapture?.state.captureStreak).toBe(3);
     expect(afterCapture?.state.bestStreak).toBe(3);
@@ -589,9 +589,9 @@ describe('PlaySessionController', () => {
     expect(captureHarness.captureNotices).toEqual([
       null,
       {
-        total: 12,
+        total: 11,
         base: BASE_CAPTURE_SCORE,
-        streakBonus: 2,
+        streakBonus: 1,
         timeBonus: 0,
         streak: 3,
       },
@@ -603,7 +603,7 @@ describe('PlaySessionController', () => {
       type: CommandType.SAVE_GAME_STATE,
       state: {
         ...APP_ONE_MOVE_FROM_ZERO_RESET,
-        score: 33,
+        score: 31,
         captures: 3,
         captureStreak: 3,
         bestStreak: 3,
@@ -618,7 +618,7 @@ describe('PlaySessionController', () => {
     const afterReset = await resetHarness.storage.queryBus.execute({
       type: QueryType.GET_SAVED_RUN,
     });
-    expect(afterReset?.state.score).toBe(33);
+    expect(afterReset?.state.score).toBe(31);
     expect(afterReset?.state.captures).toBe(3);
     expect(afterReset?.state.captureStreak).toBe(0);
     expect(afterReset?.state.bestStreak).toBe(3);
@@ -1666,12 +1666,12 @@ describe('PlaySessionController', () => {
     harness.session.handleMove(Direction.LEFT, MoveInputSource.TOUCH);
     await harness.session.drainPendingWrites();
 
-    expect(harness.session.getActiveState()?.score).toBe(23);
+    expect(harness.session.getActiveState()?.score).toBe(22);
     expect(harness.hudStreaks[harness.hudStreaks.length - 1]).toBe(2);
     expect(harness.captureNotices[harness.captureNotices.length - 1]).toEqual({
-      total: 11,
+      total: 10,
       base: 10,
-      streakBonus: 1,
+      streakBonus: 0,
       timeBonus: 0,
       streak: 2,
     });
@@ -1689,9 +1689,9 @@ describe('PlaySessionController', () => {
     await harness.session.drainPendingWrites();
 
     expect(harness.captureNotices[harness.captureNotices.length - 1]).toEqual({
-      total: 12,
+      total: 11,
       base: 10,
-      streakBonus: 2,
+      streakBonus: 1,
       timeBonus: 0,
       streak: 3,
     });
@@ -1705,9 +1705,9 @@ describe('PlaySessionController', () => {
     await harness.session.drainPendingWrites();
 
     expect(harness.captureNotices[harness.captureNotices.length - 1]).toEqual({
-      total: 13,
+      total: 11,
       base: 10,
-      streakBonus: 3,
+      streakBonus: 1,
       timeBonus: 0,
       streak: 4,
     });
@@ -1717,7 +1717,7 @@ describe('PlaySessionController', () => {
     mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
 
     // Clock steps backward before capture: fail closed (+10 base only), then
-    // arm Round 2 cleanly at the new timestamp (+10 + 1 streak + 2 fast = 23).
+    // arm Round 2 cleanly at the new timestamp (+10 + 0 streak + 2 fast = 22).
     const backwardClock = createFakeClock(/* initialMs= */ 5000);
     const backwardHarness = createPlaySessionHarness({
       clock: backwardClock.clock,
@@ -1739,10 +1739,10 @@ describe('PlaySessionController', () => {
     backwardHarness.session.handleMove(Direction.LEFT);
     await backwardHarness.session.drainPendingWrites();
 
-    expect(backwardHarness.session.getActiveState()?.score).toBe(23);
+    expect(backwardHarness.session.getActiveState()?.score).toBe(22);
     expect(
       backwardHarness.captureNotices[backwardHarness.captureNotices.length - 1],
-    ).toMatchObject({ total: 13, streakBonus: 1, timeBonus: 2, streak: 2 });
+    ).toMatchObject({ total: 12, streakBonus: 0, timeBonus: 2, streak: 2 });
 
     // Non-finite clock at round start disables speed bonus cleanly.
     const nanStartClock = createFakeClock(/* initialMs= */ Number.NaN);
@@ -1836,9 +1836,9 @@ describe('PlaySessionController', () => {
     expect(
       harness.captureNotices[harness.captureNotices.length - 1],
     ).toMatchObject({
-      total: 14,
+      total: 13,
       base: 10,
-      streakBonus: 2,
+      streakBonus: 1,
       timeBonus: 2,
       streak: 3,
     });
@@ -1871,7 +1871,7 @@ describe('PlaySessionController', () => {
 
     expect(
       harness.captureNotices[harness.captureNotices.length - 1],
-    ).toMatchObject({ total: 13, streakBonus: 1, timeBonus: 2, streak: 2 });
+    ).toMatchObject({ total: 12, streakBonus: 0, timeBonus: 2, streak: 2 });
   });
 
   describe('typed synchronous lifecycle listener fan-out', () => {

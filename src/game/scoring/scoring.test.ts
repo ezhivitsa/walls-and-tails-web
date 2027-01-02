@@ -1,32 +1,55 @@
 /**
- * Unit tests for pure `+10` base scoring, capture-streak bonus ramp, affine
- * step-scaled par durations, boundary validation, and survival-dominance
- * bounds (`src/game/scoring/`).
+ * Unit tests for depth-scaled base scoring (`10..20`), tightened additive
+ * capture-streak bonus ramp (`+0/+1/+2`), affine step-scaled par durations,
+ * boundary validation, and survival-dominance bounds (`src/game/scoring/`).
  */
 import { describe, expect, it } from 'bun:test';
 
 import {
   BASE_CAPTURE_SCORE,
+  computeBaseCaptureScore,
   computeCaptureScore,
   computeParDurationMs,
   computeStreakBonus,
   computeTimeBonus,
+  DEPTH_STEP_CAPTURES,
+  MAX_BASE_CAPTURE_SCORE,
   MAX_CAPTURE_SCORE,
+  MAX_DEPTH_BONUS,
   MAX_STREAK_BONUS,
+  MIN_STREAK_FOR_BONUS,
+  STREAK_TIER_2_MIN,
   TIME_BONUS_POINTS,
   TimingProfile,
 } from './index';
+
+const BASE_SCORE_CASES: readonly {
+  readonly currentCaptures: number;
+  readonly expectedBase: number;
+}[] = [
+  { currentCaptures: 0, expectedBase: 10 },
+  { currentCaptures: 4, expectedBase: 10 },
+  { currentCaptures: 5, expectedBase: 11 },
+  { currentCaptures: 9, expectedBase: 11 },
+  { currentCaptures: 10, expectedBase: 12 },
+  { currentCaptures: 49, expectedBase: 19 },
+  { currentCaptures: 50, expectedBase: 20 },
+  { currentCaptures: 51, expectedBase: 20 },
+  { currentCaptures: 100, expectedBase: 20 },
+  { currentCaptures: Number.MAX_SAFE_INTEGER, expectedBase: 20 },
+];
 
 const STREAK_BONUS_CASES: readonly {
   readonly nextStreak: number;
   readonly expectedBonus: number;
 }[] = [
   { nextStreak: 1, expectedBonus: 0 },
-  { nextStreak: 2, expectedBonus: 1 },
-  { nextStreak: 3, expectedBonus: 2 },
-  { nextStreak: 4, expectedBonus: 3 },
-  { nextStreak: 5, expectedBonus: 3 },
-  { nextStreak: 10, expectedBonus: 3 },
+  { nextStreak: 2, expectedBonus: 0 },
+  { nextStreak: 3, expectedBonus: 1 },
+  { nextStreak: 4, expectedBonus: 1 },
+  { nextStreak: 5, expectedBonus: 1 },
+  { nextStreak: 6, expectedBonus: 2 },
+  { nextStreak: 10, expectedBonus: 2 },
 ];
 
 const INVALID_POSITIVE_INTS = [
@@ -61,10 +84,12 @@ function simulateRunScore(
   fastCaptures: boolean,
 ): number {
   let total = 0;
+  let currentCaptures = 0;
   for (const streakLen of streakLengths) {
     let currentStreak = 0;
     for (let i = 0; i < streakLen; i += 1) {
       const breakdown = computeCaptureScore({
+        currentCaptures,
         currentStreak,
         startSteps: 3,
         roundTiming: {
@@ -73,19 +98,37 @@ function simulateRunScore(
         },
       });
       total += breakdown.total;
+      currentCaptures += 1;
       currentStreak = breakdown.nextStreak;
     }
   }
   return total;
 }
 
-describe('scoring constants and streak bonus schedule', () => {
-  it('exposes the bounded 2-layer scoring constants (10 + 3 + 2 = 15)', () => {
+describe('scoring constants, depth-scaled base, and streak bonus schedule', () => {
+  it('exposes depth-scaled base and tightened additive streak constants (20 + 2 + 2 = 24)', () => {
     expect(BASE_CAPTURE_SCORE).toBe(10);
-    expect(MAX_STREAK_BONUS).toBe(3);
+    expect(DEPTH_STEP_CAPTURES).toBe(5);
+    expect(MAX_DEPTH_BONUS).toBe(10);
+    expect(MAX_BASE_CAPTURE_SCORE).toBe(20);
+    expect(MIN_STREAK_FOR_BONUS).toBe(3);
+    expect(STREAK_TIER_2_MIN).toBe(6);
+    expect(MAX_STREAK_BONUS).toBe(2);
     expect(TIME_BONUS_POINTS).toBe(2);
-    expect(MAX_CAPTURE_SCORE).toBe(15);
+    expect(MAX_CAPTURE_SCORE).toBe(24);
   });
+
+  for (const { currentCaptures, expectedBase } of BASE_SCORE_CASES) {
+    it(`awards +${expectedBase} base score at pre-capture captures=${currentCaptures}`, () => {
+      expect(computeBaseCaptureScore(currentCaptures)).toBe(expectedBase);
+    });
+  }
+
+  for (const badValue of INVALID_NON_NEGATIVE_INTS) {
+    it(`rejects invalid currentCaptures ${badValue} with RangeError`, () => {
+      expect(() => computeBaseCaptureScore(badValue)).toThrow(RangeError);
+    });
+  }
 
   for (const { nextStreak, expectedBonus } of STREAK_BONUS_CASES) {
     it(`awards +${expectedBonus} streak bonus at capture streak ${nextStreak}`, () => {
@@ -246,9 +289,11 @@ describe('affine step-scaled par duration and time bonus boundaries', () => {
 });
 
 describe('computeCaptureScore and survival-dominance bounds', () => {
-  it('returns structured breakdown across streak and time combinations', () => {
+  it('returns structured breakdown across reachable depth, streak, and time combinations', () => {
+    // Capture 1..2: base 10, +0 streak, +0 or +2 fast (max 10/12).
     expect(
       computeCaptureScore({
+        currentCaptures: 0,
         currentStreak: 0,
         startSteps: 3,
       }),
@@ -266,7 +311,83 @@ describe('computeCaptureScore and survival-dominance bounds', () => {
     );
     expect(
       computeCaptureScore({
-        currentStreak: 3,
+        currentCaptures: 1,
+        currentStreak: 1,
+        startSteps: 4,
+        roundTiming: {
+          elapsedMs: parDesktop,
+          profile: TimingProfile.DESKTOP,
+        },
+      }),
+    ).toEqual({
+      total: 12,
+      base: 10,
+      streakBonus: 0,
+      timeBonus: 2,
+      nextStreak: 2,
+    });
+
+    // Capture 3..5: base 10, +1 streak, +0 or +2 fast (max 11/13).
+    expect(
+      computeCaptureScore({
+        currentCaptures: 2,
+        currentStreak: 2,
+        startSteps: 4,
+        roundTiming: {
+          elapsedMs: parDesktop + 1,
+          profile: TimingProfile.DESKTOP,
+        },
+      }),
+    ).toEqual({
+      total: 11,
+      base: 10,
+      streakBonus: 1,
+      timeBonus: 0,
+      nextStreak: 3,
+    });
+
+    expect(
+      computeCaptureScore({
+        currentCaptures: 4,
+        currentStreak: 4,
+        startSteps: 4,
+        roundTiming: {
+          elapsedMs: parDesktop,
+          profile: TimingProfile.DESKTOP,
+        },
+      }),
+    ).toEqual({
+      total: 13,
+      base: 10,
+      streakBonus: 1,
+      timeBonus: 2,
+      nextStreak: 5,
+    });
+
+    // Capture 6: depth step 1 (base 11) + tier-2 streak (+2) + fast (+2) = 15.
+    expect(
+      computeCaptureScore({
+        currentCaptures: 5,
+        currentStreak: 5,
+        startSteps: 4,
+        roundTiming: {
+          elapsedMs: parDesktop,
+          profile: TimingProfile.DESKTOP,
+        },
+      }),
+    ).toEqual({
+      total: 15,
+      base: 11,
+      streakBonus: 2,
+      timeBonus: 2,
+      nextStreak: 6,
+    });
+
+    // Capture 51+: max base (20) + max streak (+2) + fast (+2) = MAX_CAPTURE_SCORE (24).
+    expect(
+      computeCaptureScore({
+        currentCaptures: 50,
+        currentStreak: 5,
         startSteps: 4,
         roundTiming: {
           elapsedMs: parDesktop,
@@ -275,15 +396,17 @@ describe('computeCaptureScore and survival-dominance bounds', () => {
       }),
     ).toEqual({
       total: MAX_CAPTURE_SCORE,
-      base: 10,
-      streakBonus: 3,
-      timeBonus: 2,
-      nextStreak: 4,
+      base: MAX_BASE_CAPTURE_SCORE,
+      streakBonus: MAX_STREAK_BONUS,
+      timeBonus: TIME_BONUS_POINTS,
+      nextStreak: 6,
     });
 
+    // Late-game slow capture at 50+ captures after a reset earns +20 base only.
     expect(
       computeCaptureScore({
-        currentStreak: 9,
+        currentCaptures: 60,
+        currentStreak: 0,
         startSteps: 4,
         roundTiming: {
           elapsedMs: parDesktop + 1,
@@ -291,32 +414,73 @@ describe('computeCaptureScore and survival-dominance bounds', () => {
         },
       }),
     ).toEqual({
-      total: 13,
-      base: 10,
-      streakBonus: 3,
+      total: 20,
+      base: 20,
+      streakBonus: 0,
       timeBonus: 0,
-      nextStreak: 10,
+      nextStreak: 1,
     });
   });
 
-  for (const badStreak of INVALID_NON_NEGATIVE_INTS) {
-    it(`rejects invalid currentStreak ${badStreak} with RangeError`, () => {
+  for (const badCaptures of INVALID_NON_NEGATIVE_INTS) {
+    it(`rejects invalid currentCaptures ${badCaptures} with RangeError`, () => {
       expect(() =>
-        computeCaptureScore({ currentStreak: badStreak, startSteps: 3 }),
+        computeCaptureScore({
+          currentCaptures: badCaptures,
+          currentStreak: 0,
+          startSteps: 3,
+        }),
       ).toThrow(RangeError);
     });
   }
 
-  it('rejects currentStreak = MAX_SAFE_INTEGER when nextStreak would overflow', () => {
+  for (const badStreak of INVALID_NON_NEGATIVE_INTS) {
+    it(`rejects invalid currentStreak ${badStreak} with RangeError`, () => {
+      expect(() =>
+        computeCaptureScore({
+          currentCaptures: 10,
+          currentStreak: badStreak,
+          startSteps: 3,
+        }),
+      ).toThrow(RangeError);
+    });
+  }
+
+  it('rejects currentStreak > currentCaptures with RangeError', () => {
     expect(() =>
       computeCaptureScore({
+        currentCaptures: 0,
+        currentStreak: 1,
+        startSteps: 3,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      computeCaptureScore({
+        currentCaptures: 4,
+        currentStreak: 5,
+        startSteps: 3,
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it('rejects MAX_SAFE_INTEGER captures or streak when post-capture counters would overflow', () => {
+    expect(() =>
+      computeCaptureScore({
+        currentCaptures: Number.MAX_SAFE_INTEGER,
+        currentStreak: 0,
+        startSteps: 3,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      computeCaptureScore({
+        currentCaptures: Number.MAX_SAFE_INTEGER,
         currentStreak: Number.MAX_SAFE_INTEGER,
         startSteps: 3,
       }),
     ).toThrow(RangeError);
   });
 
-  it('proves careful 40-capture survival dominates early-death and 33-capture rushers', () => {
+  it('proves careful 40-capture survival dominates early-death 32- and 35-capture rushers', () => {
     // 40-capture zero-streak careful survivor (reset before every capture).
     const zeroStreakSurvivor40 = simulateRunScore(
       Array.from({ length: 40 }, () => 1),
@@ -327,19 +491,22 @@ describe('computeCaptureScore and survival-dominance bounds', () => {
       [14, 13, 13],
       /* fastCaptures= */ false,
     );
-    // 100%-fast rusher with zero resets dying at 25, 33, and 34 captures.
-    const fastRusher25 = simulateRunScore([25], /* fastCaptures= */ true);
+    // 100%-fast unbroken rushers dying at 32, 33, 35, and 36 captures.
+    const fastRusher32 = simulateRunScore([32], /* fastCaptures= */ true);
     const fastRusher33 = simulateRunScore([33], /* fastCaptures= */ true);
-    const fastRusher34 = simulateRunScore([34], /* fastCaptures= */ true);
+    const fastRusher35 = simulateRunScore([35], /* fastCaptures= */ true);
+    const fastRusher36 = simulateRunScore([36], /* fastCaptures= */ true);
 
-    expect(zeroStreakSurvivor40).toBe(400);
-    expect(streakedSurvivor40).toBe(502);
-    expect(fastRusher25).toBe(369);
-    expect(fastRusher33).toBe(489);
-    expect(fastRusher34).toBe(504);
+    expect(zeroStreakSurvivor40).toBe(540);
+    expect(streakedSurvivor40).toBe(599);
+    expect(fastRusher32).toBe(528);
+    expect(fastRusher33).toBe(548);
+    expect(fastRusher35).toBe(588);
+    expect(fastRusher36).toBe(609);
 
-    expect(fastRusher25).toBeLessThan(zeroStreakSurvivor40);
-    expect(fastRusher33).toBeLessThan(streakedSurvivor40);
-    expect(fastRusher34).toBeGreaterThan(streakedSurvivor40);
+    expect(fastRusher32).toBeLessThan(zeroStreakSurvivor40);
+    expect(fastRusher33).toBeGreaterThan(zeroStreakSurvivor40);
+    expect(fastRusher35).toBeLessThan(streakedSurvivor40);
+    expect(fastRusher36).toBeGreaterThan(streakedSurvivor40);
   });
 });

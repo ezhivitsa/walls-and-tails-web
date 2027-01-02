@@ -113,9 +113,9 @@ export interface RoundTiming {
 export interface ScoreBreakdown {
   /** Total points awarded (`base + streakBonus + timeBonus`). */
   readonly total: number;
-  /** Base capture points (`10`). */
+  /** Depth-scaled base capture points (`10..20`). */
   readonly base: number;
-  /** Consecutive capture-streak bonus (`0..3`). */
+  /** Consecutive capture-streak bonus (`0..2`). */
   readonly streakBonus: number;
   /** Binary hidden par time bonus (`0` or `2`). */
   readonly timeBonus: number;

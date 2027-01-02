@@ -9,6 +9,7 @@ import {
 import {
   BASE_CAPTURE_SCORE,
   computeParDurationMs,
+  MAX_BASE_CAPTURE_SCORE,
   MAX_CAPTURE_SCORE,
   MAX_STREAK_BONUS,
   TIME_BONUS_POINTS,
@@ -2093,7 +2094,7 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       expectedCounters: { score: 10, captures: 1, streak: 1, best: 1 },
     },
     {
-      label: 'capture 2 within DESKTOP par (+10 base, +1 streak, +2 time)',
+      label: 'capture 2 within DESKTOP par (+10 base, +0 streak, +2 time)',
       stateOverrides: {
         score: 10,
         captures: 1,
@@ -2113,18 +2114,18 @@ describe('resolveMove() transition outcomes and move() parity', () => {
         },
       },
       expectedBreakdown: {
-        total: 13,
+        total: 12,
         base: 10,
-        streakBonus: 1,
+        streakBonus: 0,
         timeBonus: TIME_BONUS_POINTS,
         nextStreak: 2,
       },
-      expectedCounters: { score: 23, captures: 2, streak: 2, best: 2 },
+      expectedCounters: { score: 22, captures: 2, streak: 2, best: 2 },
     },
     {
-      label: 'capture 3 within TOUCH par (+10 base, +2 streak, +2 time)',
+      label: 'capture 3 within TOUCH par (+10 base, +1 streak, +2 time)',
       stateOverrides: {
-        score: 23,
+        score: 22,
         captures: 2,
         captureStreak: 2,
         bestStreak: 2,
@@ -2142,22 +2143,68 @@ describe('resolveMove() transition outcomes and move() parity', () => {
         },
       },
       expectedBreakdown: {
-        total: 14,
+        total: 13,
         base: 10,
-        streakBonus: 2,
+        streakBonus: 1,
         timeBonus: TIME_BONUS_POINTS,
         nextStreak: 3,
       },
-      expectedCounters: { score: 37, captures: 3, streak: 3, best: 3 },
+      expectedCounters: { score: 35, captures: 3, streak: 3, best: 3 },
     },
     {
-      label: 'capture 4 capped at +3 streak + +2 time = 15 max per capture',
+      label: 'capture 5 (pre-capture captures=4 -> base +10, streak +1)',
       stateOverrides: {
-        score: 37,
-        captures: 3,
-        captureStreak: 3,
-        bestStreak: 3,
-        round: 4,
+        score: 46,
+        captures: 4,
+        captureStreak: 4,
+        bestStreak: 4,
+        round: 5,
+        startSteps: 3,
+        steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+      },
+      options: undefined,
+      expectedBreakdown: {
+        total: 11,
+        base: 10,
+        streakBonus: 1,
+        timeBonus: 0,
+        nextStreak: 5,
+      },
+      expectedCounters: { score: 57, captures: 5, streak: 5, best: 5 },
+    },
+    {
+      label:
+        'capture 6 (pre-capture captures=5 -> base +11, +2 streak, +2 time = 15)',
+      stateOverrides: {
+        score: 57,
+        captures: 5,
+        captureStreak: 5,
+        bestStreak: 5,
+        round: 6,
+        startSteps: 3,
+        steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
+      },
+      options: {
+        roundTiming: { elapsedMs: 100, profile: TimingProfile.DESKTOP },
+      },
+      expectedBreakdown: {
+        total: 15,
+        base: 11,
+        streakBonus: MAX_STREAK_BONUS,
+        timeBonus: TIME_BONUS_POINTS,
+        nextStreak: 6,
+      },
+      expectedCounters: { score: 72, captures: 6, streak: 6, best: 6 },
+    },
+    {
+      label:
+        'capture 51 (pre-capture captures=50 -> capped +20 base + +2 streak + +2 time = 24 max)',
+      stateOverrides: {
+        score: 700,
+        captures: 50,
+        captureStreak: 5,
+        bestStreak: 5,
+        round: 51,
         startSteps: 3,
         steps: [{ cell: { row: 2, col: 2 }, number: 2 }],
       },
@@ -2166,12 +2213,12 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       },
       expectedBreakdown: {
         total: MAX_CAPTURE_SCORE,
-        base: BASE_CAPTURE_SCORE,
+        base: MAX_BASE_CAPTURE_SCORE,
         streakBonus: MAX_STREAK_BONUS,
         timeBonus: TIME_BONUS_POINTS,
-        nextStreak: 4,
+        nextStreak: 6,
       },
-      expectedCounters: { score: 52, captures: 4, streak: 4, best: 4 },
+      expectedCounters: { score: 724, captures: 51, streak: 6, best: 6 },
     },
   ] as const;
 
@@ -2199,10 +2246,10 @@ describe('resolveMove() transition outcomes and move() parity', () => {
     });
   }
 
-  it('keeps move() backwards-compatible (awards base + streak with 0 time bonus)', () => {
+  it('keeps move() backwards-compatible (awards depth-scaled base + streak with 0 time bonus)', () => {
     spyOn(Math, 'random').mockReturnValue(0);
     const state = createTestGameState({
-      score: 37,
+      score: 31,
       captures: 3,
       captureStreak: 3,
       bestStreak: 3,
@@ -2214,7 +2261,7 @@ describe('resolveMove() transition outcomes and move() parity', () => {
 
     const next = move(state, Direction.RIGHT);
 
-    expect(next.score).toBe(50);
+    expect(next.score).toBe(42);
     expect(next.captures).toBe(4);
     expect(next.captureStreak).toBe(4);
     expect(next.bestStreak).toBe(4);
@@ -2445,13 +2492,13 @@ describe('resolveMove() transition outcomes and move() parity', () => {
     });
   }
 
-  it('rejects a +15 max-bonus capture at MAX_SAFE_INTEGER - 14 before calling Math.random()', () => {
+  it('rejects a +24 max-bonus capture at MAX_SAFE_INTEGER - 23 before calling Math.random()', () => {
     const randomSpy = spyOn(Math, 'random');
     const state = createTestGameState({
-      score: Number.MAX_SAFE_INTEGER - 14,
-      captures: 3,
-      captureStreak: 3,
-      bestStreak: 3,
+      score: Number.MAX_SAFE_INTEGER - 23,
+      captures: 50,
+      captureStreak: 5,
+      bestStreak: 5,
       startSteps: 3,
       steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
       target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
@@ -2465,13 +2512,13 @@ describe('resolveMove() transition outcomes and move() parity', () => {
     expect(randomSpy).not.toHaveBeenCalled();
   });
 
-  it('allows a +15 max-bonus capture landing exactly on MAX_SAFE_INTEGER', () => {
+  it('allows a +24 max-bonus capture landing exactly on MAX_SAFE_INTEGER', () => {
     spyOn(Math, 'random').mockReturnValue(0);
     const state = createTestGameState({
-      score: Number.MAX_SAFE_INTEGER - 15,
-      captures: 3,
-      captureStreak: 3,
-      bestStreak: 3,
+      score: Number.MAX_SAFE_INTEGER - 24,
+      captures: 50,
+      captureStreak: 5,
+      bestStreak: 5,
       startSteps: 3,
       steps: [{ cell: { row: 2, col: 2 }, number: 1 }],
       target: { cell: { row: 2, col: 3 }, type: TargetType.ADD_WALL },
@@ -2483,11 +2530,11 @@ describe('resolveMove() transition outcomes and move() parity', () => {
       }),
     );
 
-    expect(outcome.scoreBreakdown.total).toBe(15);
+    expect(outcome.scoreBreakdown.total).toBe(MAX_CAPTURE_SCORE);
     expect(outcome.nextState.score).toBe(Number.MAX_SAFE_INTEGER);
-    expect(outcome.nextState.captures).toBe(4);
-    expect(outcome.nextState.captureStreak).toBe(4);
-    expect(outcome.nextState.bestStreak).toBe(4);
+    expect(outcome.nextState.captures).toBe(51);
+    expect(outcome.nextState.captureStreak).toBe(6);
+    expect(outcome.nextState.bestStreak).toBe(6);
   });
 
   it('rejects round/startSteps overflow and invalid counters before Math.random() on ZERO_STEP_RESET', () => {
@@ -2851,10 +2898,10 @@ describe('deterministic resolve*Outcome() primitives', () => {
     // Capture with inferred wall addition and null nextTarget.
     const captureState = createTestGameState({
       startSteps: 3,
-      captureStreak: 1,
-      captures: 1,
-      bestStreak: 1,
-      score: 10,
+      captureStreak: 2,
+      captures: 2,
+      bestStreak: 2,
+      score: 20,
       steps: [
         { cell: { row: 1, col: 5 }, number: 2 },
         { cell: { row: 1, col: 0 }, number: 1 },
@@ -2891,7 +2938,7 @@ describe('deterministic resolve*Outcome() primitives', () => {
         base: BASE_CAPTURE_SCORE,
         streakBonus: 1,
         timeBonus: TIME_BONUS_POINTS,
-        nextStreak: 2,
+        nextStreak: 3,
       },
       becameGameOver: false,
     });
