@@ -259,6 +259,35 @@ export function cellToCanvas(
   };
 }
 
+/** Reports whether two layouts have identical canvas bounds and DPR scaling. */
+function hasSameCanvasBounds(a: ViewportLayout, b: ViewportLayout): boolean {
+  return (
+    a.width === b.width &&
+    a.height === b.height &&
+    a.dpr === b.dpr &&
+    a.pixelWidth === b.pixelWidth &&
+    a.pixelHeight === b.pixelHeight
+  );
+}
+
+/** Reports whether two layouts have identical centered 6x6 field geometry. */
+function hasSameFieldBounds(a: ViewportLayout, b: ViewportLayout): boolean {
+  return (
+    a.fieldX === b.fieldX &&
+    a.fieldY === b.fieldY &&
+    a.fieldSize === b.fieldSize &&
+    a.cellSize === b.cellSize
+  );
+}
+
+/** Reports whether two viewport layouts match across every dimension field. */
+function areViewportLayoutsEqual(
+  a: ViewportLayout,
+  b: ViewportLayout,
+): boolean {
+  return hasSameCanvasBounds(a, b) && hasSameFieldBounds(a, b);
+}
+
 /**
  * Manages HiDPI canvas backing-store sizing, visible canvas context recovery,
  * and subscriber notifications whenever the stage container changes size.
@@ -269,6 +298,7 @@ export class CanvasViewport {
   private readonly onResize: (layout: ViewportLayout) => void;
   private resizeObserver: ResizeObserver | null = null;
   private attached = false;
+  private lastEmittedLayout: ViewportLayout | null = null;
   private readonly handleWindowResize: () => void;
   private readonly handleContextRestored: () => void;
 
@@ -301,9 +331,10 @@ export class CanvasViewport {
     }
 
     try {
+      this.attached = true;
       if (typeof ResizeObserver !== 'undefined') {
         this.resizeObserver = new ResizeObserver(() => {
-          this.update();
+          this.handleResizeObserver();
         });
         this.resizeObserver.observe(this.container);
       }
@@ -317,7 +348,6 @@ export class CanvasViewport {
         CONTEXT_RESTORED_EVENT,
         this.handleContextRestored,
       );
-      this.attached = true;
 
       return this.update();
     } catch (error) {
@@ -329,6 +359,7 @@ export class CanvasViewport {
   /** Stops observing resize and canvas context lifecycle events. */
   detach(): void {
     this.attached = false;
+    this.lastEmittedLayout = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     window.removeEventListener(RESIZE_EVENT, this.handleWindowResize);
@@ -343,13 +374,33 @@ export class CanvasViewport {
    * logical CSS dimensions, and emits the recalculated layout.
    */
   update(): ViewportLayout {
+    return this.applyUpdate(/* skipIfUnchanged= */ false);
+  }
+
+  /** Handles ResizeObserver callbacks, skipping duplicate unchanged layouts. */
+  private handleResizeObserver(): void {
+    if (!this.attached) {
+      return;
+    }
+    this.applyUpdate(/* skipIfUnchanged= */ true);
+  }
+
+  /** Measures the stage container and computes the current viewport layout. */
+  private measureLayout(): ViewportLayout {
     const rect = this.container.getBoundingClientRect();
-    const layout = calculateViewportLayout(
+    return calculateViewportLayout(
       rect.width || window.innerWidth,
       rect.height || window.innerHeight,
       window.devicePixelRatio || 1,
     );
+  }
 
+  /**
+   * Synchronizes physical backing-store and logical CSS canvas dimensions,
+   * returning true if the backing buffer was resized (and therefore cleared).
+   */
+  private syncCanvasDimensions(layout: ViewportLayout): boolean {
+    let backingStoreReset = false;
     // Scale the backing buffer by DPR for sharp HiDPI output while keeping CSS
     // dimensions in logical pixels. Only touch canvas.width/height on actual
     // changes because assigning them clears and reallocates the GPU buffer,
@@ -357,9 +408,11 @@ export class CanvasViewport {
     // change inversely with identical physical pixel dimensions.
     if (this.canvas.width !== layout.pixelWidth) {
       this.canvas.width = layout.pixelWidth;
+      backingStoreReset = true;
     }
     if (this.canvas.height !== layout.pixelHeight) {
       this.canvas.height = layout.pixelHeight;
+      backingStoreReset = true;
     }
     const styleWidth = `${layout.width}px`;
     const styleHeight = `${layout.height}px`;
@@ -369,8 +422,40 @@ export class CanvasViewport {
     if (this.canvas.style.height !== styleHeight) {
       this.canvas.style.height = styleHeight;
     }
+    return backingStoreReset;
+  }
 
+  /** Reports whether an observer update matches the last emitted layout. */
+  private shouldSkipObservedEmit(
+    layout: ViewportLayout,
+    backingStoreReset: boolean,
+  ): boolean {
+    return (
+      !backingStoreReset &&
+      this.lastEmittedLayout !== null &&
+      areViewportLayoutsEqual(this.lastEmittedLayout, layout)
+    );
+  }
+
+  /** Measures layout, syncs canvas size, and optionally deduplicates emit. */
+  private applyUpdate(skipIfUnchanged: boolean): ViewportLayout {
+    const layout = this.measureLayout();
+    const backingStoreReset = this.syncCanvasDimensions(layout);
+    if (
+      skipIfUnchanged &&
+      this.shouldSkipObservedEmit(layout, backingStoreReset)
+    ) {
+      return layout;
+    }
+
+    // Clear before invoking onResize and commit strictly after it returns so
+    // any throwing subscriber leaves no stale layout that could suppress a
+    // retry or fallback resize back to the prior dimensions.
+    this.lastEmittedLayout = null;
     this.onResize(layout);
+    if (this.attached) {
+      this.lastEmittedLayout = layout;
+    }
     return layout;
   }
 }

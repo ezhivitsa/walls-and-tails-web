@@ -87,6 +87,61 @@ const TEXT_FONT_FAMILY = "'Avenir Next', 'Segoe UI', system-ui, sans-serif";
 const DASHED_PRIMARY_REVEAL_END = 0.85;
 const DASHED_SECONDARY_REVEAL_START = 0.35;
 
+/** Maximum synthesized stroke sets retained per `SketchPen` (strict LRU). */
+export const STROKE_CACHE_MAX_ENTRIES = 256;
+
+enum StrokeCacheKind {
+  LINE = 'L',
+  CIRCLE = 'C',
+  DASHED_CIRCLE = 'D',
+}
+
+/**
+ * Builds an exact, unquantized cache key for hand-drawn line synthesis so
+ * resting geometry hits 100% while animated coordinates keep full precision.
+ */
+function buildLineCacheKey(
+  segment: Segment,
+  options: SketchStrokeOptions,
+): string {
+  return (
+    `${StrokeCacheKind.LINE}|${segment.from.x}|${segment.from.y}|` +
+    `${segment.to.x}|${segment.to.y}|${options.baseWidth}|${options.wobble}|` +
+    `${options.seed}|${options.segments}|${options.retraceCount}`
+  );
+}
+
+/**
+ * Builds an exact, unquantized cache key for hand-drawn circle synthesis so
+ * resting geometry hits 100% while gliding/pulsing circles keep full precision.
+ */
+function buildCircleCacheKey(
+  circle: Circle,
+  options: SketchStrokeOptions,
+): string {
+  return (
+    `${StrokeCacheKind.CIRCLE}|${circle.cx}|${circle.cy}|${circle.radius}|` +
+    `${options.baseWidth}|${options.wobble}|${options.seed}|` +
+    `${options.segments}|${options.retraceCount}`
+  );
+}
+
+/**
+ * Builds an exact, unquantized cache key for dashed circle synthesis, ignoring
+ * reveal `progress` so reveal frames and settled renders share one entry.
+ */
+function buildDashedCircleCacheKey(
+  circle: Circle,
+  options: SketchDashedCircleOptions,
+): string {
+  return (
+    `${StrokeCacheKind.DASHED_CIRCLE}|${circle.cx}|${circle.cy}|` +
+    `${circle.radius}|${options.baseWidth}|${options.wobble}|${options.seed}|` +
+    `${options.segments}|${options.dashCount}|${options.dashDuty}|` +
+    `${options.overtraceCount}`
+  );
+}
+
 /** Returns a finite non-negative magnitude for stroke geometry padding. */
 function safeMagnitude(value: number): number {
   return Number.isFinite(value) ? Math.abs(value) : 0;
@@ -240,11 +295,81 @@ function buildRibbonEdges(points: readonly SketchPoint[]): RibbonEdges {
 }
 
 /**
+ * Bounded per-`SketchPen` exact-key strict-LRU cache pairing synthesized
+ * strokes with Pen-owned pre-expanded `RibbonEdges`. External `SketchStroke`
+ * objects passed directly to `SketchPen.drawStroke()` are never inserted, so
+ * caller-mutated strokes always expand fresh ribbons.
+ */
+class StrokeGeometryCache {
+  private readonly entries = new Map<string, readonly SketchStroke[]>();
+  private readonly ribbons = new WeakMap<SketchStroke, RibbonEdges>();
+  private readonly maxEntries: number;
+
+  /** Creates an empty bounded strict-LRU stroke and ribbon cache. */
+  constructor(maxEntries: number) {
+    this.maxEntries = maxEntries;
+  }
+
+  /** Returns cached strokes for `key`, synthesizing and caching on miss. */
+  getOrBuild(
+    key: string,
+    build: () => readonly SketchStroke[],
+  ): readonly SketchStroke[] {
+    const existing = this.entries.get(key);
+    if (existing !== undefined) {
+      // Refresh recency on every hit so hot resting entities survive transient
+      // misses from animated gliding heads or pulsing rings.
+      this.entries.delete(key);
+      this.entries.set(key, existing);
+      return existing;
+    }
+
+    const strokes = build();
+    this.insert(key, strokes);
+    return strokes;
+  }
+
+  /** Returns precomputed ribbon edges only for Pen-owned cached strokes. */
+  getRibbon(stroke: SketchStroke): RibbonEdges | undefined {
+    return this.ribbons.get(stroke);
+  }
+
+  /** Stores newly synthesized strokes and precomputes their ribbon contours. */
+  private insert(key: string, strokes: readonly SketchStroke[]): void {
+    if (this.entries.size >= this.maxEntries) {
+      this.evictOldest();
+    }
+    for (const stroke of strokes) {
+      if (stroke.points.length > 1) {
+        this.ribbons.set(stroke, buildRibbonEdges(stroke.points));
+      }
+    }
+    this.entries.set(key, strokes);
+  }
+
+  /** Evicts the least-recently-used key and drops its Pen-owned ribbons. */
+  private evictOldest(): void {
+    const oldest = this.entries.entries().next().value;
+    if (!oldest) {
+      return;
+    }
+    const [oldestKey, evicted] = oldest;
+    this.entries.delete(oldestKey);
+    for (const stroke of evicted) {
+      this.ribbons.delete(stroke);
+    }
+  }
+}
+
+/**
  * Thin stateful wrapper around CanvasRenderingContext2D that binds ctx once
  * and exposes hand-drawn ink primitives for Walls and Tails.
  */
 export class SketchPen {
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly geometryCache = new StrokeGeometryCache(
+    STROKE_CACHE_MAX_ENTRIES,
+  );
 
   /** Binds the pen to a single 2D canvas rendering context. */
   constructor(ctx: CanvasRenderingContext2D) {
@@ -382,7 +507,9 @@ export class SketchPen {
         return;
       }
 
-      this.fillRibbon(buildRibbonEdges(points));
+      const edges =
+        this.geometryCache.getRibbon(stroke) ?? buildRibbonEdges(points);
+      this.fillRibbon(edges);
     });
   }
 
@@ -392,7 +519,7 @@ export class SketchPen {
     color: string,
     options: SketchStrokeOptions,
   ): void {
-    this.drawStrokes(buildHandDrawnLine(segment, options), color);
+    this.drawStrokes(this.getLineStrokes(segment, options), color);
   }
 
   /** Progressively reveals a hand-drawn line behind one advancing clip quad. */
@@ -409,7 +536,7 @@ export class SketchPen {
       this.drawLine(segment, color, options);
       return;
     }
-    const strokes = buildHandDrawnLine(segment, options);
+    const strokes = this.getLineStrokes(segment, options);
     const quad = buildLineRevealQuad(segment, options);
     if (!quad) {
       this.drawStrokes(strokes, color);
@@ -426,7 +553,7 @@ export class SketchPen {
     color: string,
     options: SketchStrokeOptions,
   ): void {
-    this.drawStrokes(buildHandDrawnCircle(circle, options), color);
+    this.drawStrokes(this.getCircleStrokes(circle, options), color);
   }
 
   /** Progressively sweeps a hand-drawn circle behind one radial clip wedge. */
@@ -443,7 +570,7 @@ export class SketchPen {
       this.drawCircle(circle, color, options);
       return;
     }
-    const strokes = buildHandDrawnCircle(circle, options);
+    const strokes = this.getCircleStrokes(circle, options);
     if (!Number.isFinite(circle.radius) || circle.radius <= 0) {
       this.drawStrokes(strokes, color);
       return;
@@ -464,7 +591,7 @@ export class SketchPen {
     color: string,
     options: SketchDashedCircleOptions,
   ): void {
-    this.drawStrokes(buildHandDrawnDashedCircle(circle, options), color);
+    this.drawStrokes(this.getDashedCircleStrokes(circle, options), color);
   }
 
   /** Progressively reveals a dashed circle sequentially around its loop. */
@@ -482,7 +609,7 @@ export class SketchPen {
       this.drawDashedCircle(circle, color, options);
       return;
     }
-    const strokes = buildHandDrawnDashedCircle(circle, options);
+    const strokes = this.getDashedCircleStrokes(circle, options);
     if (!Number.isFinite(circle.radius) || circle.radius <= 0) {
       this.drawCenterDotReveal(strokes, color, progress);
       return;
@@ -548,6 +675,39 @@ export class SketchPen {
     } finally {
       this.ctx.restore();
     }
+  }
+
+  /** Returns cached or freshly synthesized strokes for a hand-drawn line. */
+  private getLineStrokes(
+    segment: Segment,
+    options: SketchStrokeOptions,
+  ): readonly SketchStroke[] {
+    return this.geometryCache.getOrBuild(
+      buildLineCacheKey(segment, options),
+      () => buildHandDrawnLine(segment, options),
+    );
+  }
+
+  /** Returns cached or freshly synthesized strokes for a hand-drawn circle. */
+  private getCircleStrokes(
+    circle: Circle,
+    options: SketchStrokeOptions,
+  ): readonly SketchStroke[] {
+    return this.geometryCache.getOrBuild(
+      buildCircleCacheKey(circle, options),
+      () => buildHandDrawnCircle(circle, options),
+    );
+  }
+
+  /** Returns cached or freshly synthesized strokes for a dashed circle. */
+  private getDashedCircleStrokes(
+    circle: Circle,
+    options: SketchDashedCircleOptions,
+  ): readonly SketchStroke[] {
+    return this.geometryCache.getOrBuild(
+      buildDashedCircleCacheKey(circle, options),
+      () => buildHandDrawnDashedCircle(circle, options),
+    );
   }
 
   /** Renders every stroke pass in a pre-built stroke list. */
@@ -640,13 +800,14 @@ export class SketchPen {
       return;
     }
 
-    // Walk the left contour forward, then the right contour in reverse to form
-    // a single closed polygon filled under the default nonzero winding rule.
+    // Walk the left contour forward, then the right contour in reverse by index
+    // (avoiding per-pass reversed array copies) to form a single closed polygon
+    // filled under the default nonzero winding rule.
     this.ctx.beginPath();
     this.ctx.moveTo(firstLeft.x, firstLeft.y);
     this.traceSmoothEdge(edges.left);
     this.ctx.lineTo(lastRight.x, lastRight.y);
-    this.traceSmoothEdge([...edges.right].reverse());
+    this.traceSmoothEdgeReverse(edges.right);
     this.ctx.closePath();
     this.ctx.fill();
   }
@@ -669,6 +830,27 @@ export class SketchPen {
     const last = edge[edge.length - 1];
     if (last) {
       this.ctx.lineTo(last.x, last.y);
+    }
+  }
+
+  /** Traces one ribbon contour in reverse using midpoint quadratic curves. */
+  private traceSmoothEdgeReverse(edge: readonly Point[]): void {
+    for (let i = edge.length - 2; i >= 1; i -= 1) {
+      const current = edge[i];
+      const next = edge[i - 1];
+      if (current && next) {
+        this.ctx.quadraticCurveTo(
+          current.x,
+          current.y,
+          (current.x + next.x) / 2,
+          (current.y + next.y) / 2,
+        );
+      }
+    }
+
+    const first = edge[0];
+    if (first) {
+      this.ctx.lineTo(first.x, first.y);
     }
   }
 }

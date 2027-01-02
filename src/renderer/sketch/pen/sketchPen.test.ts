@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { createMockCanvasContext } from 'src/renderer/testing/testUtils';
 
-import { type ClipRect, SketchPen } from './sketchPen';
+import {
+  type ClipRect,
+  SketchPen,
+  STROKE_CACHE_MAX_ENTRIES,
+} from './sketchPen';
 
 const TEST_INK_COLOR = '#2f323b';
 const TEST_GRAIN_COLOR = 'rgb(130 122 106 / 6%)';
@@ -881,6 +885,329 @@ describe('SketchPen', () => {
 
       // Only the primary center dot renders before DASHED_PRIMARY_REVEAL_END.
       expect(dotCtx.getFillCalls()).toBe(1);
+    });
+  });
+
+  describe('stroke and ribbon caching', () => {
+    const segment = { from: { x: 10, y: 20 }, to: { x: 110, y: 20 } };
+    const circle = { cx: 60, cy: 60, radius: 24 };
+    const lineOpts = {
+      baseWidth: 3,
+      wobble: 1,
+      seed: 42,
+      segments: 12,
+      retraceCount: 1,
+    };
+    const circleOpts = {
+      baseWidth: 3,
+      wobble: 1,
+      seed: 43,
+      segments: 16,
+      retraceCount: 1,
+    };
+    const dashedOpts = {
+      baseWidth: 3,
+      wobble: 1,
+      seed: 44,
+      dashCount: 6,
+      dashDuty: 0.56,
+      overtraceCount: 1,
+    };
+
+    /** Records canvas path operations emitted during `draw`. */
+    function recordPathCalls(
+      ctx: CanvasRenderingContext2D,
+      draw: () => void,
+    ): readonly string[] {
+      const ops: string[] = [];
+      const spies = [
+        spyOn(ctx, 'beginPath').mockImplementation(() => {
+          ops.push('beginPath');
+        }),
+        spyOn(ctx, 'moveTo').mockImplementation((x, y) => {
+          ops.push(`moveTo(${x},${y})`);
+        }),
+        spyOn(ctx, 'quadraticCurveTo').mockImplementation((cpx, cpy, x, y) => {
+          ops.push(`quadraticCurveTo(${cpx},${cpy},${x},${y})`);
+        }),
+        spyOn(ctx, 'lineTo').mockImplementation((x, y) => {
+          ops.push(`lineTo(${x},${y})`);
+        }),
+        spyOn(ctx, 'closePath').mockImplementation(() => {
+          ops.push('closePath');
+        }),
+        spyOn(ctx, 'fill').mockImplementation(() => {
+          ops.push('fill');
+        }),
+      ];
+      try {
+        draw();
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+      return ops;
+    }
+
+    /** Captures the exact `SketchStroke` object references passed to `drawStroke`. */
+    function captureStrokeRefs(
+      pen: SketchPen,
+      draw: () => void,
+    ): readonly unknown[] {
+      const refs: unknown[] = [];
+      const originalDrawStroke = pen.drawStroke.bind(pen);
+      const spy = spyOn(pen, 'drawStroke').mockImplementation(
+        (stroke, color) => {
+          refs.push(stroke);
+          originalDrawStroke(stroke, color);
+        },
+      );
+      try {
+        draw();
+      } finally {
+        spy.mockRestore();
+      }
+      return refs;
+    }
+
+    /** Asserts that two stroke reference lists match element-by-element via `toBe`. */
+    function expectSameStrokeRefs(
+      actual: readonly unknown[],
+      expected: readonly unknown[],
+    ): void {
+      expect(actual).toHaveLength(expected.length);
+      for (const [i, ref] of expected.entries()) {
+        expect(actual[i]).toBe(ref);
+      }
+    }
+
+    it('reuses cached strokes and ribbons for exact-key hits and shares reveal entries', () => {
+      const mockCtx = createMockCanvasContext();
+      const pen = new SketchPen(mockCtx.ctx);
+
+      // Line + line reveal share one cached stroke set without re-expanding ribbons.
+      const firstLine = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, '#111', lineOpts);
+      });
+      const hypotSpy = spyOn(Math, 'hypot');
+      const secondLine = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, '#222', lineOpts);
+      });
+      expectSameStrokeRefs(secondLine, firstLine);
+      expect(hypotSpy).not.toHaveBeenCalled();
+
+      // Line reveal reuses cached strokes/ribbons (only 1 hypot for clip quad).
+      const revealedLine = captureStrokeRefs(pen, () => {
+        pen.drawLineReveal(segment, '#111', { ...lineOpts, progress: 0.5 });
+      });
+      expectSameStrokeRefs(revealedLine, firstLine);
+      expect(hypotSpy).toHaveBeenCalledTimes(1);
+      hypotSpy.mockRestore();
+
+      // Circle + circle reveal share one entry with zero trig/ribbon re-synthesis.
+      const firstCircle = captureStrokeRefs(pen, () => {
+        pen.drawCircle(circle, '#111', circleOpts);
+      });
+      const circleCosSpy = spyOn(Math, 'cos');
+      const circleHypotSpy = spyOn(Math, 'hypot');
+      const secondCircle = captureStrokeRefs(pen, () => {
+        pen.drawCircle(circle, '#222', circleOpts);
+      });
+      const revealedCircle = captureStrokeRefs(pen, () => {
+        pen.drawCircleReveal(circle, '#111', { ...circleOpts, progress: 0.5 });
+      });
+      expect(circleCosSpy).not.toHaveBeenCalled();
+      expect(circleHypotSpy).not.toHaveBeenCalled();
+      circleCosSpy.mockRestore();
+      circleHypotSpy.mockRestore();
+      expectSameStrokeRefs(secondCircle, firstCircle);
+      expectSameStrokeRefs(revealedCircle, firstCircle);
+
+      // Dashed circle + dashed reveal share one entry without re-running trig.
+      const firstDashed = captureStrokeRefs(pen, () => {
+        pen.drawDashedCircle(circle, '#111', dashedOpts);
+      });
+      const dashedCosSpy = spyOn(Math, 'cos');
+      const dashedHypotSpy = spyOn(Math, 'hypot');
+      const secondDashed = captureStrokeRefs(pen, () => {
+        pen.drawDashedCircle(circle, '#222', dashedOpts);
+      });
+      expect(dashedCosSpy).not.toHaveBeenCalled();
+      expect(dashedHypotSpy).not.toHaveBeenCalled();
+      dashedHypotSpy.mockRestore();
+      pen.drawDashedCircleReveal(circle, '#111', {
+        ...dashedOpts,
+        progress: 0.5,
+      });
+      expect(dashedCosSpy).not.toHaveBeenCalled();
+      dashedCosSpy.mockRestore();
+      expectSameStrokeRefs(secondDashed, firstDashed);
+    });
+
+    it('keeps keys unquantized and isolates caches per SketchPen instance', () => {
+      const penA = new SketchPen(createMockCanvasContext().ctx);
+      const penB = new SketchPen(createMockCanvasContext().ctx);
+
+      const baseLine = captureStrokeRefs(penA, () => {
+        penA.drawLine(segment, TEST_INK_COLOR, lineOpts);
+      });
+      const subPixelLine = captureStrokeRefs(penA, () => {
+        penA.drawLine(
+          {
+            from: { x: segment.from.x + 1e-4, y: segment.from.y },
+            to: segment.to,
+          },
+          TEST_INK_COLOR,
+          lineOpts,
+        );
+      });
+      const otherPenLine = captureStrokeRefs(penB, () => {
+        penB.drawLine(segment, TEST_INK_COLOR, lineOpts);
+      });
+
+      expect(subPixelLine[0]).not.toBe(baseLine[0]);
+      expect(otherPenLine[0]).not.toBe(baseLine[0]);
+      expect(otherPenLine).toEqual(baseLine);
+
+      const baseCircle = captureStrokeRefs(penA, () => {
+        penA.drawCircle(circle, TEST_INK_COLOR, circleOpts);
+      });
+      const subPixelCircle = captureStrokeRefs(penA, () => {
+        penA.drawCircle(
+          { ...circle, cx: circle.cx + 1e-4 },
+          TEST_INK_COLOR,
+          circleOpts,
+        );
+      });
+      expect(subPixelCircle[0]).not.toBe(baseCircle[0]);
+
+      const baseDashed = captureStrokeRefs(penA, () => {
+        penA.drawDashedCircle(circle, TEST_INK_COLOR, dashedOpts);
+      });
+      const dutyChangedDashed = captureStrokeRefs(penA, () => {
+        penA.drawDashedCircle(circle, TEST_INK_COLOR, {
+          ...dashedOpts,
+          dashDuty: 0.5601,
+        });
+      });
+      expect(dutyChangedDashed[0]).not.toBe(baseDashed[0]);
+    });
+
+    it('protects recently hit entries under strict-LRU eviction above cap', () => {
+      const mockCtx = createMockCanvasContext();
+      const pen = new SketchPen(mockCtx.ctx);
+      const compactOpts = {
+        baseWidth: 2,
+        wobble: 0.5,
+        segments: 2,
+        retraceCount: 0,
+      };
+
+      const entryA = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed: 1 });
+      });
+      const entryB = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed: 2 });
+      });
+
+      for (let seed = 3; seed <= STROKE_CACHE_MAX_ENTRIES; seed += 1) {
+        pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed });
+      }
+
+      // Refresh entry A to MRU so entry B becomes the LRU eviction victim.
+      const refreshedA = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed: 1 });
+      });
+      expect(refreshedA[0]).toBe(entryA[0]);
+
+      // Exceed capacity by 1 entry -> evicts entry B, preserving entry A.
+      pen.drawLine(segment, TEST_INK_COLOR, {
+        ...compactOpts,
+        seed: STROKE_CACHE_MAX_ENTRIES + 1,
+      });
+
+      const survivingA = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed: 1 });
+      });
+      const rebuiltB = captureStrokeRefs(pen, () => {
+        pen.drawLine(segment, TEST_INK_COLOR, { ...compactOpts, seed: 2 });
+      });
+
+      expect(survivingA[0]).toBe(entryA[0]);
+      expect(rebuiltB[0]).not.toBe(entryB[0]);
+      expect(rebuiltB).toEqual(entryB);
+    });
+
+    it('never caches ribbons for external SketchStroke inputs passed to drawStroke', () => {
+      const mockCtx = createMockCanvasContext();
+      const pen = new SketchPen(mockCtx.ctx);
+      const externalStroke = {
+        points: [
+          { x: 0, y: 0, width: 2 },
+          { x: 10, y: 4, width: 3 },
+          { x: 20, y: 0, width: 2 },
+        ],
+        alpha: 0.85,
+      };
+
+      const beforeOps = recordPathCalls(mockCtx.ctx, () => {
+        pen.drawStroke(externalStroke, TEST_INK_COLOR);
+      });
+
+      externalStroke.points[1] = { x: 10, y: 28, width: 6 };
+      externalStroke.points.push({ x: 30, y: 6, width: 2 });
+
+      const afterOps = recordPathCalls(mockCtx.ctx, () => {
+        pen.drawStroke(externalStroke, TEST_INK_COLOR);
+      });
+
+      const freshCtx = createMockCanvasContext();
+      const freshPen = new SketchPen(freshCtx.ctx);
+      const expectedOps = recordPathCalls(freshCtx.ctx, () => {
+        freshPen.drawStroke(externalStroke, TEST_INK_COLOR);
+      });
+
+      expect(afterOps).not.toEqual(beforeOps);
+      expect(afterOps).toEqual(expectedOps);
+    });
+
+    it('traces reverse-indexed right ribbon contours with identical path calls and no array reversal', () => {
+      const mockCtx = createMockCanvasContext();
+      const pen = new SketchPen(mockCtx.ctx);
+      const reverseSpy = spyOn(Array.prototype, 'reverse');
+
+      const ops = recordPathCalls(mockCtx.ctx, () => {
+        pen.drawStroke(
+          {
+            points: [
+              { x: 0, y: 0, width: 2 },
+              { x: 10, y: 0, width: 4 },
+              { x: 20, y: 0, width: 6 },
+              { x: 30, y: 0, width: 2 },
+            ],
+            alpha: 0.8,
+          },
+          TEST_INK_COLOR,
+        );
+      });
+      const reverseCalls = reverseSpy.mock.calls.length;
+      reverseSpy.mockRestore();
+
+      expect(reverseCalls).toBe(0);
+      expect(ops).toEqual([
+        'beginPath',
+        'moveTo(0,1)',
+        'quadraticCurveTo(10,2,15,2.5)',
+        'quadraticCurveTo(20,3,25,2)',
+        'lineTo(30,1)',
+        'lineTo(30,-1)',
+        'quadraticCurveTo(20,-3,15,-2.5)',
+        'quadraticCurveTo(10,-2,5,-1.5)',
+        'lineTo(0,-1)',
+        'closePath',
+        'fill',
+      ]);
     });
   });
 });
