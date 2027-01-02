@@ -24,7 +24,9 @@ export interface RouteContext {
 }
 
 /** Asynchronous or synchronous handler for one registered API route. */
-export type RouteHandler = (context: RouteContext) => Response | Promise<Response>;
+export type RouteHandler = (
+  context: RouteContext,
+) => Response | Promise<Response>;
 
 /** Declarative registration entry binding `(method, path)` to a handler. */
 export interface RouteDefinition {

@@ -74,7 +74,9 @@ describe('createApiRouter', () => {
       },
     ]);
 
-    const getRes = await router.handle(makeContext(HttpMethod.GET, '/api/ping'));
+    const getRes = await router.handle(
+      makeContext(HttpMethod.GET, '/api/ping'),
+    );
     expect(getRes.status).toBe(200);
     expect(await getRes.json()).toEqual({ pong: true });
     for (const [name, expected] of CLOUDFLARE_SECURITY_HEADERS) {

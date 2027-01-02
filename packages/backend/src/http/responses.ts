@@ -2,7 +2,10 @@
  * Canonical JSON response builders for `/api/*` endpoints
  * (`packages/backend/src/http/responses.ts`).
  */
-import { ApiErrorCode, type ApiErrorResponse } from '@walls-and-tails/shared/api';
+import {
+  ApiErrorCode,
+  type ApiErrorResponse,
+} from '@walls-and-tails/shared/api';
 
 import { buildApiHeaders, JSON_CONTENT_TYPE } from './headers';
 
@@ -53,7 +56,9 @@ export function apiErrorResponse(options: ApiErrorResponseOptions): Response {
 }
 
 /** Builds a `404 Not Found` JSON error response for unknown API routes. */
-export function notFoundResponse(message = 'API endpoint not found.'): Response {
+export function notFoundResponse(
+  message = 'API endpoint not found.',
+): Response {
   return apiErrorResponse({
     status: HTTP_STATUS_NOT_FOUND,
     code: ApiErrorCode.NOT_FOUND,

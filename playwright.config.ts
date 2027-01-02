@@ -12,7 +12,7 @@ const PREVIEW_BASE_ARG =
     : ` --base '${SITE_PATHNAME.replaceAll("'", "'\\''")}'`;
 const PREVIEW_CMD = [
   'bun run build',
-  `bun --cwd packages/frontend run preview -- --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort${PREVIEW_BASE_ARG}`,
+  `bun run --cwd packages/frontend preview -- --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort${PREVIEW_BASE_ARG}`,
 ].join(' && ');
 
 export default defineConfig({

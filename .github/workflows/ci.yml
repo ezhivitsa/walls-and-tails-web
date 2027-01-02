@@ -99,8 +99,8 @@ jobs:
 
       - name: Verify UTC date formatting under non-UTC timezones
         run: |
-          TZ=America/Los_Angeles bun --cwd packages/frontend test src/ui/utils/formatDate.test.ts
-          TZ=Asia/Tokyo bun --cwd packages/frontend test src/ui/utils/formatDate.test.ts
+          (cd packages/frontend && TZ=America/Los_Angeles bun test src/ui/utils/formatDate.test.ts)
+          (cd packages/frontend && TZ=Asia/Tokyo bun test src/ui/utils/formatDate.test.ts)
 
   screenshot-tests:
     runs-on: ubuntu-latest

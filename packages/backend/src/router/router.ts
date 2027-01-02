@@ -30,9 +30,7 @@ function buildRouteTable(
   const table = new Map<string, Map<string, RouteHandler>>();
   for (const route of routes) {
     if (!isApiPath(route.path)) {
-      throw new Error(
-        `API route path must live under /api: "${route.path}"`,
-      );
+      throw new Error(`API route path must live under /api: "${route.path}"`);
     }
     let methodMap = table.get(route.path);
     if (!methodMap) {
@@ -92,9 +90,7 @@ async function invokeRouteHandler(
 }
 
 /** Creates an immutable `ApiRouter` from declarative `RouteDefinition` entries. */
-export function createApiRouter(
-  routes: readonly RouteDefinition[],
-): ApiRouter {
+export function createApiRouter(routes: readonly RouteDefinition[]): ApiRouter {
   const table = buildRouteTable(routes);
 
   return {
@@ -108,7 +104,9 @@ export function createApiRouter(
       const directHandler = methodMap.get(method);
       const handler =
         directHandler ??
-        (method === HttpMethod.HEAD ? methodMap.get(HttpMethod.GET) : undefined);
+        (method === HttpMethod.HEAD
+          ? methodMap.get(HttpMethod.GET)
+          : undefined);
 
       if (!handler) {
         const allowed = collectAllowedMethods(methodMap);
