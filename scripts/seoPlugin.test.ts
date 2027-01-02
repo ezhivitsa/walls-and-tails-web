@@ -85,10 +85,13 @@ function runSeoPlugin(params: {
     plugin.configResolved,
     'configResolved',
   );
-  configFn.call({} as never, {
-    publicDir: params.publicDir ?? '',
-    build: { copyPublicDir: params.copyPublicDir ?? true },
-  } as ResolvedConfig);
+  configFn.call(
+    {} as never,
+    {
+      publicDir: params.publicDir ?? '',
+      build: { copyPublicDir: params.copyPublicDir ?? true },
+    } as ResolvedConfig,
+  );
 
   const htmlFn = extractHookHandler<(html: string, ctx: never) => unknown>(
     plugin.transformIndexHtml,
