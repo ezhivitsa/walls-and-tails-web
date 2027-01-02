@@ -3,7 +3,8 @@
  * (`src/storage/db/localStorage/`).
  *
  * Persists logical object stores as versioned JSON envelopes (routing
- * `game_state.tutorial`, `game_state.locale`, `game_state.sound`, and internal
+ * `game_state.tutorial`, `game_state.locale`, `game_state.sound`,
+ * `game_state.analytics_consent`, and internal
  * sync revision metadata to dedicated `LocalStorageKey`s so active runs can be
  * evicted via `removeItem` under write quota), using copy-on-write staging,
  * full-commit reverse rollback across `LEADERBOARD` + `GAME_STATE` physical
@@ -60,6 +61,10 @@ const ISOLATED_GAME_STATE_DATA_KEYS: readonly IsolatedGameStateKey[] = [
   {
     storageKey: LocalStorageKey.SOUND,
     recordKey: GameStateRecordKey.SOUND,
+  },
+  {
+    storageKey: LocalStorageKey.ANALYTICS_CONSENT,
+    recordKey: GameStateRecordKey.ANALYTICS_CONSENT,
   },
 ];
 

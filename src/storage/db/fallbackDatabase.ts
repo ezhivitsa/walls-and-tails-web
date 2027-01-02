@@ -69,7 +69,18 @@ import {
 
 const DEFAULT_DEMOTE_CLEANUP: readonly DemoteCleanupTarget[] = [
   { store: ObjectStoreName.GAME_STATE, key: GameStateRecordKey.ACTIVE },
+  {
+    store: ObjectStoreName.GAME_STATE,
+    key: GameStateRecordKey.ANALYTICS_CONSENT,
+  },
 ];
+
+const CONSENT_PARTITION_SCOPE: SyncPartitionScope = {
+  allGameKeys: false,
+  gameKeys: new Set<string>([GameStateRecordKey.ANALYTICS_CONSENT]),
+  gameClear: false,
+  leaderboard: false,
+};
 
 const MAX_STAGED_CONFLICT_RETRIES = 2;
 
@@ -175,6 +186,7 @@ interface FailedTierCleanupRequest {
   readonly options: DatabaseTransactionOptions;
   readonly state: RecordingState;
   readonly cleanSnapshot: DatabaseSnapshot;
+  readonly revisions: SyncRevisions;
 }
 
 /** Builds a `SyncPartitionScope` covering only `mutations`. */
@@ -881,6 +893,7 @@ export class FallbackDatabase implements Database {
           options: commit.options,
           state: commit.state,
           cleanSnapshot: payload.clean,
+          revisions: payload.revisions,
         });
       }
     }
@@ -919,6 +932,10 @@ export class FallbackDatabase implements Database {
       await this.runStagedWorkingCopy(request);
     if (!hasAnyMutation(state.mutations)) {
       await this.publishReconciledMirror(request.captured.reconciled);
+      await this.flushUnpersistedConsentIfRead(
+        request.captured,
+        request.options,
+      );
       return value;
     }
     const clean = await workingDb.snapshotAll();
@@ -1013,6 +1030,7 @@ export class FallbackDatabase implements Database {
         options: commit.options,
         state: commit.state,
         cleanSnapshot: commit.clean,
+        revisions: commit.revisions,
       });
     }
   }
@@ -1051,27 +1069,97 @@ export class FallbackDatabase implements Database {
     this.unpersisted.leaderboard = false;
   }
 
+  /** Flushes an unpersisted consent choice when a retried write is a no-op. */
+  private async flushUnpersistedConsentIfRead(
+    captured: CapturedReconciliation,
+    options: DatabaseTransactionOptions,
+  ): Promise<void> {
+    if (
+      !options.stores.includes(ObjectStoreName.GAME_STATE) ||
+      !this.unpersisted.gameKeys.has(GameStateRecordKey.ANALYTICS_CONSENT) ||
+      captured.readableTiers.size === 0
+    ) {
+      return;
+    }
+    let synced = false;
+    for (const tier of captured.readableTiers) {
+      const outcome = await conditionalSyncTier({
+        tier,
+        clean: captured.reconciled.clean,
+        revisions: captured.reconciled.revisions,
+        scope: CONSENT_PARTITION_SCOPE,
+      });
+      if (
+        outcome.status === SyncStatus.FULL ||
+        outcome.status === SyncStatus.UP_TO_DATE
+      ) {
+        synced = true;
+      }
+    }
+    if (synced) {
+      this.unpersisted.gameKeys.delete(GameStateRecordKey.ANALYTICS_CONSENT);
+    }
+  }
+
   /** Evicts attempted ephemeral keys on a failing readable tier. */
   private async cleanupFailedTier(
     request: FailedTierCleanupRequest,
   ): Promise<void> {
     try {
       const targets = this.selectCleanupTargets(request.options, request.state);
-      const evictedStores = await this.deleteCleanupTargets(
-        request.tier,
-        targets,
-      );
+      const { evictedStores, evictedTargetIds } =
+        await this.deleteCleanupTargets(request.tier, targets);
       if (evictedStores.size > 0) {
         await this.persistNonEphemeralKeys(
           request.tier,
           evictedStores,
           request.cleanSnapshot,
         );
+        await this.syncUnpersistedConsentToFreedTier(
+          request,
+          evictedStores,
+          evictedTargetIds,
+        );
       }
     } finally {
       if (request.shouldClose) {
         request.tier.close();
       }
+    }
+  }
+
+  /**
+   * Conditionally syncs an unpersisted consent record (with `SYNC_META` and
+   * live-revision guards) onto a tier that just freed space via another
+   * `GAME_STATE` eviction (e.g., `ACTIVE`).
+   */
+  private async syncUnpersistedConsentToFreedTier(
+    request: FailedTierCleanupRequest,
+    evictedStores: ReadonlySet<ObjectStoreName>,
+    evictedTargetIds: ReadonlySet<string>,
+  ): Promise<void> {
+    const consentId = targetId(
+      ObjectStoreName.GAME_STATE,
+      GameStateRecordKey.ANALYTICS_CONSENT,
+    );
+    if (
+      !evictedStores.has(ObjectStoreName.GAME_STATE) ||
+      evictedTargetIds.has(consentId) ||
+      !this.unpersisted.gameKeys.has(GameStateRecordKey.ANALYTICS_CONSENT)
+    ) {
+      return;
+    }
+    const outcome = await conditionalSyncTier({
+      tier: request.tier,
+      clean: request.cleanSnapshot,
+      revisions: request.revisions,
+      scope: CONSENT_PARTITION_SCOPE,
+    });
+    if (
+      outcome.status === SyncStatus.FULL ||
+      outcome.status === SyncStatus.UP_TO_DATE
+    ) {
+      this.unpersisted.gameKeys.delete(GameStateRecordKey.ANALYTICS_CONSENT);
     }
   }
 
@@ -1087,13 +1175,19 @@ export class FallbackDatabase implements Database {
     );
   }
 
-  /** Best-effort deletes ephemeral keys and returns stores where delete ran. */
+  /** Best-effort deletes ephemeral keys and returns stores & target IDs evicted. */
   private async deleteCleanupTargets(
     tier: ManagedDatabase,
     targets: readonly DemoteCleanupTarget[],
-  ): Promise<Set<ObjectStoreName>> {
+  ): Promise<{
+    readonly evictedStores: Set<ObjectStoreName>;
+    readonly evictedTargetIds: Set<string>;
+  }> {
     const evictedStores = new Set<ObjectStoreName>();
+    const evictedTargetIds = new Set<string>();
     for (const target of targets) {
+      const id = targetId(target.store, target.key);
+      evictedTargetIds.add(id);
       try {
         await tier.transaction(
           { stores: [target.store], mode: DbTransactionMode.READ_WRITE },
@@ -1101,10 +1195,11 @@ export class FallbackDatabase implements Database {
         );
         evictedStores.add(target.store);
       } catch {
-        // Best-effort cleanup so stale active runs do not resurrect on reload.
+        // Best-effort cleanup so stale active runs or revoked consent do not
+        // resurrect on reload.
       }
     }
-    return evictedStores;
+    return { evictedStores, evictedTargetIds };
   }
 
   /** Best-effort writes non-ephemeral user records onto `tier` for one store. */

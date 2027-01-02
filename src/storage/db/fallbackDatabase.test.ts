@@ -457,6 +457,800 @@ describe('FallbackDatabase and createDatabase', () => {
     db.close();
   });
 
+  it('evicts stale ANALYTICS_CONSENT across both durable tiers on dual-tier quota revoke failure without evicting untouched keys', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localHandle = createFaultyLocalStorage();
+    const db = createDatabase({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localHandle.storage,
+    });
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put(
+          { score: 9, runId: 'run-9' },
+          GameStateRecordKey.ACTIVE,
+        );
+        await store.put(
+          { version: 1, granted: true },
+          GameStateRecordKey.ANALYTICS_CONSENT,
+        );
+      },
+    );
+
+    // Failed ACTIVE write under quota must NOT evict ANALYTICS_CONSENT.
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ score: 12, runId: 'run-10' }, GameStateRecordKey.ACTIVE),
+    );
+
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const midCheck = createDatabase({
+      indexedDb: idbHandle.indexedDb,
+      localStorage: localHandle.storage,
+    });
+    const afterActiveFail = await midCheck.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      async (tx) => ({
+        active: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ACTIVE),
+        consent: await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      }),
+    );
+    expect(afterActiveFail.active).toBeUndefined();
+    expect(afterActiveFail.consent).toEqual({ version: 1, granted: true });
+    midCheck.close();
+
+    // Dual-tier quota failure when revoking consent evicts stale `granted: true`
+    // across both IDB and localStorage so reload fails closed (`undefined`).
+    idbHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+
+    // Current in-memory session still sees `false`.
+    expect(
+      await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toEqual({ version: 1, granted: false });
+
+    // Fresh reload after quota clears sees absent consent (never resurrected true).
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const idbReload = new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb });
+    const localReload = new LocalStorageDatabase(localHandle.storage);
+    expect(
+      await idbReload.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toBeUndefined();
+    expect(localHandle.getRaw(LocalStorageKey.ANALYTICS_CONSENT)).toBeNull();
+    expect(
+      await localReload.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toBeUndefined();
+
+    idbReload.close();
+    localReload.close();
+    db.close();
+  });
+
+  it('fails closed and heals stale IndexedDB opt-in after asymmetric revoke failure (IDB unreachable + localStorage quota)', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localHandle = createFaultyLocalStorage();
+
+    // Seed granted: true at revision 1 across both durable tiers.
+    const seeder = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+    await seeder.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: true },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    seeder.close();
+
+    // Reopen with IDB unreachable (still holding true at rev 1) and localStorage
+    // hitting quota so revocation evicts localStorage without bumping SYNC_META.
+    idbHandle.setFaultMode(StorageFaultMode.FAIL_OPEN_SYNC);
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    const revokingDb = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+    await revokingDb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    revokingDb.close();
+
+    // After both tiers recover, reconciliation breaks equal-rev ties fail-closed
+    // (absent tombstone beats granted: true) and heals the stale IDB copy.
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const recoveredDb = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+    expect(
+      await recoveredDb.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toBeUndefined();
+
+    const idbCheck = new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb });
+    expect(
+      await idbCheck.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toBeUndefined();
+
+    idbCheck.close();
+    recoveredDb.close();
+  });
+
+  it('prefers explicit denial over opt-in at equal tracked revisions and heals IndexedDB', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localHandle = createFaultyLocalStorage();
+
+    // Seed true at rev 1 on IDB only, and explicit false at rev 1 on LS only.
+    const idbOnly = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+    ]);
+    await idbOnly.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: true },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    idbOnly.close();
+
+    const localOnly = new FallbackDatabase([
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+    await localOnly.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    localOnly.close();
+
+    const combined = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+    expect(
+      await combined.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toEqual({ version: 1, granted: false });
+
+    const idbCheck = new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb });
+    expect(
+      await idbCheck.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toEqual({ version: 1, granted: false });
+
+    idbCheck.close();
+    combined.close();
+  });
+
+  it('covers single-tier quota revoke (IDB-only and localStorage-only) and dual-tier false -> true eviction', async () => {
+    // 1. Single-tier IndexedDB quota revoke evicts stale true.
+    const idbOnlyHandle = createFaultyIndexedDb();
+    const idbOnlyDb = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbOnlyHandle.indexedDb }),
+    ]);
+    await idbOnlyDb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put(
+          { version: 1, granted: true },
+          GameStateRecordKey.ANALYTICS_CONSENT,
+        );
+        await store.put(
+          { version: 1, enabled: false },
+          GameStateRecordKey.SOUND,
+        );
+      },
+    );
+    idbOnlyHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    await idbOnlyDb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    idbOnlyHandle.setFaultMode(StorageFaultMode.NONE);
+    const idbOnlyReload = new IndexedDbDatabase({
+      indexedDb: idbOnlyHandle.indexedDb,
+    });
+    expect(
+      await idbOnlyReload.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        async (tx) => ({
+          consent: await tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+          sound: await tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.SOUND),
+        }),
+      ),
+    ).toEqual({ consent: undefined, sound: { version: 1, enabled: false } });
+    idbOnlyReload.close();
+    idbOnlyDb.close();
+
+    // 2. Single-tier localStorage quota revoke evicts stale true.
+    const lsOnlyHandle = createFaultyLocalStorage();
+    const lsOnlyDb = new FallbackDatabase([
+      new LocalStorageDatabase(lsOnlyHandle.storage),
+    ]);
+    await lsOnlyDb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: true },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    lsOnlyHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await lsOnlyDb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    expect(lsOnlyHandle.getRaw(LocalStorageKey.ANALYTICS_CONSENT)).toBeNull();
+    lsOnlyDb.close();
+
+    // 3. Dual-tier quota failure on false -> true evicts consent so reload fails closed (undefined, never true).
+    const idbGrantHandle = createFaultyIndexedDb();
+    const lsGrantHandle = createFaultyLocalStorage();
+    const grantDb = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbGrantHandle.indexedDb }),
+      new LocalStorageDatabase(lsGrantHandle.storage),
+    ]);
+    await grantDb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    idbGrantHandle.setFaultMode(StorageFaultMode.QUOTA_ON_PUT_OR_ADD);
+    lsGrantHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await grantDb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: true },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    expect(
+      await grantDb.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toEqual({ version: 1, granted: true });
+
+    idbGrantHandle.setFaultMode(StorageFaultMode.NONE);
+    lsGrantHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const grantReload = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbGrantHandle.indexedDb }),
+      new LocalStorageDatabase(lsGrantHandle.storage),
+    ]);
+    expect(
+      await grantReload.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toBeUndefined();
+    grantReload.close();
+    grantDb.close();
+  });
+
+  it('flushes an unpersisted consent denial on equal-value retry once localStorage recovers while IndexedDB is unavailable', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localHandle = createFaultyLocalStorage();
+    idbHandle.setFaultMode(StorageFaultMode.FAIL_OPEN_SYNC);
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+
+    const db = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    expect(localHandle.getRaw(LocalStorageKey.ANALYTICS_CONSENT)).toBeNull();
+
+    // Recover localStorage while IDB stays down, then run an equal-value no-op
+    // write transaction (mirroring PreferencesRepository.setAnalyticsConsent(false)).
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const existing = await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .get(GameStateRecordKey.ANALYTICS_CONSENT);
+        expect(existing).toEqual({ version: 1, granted: false });
+      },
+    );
+
+    const localReload = new LocalStorageDatabase(localHandle.storage);
+    expect(
+      await localReload.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toEqual({ version: 1, granted: false });
+
+    localReload.close();
+    db.close();
+  });
+
+  it('preserves an unpersisted consent denial onto a tier freed by ACTIVE quota eviction', async () => {
+    const localHandle = createFaultyLocalStorage();
+    const db = new FallbackDatabase([
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+
+    // Seed an active run, then freeze quota at capacity so consent write fails
+    // and remains unpersisted in memory.
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { score: 5, padding: 'x'.repeat(256) },
+            GameStateRecordKey.ACTIVE,
+          ),
+    );
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_AT_CAPACITY);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    expect(localHandle.getRaw(LocalStorageKey.ANALYTICS_CONSENT)).toBeNull();
+
+    // A subsequent larger ACTIVE write hits capacity, evicts ACTIVE (freeing
+    // space), and persists the unpersisted consent denial onto localStorage.
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { score: 9, padding: 'y'.repeat(512) },
+            GameStateRecordKey.ACTIVE,
+          ),
+    );
+
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const localReload = new LocalStorageDatabase(localHandle.storage);
+    expect(
+      await localReload.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toEqual({ version: 1, granted: false });
+
+    localReload.close();
+    db.close();
+  });
+
+  it('applies fail-closed consent tie-breaking inside applyClearRevInTx when a newer clearRev reconciles over stale IndexedDB opt-in', async () => {
+    const idbHandle = createFaultyIndexedDb();
+
+    // Seed IndexedDB with analytics_consent = true at revision 2 (clearRev = 0).
+    const seeder = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+    ]);
+    await seeder.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    await seeder.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: true },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    seeder.close();
+
+    // Reopen with IndexedDB offline, clear GAME_STATE (clearRev = 1) and write
+    // granted: false (analytics_consent rev 2) into unpersisted memory.
+    idbHandle.setFaultMode(StorageFaultMode.FAIL_OPEN_SYNC);
+    const db = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+    ]);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.clear();
+        await store.put(
+          { version: 1, granted: false },
+          GameStateRecordKey.ANALYTICS_CONSENT,
+        );
+      },
+    );
+
+    // Recover IndexedDB and trigger preHealPrimaryTier via an unrelated write.
+    // applyClearRevInTx must replace IndexedDB's equal-rev true with false.
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put({ version: 1, enabled: false }, GameStateRecordKey.SOUND),
+    );
+
+    expect(
+      await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toEqual({ version: 1, granted: false });
+
+    const idbCheck = new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb });
+    expect(
+      await idbCheck.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toEqual({ version: 1, granted: false });
+
+    idbCheck.close();
+    db.close();
+  });
+
+  it('stamps SYNC_META when preserving unpersisted consent after ACTIVE eviction so recovered IndexedDB cannot resurrect opt-in', async () => {
+    const idbHandle = createFaultyIndexedDb();
+    const localHandle = createFaultyLocalStorage();
+
+    // Seed ACTIVE + granted: false (rev 1) across both tiers, then grant true
+    // (rev 2 on IDB; LS hits quota and evicts consent at rev 1).
+    const initial = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+    await initial.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        await store.put(
+          { score: 5, padding: 'x'.repeat(256) },
+          GameStateRecordKey.ACTIVE,
+        );
+        await store.put(
+          { version: 1, granted: false },
+          GameStateRecordKey.ANALYTICS_CONSENT,
+        );
+      },
+    );
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
+    await initial.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: true },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    initial.close();
+
+    // Reopen with IDB unreachable and LS frozen at capacity; write granted: false
+    // (staged unpersisted at rev 2), then trigger ACTIVE eviction to free space.
+    idbHandle.setFaultMode(StorageFaultMode.FAIL_OPEN_SYNC);
+    localHandle.setFaultMode(LocalStorageFaultMode.QUOTA_AT_CAPACITY);
+    const offlineDb = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+    await offlineDb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { version: 1, granted: false },
+            GameStateRecordKey.ANALYTICS_CONSENT,
+          ),
+    );
+    await offlineDb.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) =>
+        tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(
+            { score: 9, padding: 'y'.repeat(512) },
+            GameStateRecordKey.ACTIVE,
+          ),
+    );
+    offlineDb.close();
+
+    // When both tiers recover, LS carries granted: false at SYNC_META rev 2,
+    // which beats IDB's granted: true at rev 2 via fail-closed tie-breaking.
+    idbHandle.setFaultMode(StorageFaultMode.NONE);
+    localHandle.setFaultMode(LocalStorageFaultMode.NONE);
+    const recovered = new FallbackDatabase([
+      new IndexedDbDatabase({ indexedDb: idbHandle.indexedDb }),
+      new LocalStorageDatabase(localHandle.storage),
+    ]);
+    expect(
+      await recovered.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_ONLY,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .get(GameStateRecordKey.ANALYTICS_CONSENT),
+      ),
+    ).toEqual({ version: 1, granted: false });
+
+    recovered.close();
+  });
+
   it('evicts stale destination ACTIVE while keeping TUTORIAL when nextTier.restoreAll fails', async () => {
     const idbHandle = createFaultyIndexedDb();
     const localHandle = createFaultyLocalStorage();

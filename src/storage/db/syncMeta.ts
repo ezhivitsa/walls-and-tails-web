@@ -4,8 +4,8 @@
  *
  * Encodes an internal versioned revision record inside `game_state` under
  * `SYNC_META_RECORD_KEY` tracking `game_state` per key (`active`, `tutorial`,
- * `locale`, `sound`, plus a `clear()` floor) alongside `leaderboard`, so
- * `FallbackDatabase` can
+ * `locale`, `sound`, `analytics_consent`, plus a `clear()` floor) alongside
+ * `leaderboard`, so `FallbackDatabase` can
  * reconcile freshness across IndexedDB, `localStorage`, and `MemoryDatabase`
  * without bumping schema v1, erasing untouched legacy records, or resurrecting
  * deleted keys.
@@ -17,6 +17,7 @@ import {
 } from '../guards';
 import {
   type DatabaseSnapshot,
+  GameStateRecordKey,
   LEADERBOARD_SCORE_VERSION,
   type ManagedDatabase,
   ObjectStoreName,
@@ -341,6 +342,53 @@ export function projectMutatedRevisions(
   };
 }
 
+/** Comparable revision and value snapshot for one `game_state` key. */
+export interface GameKeyVersionCandidate {
+  readonly effectiveRev: number;
+  readonly present: boolean;
+  readonly value: unknown;
+}
+
+/**
+ * Returns a fail-closed tie-break rank for `analytics_consent` records at
+ * equal tracked revisions (`>= 1`): explicit denial (`2`) > absent tombstone
+ * (`1`) > opt-in/other (`0`).
+ */
+function getAnalyticsConsentFailClosedRank(
+  present: boolean,
+  value: unknown,
+): number {
+  if (!present) {
+    return 1;
+  }
+  return isRecord(value) && value.granted === false ? 2 : 0;
+}
+
+/**
+ * Reports whether `candidate` beats `current` for `key`, applying fail-closed
+ * tie-breaking strictly on `analytics_consent` when both carry the same
+ * tracked revision `>= 1`.
+ */
+export function isGameKeyFresher(
+  key: string,
+  candidate: GameKeyVersionCandidate,
+  current: GameKeyVersionCandidate,
+): boolean {
+  if (candidate.effectiveRev !== current.effectiveRev) {
+    return candidate.effectiveRev > current.effectiveRev;
+  }
+  if (
+    key !== GameStateRecordKey.ANALYTICS_CONSENT ||
+    candidate.effectiveRev < 1
+  ) {
+    return false;
+  }
+  return (
+    getAnalyticsConsentFailClosedRank(candidate.present, candidate.value) >
+    getAnalyticsConsentFailClosedRank(current.present, current.value)
+  );
+}
+
 interface WinningKeySelection {
   readonly present: boolean;
   readonly value: unknown;
@@ -363,10 +411,15 @@ function selectWinningGameKey(
     const keyed = entry.clean[ObjectStoreName.GAME_STATE].keyed;
     const trackedRev = getTrackedKeyRevision(entry.revisions, key);
     const effectiveRev = effectiveGameKeyRevision(keyed, entry.revisions, key);
-    if (winner === null || effectiveRev > winner.effectiveRev) {
+    const present = Object.hasOwn(keyed, key);
+    const value = keyed[key];
+    if (
+      winner === null ||
+      isGameKeyFresher(key, { effectiveRev, present, value }, winner)
+    ) {
       winner = {
-        present: Object.hasOwn(keyed, key),
-        value: keyed[key],
+        present,
+        value,
         trackedRev,
         effectiveRev,
         isDurable: entry.isDurable,
@@ -627,7 +680,21 @@ function isGameStateBehindScope(
   for (const key of collectComparisonGameKeys(entry, target, scope)) {
     const tierEff = effectiveGameKeyRevision(entryKeyed, entry.revisions, key);
     const winEff = effectiveGameKeyRevision(targetKeyed, target.revisions, key);
-    if (tierEff < winEff) {
+    if (
+      isGameKeyFresher(
+        key,
+        {
+          effectiveRev: winEff,
+          present: Object.hasOwn(targetKeyed, key),
+          value: targetKeyed[key],
+        },
+        {
+          effectiveRev: tierEff,
+          present: Object.hasOwn(entryKeyed, key),
+          value: entryKeyed[key],
+        },
+      )
+    ) {
       return true;
     }
   }

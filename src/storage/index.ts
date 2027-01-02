@@ -17,6 +17,7 @@ export {
   type RecordGameOverCommand,
   type RecordScoreCommand,
   type SaveGameStateCommand,
+  type SetAnalyticsConsentCommand,
   type SetLocaleCommand,
   type SetSoundEnabledCommand,
   type StartNewRunCommand,

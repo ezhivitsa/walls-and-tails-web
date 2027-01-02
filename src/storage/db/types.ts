@@ -31,6 +31,7 @@ export enum GameStateRecordKey {
   TUTORIAL = 'tutorial',
   LOCALE = 'locale',
   SOUND = 'sound',
+  ANALYTICS_CONSENT = 'analytics_consent',
 }
 
 /** Internal `game_state` key storing per-store sync revisions across tiers. */
@@ -81,6 +82,7 @@ export enum LocalStorageKey {
   TUTORIAL = 'walls_and_tails:tutorial',
   LOCALE = 'walls_and_tails:locale',
   SOUND = 'walls_and_tails:sound',
+  ANALYTICS_CONSENT = 'walls_and_tails:analytics_consent',
   SYNC_META = 'walls_and_tails:sync_meta',
   LEADERBOARD = 'walls_and_tails:leaderboard',
 }

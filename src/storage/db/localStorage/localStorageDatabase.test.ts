@@ -736,6 +736,10 @@ describe('LocalStorageDatabase', () => {
           GameStateRecordKey.SOUND,
         );
         await store.put(
+          { version: 1, granted: true },
+          GameStateRecordKey.ANALYTICS_CONSENT,
+        );
+        await store.put(
           {
             __wallsAndTailsSyncMeta: true,
             version: 1,
@@ -744,6 +748,7 @@ describe('LocalStorageDatabase', () => {
               [GameStateRecordKey.ACTIVE]: 1,
               [GameStateRecordKey.LOCALE]: 3,
               [GameStateRecordKey.SOUND]: 4,
+              [GameStateRecordKey.ANALYTICS_CONSENT]: 5,
             },
             leaderboard: 0,
           },
@@ -754,8 +759,9 @@ describe('LocalStorageDatabase', () => {
 
     expect(handle.getRaw(LocalStorageKey.LOCALE)).not.toBeNull();
     expect(handle.getRaw(LocalStorageKey.SOUND)).not.toBeNull();
+    expect(handle.getRaw(LocalStorageKey.ANALYTICS_CONSENT)).not.toBeNull();
 
-    // Deleting ACTIVE succeeds under write quota without touching locale/sound.
+    // Deleting ACTIVE succeeds under write quota without touching isolated keys.
     handle.setFaultMode(LocalStorageFaultMode.QUOTA_ON_WRITE);
     await db.transaction(
       {
@@ -768,12 +774,33 @@ describe('LocalStorageDatabase', () => {
     expect(handle.getRaw(LocalStorageKey.GAME_STATE)).toBeNull();
     expect(handle.getRaw(LocalStorageKey.LOCALE)).not.toBeNull();
     expect(handle.getRaw(LocalStorageKey.SOUND)).not.toBeNull();
+    expect(handle.getRaw(LocalStorageKey.ANALYTICS_CONSENT)).not.toBeNull();
 
-    // Corrupting LOCALE strips only LOCALE revision & clearRev, keeping SOUND.
+    // Corrupting LOCALE strips only LOCALE revision & clearRev, keeping SOUND
+    // and ANALYTICS_CONSENT intact.
     handle.setFaultMode(LocalStorageFaultMode.NONE);
     handle.setRaw(LocalStorageKey.LOCALE, '{corrupt');
     const snapshot = await db.snapshotAll();
     expect(snapshot[ObjectStoreName.GAME_STATE].keyed).toEqual({
+      [GameStateRecordKey.SOUND]: { version: 1, enabled: false },
+      [GameStateRecordKey.ANALYTICS_CONSENT]: { version: 1, granted: true },
+      [SYNC_META_RECORD_KEY]: {
+        __wallsAndTailsSyncMeta: true,
+        version: 1,
+        gameStateClearRev: 0,
+        gameStateKeys: {
+          [GameStateRecordKey.ACTIVE]: 1,
+          [GameStateRecordKey.SOUND]: 4,
+          [GameStateRecordKey.ANALYTICS_CONSENT]: 5,
+        },
+        leaderboard: 0,
+      },
+    });
+
+    // Corrupting ANALYTICS_CONSENT strips only its own revision, keeping SOUND.
+    handle.setRaw(LocalStorageKey.ANALYTICS_CONSENT, '{corrupt');
+    const afterConsentCorrupt = await db.snapshotAll();
+    expect(afterConsentCorrupt[ObjectStoreName.GAME_STATE].keyed).toEqual({
       [GameStateRecordKey.SOUND]: { version: 1, enabled: false },
       [SYNC_META_RECORD_KEY]: {
         __wallsAndTailsSyncMeta: true,
@@ -820,7 +847,7 @@ describe('LocalStorageDatabase', () => {
       for (const [key] of getItemSpy.mock.calls) {
         readCounts.set(key, (readCounts.get(key) ?? 0) + 1);
       }
-      expect(getItemSpy).toHaveBeenCalledTimes(6);
+      expect(getItemSpy).toHaveBeenCalledTimes(7);
       expect(readCounts).toEqual(
         new Map<string, number>([
           [LocalStorageKey.LEADERBOARD, 1],
@@ -828,6 +855,7 @@ describe('LocalStorageDatabase', () => {
           [LocalStorageKey.TUTORIAL, 1],
           [LocalStorageKey.LOCALE, 1],
           [LocalStorageKey.SOUND, 1],
+          [LocalStorageKey.ANALYTICS_CONSENT, 1],
           [LocalStorageKey.SYNC_META, 1],
         ]),
       );
@@ -875,13 +903,14 @@ describe('LocalStorageDatabase', () => {
       for (const [key] of getItemSpy.mock.calls) {
         readCounts.set(key, (readCounts.get(key) ?? 0) + 1);
       }
-      expect(getItemSpy).toHaveBeenCalledTimes(5);
+      expect(getItemSpy).toHaveBeenCalledTimes(6);
       expect(readCounts).toEqual(
         new Map<string, number>([
           [LocalStorageKey.GAME_STATE, 1],
           [LocalStorageKey.TUTORIAL, 1],
           [LocalStorageKey.LOCALE, 1],
           [LocalStorageKey.SOUND, 1],
+          [LocalStorageKey.ANALYTICS_CONSENT, 1],
           [LocalStorageKey.SYNC_META, 1],
         ]),
       );

@@ -31,8 +31,9 @@ export class GetStartupStateHandler implements GetStartupStateContract {
   }
 
   /**
-   * Reads persisted locale, sound preference, and active saved game inside one
-   * `GAME_STATE` read-only transaction so boot pays a single DB snapshot.
+   * Reads persisted locale, sound preference, analytics consent, and active
+   * saved game inside one `GAME_STATE` read-only transaction so boot pays a
+   * single DB snapshot.
    */
   handle(): Promise<StartupState> {
     return this.deps.readOnlyDb.readTransaction(
@@ -42,9 +43,11 @@ export class GetStartupStateHandler implements GetStartupStateContract {
           await this.deps.preferencesRepo.getLocaleInTransaction(tx);
         const soundEnabled =
           await this.deps.preferencesRepo.getSoundEnabledInTransaction(tx);
+        const analyticsConsent =
+          await this.deps.preferencesRepo.getAnalyticsConsentInTransaction(tx);
         const savedGame =
           await this.deps.gameStateRepo.findActiveInTransaction(tx);
-        return { locale, soundEnabled, savedGame };
+        return { locale, soundEnabled, analyticsConsent, savedGame };
       },
     );
   }

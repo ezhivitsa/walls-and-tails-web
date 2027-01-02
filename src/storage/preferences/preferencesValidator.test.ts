@@ -6,15 +6,19 @@ import { describe, expect, it } from 'bun:test';
 
 import { Locale } from 'src/i18n';
 import {
+  ANALYTICS_CONSENT_RECORD_VERSION,
   LOCALE_PREFERENCE_RECORD_VERSION,
   SOUND_PREFERENCE_RECORD_VERSION,
 } from 'src/storage/types';
 
 import {
+  assertAnalyticsConsentFlag,
   assertSoundEnabledFlag,
+  createAnalyticsConsentRecord,
   createLocalePreferenceRecord,
   createSoundPreferenceRecord,
   DEFAULT_SOUND_ENABLED,
+  readExactAnalyticsConsent,
   readExactSoundPreference,
   validateSavedLocale,
   validateSoundEnabled,
@@ -77,6 +81,23 @@ const INVALID_SOUND_INPUTS: readonly unknown[] = [
   0,
   1,
   {},
+];
+
+const MALFORMED_CONSENT_RECORDS: readonly unknown[] = [
+  undefined,
+  null,
+  true,
+  false,
+  'true',
+  0,
+  [],
+  {},
+  { version: 1 },
+  { version: 1, granted: 'true' },
+  { version: 1, granted: 1 },
+  { version: 1, granted: null },
+  { version: 2, granted: true },
+  { version: '1', granted: true },
 ];
 
 describe('preferencesValidator', () => {
@@ -159,6 +180,50 @@ describe('preferencesValidator', () => {
         expect(() => assertSoundEnabledFlag(invalid)).toThrow(RangeError);
         expect(() =>
           createSoundPreferenceRecord(invalid as unknown as boolean),
+        ).toThrow(RangeError);
+      });
+    }
+  });
+
+  describe('analytics consent preference validation', () => {
+    it('accepts valid v1 boolean analytics consent records', () => {
+      expect(
+        readExactAnalyticsConsent({
+          version: ANALYTICS_CONSENT_RECORD_VERSION,
+          granted: true,
+        }),
+      ).toBe(true);
+      expect(
+        readExactAnalyticsConsent({
+          version: ANALYTICS_CONSENT_RECORD_VERSION,
+          granted: false,
+        }),
+      ).toBe(false);
+    });
+
+    for (const raw of MALFORMED_CONSENT_RECORDS) {
+      it(`returns null for malformed analytics consent record ${formatValueLabel(raw)}`, () => {
+        expect(readExactAnalyticsConsent(raw)).toBeNull();
+      });
+    }
+
+    it('builds validated v1 analytics consent records', () => {
+      expect(createAnalyticsConsentRecord(true)).toEqual({
+        version: ANALYTICS_CONSENT_RECORD_VERSION,
+        granted: true,
+      });
+      expect(createAnalyticsConsentRecord(false)).toEqual({
+        version: ANALYTICS_CONSENT_RECORD_VERSION,
+        granted: false,
+      });
+      expect(assertAnalyticsConsentFlag(false)).toBe(false);
+    });
+
+    for (const invalid of INVALID_SOUND_INPUTS) {
+      it(`rejects non-boolean analytics consent flag ${formatValueLabel(invalid)}`, () => {
+        expect(() => assertAnalyticsConsentFlag(invalid)).toThrow(RangeError);
+        expect(() =>
+          createAnalyticsConsentRecord(invalid as unknown as boolean),
         ).toThrow(RangeError);
       });
     }
