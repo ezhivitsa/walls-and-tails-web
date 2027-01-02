@@ -127,18 +127,20 @@ async function snapshotCacheEntries(cache, urls) {
 }
 
 async function restoreCacheSnapshot(cache, writtenUrls, snapshot) {
-  const deletes = [];
-  const restores = [];
+  const deleteUrls = [];
+  const restoreEntries = [];
   for (const url of writtenUrls) {
     const previous = snapshot.get(url);
     if (previous === undefined) {
-      deletes.push(cache.delete(url));
+      deleteUrls.push(url);
     } else {
-      restores.push(cache.put(url, previous));
+      restoreEntries.push([url, previous]);
     }
   }
-  await Promise.allSettled(deletes);
-  await Promise.allSettled(restores);
+  await Promise.allSettled(deleteUrls.map((url) => cache.delete(url)));
+  await Promise.allSettled(
+    restoreEntries.map(([url, previous]) => cache.put(url, previous)),
+  );
 }
 
 async function precacheEntries() {
