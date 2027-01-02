@@ -673,10 +673,10 @@ async function assertLeaderboardRowsClean(
 ): Promise<void> {
   const rows = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`);
   await expect(rows).toHaveCount(10);
-  for (let i = 0; i < spec.dates.length; i += 1) {
-    await expect(rows.nth(i).getByTestId(LEADERBOARD_DATE_TEST_ID)).toHaveText(
-      spec.dates[i],
-    );
+  for (const [index, expectedDate] of spec.dates.entries()) {
+    await expect(
+      rows.nth(index).getByTestId(LEADERBOARD_DATE_TEST_ID),
+    ).toHaveText(expectedDate);
   }
   await expect(rows.nth(4).getByTestId(LEADERBOARD_DATE_TEST_ID)).toHaveText(
     spec.datePlaceholder,
