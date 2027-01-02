@@ -7,8 +7,13 @@
  * matching natural Portuguese integer grammar.
  */
 import {
+  DEPTH_STEP_CAPTURES,
+  MAX_BASE_CAPTURE_SCORE,
+  MAX_STREAK_BONUS,
+  MIN_STREAK_FOR_BONUS,
   MIN_VALID_START_STEPS,
   StepPhase,
+  STREAK_TIER_2_MIN,
   type TargetEffect,
   TargetType,
 } from 'src/game';
@@ -24,6 +29,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -33,6 +39,7 @@ import {
   assertInteger,
   assertMinInteger,
   assertNonZeroInteger,
+  assertValidCaptureAnnouncementParams,
   assertValidTargetSummaryParams,
   formatSignedDelta,
 } from '../validation';
@@ -124,19 +131,28 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
   return `${count} ${noun}`;
 }
 
-/** Formats Portuguese HUD streak badge accessible label (`Sequência de 2 alvos`). */
-function formatStreakAriaLabel(streak: number): string {
+/** Formats Portuguese HUD streak badge accessible label (`Sequência de 3 alvos, bônus +1`). */
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  return `Sequência de ${streak} ${pluralizeTargets(streak)}`;
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `Sequência de ${streak} ${pluralizeTargets(streak)}, bônus +${bonus}`;
+}
+
+/** Formats Portuguese compact additive streak pill label (`+1 sequência`, `+2 sequência`). */
+function formatStreakBonusLabel(bonus: number): string {
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `+${bonus} sequência`;
 }
 
 /** Formats polite Portuguese screen-reader text for a capture score notice. */
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
-  assertMinInteger(params.total, /* min= */ 0, 'total');
+  assertValidCaptureAnnouncementParams(params);
   const parts = [`Mais ${params.total} ${pluralizePoints(params.total)}`];
   if (params.streak !== null) {
-    assertMinInteger(params.streak, /* min= */ 1, 'streak');
-    parts.push(`sequência ${params.streak}`);
+    parts.push(`sequência ${params.streak}, bônus mais ${params.streakBonus}`);
   }
   if (params.hasTimeBonus) {
     parts.push('bônus rápido');
@@ -176,23 +192,24 @@ function formatCapturePhase(
   assertMinInteger(params.basePoints, /* min= */ 1, 'basePoints');
   assertMinInteger(params.maxSeizableStep, /* min= */ 1, 'maxSeizableStep');
   const pointsLabel = `+${params.basePoints} ${pluralizeBasePoints(params.basePoints)}`;
+  const scoringTail =
+    ` (+1 a cada ${DEPTH_STEP_CAPTURES} capturas, até ` +
+    `+${MAX_BASE_CAPTURE_SCORE}). A sequência soma +1 desde ` +
+    `${MIN_STREAK_FOR_BONUS} e +${MAX_STREAK_BONUS} desde ` +
+    `${STREAK_TIER_2_MIN} (o guia desativa o bônus de velocidade desta ` +
+    'rodada). Limpa sua cauda; paredes e cauda bloqueiam.';
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {
       title: `${params.headNumber} — Faixa de captura`,
       description:
-        `Quando há um alvo verde no tabuleiro, pisar nele em ${range} ` +
-        `rende ${pointsLabel} mais qualquer bônus de sequência (o guia ` +
-        'desativa o bônus de velocidade desta rodada). Limpa sua cauda; ' +
-        'paredes e cauda bloqueiam.',
+        `Com um alvo verde no tabuleiro, pisar nele em ${range} rende ` +
+        `${pointsLabel}${scoringTail}`,
     };
   }
   return {
     title: `${params.headNumber} — Alvo aberto`,
-    description:
-      `Pise no alvo para ganhar ${pointsLabel} mais qualquer bônus de ` +
-      'sequência (o guia desativa o bônus de velocidade desta rodada). ' +
-      'Limpa sua cauda; paredes e cauda bloqueiam.',
+    description: `Pise no alvo para ganhar ${pointsLabel}${scoringTail}`,
   };
 }
 
@@ -541,6 +558,7 @@ export const PT_MESSAGES: MessageCatalog = {
   },
   scoreNotice: {
     fastLabel: 'Rápido',
+    formatStreakBonusLabel,
     formatCaptureAnnouncement,
   },
   gameOver: {

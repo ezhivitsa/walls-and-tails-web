@@ -1,7 +1,8 @@
 /*
  * Scoped BEM styles for the live `GameHud` component (`SCORE: <N>`, reserved
- * `×N` capture streak badge, and circular Settings, Board Guide, Menu, and
- * separated Restart icon buttons) (`src/ui/components/hud/gameHud.tsx`).
+ * `+1`/`+2` additive capture streak bonus pill, and circular Settings, Board
+ * Guide, Menu, and separated Restart icon buttons)
+ * (`src/ui/components/hud/gameHud.tsx`).
  */
 
 .hud {

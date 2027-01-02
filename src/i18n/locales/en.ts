@@ -6,8 +6,13 @@
  * passes all jargon-free Board Guide and Interactive Tutorial invariants.
  */
 import {
+  DEPTH_STEP_CAPTURES,
+  MAX_BASE_CAPTURE_SCORE,
+  MAX_STREAK_BONUS,
+  MIN_STREAK_FOR_BONUS,
   MIN_VALID_START_STEPS,
   StepPhase,
+  STREAK_TIER_2_MIN,
   type TargetEffect,
   TargetType,
 } from 'src/game';
@@ -23,6 +28,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -32,6 +38,7 @@ import {
   assertInteger,
   assertMinInteger,
   assertNonZeroInteger,
+  assertValidCaptureAnnouncementParams,
   assertValidTargetSummaryParams,
   formatSignedDelta,
 } from '../validation';
@@ -77,19 +84,28 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
   return `${count} ${color}${pluralizeWalls(count)}`;
 }
 
-/** Formats English HUD streak badge accessible label (`2 target streak`). */
-function formatStreakAriaLabel(streak: number): string {
+/** Formats English HUD streak badge accessible label (`3 target streak, +1 bonus`). */
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  return `${streak} target streak`;
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `${streak} target streak, +${bonus} bonus`;
+}
+
+/** Formats English compact additive streak pill label (`+1 streak`, `+2 streak`). */
+function formatStreakBonusLabel(bonus: number): string {
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `+${bonus} streak`;
 }
 
 /** Formats polite English screen-reader text for a capture score notice. */
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
-  assertMinInteger(params.total, /* min= */ 0, 'total');
+  assertValidCaptureAnnouncementParams(params);
   const parts = [`Plus ${params.total} ${pluralizePoints(params.total)}`];
   if (params.streak !== null) {
-    assertMinInteger(params.streak, /* min= */ 1, 'streak');
-    parts.push(`streak ${params.streak}`);
+    parts.push(`streak ${params.streak}, plus ${params.streakBonus} bonus`);
   }
   if (params.hasTimeBonus) {
     parts.push('fast bonus');
@@ -129,22 +145,23 @@ function formatCapturePhase(
   assertMinInteger(params.basePoints, /* min= */ 1, 'basePoints');
   assertMinInteger(params.maxSeizableStep, /* min= */ 1, 'maxSeizableStep');
   const pointsLabel = `+${params.basePoints} base ${pluralizePoints(params.basePoints)}`;
+  const scoringTail =
+    ` (+1 per ${DEPTH_STEP_CAPTURES} captures, max ` +
+    `+${MAX_BASE_CAPTURE_SCORE}). Streaks add +1 from ${MIN_STREAK_FOR_BONUS}` +
+    ` and +${MAX_STREAK_BONUS} from ${STREAK_TIER_2_MIN} (guide skips this ` +
+    "round's speed bonus). It clears your tail; walls and tail block.";
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {
       title: `${params.headNumber} — Capture range`,
       description:
         `When a green target is on the board, stepping onto it at ${range} ` +
-        `scores ${pointsLabel} plus any streak bonus (guide skips this ` +
-        "round's speed bonus). It clears your tail; walls and tail block.",
+        `scores ${pointsLabel}${scoringTail}`,
     };
   }
   return {
     title: `${params.headNumber} — Target open`,
-    description:
-      `Step onto the target for ${pointsLabel} plus any streak bonus (guide ` +
-      "skips this round's speed bonus). It clears your tail; walls and tail " +
-      'block.',
+    description: `Step onto the target for ${pointsLabel}${scoringTail}`,
   };
 }
 
@@ -487,6 +504,7 @@ export const EN_MESSAGES: MessageCatalog = {
   },
   scoreNotice: {
     fastLabel: 'Fast',
+    formatStreakBonusLabel,
     formatCaptureAnnouncement,
   },
   gameOver: {

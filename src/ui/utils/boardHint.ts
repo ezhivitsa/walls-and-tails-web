@@ -8,7 +8,7 @@
  * transition directly from `src/game` exports.
  */
 import {
-  CAPTURE_SCORE_DELTA,
+  computeBaseCaptureScore,
   getNextStartSteps,
   getResetStartSteps,
   getStepPhase,
@@ -74,6 +74,7 @@ export interface BoardHintViewModel {
 function assertValidContext(context: BoardHintContext): void {
   assertMinInteger(context.headNumber, /* min= */ 0, 'headNumber');
   assertMinInteger(context.startSteps, MIN_VALID_START_STEPS, 'startSteps');
+  assertMinInteger(context.captures, /* min= */ 0, 'captures');
   assertMinInteger(context.activeWallCount, /* min= */ 0, 'activeWallCount');
 }
 
@@ -94,7 +95,7 @@ function buildStepPhaseParams(
       return {
         phase,
         headNumber: context.headNumber,
-        basePoints: CAPTURE_SCORE_DELTA,
+        basePoints: computeBaseCaptureScore(context.captures),
         maxSeizableStep: MAX_SEIZABLE_STEP,
         hasTarget,
       };

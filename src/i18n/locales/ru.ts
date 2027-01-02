@@ -8,8 +8,13 @@
  * стену`).
  */
 import {
+  DEPTH_STEP_CAPTURES,
+  MAX_BASE_CAPTURE_SCORE,
+  MAX_STREAK_BONUS,
+  MIN_STREAK_FOR_BONUS,
   MIN_VALID_START_STEPS,
   StepPhase,
+  STREAK_TIER_2_MIN,
   type TargetEffect,
   TargetType,
 } from 'src/game';
@@ -25,6 +30,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -34,6 +40,7 @@ import {
   assertInteger,
   assertMinInteger,
   assertNonZeroInteger,
+  assertValidCaptureAnnouncementParams,
   assertValidTargetSummaryParams,
   formatSignedDelta,
 } from '../validation';
@@ -129,19 +136,28 @@ function formatCapturableRange(maxStep: number): string {
   return `1–${maxStep}`;
 }
 
-/** Formats Russian HUD streak badge accessible label (`Серия: 2 цели`). */
-function formatStreakAriaLabel(streak: number): string {
+/** Formats Russian HUD streak badge accessible label (`Серия: 3 цели, бонус +1`). */
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  return `Серия: ${streak} ${pluralizeTargets(streak)}`;
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `Серия: ${streak} ${pluralizeTargets(streak)}, бонус +${bonus}`;
+}
+
+/** Formats Russian compact additive streak pill label (`+1 серия`, `+2 серия`). */
+function formatStreakBonusLabel(bonus: number): string {
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `+${bonus} серия`;
 }
 
 /** Formats polite Russian screen-reader text for a capture score notice. */
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
-  assertMinInteger(params.total, /* min= */ 0, 'total');
+  assertValidCaptureAnnouncementParams(params);
   const parts = [`Плюс ${params.total} ${pluralizePoints(params.total)}`];
   if (params.streak !== null) {
-    assertMinInteger(params.streak, /* min= */ 1, 'streak');
-    parts.push(`серия ${params.streak}`);
+    parts.push(`серия ${params.streak}, бонус плюс ${params.streakBonus}`);
   }
   if (params.hasTimeBonus) {
     parts.push('бонус за скорость');
@@ -180,23 +196,24 @@ function formatCapturePhase(
   assertMinInteger(params.basePoints, /* min= */ 1, 'basePoints');
   assertMinInteger(params.maxSeizableStep, /* min= */ 1, 'maxSeizableStep');
   const pointsLabel = `+${params.basePoints} ${pluralizeBasePoints(params.basePoints)}`;
+  const scoringTail =
+    ` (+1 за каждые ${DEPTH_STEP_CAPTURES} ` +
+    `${pluralizeTargets(DEPTH_STEP_CAPTURES)}, до ` +
+    `+${MAX_BASE_CAPTURE_SCORE}). Серия даёт +1 с ${MIN_STREAK_FOR_BONUS} и ` +
+    `+${MAX_STREAK_BONUS} с ${STREAK_TIER_2_MIN} (справка отключает бонус ` +
+    'за скорость в этом раунде). Это очищает хвост; стены и хвост блокируют.';
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {
       title: `${params.headNumber} — Зона захвата`,
       description:
-        `Когда на поле есть зелёная цель, шаг на неё при числе ${range} ` +
-        `даёт ${pointsLabel} и возможный бонус за серию (справка отключает ` +
-        'бонус за скорость в этом раунде). Это очищает хвост; стены и хвост ' +
-        'блокируют.',
+        `При зелёной цели на поле шаг на неё при числе ${range} даёт ` +
+        `${pointsLabel}${scoringTail}`,
     };
   }
   return {
     title: `${params.headNumber} — Цель открыта`,
-    description:
-      `Наступите на цель, чтобы получить ${pointsLabel} и возможный бонус ` +
-      'за серию (справка отключает бонус за скорость в этом раунде). Это ' +
-      'очищает хвост; стены и хвост блокируют.',
+    description: `Шаг на цель даёт ${pointsLabel}${scoringTail}`,
   };
 }
 
@@ -554,6 +571,7 @@ export const RU_MESSAGES: MessageCatalog = {
   },
   scoreNotice: {
     fastLabel: 'Быстро',
+    formatStreakBonusLabel,
     formatCaptureAnnouncement,
   },
   gameOver: {

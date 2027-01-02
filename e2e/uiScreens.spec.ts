@@ -87,6 +87,7 @@ import {
   confirmRestartLiveRun,
   dispatchAppTestEvent,
   type ElementOverflow,
+  expectBoardGuideBodyFits,
   openSeededPlayState,
   pauseClockNow,
   readCanvasDataUrl,
@@ -130,8 +131,8 @@ const FOUR_DIGIT_STREAK_HUD_STATE = {
   ...E2E_MIDGAME_STATE,
   score: 9999,
   captures: 900,
-  captureStreak: 4,
-  bestStreak: 4,
+  captureStreak: 6,
+  bestStreak: 6,
   round: 10000,
 } as const;
 const COMPACT_LANDSCAPE_NOTICE_CASES = [
@@ -624,11 +625,16 @@ function assertBoxesDisjoint(a: BoxRect, b: BoxRect, label: string): void {
   expect(separated, label).toBe(true);
 }
 
-/** Asserts `#hud-streak` and its inner text span render `'×4'` without clipping. */
+/** Asserts `#hud-streak` and its inner text span render `'+2'` without clipping. */
 async function assertHudStreakUnclipped(page: Page): Promise<void> {
   const hudStreak = page.locator(`#${HUD_STREAK_ELEMENT_ID}`);
-  await expect(hudStreak).toHaveText('×4');
+  await expect(hudStreak).toHaveText('+2');
   await expect(hudStreak).not.toHaveAttribute('aria-hidden', 'true');
+  await expect(hudStreak).toHaveAttribute(
+    'aria-label',
+    '6 target streak, +2 bonus',
+  );
+  await expect(hudStreak).toHaveAttribute('title', '6 target streak, +2 bonus');
   const outerOverflow = await readElementOverflow(page, HUD_STREAK_ELEMENT_ID);
   expect(outerOverflow.scrollWidth).toBeLessThanOrEqual(
     outerOverflow.clientWidth,
@@ -644,7 +650,7 @@ async function assertHudStreakUnclipped(page: Page): Promise<void> {
   );
 }
 
-/** Verifies Game HUD and stage stay steady and unclipped at score 9999 + ×4. */
+/** Verifies Game HUD and stage stay steady and unclipped at score 9999 + +2. */
 async function verifyFourDigitHudStability(page: Page): Promise<void> {
   await openSeededPlayState(page, E2E_MIDGAME_STATE);
   const hudBaseline = await readHudMetrics(page);
@@ -1011,6 +1017,7 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
   await expect(closeButton).toBeFocused();
   await expect(guideBody).toBeVisible();
   await expect(guideBody).toHaveAttribute('tabindex', '0');
+  await expect(guideBody).toContainText('+11 base points');
 
   const viewport = requireValue(page.viewportSize(), 'viewport size');
   const headingBox = requireValue(
@@ -1031,10 +1038,7 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
   expect(lastLegendBox.y + lastLegendBox.height).toBeLessThanOrEqual(
     viewport.height,
   );
-  const bodyOverflow = await guideBody.evaluate(
-    (el: HTMLElement) => el.scrollHeight - el.clientHeight,
-  );
-  expect(bodyOverflow).toBeLessThanOrEqual(1);
+  await expectBoardGuideBodyFits(guideBody, /* assertVerticalFit= */ true);
   const hudInert = await page
     .locator(`#${HUD_ELEMENT_ID}`)
     .evaluate((el: HTMLElement) => el.inert);
@@ -1069,6 +1073,15 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeHidden();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await expect(hintButton).toBeFocused();
+
+  // Step right from head 1 onto open (1, 3) to verify the longest RESET copy fits.
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await hintButton.click();
+  await expect(guideDialog).toBeVisible();
+  await expect(guideBody).toContainText('0 — Reset move');
+  await expectBoardGuideBodyFits(guideBody, /* assertVerticalFit= */ true);
+  await closeButton.click();
+  await expect(guideDialog).toBeHidden();
 });
 
 test('transitions PLAYING to modal Game Over via move without board jump', async ({
@@ -2393,7 +2406,7 @@ test('keeps narrow portrait Game HUD steady and unclipped at 4-digit scores', as
   }
 });
 
-test('keeps all four HUD controls, 4-digit score, and ×4 streak inside viewport under enlarged root text sizes', async ({
+test('keeps all four HUD controls, 4-digit score, and +2 streak inside viewport under enlarged root text sizes', async ({
   page,
 }) => {
   for (const { width, height, rootFontPx } of SCALED_HUD_CASES) {
@@ -2429,7 +2442,7 @@ test('keeps all four HUD controls, 4-digit score, and ×4 streak inside viewport
   }
 });
 
-test('awards fast par bonus, builds ×2/×3/×4/×5 streak with zero CLS, clears turn-driven ScoreNotice, and forfeits speed bonus on Menu/Continue and Board Guide', async ({
+test('awards fast par bonus, builds +1/+2 additive streak across captures 1..6 with zero CLS, clears turn-driven ScoreNotice, and forfeits speed bonus on Menu/Continue and Board Guide', async ({
   page,
 }) => {
   const appErrors = attachAppErrorCollector(page);
@@ -2465,43 +2478,49 @@ test('awards fast par bonus, builds ×2/×3/×4/×5 streak with zero CLS, clears
   await expect(scoreNoticeStatus).toHaveText('Plus 12 points, fast bonus');
   expect(await readHudMetrics(page)).toEqual(baseline);
 
-  // Round 2: next step clears ScoreNotice deterministically; fast capture
-  // builds ×2 streak (+10 + 1 streak + 2 fast = +13, total 25).
+  // Round 2: next step clears ScoreNotice deterministically; fast capture 2
+  // keeps HUD streak pill hidden (< 3) (+10 + 0 streak + 2 fast = +12, total 24).
   await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
   await page.keyboard.press(ARROW_LEFT_KEY);
   await expect(scoreNotice).toBeHidden();
   await expect(scoreNoticeStatus).toHaveText('');
   await page.keyboard.press(ARROW_LEFT_KEY);
-  await expect(hudScore).toHaveText('25');
-  await expect(hudStreak).toHaveText('×2');
-  await expect(hudStreak).not.toHaveAttribute('aria-hidden', 'true');
+  await expect(hudScore).toHaveText('24');
+  await expect(hudStreak).toHaveAttribute('aria-hidden', 'true');
+  await expect(hudStreak).toHaveText('');
   await expect(scoreNotice).toBeVisible();
-  await expect(scoreNotice).toHaveText('+13 · ×2 · Fast');
-  await expect(scoreNoticeStatus).toHaveText(
-    'Plus 13 points, streak 2, fast bonus',
-  );
+  await expect(scoreNotice).toHaveText('+12 · Fast');
+  await expect(scoreNoticeStatus).toHaveText('Plus 12 points, fast bonus');
   expect(await readHudMetrics(page)).toEqual(baseline);
 
   // Round 3: ScoreNotice survives idle time and a blocked move (RIGHT is
   // blocked by wall RIGHT@(0,0)) before clearing on the first accepted step;
-  // slow capture past desktop par drops Fast while building ×3 (total 37).
+  // slow capture 3 reveals '+1' pill (+10 + 1 streak = +11, total 35).
   await page.clock.runFor(SLOW_CAPTURE_ELAPSED_MS);
   await expect(scoreNotice).toBeVisible();
-  await expect(scoreNotice).toHaveText('+13 · ×2 · Fast');
+  await expect(scoreNotice).toHaveText('+12 · Fast');
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await expect(scoreNotice).toBeVisible();
   await page.keyboard.press(ARROW_DOWN_KEY);
   await expect(scoreNotice).toBeHidden();
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await page.keyboard.press(ARROW_UP_KEY);
-  await expect(hudScore).toHaveText('37');
-  await expect(hudStreak).toHaveText('×3');
+  await expect(hudScore).toHaveText('35');
+  await expect(hudStreak).toHaveText('+1');
+  await expect(hudStreak).not.toHaveAttribute('aria-hidden', 'true');
+  await expect(hudStreak).toHaveAttribute(
+    'aria-label',
+    '3 target streak, +1 bonus',
+  );
+  await expect(hudStreak).toHaveAttribute('title', '3 target streak, +1 bonus');
   await expect(scoreNotice).toBeVisible();
-  await expect(scoreNotice).toHaveText('+12 · ×3');
-  await expect(scoreNoticeStatus).toHaveText('Plus 12 points, streak 3');
+  await expect(scoreNotice).toHaveText('+11 · +1 streak');
+  await expect(scoreNoticeStatus).toHaveText(
+    'Plus 11 points, streak 3, plus 1 bonus',
+  );
   expect(await readHudMetrics(page)).toEqual(baseline);
 
-  // Round 4: Menu -> Continue Game clears notice, preserves ×3 streak, and
+  // Round 4: Menu -> Continue Game clears notice, preserves '+1' pill, and
   // forfeits Round 4's speed bonus even when captured in 500ms (within par).
   await page.clock.resume();
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
@@ -2513,38 +2532,70 @@ test('awards fast par bonus, builds ×2/×3/×4/×5 streak with zero CLS, clears
   await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
-  await expect(hudStreak).toHaveText('×3');
+  await expect(hudStreak).toHaveText('+1');
   await expect(scoreNotice).toBeHidden();
 
   await page.keyboard.press(ARROW_DOWN_KEY);
   await page.keyboard.press(ARROW_LEFT_KEY);
   await page.keyboard.press(ARROW_UP_KEY);
-  await expect(hudScore).toHaveText('50');
-  await expect(hudStreak).toHaveText('×4');
+  await expect(hudScore).toHaveText('46');
+  await expect(hudStreak).toHaveText('+1');
+  await expect(hudStreak).toHaveAttribute(
+    'aria-label',
+    '4 target streak, +1 bonus',
+  );
   await expect(scoreNotice).toBeVisible();
-  await expect(scoreNotice).toHaveText('+13 · ×4');
-  await expect(scoreNoticeStatus).toHaveText('Plus 13 points, streak 4');
+  await expect(scoreNotice).toHaveText('+11 · +1 streak');
+  await expect(scoreNoticeStatus).toHaveText(
+    'Plus 11 points, streak 4, plus 1 bonus',
+  );
   expect(await readHudMetrics(page)).toEqual(baseline);
 
-  // Round 5: opening & closing Board Guide clears notice, preserves ×4 streak,
+  // Round 5: opening & closing Board Guide clears notice, preserves '+1' pill,
   // and forfeits Round 5's speed bonus even when captured in 500ms (within par).
   await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
   await expect(page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`)).toBeVisible();
   await expect(scoreNotice).toBeHidden();
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`)).toBeHidden();
-  await expect(hudStreak).toHaveText('×4');
+  await expect(hudStreak).toHaveText('+1');
   await expect(scoreNotice).toBeHidden();
 
   await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
   await page.keyboard.press(ARROW_DOWN_KEY);
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await page.keyboard.press(ARROW_UP_KEY);
-  await expect(hudScore).toHaveText('63');
-  await expect(hudStreak).toHaveText('×5');
+  await expect(hudScore).toHaveText('57');
+  await expect(hudStreak).toHaveText('+1');
+  await expect(hudStreak).toHaveAttribute(
+    'aria-label',
+    '5 target streak, +1 bonus',
+  );
   await expect(scoreNotice).toBeVisible();
-  await expect(scoreNotice).toHaveText('+13 · ×5');
-  await expect(scoreNoticeStatus).toHaveText('Plus 13 points, streak 5');
+  await expect(scoreNotice).toHaveText('+11 · +1 streak');
+  await expect(scoreNoticeStatus).toHaveText(
+    'Plus 11 points, streak 5, plus 1 bonus',
+  );
+  expect(await readHudMetrics(page)).toEqual(baseline);
+
+  // Round 6: depth-scaled base +11 (captures=5) + tier-2 streak (+2) + fast (+2)
+  // = +15 (total 72), promoting HUD pill to '+2' with zero CLS.
+  await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await page.keyboard.press(ARROW_UP_KEY);
+  await expect(hudScore).toHaveText('72');
+  await expect(hudStreak).toHaveText('+2');
+  await expect(hudStreak).toHaveAttribute(
+    'aria-label',
+    '6 target streak, +2 bonus',
+  );
+  await expect(hudStreak).toHaveAttribute('title', '6 target streak, +2 bonus');
+  await expect(scoreNotice).toBeVisible();
+  await expect(scoreNotice).toHaveText('+15 · +2 streak · Fast');
+  await expect(scoreNoticeStatus).toHaveText(
+    'Plus 15 points, streak 6, plus 2 bonus, fast bonus',
+  );
   expect(await readHudMetrics(page)).toEqual(baseline);
   expect(appErrors).toEqual([]);
 });
@@ -2631,12 +2682,12 @@ test('forfeits only the active round speed bonus when browser visibilitychange r
   await expect(hudScore).toHaveText('10');
   await expect(scoreNotice).toHaveText('+10');
 
-  // Round 2 starts visible and earns +2 Fast bonus (+10 + 1 streak + 2 fast).
+  // Round 2 starts visible and earns +2 Fast bonus (+10 + 0 streak + 2 fast).
   await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
   await page.keyboard.press(ARROW_LEFT_KEY);
   await page.keyboard.press(ARROW_LEFT_KEY);
-  await expect(hudScore).toHaveText('23');
-  await expect(scoreNotice).toHaveText('+13 · ×2 · Fast');
+  await expect(hudScore).toHaveText('22');
+  await expect(scoreNotice).toHaveText('+12 · Fast');
   expect(appErrors).toEqual([]);
 });
 
@@ -2659,25 +2710,36 @@ test('keeps compact-landscape ScoreNotice pill inside viewport and clear of boar
     }, rootFontPx);
     await waitForAnimationFrame(page);
 
-    // Trigger the longest capture notice pill ("+15 · ×4 · Fast").
+    // Trigger the longest capture notice pill ("+15 · +2 streak · Fast").
     await pauseClockNow(page);
     await confirmRestartLiveRun(page);
     await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
-    await page.keyboard.press(ARROW_RIGHT_KEY);
-    await page.keyboard.press(ARROW_RIGHT_KEY);
-    await page.keyboard.press(ARROW_LEFT_KEY);
-    await page.keyboard.press(ARROW_LEFT_KEY);
-    await page.keyboard.press(ARROW_DOWN_KEY);
-    await page.keyboard.press(ARROW_RIGHT_KEY);
-    await page.keyboard.press(ARROW_UP_KEY);
-    await page.keyboard.press(ARROW_DOWN_KEY);
-    await page.keyboard.press(ARROW_LEFT_KEY);
-    await page.keyboard.press(ARROW_UP_KEY);
+    const maxStreakMoves = [
+      ARROW_RIGHT_KEY,
+      ARROW_RIGHT_KEY,
+      ARROW_LEFT_KEY,
+      ARROW_LEFT_KEY,
+      ARROW_DOWN_KEY,
+      ARROW_RIGHT_KEY,
+      ARROW_UP_KEY,
+      ARROW_DOWN_KEY,
+      ARROW_LEFT_KEY,
+      ARROW_UP_KEY,
+      ARROW_DOWN_KEY,
+      ARROW_RIGHT_KEY,
+      ARROW_UP_KEY,
+      ARROW_DOWN_KEY,
+      ARROW_LEFT_KEY,
+      ARROW_UP_KEY,
+    ];
+    for (const key of maxStreakMoves) {
+      await page.keyboard.press(key);
+    }
     await page.clock.runFor(NOTICE_SETTLE_MS);
 
     const scoreNotice = page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`);
     await expect(scoreNotice).toBeVisible();
-    await expect(scoreNotice).toHaveText('+15 · ×4 · Fast');
+    await expect(scoreNotice).toHaveText('+15 · +2 streak · Fast');
 
     const pillBox = requireValue(
       await page.locator(`#${SCORE_NOTICE_ELEMENT_ID} > span`).boundingBox(),
@@ -2730,14 +2792,20 @@ test('breaks captureStreak back to 0 on 0-step reset with zero layout shift', as
   const hudStreak = page.locator(`#${HUD_STREAK_ELEMENT_ID}`);
   const scoreNotice = page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`);
   await expect(hudScore).toHaveText('33');
-  await expect(hudStreak).toHaveText('×3');
+  await expect(hudStreak).toHaveText('+1');
   await expect(hudStreak).not.toHaveAttribute('aria-hidden', 'true');
+  await expect(hudStreak).toHaveAttribute(
+    'aria-label',
+    '3 target streak, +1 bonus',
+  );
+  await expect(hudStreak).toHaveAttribute('title', '3 target streak, +1 bonus');
   const baseline = await readHudMetrics(page);
 
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await expect(hudScore).toHaveText('33');
   await expect(hudStreak).toHaveAttribute('aria-hidden', 'true');
   await expect(hudStreak).toHaveText('');
+  expect(await hudStreak.getAttribute('title')).toBeNull();
   await expect(scoreNotice).toBeHidden();
   expect(await readHudMetrics(page)).toEqual(baseline);
   expect(appErrors).toEqual([]);
@@ -2940,10 +3008,10 @@ test('guards in-game Restart for score > 0 with focus recovery, speed-bonus forf
   await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
   await page.keyboard.press(ARROW_LEFT_KEY);
   await page.keyboard.press(ARROW_LEFT_KEY);
-  await expect(hudScore).toHaveText('23');
-  await expect(scoreNotice).toHaveText('+11 · ×2');
+  await expect(hudScore).toHaveText('22');
+  await expect(scoreNotice).toHaveText('+10');
 
-  // Confirming archives score 23 and focuses #stage without ever focusing #hud-reload.
+  // Confirming archives score 22 and focuses #stage without ever focusing #hud-reload.
   await reloadBtn.click();
   await expect(confirmDialog).toBeVisible();
   await reloadBtn.evaluate((el) => {
@@ -2973,7 +3041,7 @@ test('guards in-game Restart for score > 0 with focus recovery, speed-bonus forf
       .locator(`#${LEADERBOARD_LIST_ELEMENT_ID}`)
       .getByTestId(LEADERBOARD_SCORE_TEST_ID)
       .first(),
-  ).toHaveText('23');
+  ).toHaveText('22');
   expect(appErrors).toEqual([]);
 });
 

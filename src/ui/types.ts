@@ -72,6 +72,8 @@ export interface BoardHintContext {
   readonly headNumber: number;
   /** Current round's starting step budget (`>= MIN_VALID_START_STEPS`). */
   readonly startSteps: number;
+  /** Completed target captures in the active run (`>= 0`) for live base points. */
+  readonly captures: number;
   /** Active green target pickup type, or `null` when absent. */
   readonly targetType: TargetType | null;
   /** Number of active red walls currently on the board (`>= 0`). */

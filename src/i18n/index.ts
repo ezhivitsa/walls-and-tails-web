@@ -37,6 +37,7 @@ export {
   type SettingsMessages,
   type SoundMessages,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialChromeMessages,
   type TutorialFeedbackMessages,
   type TutorialLockedTargetParams,

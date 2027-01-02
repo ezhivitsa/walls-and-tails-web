@@ -410,6 +410,20 @@ function readLocatorOverflow(locator: Locator): Promise<ElementOverflow> {
   }));
 }
 
+/** Asserts Board Guide body fits horizontally and (optionally) vertically within 1px. */
+export async function expectBoardGuideBodyFits(
+  guideBody: Locator,
+  assertVerticalFit: boolean,
+): Promise<void> {
+  const overflow = await readLocatorOverflow(guideBody);
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+  if (assertVerticalFit) {
+    expect(overflow.scrollHeight - overflow.clientHeight).toBeLessThanOrEqual(
+      1,
+    );
+  }
+}
+
 /** Captures an element's scroll and client dimensions across both axes. */
 export function readElementOverflow(
   page: Page,
