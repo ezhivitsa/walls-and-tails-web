@@ -91,6 +91,7 @@ import {
   pauseClockNow,
   readCanvasDataUrl,
   readElementOverflow,
+  readLocatorOverflow,
   SwipePointerType,
   swipeStage,
   swipeStageWithPointerType,
@@ -1075,6 +1076,21 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeHidden();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
   await expect(hintButton).toBeFocused();
+
+  // Step right from head 1 onto open (1, 3) to verify the longest RESET copy fits.
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await hintButton.click();
+  await expect(guideDialog).toBeVisible();
+  await expect(guideBody).toContainText('0 — Reset move');
+  const resetOverflow = await readLocatorOverflow(guideBody);
+  expect(resetOverflow.scrollWidth).toBeLessThanOrEqual(
+    resetOverflow.clientWidth,
+  );
+  expect(
+    resetOverflow.scrollHeight - resetOverflow.clientHeight,
+  ).toBeLessThanOrEqual(1);
+  await closeButton.click();
+  await expect(guideDialog).toBeHidden();
 });
 
 test('transitions PLAYING to modal Game Over via move without board jump', async ({

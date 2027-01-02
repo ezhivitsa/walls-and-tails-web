@@ -401,7 +401,9 @@ export interface ElementOverflow {
 }
 
 /** Measures scroll vs. client dimensions for any Playwright locator. */
-function readLocatorOverflow(locator: Locator): Promise<ElementOverflow> {
+export function readLocatorOverflow(
+  locator: Locator,
+): Promise<ElementOverflow> {
   return locator.evaluate((el: HTMLElement) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,

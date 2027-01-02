@@ -1201,24 +1201,6 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
       }),
     ).toContain('(2 activas ahora)');
     expect(
-      es.boardGuide.formatStepPhase({
-        phase: StepPhase.CAPTURE,
-        headNumber: 1,
-        basePoints: CAPTURE_SCORE_DELTA,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: true,
-      }).description,
-    ).toContain('la guía anula el bono de velocidad de esta ronda');
-    expect(
-      es.boardGuide.formatStepPhase({
-        phase: StepPhase.CAPTURE,
-        headNumber: 1,
-        basePoints: CAPTURE_SCORE_DELTA,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: false,
-      }).description,
-    ).toContain('la guía anula el bono de velocidad de esta ronda');
-    expect(
       es.tutorial.chrome.formatProgressAriaLabel({
         boardNumber: 2,
         totalBoards: 3,
@@ -1416,30 +1398,6 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         nextStart: 3,
       }),
     ).toBe('0 Wände entfernt');
-    const deCaptureWithTarget = de.boardGuide.formatStepPhase({
-      phase: StepPhase.CAPTURE,
-      headNumber: 1,
-      basePoints: CAPTURE_SCORE_DELTA,
-      maxSeizableStep: MAX_SEIZABLE_STEP,
-      hasTarget: true,
-    }).description;
-    expect(deCaptureWithTarget).toContain('Serien geben +1 ab 3 und +2 ab 6');
-    expect(deCaptureWithTarget).toContain(
-      'streicht den Tempobonus dieser Runde',
-    );
-    const deCaptureWithoutTarget = de.boardGuide.formatStepPhase({
-      phase: StepPhase.CAPTURE,
-      headNumber: 1,
-      basePoints: CAPTURE_SCORE_DELTA,
-      maxSeizableStep: MAX_SEIZABLE_STEP,
-      hasTarget: false,
-    }).description;
-    expect(deCaptureWithoutTarget).toContain(
-      'Serien geben +1 ab 3 und +2 ab 6',
-    );
-    expect(deCaptureWithoutTarget).toContain(
-      'streicht den Tempobonus dieser Runde',
-    );
     expect(
       de.boardGuide.formatActiveTargetDescription({
         wallDelta: -1,
@@ -1554,24 +1512,6 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
       }),
     ).toContain('(2 actifs actuellement)');
     expect(
-      fr.boardGuide.formatStepPhase({
-        phase: StepPhase.CAPTURE,
-        headNumber: 1,
-        basePoints: CAPTURE_SCORE_DELTA,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: true,
-      }).description,
-    ).toContain('le guide annule le bonus de vitesse');
-    expect(
-      fr.boardGuide.formatStepPhase({
-        phase: StepPhase.CAPTURE,
-        headNumber: 1,
-        basePoints: CAPTURE_SCORE_DELTA,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: false,
-      }).description,
-    ).toContain('le guide annule le bonus de vitesse');
-    expect(
       fr.boardGuide.formatActiveTargetDescription({
         wallDelta: -1,
         startStepsDelta: 0,
@@ -1602,6 +1542,48 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
       "s'il atteint le top 10",
     );
   });
+
+  const wave2CaptureStreakCases = [
+    {
+      locale: Locale.ES,
+      expectedSentence:
+        'La racha suma +1 desde 3 y +2 desde 6 (la guía anula el bono de ' +
+        'velocidad de esta ronda).',
+    },
+    {
+      locale: Locale.PT,
+      expectedSentence:
+        'A sequência soma +1 desde 3 e +2 desde 6 (o guia desativa o bônus ' +
+        'de velocidade desta rodada).',
+    },
+    {
+      locale: Locale.DE,
+      expectedSentence:
+        'Serien geben +1 ab 3 und +2 ab 6 (die Hilfe streicht den Tempobonus ' +
+        'dieser Runde).',
+    },
+    {
+      locale: Locale.FR,
+      expectedSentence:
+        'La série ajoute +1 dès 3 et +2 dès 6 (le guide annule le bonus de ' +
+        'vitesse de cette manche).',
+    },
+  ] as const;
+
+  for (const { locale, expectedSentence } of wave2CaptureStreakCases) {
+    for (const hasTarget of [true, false]) {
+      it(`states exact streak thresholds and round-scoped speed bonus in ${locale} (hasTarget=${String(hasTarget)})`, () => {
+        const description = getMessages(locale).boardGuide.formatStepPhase({
+          phase: StepPhase.CAPTURE,
+          headNumber: 1,
+          basePoints: CAPTURE_SCORE_DELTA,
+          maxSeizableStep: MAX_SEIZABLE_STEP,
+          hasTarget,
+        }).description;
+        expect(description).toContain(expectedSentence);
+      });
+    }
+  }
 });
 
 describe('Catalog numeric and enum validation', () => {

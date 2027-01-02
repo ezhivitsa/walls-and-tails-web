@@ -138,9 +138,11 @@ function HudReadout({ messages }: { readonly messages: HudMessages }) {
   const streak = useSelector(selectHudStreak);
   const streakLabel = formatHudStreak(streak);
   const streakVisible = streakLabel.length > 0;
-  const streakBonus = streakVisible ? computeStreakBonus(streak) : 0;
   const streakAriaLabel = streakVisible
-    ? messages.formatStreakAriaLabel({ streak, bonus: streakBonus })
+    ? messages.formatStreakAriaLabel({
+        streak,
+        bonus: computeStreakBonus(streak),
+      })
     : undefined;
   const streakClass = streakVisible
     ? styles.hud__streak

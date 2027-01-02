@@ -2,7 +2,7 @@
  * Unit tests for the out-of-flow Stage-Overlay `ScoreNotice` component
  * (`src/ui/components/scoreNotice/scoreNotice.tsx`).
  */
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { act } from '@testing-library/react';
 
 import {
@@ -52,7 +52,42 @@ const NOTICE_RENDER_CASES = [
   },
 ] as const;
 
+/** Spies on `requestAnimationFrame`/`cancelAnimationFrame` with manual flush. */
+function installAnimationFrameQueue() {
+  let nextId = 1;
+  const pending = new Map<number, FrameRequestCallback>();
+  const cancelledIds: number[] = [];
+
+  spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+    const id = nextId;
+    nextId += 1;
+    pending.set(id, callback);
+    return id;
+  });
+  spyOn(globalThis, 'cancelAnimationFrame').mockImplementation((id) => {
+    cancelledIds.push(id);
+    pending.delete(id);
+  });
+
+  return {
+    cancelledIds,
+    pendingIds: () => Array.from(pending.keys()),
+    flushNext: () => {
+      const next = pending.entries().next();
+      if (next.done) {
+        return;
+      }
+      const [id, callback] = next.value;
+      pending.delete(id);
+      callback(16);
+    },
+  };
+}
+
 describe('ScoreNotice', () => {
+  afterEach(() => {
+    mock.restore();
+  });
   it('stays hidden with an empty polite status region when captureNotice is null', () => {
     const { container, ui } = renderWithUiStore(<ScoreNotice />);
     act(() => {
@@ -135,7 +170,8 @@ describe('ScoreNotice', () => {
     expect(status.firstElementChild).toBeNull();
   });
 
-  it('replaces the keyed live-region child node across consecutive equal base-only captures', () => {
+  it('clears and repopulates the live region on the next frame for consecutive equal captures', () => {
+    const frames = installAnimationFrameQueue();
     const { container, ui } = renderWithUiStore(<ScoreNotice />);
     const overlay = getRequiredElement(container, SCORE_NOTICE_ELEMENT_ID);
     const status = getRequiredElement(
@@ -150,15 +186,76 @@ describe('ScoreNotice', () => {
     const firstSpan = status.firstElementChild;
     expect(firstSpan).not.toBeNull();
     expect(status.textContent).toBe('Plus 10 points');
+    expect(frames.pendingIds()).toEqual([]);
 
     act(() => {
       ui.hud.setCaptureNotice({ ...UI_CAPTURE_NOTICE_BASE, streak: 2 });
     });
+    expect(overlay.hidden).toBe(false);
+    expect(overlay.textContent).toBe('+10');
+    expect(overlay.getAttribute('data-notice-token')).toBe('2');
+    expect(status.textContent).toBe('');
+    expect(status.firstElementChild).toBeNull();
+    expect(frames.pendingIds()).toEqual([1]);
+
+    act(() => {
+      frames.flushNext();
+    });
     const secondSpan = status.firstElementChild;
     expect(secondSpan).not.toBeNull();
     expect(secondSpan).not.toBe(firstSpan);
-    expect(overlay.getAttribute('data-notice-token')).toBe('2');
     expect(status.textContent).toBe('Plus 10 points');
+    expect(frames.pendingIds()).toEqual([]);
+  });
+
+  it('cancels a pending identical-notice frame when cleared, replaced, or unmounted', () => {
+    const frames = installAnimationFrameQueue();
+    const { container, ui, unmount } = renderWithUiStore(<ScoreNotice />);
+    const status = getRequiredElement(
+      container,
+      SCORE_NOTICE_STATUS_ELEMENT_ID,
+    );
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    });
+    act(() => {
+      ui.hud.setCaptureNotice({ ...UI_CAPTURE_NOTICE_BASE, streak: 2 });
+    });
+    expect(frames.pendingIds()).toEqual([1]);
+    expect(status.textContent).toBe('');
+
+    act(() => {
+      ui.hud.clearCaptureNotice();
+    });
+    expect(frames.cancelledIds).toEqual([1]);
+    expect(frames.pendingIds()).toEqual([]);
+    expect(status.textContent).toBe('');
+
+    act(() => {
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    });
+    act(() => {
+      ui.hud.setCaptureNotice({ ...UI_CAPTURE_NOTICE_BASE, streak: 2 });
+    });
+    expect(frames.pendingIds()).toEqual([2]);
+
+    act(() => {
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_FAST);
+    });
+    expect(frames.cancelledIds).toEqual([1, 2]);
+    expect(frames.pendingIds()).toEqual([]);
+    expect(status.textContent).toBe('Plus 12 points, fast bonus');
+
+    act(() => {
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_FAST);
+    });
+    expect(frames.pendingIds()).toEqual([3]);
+
+    unmount();
+    expect(frames.cancelledIds).toEqual([1, 2, 3]);
+    expect(frames.pendingIds()).toEqual([]);
   });
 
   it('hides and clears automatically on modal open, view leave, and PLAYING reload', () => {

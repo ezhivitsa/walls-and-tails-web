@@ -85,6 +85,7 @@ import {
   dispatchAppTestEvent,
   openSeededPlayState,
   pauseClockNow,
+  readLocatorOverflow,
   waitForAnimationFrame,
   waitForCanvasStageMatch,
 } from './testing/testUtils';
@@ -594,18 +595,29 @@ async function expectBoardGuideBodyFits(
   guideBody: Locator,
   assertVerticalFit: boolean,
 ): Promise<void> {
-  const overflow = await guideBody.evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    scrollHeight: el.scrollHeight,
-    clientHeight: el.clientHeight,
-  }));
+  const overflow = await readLocatorOverflow(guideBody);
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
   if (assertVerticalFit) {
     expect(overflow.scrollHeight - overflow.clientHeight).toBeLessThanOrEqual(
       1,
     );
   }
+}
+
+/** Moves head 1 -> 0 (`RESET`) and verifies the longest Board Guide step copy fits. */
+async function verifyBoardGuideResetFit(
+  page: Page,
+  guideDialog: Locator,
+  guideBody: Locator,
+  assertVerticalFit: boolean,
+): Promise<void> {
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
+  await expect(guideDialog).toBeVisible();
+  await expect(guideBody).toContainText('0 — ');
+  await expectBoardGuideBodyFits(guideBody, assertVerticalFit);
+  await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
+  await expect(guideDialog).toBeHidden();
 }
 
 /** Triggers a 6-capture streak (`+15 · +2 <streak> · <Fast>`) under `Math.random = 0`. */
@@ -1063,6 +1075,12 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   await expectBoardGuideBodyFits(guideBody, /* assertVerticalFit= */ true);
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
+  await verifyBoardGuideResetFit(
+    page,
+    guideDialog,
+    guideBody,
+    /* assertVerticalFit= */ true,
+  );
 
   // Explicit 360x640 narrow portrait HUD and Settings check in Russian.
   await page.setViewportSize(NARROW_HUD_VIEWPORT);
@@ -1285,13 +1303,18 @@ async function verifyWave2PlayDialogs(
   );
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
+  await verifyBoardGuideResetFit(
+    page,
+    guideDialog,
+    guideBody,
+    /* assertVerticalFit= */ viewportLabel === 'default',
+  );
 
   await verifyConfirmDialogGeometry(
     page,
     HUD_RELOAD_BUTTON_ID,
     `${spec.locale} ${viewportLabel} ConfirmRestart`,
   );
-
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 }
