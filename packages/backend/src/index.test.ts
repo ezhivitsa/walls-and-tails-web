@@ -11,7 +11,7 @@ import {
   HealthStatus,
 } from '@walls-and-tails/shared/api';
 import {
-  createInitialState,
+  createInitialGameState,
   FIELD_COLS,
   FIELD_ROWS,
 } from '@walls-and-tails/shared/game';
@@ -167,7 +167,7 @@ describe('Cloudflare Worker backend entrypoint', () => {
   });
 
   it('resolves the shared pure game engine package inside the backend runtime', () => {
-    const state = createInitialState();
+    const state = createInitialGameState();
     expect(FIELD_ROWS).toBe(6);
     expect(FIELD_COLS).toBe(6);
     expect(state.score).toBe(0);
