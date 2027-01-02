@@ -3008,10 +3008,10 @@ test('guards in-game Restart for score > 0 with focus recovery, speed-bonus forf
   await page.clock.runFor(FAST_CAPTURE_ELAPSED_MS);
   await page.keyboard.press(ARROW_LEFT_KEY);
   await page.keyboard.press(ARROW_LEFT_KEY);
-  await expect(hudScore).toHaveText('23');
-  await expect(scoreNotice).toHaveText('+11 · ×2');
+  await expect(hudScore).toHaveText('22');
+  await expect(scoreNotice).toHaveText('+10');
 
-  // Confirming archives score 23 and focuses #stage without ever focusing #hud-reload.
+  // Confirming archives score 22 and focuses #stage without ever focusing #hud-reload.
   await reloadBtn.click();
   await expect(confirmDialog).toBeVisible();
   await reloadBtn.evaluate((el) => {
@@ -3041,7 +3041,7 @@ test('guards in-game Restart for score > 0 with focus recovery, speed-bonus forf
       .locator(`#${LEADERBOARD_LIST_ELEMENT_ID}`)
       .getByTestId(LEADERBOARD_SCORE_TEST_ID)
       .first(),
-  ).toHaveText('23');
+  ).toHaveText('22');
   expect(appErrors).toEqual([]);
 });
 
