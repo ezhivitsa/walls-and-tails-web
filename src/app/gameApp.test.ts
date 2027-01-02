@@ -201,6 +201,51 @@ async function seedAndContinue(db: Database, state: GameState, runId?: string) {
   return mounted;
 }
 
+/** Mounts `app` over storage pausing commands matching `gatedType`. */
+function mountGatedWriteApp(
+  db: Database,
+  baseStorage: GameStorage,
+  gatedType: CommandType,
+) {
+  let closeCalls = 0;
+  let releaseWrite: (() => void) | null = null;
+  const errors: unknown[] = [];
+  const controlledStorage: GameStorage = {
+    queryBus: baseStorage.queryBus,
+    close: () => {
+      closeCalls += 1;
+      baseStorage.close();
+    },
+    commandBus: {
+      dispatch: async (command) => {
+        if (command.type === gatedType) {
+          await new Promise<void>((resolve) => {
+            releaseWrite = resolve;
+          });
+        }
+        await baseStorage.commandBus.dispatch(command);
+      },
+    },
+  };
+  const mounted = mountTestAppWithOptions(db, {
+    storageOverride: controlledStorage,
+    onError: (error) => {
+      errors.push(error);
+    },
+  });
+  return {
+    ...mounted,
+    errors,
+    getCloseCalls: () => closeCalls,
+    releaseWrite: () => {
+      if (releaseWrite === null) {
+        throw new Error('Expected gated write to be in flight');
+      }
+      releaseWrite();
+    },
+  };
+}
+
 /** Plays all 6 guided moves across Boards 1–3, stopping on Board 3 end. */
 function completeAllTutorialBoards(
   input: MockInputHarness,
@@ -1847,41 +1892,17 @@ describe('createGameApp', () => {
   it('closes storage again after an in-flight sound write settles during destroy()', async () => {
     const db = new MemoryDatabase();
     const baseStorage = createGameStorage({ database: db });
-    let closeCalls = 0;
-    let releaseWrite: (() => void) | null = null;
-    const errors: unknown[] = [];
-    const controlledStorage: GameStorage = {
-      queryBus: baseStorage.queryBus,
-      close: () => {
-        closeCalls += 1;
-        baseStorage.close();
-      },
-      commandBus: {
-        dispatch: async (command) => {
-          if (command.type === CommandType.SET_SOUND_ENABLED) {
-            await new Promise<void>((resolve) => {
-              releaseWrite = resolve;
-            });
-          }
-          await baseStorage.commandBus.dispatch(command);
-        },
-      },
-    };
-    const { app, getUi } = mountTestAppWithOptions(db, {
-      storageOverride: controlledStorage,
-      onError: (error) => {
-        errors.push(error);
-      },
-    });
+    const { app, getUi, getCloseCalls, releaseWrite, errors } =
+      mountGatedWriteApp(db, baseStorage, CommandType.SET_SOUND_ENABLED);
     await app.init();
 
     getUi().callbacks.onToggleSound();
     app.destroy();
-    expect(closeCalls).toBe(1);
+    expect(getCloseCalls()).toBe(1);
 
-    (releaseWrite as (() => void) | null)?.();
+    releaseWrite();
     await flushAsyncWork();
-    expect(closeCalls).toBe(2);
+    expect(getCloseCalls()).toBe(2);
     expect(errors).toEqual([]);
   });
 
@@ -1893,32 +1914,8 @@ describe('createGameApp', () => {
       state: APP_ZERO_SCORE_STATE,
       runId: 'run-destroy-move-0',
     });
-    let closeCalls = 0;
-    let releaseWrite: (() => void) | null = null;
-    const errors: unknown[] = [];
-    const controlledStorage: GameStorage = {
-      queryBus: baseStorage.queryBus,
-      close: () => {
-        closeCalls += 1;
-        baseStorage.close();
-      },
-      commandBus: {
-        dispatch: async (command) => {
-          if (command.type === CommandType.SAVE_GAME_STATE) {
-            await new Promise<void>((resolve) => {
-              releaseWrite = resolve;
-            });
-          }
-          await baseStorage.commandBus.dispatch(command);
-        },
-      },
-    };
-    const { app, getUi, getInput } = mountTestAppWithOptions(db, {
-      storageOverride: controlledStorage,
-      onError: (error) => {
-        errors.push(error);
-      },
-    });
+    const { app, getUi, getInput, getCloseCalls, releaseWrite, errors } =
+      mountGatedWriteApp(db, baseStorage, CommandType.SAVE_GAME_STATE);
     await app.init();
 
     getUi().callbacks.onContinueGame();
@@ -1929,11 +1926,11 @@ describe('createGameApp', () => {
     // the in-flight write settles so IndexedDB handles cannot stay reopened.
     getInput().triggerMove(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
     app.destroy();
-    expect(closeCalls).toBe(1);
+    expect(getCloseCalls()).toBe(1);
 
-    (releaseWrite as (() => void) | null)?.();
+    releaseWrite();
     await flushAsyncWork();
-    expect(closeCalls).toBe(2);
+    expect(getCloseCalls()).toBe(2);
     expect(errors).toEqual([]);
   });
 

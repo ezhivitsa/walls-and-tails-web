@@ -165,7 +165,6 @@ interface PlaySessionHarnessOptions {
   readonly clock?: GameClock;
   readonly isHidden?: () => boolean;
   readonly onRunConflict?: (session: PlaySessionController) => void;
-  readonly onDestroyedDrainComplete?: () => void;
   readonly listeners?: readonly PlaySessionListener[];
 }
 
@@ -241,7 +240,6 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
     },
     onDestroyedDrainComplete: () => {
       destroyedDrainCompletions += 1;
-      options.onDestroyedDrainComplete?.();
     },
   });
 
@@ -1494,6 +1492,35 @@ describe('PlaySessionController', () => {
     expect(clearCase.harness.getRunConflicts()).toBe(0);
     expect(clearCase.harness.errors).toEqual([clearError]);
     expect(clearCase.harness.getDestroyedDrainCompletions()).toBe(0);
+  });
+
+  it('advances the CAS token when an in-flight write succeeds after clear()', async () => {
+    const { harness, firstWriteGate, dispatched } =
+      await createGatedPersistHarness({
+        initialState: RAPID_STEP_STATE,
+        initialRunId: 'run-clear-success-0',
+        gateFirstWrite: true,
+      });
+
+    harness.session.handleMove(Direction.UP);
+    harness.session.handleMove(Direction.LEFT);
+    await flushAsyncWork();
+
+    harness.session.clear();
+    firstWriteGate.resolve();
+    await harness.session.drainPendingWrites();
+    await flushAsyncWork();
+
+    const [first, second] = dispatched;
+    if (!first || !second) {
+      throw new Error('Expected both clear-drain writes to dispatch');
+    }
+    expect(dispatched).toHaveLength(2);
+    expect(first.expectedRunId).toBe('run-clear-success-0');
+    expect(second.expectedRunId).toBe(first.runId);
+    expect(harness.getRunConflicts()).toBe(0);
+    expect(harness.errors).toEqual([]);
+    expect(harness.getDestroyedDrainCompletions()).toBe(0);
   });
 
   it('invokes onDestroyedDrainComplete only when destroyed with an in-flight write without closing storage', async () => {

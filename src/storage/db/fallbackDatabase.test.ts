@@ -2188,17 +2188,26 @@ describe('FallbackDatabase and createDatabase', () => {
       const idbSnap = await realIdb.snapshotAll();
       const localSnap = await directLocal.snapshotAll();
       const memorySnap = await directMemory.snapshotAll();
-      for (const snap of [idbSnap, localSnap, memorySnap]) {
-        expect(
+      const projectInitial = (snap: typeof idbSnap) => ({
+        active:
           snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
-        ).toEqual(expectedActive);
-        expect(
-          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.SOUND],
-        ).toEqual({ version: 1, enabled: true });
-        expect(snap[ObjectStoreName.LEADERBOARD].rows).toEqual([
-          { id: 1, score: 25 },
-        ]);
-      }
+        sound: snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.SOUND],
+        rows: snap[ObjectStoreName.LEADERBOARD].rows,
+      });
+      const expectedInitial = {
+        active: expectedActive,
+        sound: { version: 1, enabled: true },
+        rows: [{ id: 1, score: 25 }],
+      };
+      expect({
+        indexedDb: projectInitial(idbSnap),
+        localStorage: projectInitial(localSnap),
+        memory: projectInitial(memorySnap),
+      }).toEqual({
+        indexedDb: expectedInitial,
+        localStorage: expectedInitial,
+        memory: expectedInitial,
+      });
 
       // Exercise same-key PUT->PUT, PUT->DELETE, DELETE->PUT, and seeded
       // PUT(undefined) within a single transaction across all tiers.
@@ -2247,17 +2256,28 @@ describe('FallbackDatabase and createDatabase', () => {
           GameStateRecordKey.SOUND,
         ),
       ).toBe(false);
-      for (const snap of [afterOpsIdb, afterOpsLocal, afterOpsMemory]) {
-        expect(
+      const projectGameKeys = (snap: typeof idbSnap) => ({
+        active:
           snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
-        ).toBeUndefined();
-        expect(
+        tutorial:
           snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.TUTORIAL],
-        ).toEqual({ version: 1, dismissed: true });
-        expect(
+        locale:
           snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.LOCALE],
-        ).toEqual({ version: 1, locale: 'ru' });
-      }
+      });
+      const expectedAfterOps = {
+        active: undefined,
+        tutorial: { version: 1, dismissed: true },
+        locale: { version: 1, locale: 'ru' },
+      };
+      expect({
+        indexedDb: projectGameKeys(afterOpsIdb),
+        localStorage: projectGameKeys(afterOpsLocal),
+        memory: projectGameKeys(afterOpsMemory),
+      }).toEqual({
+        indexedDb: expectedAfterOps,
+        localStorage: expectedAfterOps,
+        memory: expectedAfterOps,
+      });
 
       // CLEAR drops prior PUTs while retaining keys written after CLEAR.
       writeTxGameGets.length = 0;
@@ -2281,26 +2301,28 @@ describe('FallbackDatabase and createDatabase', () => {
       const afterClearIdb = await realIdb.snapshotAll();
       const afterClearLocal = await directLocal.snapshotAll();
       const afterClearMemory = await directMemory.snapshotAll();
-      for (const snap of [afterClearIdb, afterClearLocal, afterClearMemory]) {
-        expect(
-          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
-        ).toBeUndefined();
-        expect(
-          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.TUTORIAL],
-        ).toBeUndefined();
-        expect(
-          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.LOCALE],
-        ).toEqual({ version: 1, locale: 'es' });
-      }
+      const expectedAfterClear = {
+        active: undefined,
+        tutorial: undefined,
+        locale: { version: 1, locale: 'es' },
+      };
+      expect({
+        indexedDb: projectGameKeys(afterClearIdb),
+        localStorage: projectGameKeys(afterClearLocal),
+        memory: projectGameKeys(afterClearMemory),
+      }).toEqual({
+        indexedDb: expectedAfterClear,
+        localStorage: expectedAfterClear,
+        memory: expectedAfterClear,
+      });
     } finally {
       db.close();
     }
   });
 
-  it('avoids redundant cloning on LEADERBOARD.add and staged writes, and treats GAME_STATE DataCloneError as a caller error', async () => {
+  it('avoids redundant cloning on primary GAME_STATE.put and LEADERBOARD.add', async () => {
     const idbFactory = createTestIndexedDb();
     const realIdb = new IndexedDbDatabase({ indexedDb: idbFactory });
-    const closeSpy = spyOn(realIdb, 'close');
     const directLocal = new LocalStorageDatabase(createTestLocalStorage());
     const db = new FallbackDatabase([realIdb, directLocal]);
 
@@ -2331,9 +2353,22 @@ describe('FallbackDatabase and createDatabase', () => {
       );
       expect(primaryPutReads).toBe(1);
       expect(addReads).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
 
+  it('treats GAME_STATE DataCloneError as a caller error without demoting primary', async () => {
+    const idbFactory = createTestIndexedDb();
+    const realIdb = new IndexedDbDatabase({ indexedDb: idbFactory });
+    const closeSpy = spyOn(realIdb, 'close');
+    const directLocal = new LocalStorageDatabase(createTestLocalStorage());
+    const db = new FallbackDatabase([realIdb, directLocal]);
+
+    try {
       // Non-cloneable GAME_STATE payload throws DataCloneError as a caller
-      // error without closing or demoting the healthy primary tier.
+      // error without retrying staged or closing/demoting the primary tier.
+      let workCalls = 0;
       await expect(
         db.transaction(
           {
@@ -2341,6 +2376,7 @@ describe('FallbackDatabase and createDatabase', () => {
             mode: DbTransactionMode.READ_WRITE,
           },
           async (tx) => {
+            workCalls += 1;
             const gameStore = tx.store(ObjectStoreName.GAME_STATE);
             await gameStore.put(
               { version: 1, dismissed: true },
@@ -2354,6 +2390,7 @@ describe('FallbackDatabase and createDatabase', () => {
         ),
       ).rejects.toMatchObject({ name: 'DataCloneError' });
 
+      expect(workCalls).toBe(1);
       expect(closeSpy).not.toHaveBeenCalled();
       const afterCloneErrIdb = await realIdb.snapshotAll();
       const afterCloneErrLocal = await directLocal.snapshotAll();
@@ -2389,8 +2426,9 @@ describe('FallbackDatabase and createDatabase', () => {
       closeSpy.mockRestore();
       db.close();
     }
+  });
 
-    // Staged MemoryDatabase fallback clones once inside MemoryDatabase.put().
+  it('avoids redundant cloning on staged MemoryDatabase GAME_STATE.put', async () => {
     const brokenPrimary: ManagedDatabase = {
       snapshotAll: () => Promise.reject(new Error('offline')),
       restoreAll: () => Promise.reject(new Error('offline')),
@@ -2399,26 +2437,29 @@ describe('FallbackDatabase and createDatabase', () => {
     };
     const stagedLocal = new LocalStorageDatabase(createTestLocalStorage());
     const stagedDb = new FallbackDatabase([brokenPrimary, stagedLocal]);
-    let stagedPutReads = 0;
-    const countedStagedRecord = {
-      get score() {
-        stagedPutReads += 1;
-        return 77;
-      },
-    };
+    const cloneSpy = spyOn(globalThis, 'structuredClone');
+
     try {
-      await stagedDb.transaction(
+      const putCloneCalls = await stagedDb.transaction(
         {
           stores: [ObjectStoreName.GAME_STATE],
           mode: DbTransactionMode.READ_WRITE,
         },
-        (tx) =>
-          tx
+        async (tx) => {
+          const before = cloneSpy.mock.calls.length;
+          await tx
             .store(ObjectStoreName.GAME_STATE)
-            .put(countedStagedRecord, GameStateRecordKey.ACTIVE),
+            .put({ score: 77 }, GameStateRecordKey.ACTIVE);
+          return cloneSpy.mock.calls.length - before;
+        },
       );
-      expect(stagedPutReads).toBe(1);
+      expect(putCloneCalls).toBe(1);
+      const persisted = await stagedLocal.snapshotAll();
+      expect(
+        persisted[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
+      ).toEqual({ score: 77 });
     } finally {
+      cloneSpy.mockRestore();
       stagedDb.close();
     }
   });
