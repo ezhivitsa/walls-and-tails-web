@@ -89,8 +89,8 @@ export interface StartNewRunCommand {
    */
   readonly allowEmptyActiveSlot?: boolean;
   /**
-   * Optional live score to archive instead of the stored score when strict
-   * `expectedRunId` matches an active run (covers failed prior move writes).
+   * Optional live score floor; archives `Math.max(storedScore, override)` when
+   * strict `expectedRunId` matches an active run (covers failed move writes).
    */
   readonly archiveScoreOverride?: number;
 }

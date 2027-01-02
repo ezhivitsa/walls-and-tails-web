@@ -301,8 +301,8 @@ export class PlaySessionController {
 
   /**
    * Starts a fresh run, atomically archiving any unfinished score > 0 unless
-   * `options.requireEmptyActiveSlot` rejects an occupied slot with
-   * `RunConflictError`.
+   * an active-slot precondition in `options` (`requireEmptyActiveSlot` or
+   * `expectedRunId`) fails with `RunConflictError`.
    *
    * Callers must serialize calls and await `drainPendingWrites()` first so
    * queued move writes settle before archiving. Rejects on storage failure,

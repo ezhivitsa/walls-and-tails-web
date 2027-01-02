@@ -3581,4 +3581,56 @@ describe('createGameApp', () => {
     expect(startCalls).toBe(1);
     app.destroy();
   });
+
+  it('redirects Game Over Try Again to Main Menu without overwriting another tab live run', async () => {
+    const sharedDb = new MemoryDatabase();
+    const seedStorage = createGameStorage({ database: sharedDb });
+    await seedStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-game-over-tab-a',
+    });
+    const errors: unknown[] = [];
+    const tabA = mountTestApp(sharedDb, undefined, (error) => {
+      errors.push(error);
+    });
+    await tabA.app.init();
+    tabA.getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    // Tab A finishes to Game Over, clearing the active slot.
+    tabA.getInput().triggerMove(Direction.RIGHT);
+    await flushAsyncWork();
+    expect(tabA.app.getActiveModal()).toBe(ActiveModal.GAME_OVER);
+    const boardAfterGameOver = await tabA.storage.queryBus.execute({
+      type: QueryType.GET_LEADERBOARD,
+    });
+
+    // Tab B starts and saves a new scored run in the cleared slot.
+    const tabBStorage = createGameStorage({ database: sharedDb });
+    await tabBStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-live-tab-b',
+    });
+
+    // Tab A clicks Try Again -> RunConflictError redirects to Main Menu safely.
+    tabA.getUi().callbacks.onTryAgain();
+    await flushAsyncWork();
+
+    expect(errors).toEqual([]);
+    expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(tabA.app.getActiveModal()).toBeNull();
+    expect(tabA.getUi().state.canContinue).toBe(true);
+    expect(
+      await tabBStorage.queryBus.execute({ type: QueryType.GET_SAVED_RUN }),
+    ).toEqual({
+      state: APP_ONE_MOVE_FROM_CAPTURE,
+      runId: 'run-live-tab-b',
+    });
+    expect(
+      await tabBStorage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
+    ).toEqual(boardAfterGameOver);
+    tabA.app.destroy();
+  });
 });

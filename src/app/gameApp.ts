@@ -23,7 +23,6 @@ import {
 import {
   ActiveModal,
   BaseScreen,
-  type ConfirmResetContext,
   ConfirmResetKind,
   type GameUi,
   type GameUiCallbacks,
@@ -47,6 +46,15 @@ import {
   TutorialSessionController,
 } from './tutorialController';
 import type { AppLifecycle, GameApp, GameAppOptions, GameClock } from './types';
+
+type PendingConfirmReset =
+  | {
+      readonly kind: ConfirmResetKind.NEW_GAME;
+      readonly expectedRunId: string | null;
+    }
+  | {
+      readonly kind: ConfirmResetKind.RESTART_RUN;
+    };
 
 /** Coordinates top-level base screens, modals, transitions, and sessions. */
 class WallsAndTailsApp implements GameApp {
@@ -73,10 +81,7 @@ class WallsAndTailsApp implements GameApp {
   };
   private baseScreen: BaseScreen = BaseScreen.MAIN_MENU;
   private activeModal: ActiveModal | null = null;
-  private pendingConfirmReset: {
-    readonly kind: ConfirmResetKind;
-    readonly expectedRunId?: string | null;
-  } | null = null;
+  private pendingConfirmReset: PendingConfirmReset | null = null;
   private locale: Locale;
   private soundEnabled: boolean;
   private initPromise: Promise<void> | null = null;
@@ -566,7 +571,12 @@ class WallsAndTailsApp implements GameApp {
 
   /** Starts a fresh run via `PlaySessionController` inside a transition. */
   private async startFreshRun(): Promise<void> {
-    await this.runTransition(() => this.enterFreshPlayingRun());
+    await this.runTransition(() =>
+      this.startFreshRunGuardingConflict({
+        expectedRunId: this.playSession.getLastPersistedRunId(),
+        allowEmptyActiveSlot: true,
+      }),
+    );
   }
 
   /** Persists tutorial dismissal without trapping the player on write error. */
@@ -583,12 +593,12 @@ class WallsAndTailsApp implements GameApp {
   /** Resets input, stores confirmation context, and opens `ConfirmDialog`. */
   private openConfirmReset(
     baseScreen: BaseScreen,
-    context: ConfirmResetContext,
-    expectedRunId?: string | null,
+    score: number,
+    pending: PendingConfirmReset,
   ): void {
-    this.pendingConfirmReset = { kind: context.kind, expectedRunId };
+    this.pendingConfirmReset = pending;
     this.input.reset();
-    this.ui.confirmReset.setContext(context);
+    this.ui.confirmReset.setContext({ kind: pending.kind, score });
     this.setView(baseScreen, ActiveModal.CONFIRM_RESET);
   }
 
@@ -631,11 +641,10 @@ class WallsAndTailsApp implements GameApp {
     this.ui.menu.setCanContinue(resumable);
     if (savedRun !== null && resumable) {
       if (savedRun.state.score > 0) {
-        this.openConfirmReset(
-          BaseScreen.MAIN_MENU,
-          { kind: ConfirmResetKind.NEW_GAME, score: savedRun.state.score },
-          savedRun.runId,
-        );
+        this.openConfirmReset(BaseScreen.MAIN_MENU, savedRun.state.score, {
+          kind: ConfirmResetKind.NEW_GAME,
+          expectedRunId: savedRun.runId,
+        });
         return;
       }
       // Any valid active save already bypasses the first-run tutorial.
@@ -674,24 +683,18 @@ class WallsAndTailsApp implements GameApp {
   private handleReloadGame(): void {
     const activeState = this.playSession.getActiveState();
     if (activeState !== null && activeState.score > 0) {
-      this.openConfirmReset(BaseScreen.PLAYING, {
+      this.openConfirmReset(BaseScreen.PLAYING, activeState.score, {
         kind: ConfirmResetKind.RESTART_RUN,
-        score: activeState.score,
       });
       return;
     }
-    void this.runTransition(() =>
-      this.startFreshRunGuardingConflict({
-        expectedRunId: this.playSession.getLastPersistedRunId(),
-        allowEmptyActiveSlot: true,
-      }),
-    );
+    void this.startFreshRun();
   }
 
   /** Builds post-drain CAS options for the confirmed destructive reset. */
   private resolveConfirmResetOptions(): StartFreshRunOptions {
     if (this.pendingConfirmReset?.kind === ConfirmResetKind.NEW_GAME) {
-      return { expectedRunId: this.pendingConfirmReset.expectedRunId ?? null };
+      return { expectedRunId: this.pendingConfirmReset.expectedRunId };
     }
     const activeState = this.playSession.getActiveState();
     return {
