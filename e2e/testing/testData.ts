@@ -35,9 +35,9 @@ export const E2E_MIDGAME_STATE: GameState = {
 
 /**
  * Valid PLAYING state one `ArrowRight` move away from trapping the head at
- * `(2, 2)` with reachable v2 counters (score `138`, `12` targets, best streak
- * `4`: depth-scaled base `129` across captures `1..12` plus streaks `[4, 4, 3, 1]`
- * (`+5`) and two fast captures (`+4`) across 15 completed rounds) so E2E
+ * `(2, 2)` with valid loadable pre-rebalance v2 counters (score `138`, `12`
+ * targets, best streak `4`, `captureStreak: 0`, `round: 16` — three 46-point
+ * 4-capture groups under `#56`, each followed by a `0`-step reset) so E2E
  * exercises the real `PLAYING -> GAME_OVER` edge and run summary row.
  */
 export const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {

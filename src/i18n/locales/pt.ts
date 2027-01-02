@@ -29,6 +29,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -131,11 +132,13 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
 }
 
 /** Formats Portuguese HUD streak badge accessible label (`Sequência de 3 alvos, bônus +1`). */
-function formatStreakAriaLabel(streak: number, bonus: number): string {
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  assertMinInteger(bonus, /* min= */ 0, 'bonus');
-  const base = `Sequência de ${streak} ${pluralizeTargets(streak)}`;
-  return bonus === 0 ? base : `${base}, bônus +${bonus}`;
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `Sequência de ${streak} ${pluralizeTargets(streak)}, bônus +${bonus}`;
 }
 
 /** Formats Portuguese compact additive streak pill label (`+1 sequência`, `+2 sequência`). */
@@ -148,8 +151,8 @@ function formatStreakBonusLabel(bonus: number): string {
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
   assertValidCaptureAnnouncementParams(params);
   const parts = [`Mais ${params.total} ${pluralizePoints(params.total)}`];
-  if (params.streak !== null && params.streakBonus !== null) {
-    parts.push(`sequência ${params.streak}, bônus +${params.streakBonus}`);
+  if (params.streak !== null) {
+    parts.push(`sequência ${params.streak}, bônus mais ${params.streakBonus}`);
   }
   if (params.hasTimeBonus) {
     parts.push('bônus rápido');
@@ -191,10 +194,10 @@ function formatCapturePhase(
   const pointsLabel = `+${params.basePoints} ${pluralizeBasePoints(params.basePoints)}`;
   const scoringTail =
     ` (+1 a cada ${DEPTH_STEP_CAPTURES} capturas, até ` +
-    `+${MAX_BASE_CAPTURE_SCORE}). A sequência soma +1 em ` +
-    `${MIN_STREAK_FOR_BONUS} e +${MAX_STREAK_BONUS} em ` +
-    `${STREAK_TIER_2_MIN}+ (o guia desativa o bônus de velocidade). Limpa ` +
-    'sua cauda; paredes e cauda bloqueiam.';
+    `+${MAX_BASE_CAPTURE_SCORE}). A sequência soma +1 desde ` +
+    `${MIN_STREAK_FOR_BONUS} e +${MAX_STREAK_BONUS} desde ` +
+    `${STREAK_TIER_2_MIN} (o guia desativa o bônus de velocidade desta ` +
+    'rodada). Limpa sua cauda; paredes e cauda bloqueiam.';
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {

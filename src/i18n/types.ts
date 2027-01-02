@@ -64,17 +64,32 @@ export interface LocalizedTitleDescription {
   readonly description: string;
 }
 
+/** Inputs for the localized HUD streak badge accessible label and tooltip. */
+export interface StreakAriaLabelParams {
+  /** Active consecutive capture streak count (`>= 1`). */
+  readonly streak: number;
+  /** Additive streak bonus points (`>= 1`). */
+  readonly bonus: number;
+}
+
 /** Inputs for localized polite screen-reader capture announcements. */
-export interface CaptureAnnouncementParams {
+export type CaptureAnnouncementParams = {
   /** Total points awarded for the capture (`>= 0`). */
   readonly total: number;
-  /** Visible streak count when streak bonus applies, or `null` if omitted. */
-  readonly streak: number | null;
-  /** Paired additive streak bonus when visible, or `null` if omitted. */
-  readonly streakBonus: number | null;
   /** Whether the capture earned the fast-capture time bonus. */
   readonly hasTimeBonus: boolean;
-}
+} & (
+  | {
+      /** Visible streak count when streak bonus applies (`>= 1`). */
+      readonly streak: number;
+      /** Paired additive streak bonus when visible (`>= 1`). */
+      readonly streakBonus: number;
+    }
+  | {
+      readonly streak: null;
+      readonly streakBonus: null;
+    }
+);
 
 /** Inputs for localized Board Guide step-phase rule callouts. */
 export type StepPhaseMessageParams =
@@ -173,7 +188,7 @@ export interface HudMessages {
   readonly boardGuideTitle: string;
   readonly openMainMenuLabel: string;
   readonly restartGameLabel: string;
-  formatStreakAriaLabel(streak: number, bonus: number): string;
+  formatStreakAriaLabel(params: StreakAriaLabelParams): string;
 }
 
 /** Localized Settings screen and modal dialog labels. */

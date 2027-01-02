@@ -29,6 +29,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -120,11 +121,13 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
 }
 
 /** Formats French HUD streak badge accessible label (`Série : 3 cibles, bonus +1`). */
-function formatStreakAriaLabel(streak: number, bonus: number): string {
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  assertMinInteger(bonus, /* min= */ 0, 'bonus');
-  const base = `Série\u00A0: ${streak} ${pluralizeTargets(streak)}`;
-  return bonus === 0 ? base : `${base}, bonus +${bonus}`;
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `Série\u00A0: ${streak} ${pluralizeTargets(streak)}, bonus +${bonus}`;
 }
 
 /** Formats French compact additive streak pill label (`+1 série`, `+2 série`). */
@@ -137,8 +140,8 @@ function formatStreakBonusLabel(bonus: number): string {
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
   assertValidCaptureAnnouncementParams(params);
   const parts = [`Plus ${params.total} ${pluralizePoints(params.total)}`];
-  if (params.streak !== null && params.streakBonus !== null) {
-    parts.push(`série ${params.streak}, bonus +${params.streakBonus}`);
+  if (params.streak !== null) {
+    parts.push(`série ${params.streak}, bonus plus ${params.streakBonus}`);
   }
   if (params.hasTimeBonus) {
     parts.push('bonus rapide');
@@ -182,8 +185,8 @@ function formatCapturePhase(
     ` (+1 toutes les ${DEPTH_STEP_CAPTURES} captures, jusqu'à ` +
     `+${MAX_BASE_CAPTURE_SCORE}). La série ajoute +1 dès ` +
     `${MIN_STREAK_FOR_BONUS} et +${MAX_STREAK_BONUS} dès ` +
-    `${STREAK_TIER_2_MIN}+ (le guide annule le bonus de vitesse). Cela ` +
-    'efface votre queue\u00A0; les murs et votre queue bloquent.';
+    `${STREAK_TIER_2_MIN} (le guide annule le bonus de vitesse de cette ` +
+    'manche). Cela efface votre queue\u00A0; les murs et votre queue bloquent.';
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {

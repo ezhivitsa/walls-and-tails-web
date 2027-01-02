@@ -129,23 +129,6 @@ describe('GameHud', () => {
     expect(streakEl.getAttribute('title')).toBeNull();
     expect(screen.queryByRole('img', { name: /target streak/i })).toBeNull();
 
-    for (const hiddenStreak of [-1, 1, 2]) {
-      act(() => {
-        ui.hud.setStreak(hiddenStreak);
-      });
-      expect(getRequiredElement(container, HUD_STREAK_ELEMENT_ID)).toBe(
-        streakEl,
-      );
-      expect(streakEl.textContent).toBe('');
-      expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
-        true,
-      );
-      expect(streakEl.getAttribute('role')).toBeNull();
-      expect(streakEl.getAttribute('aria-hidden')).toBe('true');
-      expect(streakEl.getAttribute('aria-label')).toBeNull();
-      expect(streakEl.getAttribute('title')).toBeNull();
-    }
-
     act(() => {
       ui.hud.setStreak(3);
     });
@@ -196,6 +179,35 @@ describe('GameHud', () => {
     expect(streakEl.getAttribute('title')).toBeNull();
     expect(screen.queryByRole('img', { name: /target streak/i })).toBeNull();
   });
+
+  for (const hiddenStreak of [-1, 1, 2]) {
+    it(`clears a visible streak pill back to the hidden slot for streak ${hiddenStreak}`, () => {
+      const { container, ui } = renderWithUiStore(<GameHud />);
+      act(() => {
+        ui.setView(BaseScreen.PLAYING);
+        ui.hud.setStreak(3);
+      });
+      const streakEl = getRequiredElement(container, HUD_STREAK_ELEMENT_ID);
+      expect(streakEl.textContent).toBe('+1');
+      expect(streakEl.getAttribute('title')).toBe('3 target streak, +1 bonus');
+
+      act(() => {
+        ui.hud.setStreak(hiddenStreak);
+      });
+      expect(getRequiredElement(container, HUD_STREAK_ELEMENT_ID)).toBe(
+        streakEl,
+      );
+      expect(streakEl.textContent).toBe('');
+      expect(streakEl.classList.contains(styles['hud__streak--hidden'])).toBe(
+        true,
+      );
+      expect(streakEl.getAttribute('role')).toBeNull();
+      expect(streakEl.getAttribute('aria-hidden')).toBe('true');
+      expect(streakEl.getAttribute('aria-label')).toBeNull();
+      expect(streakEl.getAttribute('title')).toBeNull();
+      expect(screen.queryByRole('img', { name: /target streak/i })).toBeNull();
+    });
+  }
 
   it('renders Settings, Board Guide, Menu, divider, and Restart in touch-safe order and invokes callbacks', () => {
     const settingsButtonRef = createRef<HTMLButtonElement>();

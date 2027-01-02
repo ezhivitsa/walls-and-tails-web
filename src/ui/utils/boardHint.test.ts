@@ -172,7 +172,7 @@ describe('projectBoardHint', () => {
         '+1 per 5 captures, max +20',
       );
       expect(hint.stepPhase.description).toContain(
-        'Streaks add +1 at 3 and +2 at 6+',
+        'Streaks add +1 from 3 and +2 from 6',
       );
       expect(hint.stepPhase.description).toContain('clears your tail');
       expect(hint.stepPhase.description).toContain(
@@ -249,7 +249,7 @@ describe('projectBoardHint', () => {
     );
     expect(hint.stepPhase.description).toContain('+10 base points');
     expect(hint.stepPhase.description).toContain(
-      'Streaks add +1 at 3 and +2 at 6+',
+      'Streaks add +1 from 3 and +2 from 6',
     );
     expect(hint.stepPhase.description).toContain(
       "skips this round's speed bonus",

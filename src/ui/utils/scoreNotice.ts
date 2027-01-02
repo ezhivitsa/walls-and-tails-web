@@ -72,11 +72,13 @@ export function formatCaptureNoticeAnnouncement(
 ): string {
   const { scoreNotice } = getMessages(locale);
   assertValidCaptureNotice(notice);
-  const showStreak = hasVisibleStreakBonus(notice);
-  return scoreNotice.formatCaptureAnnouncement({
+  const base = {
     total: notice.total,
-    streak: showStreak ? notice.streak : null,
-    streakBonus: showStreak ? notice.streakBonus : null,
     hasTimeBonus: notice.timeBonus > 0,
-  });
+  };
+  return scoreNotice.formatCaptureAnnouncement(
+    hasVisibleStreakBonus(notice)
+      ? { ...base, streak: notice.streak, streakBonus: notice.streakBonus }
+      : { ...base, streak: null, streakBonus: null },
+  );
 }

@@ -18,6 +18,7 @@ import {
 } from 'src/game';
 
 import {
+  type CaptureAnnouncementParams,
   DEFAULT_LOCALE,
   getMessages,
   Locale,
@@ -330,13 +331,13 @@ describe('English catalog parity with baseline UI copy', () => {
       backToMenu: 'Main Menu',
       closeButton: 'Close',
     });
-    expect(en.hud.formatStreakAriaLabel(/* streak= */ 2, /* bonus= */ 0)).toBe(
-      '2 target streak',
+    expect(en.hud.formatStreakAriaLabel({ streak: 2, bonus: 1 })).toBe(
+      '2 target streak, +1 bonus',
     );
-    expect(en.hud.formatStreakAriaLabel(/* streak= */ 3, /* bonus= */ 1)).toBe(
+    expect(en.hud.formatStreakAriaLabel({ streak: 3, bonus: 1 })).toBe(
       '3 target streak, +1 bonus',
     );
-    expect(en.hud.formatStreakAriaLabel(/* streak= */ 6, /* bonus= */ 2)).toBe(
+    expect(en.hud.formatStreakAriaLabel({ streak: 6, bonus: 2 })).toBe(
       '6 target streak, +2 bonus',
     );
     expect(en.scoreNotice.fastLabel).toBe('Fast');
@@ -426,7 +427,7 @@ describe('English catalog parity with baseline UI copy', () => {
       title: '1 — Target open',
       description:
         'Step onto the target for +10 base points (+1 per 5 captures, max ' +
-        '+20). Streaks add +1 at 3 and +2 at 6+ (guide skips this ' +
+        '+20). Streaks add +1 from 3 and +2 from 6 (guide skips this ' +
         "round's speed bonus). It clears your tail; walls and tail block.",
     });
     expect(
@@ -441,8 +442,8 @@ describe('English catalog parity with baseline UI copy', () => {
       title: '1 — Capture range',
       description:
         'When a green target is on the board, stepping onto it at 1 scores ' +
-        '+1 base point (+1 per 5 captures, max +20). Streaks add +1 at 3 ' +
-        "and +2 at 6+ (guide skips this round's speed bonus). It clears your " +
+        '+1 base point (+1 per 5 captures, max +20). Streaks add +1 from 3 ' +
+        "and +2 from 6 (guide skips this round's speed bonus). It clears your " +
         'tail; walls and tail block.',
     });
     expect(
@@ -883,8 +884,8 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
       title: '1 — Цель открыта',
       description:
         'Шаг на цель даёт +10 базовых очков (+1 за каждые 5 целей, до +20). ' +
-        'Серия даёт +1 с 3 и +2 с 6+ (справка отключает бонус за скорость). ' +
-        'Это очищает хвост; стены и хвост блокируют.',
+        'Серия даёт +1 с 3 и +2 с 6 (справка отключает бонус за скорость в ' +
+        'этом раунде). Это очищает хвост; стены и хвост блокируют.',
     });
     expect(
       ru.boardGuide.formatStepPhase({
@@ -898,9 +899,9 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
       title: '1 — Зона захвата',
       description:
         'При зелёной цели на поле шаг на неё при числе 1 даёт +1 базовое ' +
-        'очко (+1 за каждые 5 целей, до +20). Серия даёт +1 с 3 и +2 с 6+ ' +
-        '(справка отключает бонус за скорость). Это очищает хвост; стены и ' +
-        'хвост блокируют.',
+        'очко (+1 за каждые 5 целей, до +20). Серия даёт +1 с 3 и +2 с 6 ' +
+        '(справка отключает бонус за скорость в этом раунде). Это очищает ' +
+        'хвост; стены и хвост блокируют.',
     });
     expect(
       ru.boardGuide.formatStepPhase({
@@ -1021,26 +1022,26 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
   }
 
   for (const [streak, expectedLabel] of [
-    [1, 'Серия: 1 цель'],
-    [2, 'Серия: 2 цели'],
-    [4, 'Серия: 4 цели'],
-    [5, 'Серия: 5 целей'],
-    [11, 'Серия: 11 целей'],
-    [21, 'Серия: 21 цель'],
-    [22, 'Серия: 22 цели'],
+    [1, 'Серия: 1 цель, бонус +1'],
+    [2, 'Серия: 2 цели, бонус +1'],
+    [4, 'Серия: 4 цели, бонус +1'],
+    [5, 'Серия: 5 целей, бонус +1'],
+    [11, 'Серия: 11 целей, бонус +1'],
+    [21, 'Серия: 21 цель, бонус +1'],
+    [22, 'Серия: 22 цели, бонус +1'],
   ] as const) {
     it(`pluralizes Russian HUD streak label for ${streak} as ${expectedLabel}`, () => {
-      expect(ru.hud.formatStreakAriaLabel(streak, /* bonus= */ 0)).toBe(
+      expect(ru.hud.formatStreakAriaLabel({ streak, bonus: 1 })).toBe(
         expectedLabel,
       );
     });
   }
 
   it('includes additive bonus clauses in Russian HUD labels, streak pills, and announcements', () => {
-    expect(ru.hud.formatStreakAriaLabel(/* streak= */ 3, /* bonus= */ 1)).toBe(
+    expect(ru.hud.formatStreakAriaLabel({ streak: 3, bonus: 1 })).toBe(
       'Серия: 3 цели, бонус +1',
     );
-    expect(ru.hud.formatStreakAriaLabel(/* streak= */ 6, /* bonus= */ 2)).toBe(
+    expect(ru.hud.formatStreakAriaLabel({ streak: 6, bonus: 2 })).toBe(
       'Серия: 6 целей, бонус +2',
     );
     expect(ru.scoreNotice.formatStreakBonusLabel(/* bonus= */ 1)).toBe(
@@ -1056,7 +1057,7 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
         streakBonus: 1,
         hasTimeBonus: false,
       }),
-    ).toBe('Плюс 11 очков, серия 3, бонус +1');
+    ).toBe('Плюс 11 очков, серия 3, бонус плюс 1');
     expect(
       ru.scoreNotice.formatCaptureAnnouncement({
         total: 12,
@@ -1072,7 +1073,7 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
         streakBonus: 2,
         hasTimeBonus: true,
       }),
-    ).toBe('Плюс 15 очков, серия 6, бонус +2, бонус за скорость');
+    ).toBe('Плюс 15 очков, серия 6, бонус плюс 2, бонус за скорость');
   });
 
   it('uses DD.MM.YYYY placeholder, Russian settings copy, and Game Over button labels', () => {
@@ -1132,10 +1133,10 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     );
     expect(es.leaderboard.emptyRowLabel).toBe('Vacío');
     expect(es.leaderboard.datePlaceholder).toBe('--/--/----');
-    expect(es.hud.formatStreakAriaLabel(/* streak= */ 1, /* bonus= */ 0)).toBe(
-      'Racha de 1 objetivo',
+    expect(es.hud.formatStreakAriaLabel({ streak: 1, bonus: 1 })).toBe(
+      'Racha de 1 objetivo, bono +1',
     );
-    expect(es.hud.formatStreakAriaLabel(/* streak= */ 3, /* bonus= */ 1)).toBe(
+    expect(es.hud.formatStreakAriaLabel({ streak: 3, bonus: 1 })).toBe(
       'Racha de 3 objetivos, bono +1',
     );
     expect(
@@ -1161,7 +1162,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         streakBonus: 2,
         hasTimeBonus: true,
       }),
-    ).toBe('Más 15 puntos, racha 6, bono +2, bono rápido');
+    ).toBe('Más 15 puntos, racha 6, bono más 2, bono rápido');
     expect(
       es.boardGuide.formatNominalTargetSummary(
         getTargetEffect(TargetType.ADD_TAIL_REMOVE_TWO_WALL),
@@ -1207,7 +1208,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         maxSeizableStep: MAX_SEIZABLE_STEP,
         hasTarget: true,
       }).description,
-    ).toContain('la guía anula el bono de velocidad');
+    ).toContain('la guía anula el bono de velocidad de esta ronda');
     expect(
       es.boardGuide.formatStepPhase({
         phase: StepPhase.CAPTURE,
@@ -1216,7 +1217,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         maxSeizableStep: MAX_SEIZABLE_STEP,
         hasTarget: false,
       }).description,
-    ).toContain('la guía anula el bono de velocidad');
+    ).toContain('la guía anula el bono de velocidad de esta ronda');
     expect(
       es.tutorial.chrome.formatProgressAriaLabel({
         boardNumber: 2,
@@ -1252,10 +1253,10 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     );
     expect(pt.leaderboard.emptyRowLabel).toBe('Vazio');
     expect(pt.leaderboard.datePlaceholder).toBe('--/--/----');
-    expect(pt.hud.formatStreakAriaLabel(/* streak= */ 1, /* bonus= */ 0)).toBe(
-      'Sequência de 1 alvo',
+    expect(pt.hud.formatStreakAriaLabel({ streak: 1, bonus: 1 })).toBe(
+      'Sequência de 1 alvo, bônus +1',
     );
-    expect(pt.hud.formatStreakAriaLabel(/* streak= */ 3, /* bonus= */ 1)).toBe(
+    expect(pt.hud.formatStreakAriaLabel({ streak: 3, bonus: 1 })).toBe(
       'Sequência de 3 alvos, bônus +1',
     );
     expect(
@@ -1281,7 +1282,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         streakBonus: 2,
         hasTimeBonus: true,
       }),
-    ).toBe('Mais 15 pontos, sequência 6, bônus +2, bônus rápido');
+    ).toBe('Mais 15 pontos, sequência 6, bônus mais 2, bônus rápido');
     expect(
       pt.boardGuide.formatNominalTargetSummary(
         getTargetEffect(TargetType.ADD_WALL),
@@ -1370,10 +1371,10 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     );
     expect(de.leaderboard.emptyRowLabel).toBe('Leer');
     expect(de.leaderboard.datePlaceholder).toBe('--.--.----');
-    expect(de.hud.formatStreakAriaLabel(/* streak= */ 1, /* bonus= */ 0)).toBe(
-      'Serie: 1 Ziel',
+    expect(de.hud.formatStreakAriaLabel({ streak: 1, bonus: 1 })).toBe(
+      'Serie: 1 Ziel, +1 Bonus',
     );
-    expect(de.hud.formatStreakAriaLabel(/* streak= */ 4, /* bonus= */ 1)).toBe(
+    expect(de.hud.formatStreakAriaLabel({ streak: 4, bonus: 1 })).toBe(
       'Serie: 4 Ziele, +1 Bonus',
     );
     expect(
@@ -1399,7 +1400,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         streakBonus: 2,
         hasTimeBonus: true,
       }),
-    ).toBe('Plus 15 Punkte, Serie 6, +2 Bonus, Tempobonus');
+    ).toBe('Plus 15 Punkte, Serie 6, plus 2 Bonus, Tempobonus');
     expect(
       de.boardGuide.formatNominalTargetSummary(
         getTargetEffect(TargetType.ADD_TAIL_REMOVE_TWO_WALL),
@@ -1422,8 +1423,10 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
       maxSeizableStep: MAX_SEIZABLE_STEP,
       hasTarget: true,
     }).description;
-    expect(deCaptureWithTarget).toContain('Serien geben +1 ab 3 und +2 ab 6+');
-    expect(deCaptureWithTarget).toContain('streicht den Tempobonus');
+    expect(deCaptureWithTarget).toContain('Serien geben +1 ab 3 und +2 ab 6');
+    expect(deCaptureWithTarget).toContain(
+      'streicht den Tempobonus dieser Runde',
+    );
     const deCaptureWithoutTarget = de.boardGuide.formatStepPhase({
       phase: StepPhase.CAPTURE,
       headNumber: 1,
@@ -1432,9 +1435,11 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
       hasTarget: false,
     }).description;
     expect(deCaptureWithoutTarget).toContain(
-      'Serien geben +1 ab 3 und +2 ab 6+',
+      'Serien geben +1 ab 3 und +2 ab 6',
     );
-    expect(deCaptureWithoutTarget).toContain('streicht den Tempobonus');
+    expect(deCaptureWithoutTarget).toContain(
+      'streicht den Tempobonus dieser Runde',
+    );
     expect(
       de.boardGuide.formatActiveTargetDescription({
         wallDelta: -1,
@@ -1481,10 +1486,10 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     );
     expect(fr.leaderboard.emptyRowLabel).toBe('Vide');
     expect(fr.leaderboard.datePlaceholder).toBe('--/--/----');
-    expect(fr.hud.formatStreakAriaLabel(/* streak= */ 1, /* bonus= */ 0)).toBe(
-      'Série\u00A0: 1 cible',
+    expect(fr.hud.formatStreakAriaLabel({ streak: 1, bonus: 1 })).toBe(
+      'Série\u00A0: 1 cible, bonus +1',
     );
-    expect(fr.hud.formatStreakAriaLabel(/* streak= */ 3, /* bonus= */ 1)).toBe(
+    expect(fr.hud.formatStreakAriaLabel({ streak: 3, bonus: 1 })).toBe(
       'Série\u00A0: 3 cibles, bonus +1',
     );
     expect(
@@ -1510,7 +1515,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         streakBonus: 2,
         hasTimeBonus: true,
       }),
-    ).toBe('Plus 15 points, série 6, bonus +2, bonus rapide');
+    ).toBe('Plus 15 points, série 6, bonus plus 2, bonus rapide');
     expect(
       fr.boardGuide.formatNominalTargetSummary(
         getTargetEffect(TargetType.ADD_TAIL_REMOVE_TWO_WALL),
@@ -1605,16 +1610,19 @@ describe('Catalog numeric and enum validation', () => {
 
     it(`rejects invalid HUD, score notice, and tutorial bounds in ${locale}`, () => {
       expect(() =>
-        catalog.hud.formatStreakAriaLabel(/* streak= */ 0, /* bonus= */ 0),
+        catalog.hud.formatStreakAriaLabel({ streak: 0, bonus: 1 }),
       ).toThrow(RangeError);
       expect(() =>
-        catalog.hud.formatStreakAriaLabel(/* streak= */ 3, /* bonus= */ -1),
+        catalog.hud.formatStreakAriaLabel({ streak: 3, bonus: 0 }),
       ).toThrow(RangeError);
       expect(() =>
-        catalog.hud.formatStreakAriaLabel(
-          Number.MAX_SAFE_INTEGER + 1,
-          /* bonus= */ 1,
-        ),
+        catalog.hud.formatStreakAriaLabel({ streak: 3, bonus: -1 }),
+      ).toThrow(RangeError);
+      expect(() =>
+        catalog.hud.formatStreakAriaLabel({
+          streak: Number.MAX_SAFE_INTEGER + 1,
+          bonus: 1,
+        }),
       ).toThrow(RangeError);
       expect(() =>
         catalog.scoreNotice.formatStreakBonusLabel(/* bonus= */ 0),
@@ -1655,7 +1663,7 @@ describe('Catalog numeric and enum validation', () => {
           streak: 3,
           streakBonus: null,
           hasTimeBonus: false,
-        }),
+        } as unknown as CaptureAnnouncementParams),
       ).toThrow(RangeError);
       expect(() =>
         catalog.scoreNotice.formatCaptureAnnouncement({
@@ -1663,7 +1671,7 @@ describe('Catalog numeric and enum validation', () => {
           streak: null,
           streakBonus: 1,
           hasTimeBonus: false,
-        }),
+        } as unknown as CaptureAnnouncementParams),
       ).toThrow(RangeError);
       expect(() =>
         catalog.scoreNotice.formatCaptureAnnouncement({

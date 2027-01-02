@@ -30,6 +30,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -136,11 +137,13 @@ function formatCapturableRange(maxStep: number): string {
 }
 
 /** Formats Russian HUD streak badge accessible label (`Серия: 3 цели, бонус +1`). */
-function formatStreakAriaLabel(streak: number, bonus: number): string {
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  assertMinInteger(bonus, /* min= */ 0, 'bonus');
-  const base = `Серия: ${streak} ${pluralizeTargets(streak)}`;
-  return bonus === 0 ? base : `${base}, бонус +${bonus}`;
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `Серия: ${streak} ${pluralizeTargets(streak)}, бонус +${bonus}`;
 }
 
 /** Formats Russian compact additive streak pill label (`+1 серия`, `+2 серия`). */
@@ -153,8 +156,8 @@ function formatStreakBonusLabel(bonus: number): string {
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
   assertValidCaptureAnnouncementParams(params);
   const parts = [`Плюс ${params.total} ${pluralizePoints(params.total)}`];
-  if (params.streak !== null && params.streakBonus !== null) {
-    parts.push(`серия ${params.streak}, бонус +${params.streakBonus}`);
+  if (params.streak !== null) {
+    parts.push(`серия ${params.streak}, бонус плюс ${params.streakBonus}`);
   }
   if (params.hasTimeBonus) {
     parts.push('бонус за скорость');
@@ -197,8 +200,8 @@ function formatCapturePhase(
     ` (+1 за каждые ${DEPTH_STEP_CAPTURES} ` +
     `${pluralizeTargets(DEPTH_STEP_CAPTURES)}, до ` +
     `+${MAX_BASE_CAPTURE_SCORE}). Серия даёт +1 с ${MIN_STREAK_FOR_BONUS} и ` +
-    `+${MAX_STREAK_BONUS} с ${STREAK_TIER_2_MIN}+ (справка отключает бонус ` +
-    'за скорость). Это очищает хвост; стены и хвост блокируют.';
+    `+${MAX_STREAK_BONUS} с ${STREAK_TIER_2_MIN} (справка отключает бонус ` +
+    'за скорость в этом раунде). Это очищает хвост; стены и хвост блокируют.';
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {

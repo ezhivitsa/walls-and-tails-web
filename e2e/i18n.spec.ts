@@ -6,7 +6,7 @@
  * narrow-portrait / compact-landscape overflow safety across
  * `mobile-portrait`, `mobile-landscape`, and `laptop`.
  */
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { AppTestAction } from 'src/dev';
 import {
@@ -192,7 +192,7 @@ const RUSSIAN_LEADERBOARD_SPEC: LocalizedLeaderboardSpec = {
 const RUSSIAN_SCORE_NOTICE_SPEC: LocalizedScoreNoticeSpec = {
   locale: Locale.RU,
   fastNoticeText: '+15 · +2 серия · Быстро',
-  fastAnnouncement: 'Плюс 15 очков, серия 6, бонус +2, бонус за скорость',
+  fastAnnouncement: 'Плюс 15 очков, серия 6, бонус плюс 2, бонус за скорость',
 };
 
 const SETTINGS_SCREEN_ROW_IDS: SettingsRowIds = {
@@ -217,7 +217,7 @@ const WAVE2_LOCALE_SPECS: readonly Wave2LocaleSpec[] = [
     dates: ['20/12/2026', '21/12/2026', '22/12/2026', '23/12/2026'],
     datePlaceholder: '--/--/----',
     fastNoticeText: '+15 · +2 racha · Rápido',
-    fastAnnouncement: 'Más 15 puntos, racha 6, bono +2, bono rápido',
+    fastAnnouncement: 'Más 15 puntos, racha 6, bono más 2, bono rápido',
     boardGuideBodyLabel: 'Reglas del tablero',
     gameOverTitle: 'Fin de la partida',
     tutorial: {
@@ -241,7 +241,7 @@ const WAVE2_LOCALE_SPECS: readonly Wave2LocaleSpec[] = [
     dates: ['20/12/2026', '21/12/2026', '22/12/2026', '23/12/2026'],
     datePlaceholder: '--/--/----',
     fastNoticeText: '+15 · +2 sequência · Rápido',
-    fastAnnouncement: 'Mais 15 pontos, sequência 6, bônus +2, bônus rápido',
+    fastAnnouncement: 'Mais 15 pontos, sequência 6, bônus mais 2, bônus rápido',
     boardGuideBodyLabel: 'Regras do tabuleiro',
     gameOverTitle: 'Fim de jogo',
     tutorial: {
@@ -265,7 +265,7 @@ const WAVE2_LOCALE_SPECS: readonly Wave2LocaleSpec[] = [
     dates: ['20.12.2026', '21.12.2026', '22.12.2026', '23.12.2026'],
     datePlaceholder: '--.--.----',
     fastNoticeText: '+15 · +2 Serie · Schnell',
-    fastAnnouncement: 'Plus 15 Punkte, Serie 6, +2 Bonus, Tempobonus',
+    fastAnnouncement: 'Plus 15 Punkte, Serie 6, plus 2 Bonus, Tempobonus',
     boardGuideBodyLabel: 'Feldregeln',
     gameOverTitle: 'Spiel vorbei',
     tutorial: {
@@ -289,7 +289,7 @@ const WAVE2_LOCALE_SPECS: readonly Wave2LocaleSpec[] = [
     dates: ['20/12/2026', '21/12/2026', '22/12/2026', '23/12/2026'],
     datePlaceholder: '--/--/----',
     fastNoticeText: '+15 · +2 série · Rapide',
-    fastAnnouncement: 'Plus 15 points, série 6, bonus +2, bonus rapide',
+    fastAnnouncement: 'Plus 15 points, série 6, bonus plus 2, bonus rapide',
     boardGuideBodyLabel: 'Règles du plateau',
     gameOverTitle: 'Partie terminée',
     tutorial: {
@@ -586,6 +586,25 @@ async function assertHudLayoutClean(page: Page, label: string): Promise<void> {
       hudBox.y + hudBox.height + 1,
     );
     assertBoxesDisjoint(box, scoreBox, `${label} #${id} avoids score`);
+  }
+}
+
+/** Asserts Board Guide body fits horizontally and (on default viewports) vertically. */
+async function expectBoardGuideBodyFits(
+  guideBody: Locator,
+  assertVerticalFit: boolean,
+): Promise<void> {
+  const overflow = await guideBody.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+  if (assertVerticalFit) {
+    expect(overflow.scrollHeight - overflow.clientHeight).toBeLessThanOrEqual(
+      1,
+    );
   }
 }
 
@@ -1041,21 +1060,7 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   await expect(guideDialog).toBeVisible();
   await assertNoHorizontalOverflow(page, BOARD_GUIDE_ELEMENT_ID);
   const guideBody = guideDialog.getByRole('region', { name: 'Правила поля' });
-  const guideBodyOverflow = await guideBody.evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    scrollHeight: el.scrollHeight,
-    clientHeight: el.clientHeight,
-  }));
-  expect(guideBodyOverflow.scrollWidth).toBeLessThanOrEqual(
-    guideBodyOverflow.clientWidth,
-  );
-  const defaultViewport = requireValue(page.viewportSize(), 'viewport size');
-  if (defaultViewport.width >= 800 && defaultViewport.height <= 500) {
-    expect(
-      guideBodyOverflow.scrollHeight - guideBodyOverflow.clientHeight,
-    ).toBeLessThanOrEqual(1);
-  }
+  await expectBoardGuideBodyFits(guideBody, /* assertVerticalFit= */ true);
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
 
@@ -1274,20 +1279,10 @@ async function verifyWave2PlayDialogs(
   const guideBody = guideDialog.getByRole('region', {
     name: spec.boardGuideBodyLabel,
   });
-  const guideOverflow = await guideBody.evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    scrollHeight: el.scrollHeight,
-    clientHeight: el.clientHeight,
-  }));
-  expect(guideOverflow.scrollWidth).toBeLessThanOrEqual(
-    guideOverflow.clientWidth,
+  await expectBoardGuideBodyFits(
+    guideBody,
+    /* assertVerticalFit= */ viewportLabel === 'default',
   );
-  if (viewport.width >= 800 && viewport.height <= 500) {
-    expect(
-      guideOverflow.scrollHeight - guideOverflow.clientHeight,
-    ).toBeLessThanOrEqual(1);
-  }
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
 

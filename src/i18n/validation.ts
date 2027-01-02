@@ -51,7 +51,7 @@ export function assertValidCaptureAnnouncementParams(
         `streak=${String(params.streak)}, streakBonus=${String(params.streakBonus)}`,
     );
   }
-  if (params.streak !== null && params.streakBonus !== null) {
+  if (params.streak !== null) {
     assertMinInteger(params.streak, /* min= */ 1, 'streak');
     assertMinInteger(params.streakBonus, /* min= */ 1, 'streakBonus');
   }

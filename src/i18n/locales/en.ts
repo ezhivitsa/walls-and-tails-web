@@ -28,6 +28,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -84,12 +85,12 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
 }
 
 /** Formats English HUD streak badge accessible label (`3 target streak, +1 bonus`). */
-function formatStreakAriaLabel(streak: number, bonus: number): string {
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  assertMinInteger(bonus, /* min= */ 0, 'bonus');
-  if (bonus === 0) {
-    return `${streak} target streak`;
-  }
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
   return `${streak} target streak, +${bonus} bonus`;
 }
 
@@ -103,7 +104,7 @@ function formatStreakBonusLabel(bonus: number): string {
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
   assertValidCaptureAnnouncementParams(params);
   const parts = [`Plus ${params.total} ${pluralizePoints(params.total)}`];
-  if (params.streak !== null && params.streakBonus !== null) {
+  if (params.streak !== null) {
     parts.push(`streak ${params.streak}, plus ${params.streakBonus} bonus`);
   }
   if (params.hasTimeBonus) {
@@ -146,8 +147,8 @@ function formatCapturePhase(
   const pointsLabel = `+${params.basePoints} base ${pluralizePoints(params.basePoints)}`;
   const scoringTail =
     ` (+1 per ${DEPTH_STEP_CAPTURES} captures, max ` +
-    `+${MAX_BASE_CAPTURE_SCORE}). Streaks add +1 at ${MIN_STREAK_FOR_BONUS} ` +
-    `and +${MAX_STREAK_BONUS} at ${STREAK_TIER_2_MIN}+ (guide skips this ` +
+    `+${MAX_BASE_CAPTURE_SCORE}). Streaks add +1 from ${MIN_STREAK_FOR_BONUS}` +
+    ` and +${MAX_STREAK_BONUS} from ${STREAK_TIER_2_MIN} (guide skips this ` +
     "round's speed bonus). It clears your tail; walls and tail block.";
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);

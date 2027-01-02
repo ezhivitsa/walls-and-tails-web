@@ -132,6 +132,33 @@ describe('ScoreNotice', () => {
     );
     expect(overlay.textContent).toBe('');
     expect(status.textContent).toBe('');
+    expect(status.firstElementChild).toBeNull();
+  });
+
+  it('replaces the keyed live-region child node across consecutive equal base-only captures', () => {
+    const { container, ui } = renderWithUiStore(<ScoreNotice />);
+    const overlay = getRequiredElement(container, SCORE_NOTICE_ELEMENT_ID);
+    const status = getRequiredElement(
+      container,
+      SCORE_NOTICE_STATUS_ELEMENT_ID,
+    );
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    });
+    const firstSpan = status.firstElementChild;
+    expect(firstSpan).not.toBeNull();
+    expect(status.textContent).toBe('Plus 10 points');
+
+    act(() => {
+      ui.hud.setCaptureNotice({ ...UI_CAPTURE_NOTICE_BASE, streak: 2 });
+    });
+    const secondSpan = status.firstElementChild;
+    expect(secondSpan).not.toBeNull();
+    expect(secondSpan).not.toBe(firstSpan);
+    expect(overlay.getAttribute('data-notice-token')).toBe('2');
+    expect(status.textContent).toBe('Plus 10 points');
   });
 
   it('hides and clears automatically on modal open, view leave, and PLAYING reload', () => {
@@ -209,7 +236,7 @@ describe('ScoreNotice', () => {
     });
     expect(overlay.textContent).toBe('+15 · +2 серия · Быстро');
     expect(status.textContent).toBe(
-      'Плюс 15 очков, серия 6, бонус +2, бонус за скорость',
+      'Плюс 15 очков, серия 6, бонус плюс 2, бонус за скорость',
     );
 
     act(() => {

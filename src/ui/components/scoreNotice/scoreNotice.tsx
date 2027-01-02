@@ -59,7 +59,9 @@ export function ScoreNotice(): ReactElement {
         aria-live="polite"
         aria-atomic="true"
       >
-        {announcement}
+        {activeNotice !== null ? (
+          <span key={activeNotice.token}>{announcement}</span>
+        ) : null}
       </p>
     </>
   );

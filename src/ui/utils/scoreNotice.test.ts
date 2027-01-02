@@ -167,22 +167,22 @@ describe('scoreNotice formatting helpers', () => {
     ).toBe('Плюс 12 очков, бонус за скорость');
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK, Locale.RU),
-    ).toBe('Плюс 11 очков, серия 3, бонус +1');
+    ).toBe('Плюс 11 очков, серия 3, бонус плюс 1');
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.RU),
-    ).toBe('Плюс 15 очков, серия 6, бонус +2, бонус за скорость');
+    ).toBe('Плюс 15 очков, серия 6, бонус плюс 2, бонус за скорость');
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.ES),
-    ).toBe('Más 15 puntos, racha 6, bono +2, bono rápido');
+    ).toBe('Más 15 puntos, racha 6, bono más 2, bono rápido');
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.PT),
-    ).toBe('Mais 15 pontos, sequência 6, bônus +2, bônus rápido');
+    ).toBe('Mais 15 pontos, sequência 6, bônus mais 2, bônus rápido');
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.DE),
-    ).toBe('Plus 15 Punkte, Serie 6, +2 Bonus, Tempobonus');
+    ).toBe('Plus 15 Punkte, Serie 6, plus 2 Bonus, Tempobonus');
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.FR),
-    ).toBe('Plus 15 points, série 6, bonus +2, bonus rapide');
+    ).toBe('Plus 15 points, série 6, bonus plus 2, bonus rapide');
   });
 
   for (const { total, expected } of RU_POINT_PLURAL_CASES) {

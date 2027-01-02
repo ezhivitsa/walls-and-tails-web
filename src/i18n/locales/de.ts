@@ -29,6 +29,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -115,11 +116,13 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
 }
 
 /** Formats German HUD streak badge accessible label (`Serie: 3 Ziele, +1 Bonus`). */
-function formatStreakAriaLabel(streak: number, bonus: number): string {
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  assertMinInteger(bonus, /* min= */ 0, 'bonus');
-  const base = `Serie: ${streak} ${pluralizeTargets(streak)}`;
-  return bonus === 0 ? base : `${base}, +${bonus} Bonus`;
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `Serie: ${streak} ${pluralizeTargets(streak)}, +${bonus} Bonus`;
 }
 
 /** Formats German compact additive streak pill label (`+1 Serie`, `+2 Serie`). */
@@ -132,8 +135,8 @@ function formatStreakBonusLabel(bonus: number): string {
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
   assertValidCaptureAnnouncementParams(params);
   const parts = [`Plus ${params.total} ${pluralizePoints(params.total)}`];
-  if (params.streak !== null && params.streakBonus !== null) {
-    parts.push(`Serie ${params.streak}, +${params.streakBonus} Bonus`);
+  if (params.streak !== null) {
+    parts.push(`Serie ${params.streak}, plus ${params.streakBonus} Bonus`);
   }
   if (params.hasTimeBonus) {
     parts.push('Tempobonus');
@@ -175,8 +178,8 @@ function formatCapturePhase(
   const scoringTail =
     ` (+1 je ${DEPTH_STEP_CAPTURES} Fänge, bis +${MAX_BASE_CAPTURE_SCORE}). ` +
     `Serien geben +1 ab ${MIN_STREAK_FOR_BONUS} und +${MAX_STREAK_BONUS} ab ` +
-    `${STREAK_TIER_2_MIN}+ (die Hilfe streicht den Tempobonus). Deine Spur ` +
-    'wird geleert; Wände und Spur blockieren.';
+    `${STREAK_TIER_2_MIN} (die Hilfe streicht den Tempobonus dieser Runde). ` +
+    'Deine Spur wird geleert; Wände und Spur blockieren.';
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {

@@ -29,6 +29,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -120,11 +121,13 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
 }
 
 /** Formats Spanish HUD streak badge accessible label (`Racha de 3 objetivos, bono +1`). */
-function formatStreakAriaLabel(streak: number, bonus: number): string {
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  assertMinInteger(bonus, /* min= */ 0, 'bonus');
-  const base = `Racha de ${streak} ${pluralizeTargets(streak)}`;
-  return bonus === 0 ? base : `${base}, bono +${bonus}`;
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `Racha de ${streak} ${pluralizeTargets(streak)}, bono +${bonus}`;
 }
 
 /** Formats Spanish compact additive streak pill label (`+1 racha`, `+2 racha`). */
@@ -137,8 +140,8 @@ function formatStreakBonusLabel(bonus: number): string {
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
   assertValidCaptureAnnouncementParams(params);
   const parts = [`Más ${params.total} ${pluralizePoints(params.total)}`];
-  if (params.streak !== null && params.streakBonus !== null) {
-    parts.push(`racha ${params.streak}, bono +${params.streakBonus}`);
+  if (params.streak !== null) {
+    parts.push(`racha ${params.streak}, bono más ${params.streakBonus}`);
   }
   if (params.hasTimeBonus) {
     parts.push('bono rápido');
@@ -180,10 +183,10 @@ function formatCapturePhase(
   const pointsLabel = `+${params.basePoints} ${pluralizeBasePoints(params.basePoints)}`;
   const scoringTail =
     ` (+1 cada ${DEPTH_STEP_CAPTURES} capturas, hasta ` +
-    `+${MAX_BASE_CAPTURE_SCORE}). La racha suma +1 en ` +
-    `${MIN_STREAK_FOR_BONUS} y +${MAX_STREAK_BONUS} en ` +
-    `${STREAK_TIER_2_MIN}+ (la guía anula el bono de velocidad). Limpia tu ` +
-    'cola; paredes y cola bloquean.';
+    `+${MAX_BASE_CAPTURE_SCORE}). La racha suma +1 desde ` +
+    `${MIN_STREAK_FOR_BONUS} y +${MAX_STREAK_BONUS} desde ` +
+    `${STREAK_TIER_2_MIN} (la guía anula el bono de velocidad de esta ` +
+    'ronda). Limpia tu cola; paredes y cola bloquean.';
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {
