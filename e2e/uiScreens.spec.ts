@@ -1038,7 +1038,7 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
   expect(lastLegendBox.y + lastLegendBox.height).toBeLessThanOrEqual(
     viewport.height,
   );
-  await expectBoardGuideBodyFits(guideBody, /* assertVerticalFit= */ true);
+  await expectBoardGuideBodyFits(guideBody, { assertVerticalFit: true });
   const hudInert = await page
     .locator(`#${HUD_ELEMENT_ID}`)
     .evaluate((el: HTMLElement) => el.inert);
@@ -1079,7 +1079,7 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
   await hintButton.click();
   await expect(guideDialog).toBeVisible();
   await expect(guideBody).toContainText('0 — Reset move');
-  await expectBoardGuideBodyFits(guideBody, /* assertVerticalFit= */ true);
+  await expectBoardGuideBodyFits(guideBody, { assertVerticalFit: true });
   await closeButton.click();
   await expect(guideDialog).toBeHidden();
 });

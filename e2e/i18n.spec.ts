@@ -601,7 +601,7 @@ async function verifyBoardGuideResetFit(
   await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
   await expect(guideDialog).toBeVisible();
   await expect(guideBody).toContainText('0 — ');
-  await expectBoardGuideBodyFits(guideBody, assertVerticalFit);
+  await expectBoardGuideBodyFits(guideBody, { assertVerticalFit });
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
 }
@@ -1058,7 +1058,7 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   await expect(guideDialog).toBeVisible();
   await assertNoHorizontalOverflow(page, BOARD_GUIDE_ELEMENT_ID);
   const guideBody = guideDialog.getByRole('region', { name: 'Правила поля' });
-  await expectBoardGuideBodyFits(guideBody, /* assertVerticalFit= */ true);
+  await expectBoardGuideBodyFits(guideBody, { assertVerticalFit: true });
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
   await verifyBoardGuideResetFit(
@@ -1283,10 +1283,9 @@ async function verifyWave2PlayDialogs(
   const guideBody = guideDialog.getByRole('region', {
     name: spec.boardGuideBodyLabel,
   });
-  await expectBoardGuideBodyFits(
-    guideBody,
-    /* assertVerticalFit= */ viewportLabel === 'default',
-  );
+  await expectBoardGuideBodyFits(guideBody, {
+    assertVerticalFit: viewportLabel === 'default',
+  });
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
   await verifyBoardGuideResetFit(
