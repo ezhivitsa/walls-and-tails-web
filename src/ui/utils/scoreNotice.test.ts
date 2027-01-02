@@ -37,6 +37,7 @@ const RU_POINT_PLURAL_CASES: readonly {
 const BAD_TOTAL_VALUES = [
   -1,
   1.5,
+  Number.MAX_SAFE_INTEGER + 1,
   Number.NaN,
   Number.POSITIVE_INFINITY,
 ] as const;
@@ -46,6 +47,15 @@ const BAD_STREAK_VALUES = [
   -1,
   1.5,
   2.5,
+  Number.MAX_SAFE_INTEGER + 1,
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
+] as const;
+
+const BAD_STREAK_BONUS_VALUES = [
+  -1,
+  0.5,
+  Number.MAX_SAFE_INTEGER + 1,
   Number.NaN,
   Number.POSITIVE_INFINITY,
 ] as const;
@@ -58,22 +68,32 @@ function makeNotice(
 }
 
 describe('scoreNotice formatting helpers', () => {
-  it('formats HUD streak badge only for streaks at or above MIN_VISIBLE_STREAK', () => {
-    expect(MIN_VISIBLE_STREAK).toBe(2);
+  it('formats additive HUD streak pill only for safe integer streaks >= MIN_VISIBLE_STREAK', () => {
+    expect(MIN_VISIBLE_STREAK).toBe(3);
     expect(formatHudStreak(-1)).toBe('');
     expect(formatHudStreak(0)).toBe('');
     expect(formatHudStreak(1)).toBe('');
-    expect(formatHudStreak(2)).toBe('×2');
-    expect(formatHudStreak(3)).toBe('×3');
-    expect(formatHudStreak(12)).toBe('×12');
+    expect(formatHudStreak(2)).toBe('');
+    expect(formatHudStreak(1.5)).toBe('');
+    expect(formatHudStreak(3.5)).toBe('');
+    expect(formatHudStreak(Number.NaN)).toBe('');
+    expect(formatHudStreak(Number.POSITIVE_INFINITY)).toBe('');
+    expect(formatHudStreak(Number.MAX_SAFE_INTEGER + 1)).toBe('');
+    expect(formatHudStreak(3)).toBe('+1');
+    expect(formatHudStreak(4)).toBe('+1');
+    expect(formatHudStreak(5)).toBe('+1');
+    expect(formatHudStreak(6)).toBe('+2');
+    expect(formatHudStreak(12)).toBe('+2');
   });
 
-  it('formats all zero-emoji visual bonus combinations cleanly in Locale.EN and Locale.RU', () => {
+  it('formats all zero-emoji additive bonus combinations cleanly across supported locales', () => {
     expect(formatCaptureNoticeText(UI_CAPTURE_NOTICE_BASE)).toBe('+10');
     expect(formatCaptureNoticeText(UI_CAPTURE_NOTICE_FAST)).toBe('+12 · Fast');
-    expect(formatCaptureNoticeText(UI_CAPTURE_NOTICE_STREAK)).toBe('+12 · ×3');
+    expect(formatCaptureNoticeText(UI_CAPTURE_NOTICE_STREAK)).toBe(
+      '+11 · +1 streak',
+    );
     expect(formatCaptureNoticeText(UI_CAPTURE_NOTICE_STREAK_FAST)).toBe(
-      '+15 · ×4 · Fast',
+      '+15 · +2 streak · Fast',
     );
 
     expect(formatCaptureNoticeText(UI_CAPTURE_NOTICE_BASE, Locale.RU)).toBe(
@@ -83,20 +103,38 @@ describe('scoreNotice formatting helpers', () => {
       '+12 · Быстро',
     );
     expect(formatCaptureNoticeText(UI_CAPTURE_NOTICE_STREAK, Locale.RU)).toBe(
-      '+12 · ×3',
+      '+11 · +1 серия',
     );
     expect(
       formatCaptureNoticeText(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.RU),
-    ).toBe('+15 · ×4 · Быстро');
+    ).toBe('+15 · +2 серия · Быстро');
+
+    expect(
+      formatCaptureNoticeText(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.ES),
+    ).toBe('+15 · +2 racha · Rápido');
+    expect(
+      formatCaptureNoticeText(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.PT),
+    ).toBe('+15 · +2 sequência · Rápido');
+    expect(
+      formatCaptureNoticeText(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.DE),
+    ).toBe('+15 · +2 Serie · Schnell');
+    expect(
+      formatCaptureNoticeText(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.FR),
+    ).toBe('+15 · +2 série · Rapide');
   });
 
-  it('omits multiplier badge when streakBonus is zero or streak is below 2', () => {
+  it('omits streak bonus label when streakBonus is zero or streak is below 3', () => {
     expect(formatCaptureNoticeText(makeNotice({ streak: 3 }))).toBe('+10');
     expect(
       formatCaptureNoticeText(
-        makeNotice({ total: 12, streakBonus: 2, streak: 1 }),
+        makeNotice({ total: 11, streakBonus: 1, streak: 1 }),
       ),
-    ).toBe('+12');
+    ).toBe('+11');
+    expect(
+      formatCaptureNoticeText(
+        makeNotice({ total: 11, streakBonus: 1, streak: 2 }),
+      ),
+    ).toBe('+11');
   });
 
   it('formats concise polite screen-reader announcement text in Locale.EN and singularizes 1 point', () => {
@@ -107,10 +145,10 @@ describe('scoreNotice formatting helpers', () => {
       'Plus 12 points, fast bonus',
     );
     expect(formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK)).toBe(
-      'Plus 12 points, streak 3',
+      'Plus 11 points, streak 3, plus 1 bonus',
     );
     expect(formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST)).toBe(
-      'Plus 15 points, streak 4, fast bonus',
+      'Plus 15 points, streak 6, plus 2 bonus, fast bonus',
     );
     expect(formatCaptureNoticeAnnouncement(makeNotice({ total: 1 }))).toBe(
       'Plus 1 point',
@@ -120,7 +158,7 @@ describe('scoreNotice formatting helpers', () => {
     );
   });
 
-  it('formats Russian announcements with bonus clauses', () => {
+  it('formats Russian and European announcements with additive bonus clauses', () => {
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_BASE, Locale.RU),
     ).toBe('Плюс 10 очков');
@@ -129,10 +167,22 @@ describe('scoreNotice formatting helpers', () => {
     ).toBe('Плюс 12 очков, бонус за скорость');
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK, Locale.RU),
-    ).toBe('Плюс 12 очков, серия 3');
+    ).toBe('Плюс 11 очков, серия 3, бонус плюс 1');
     expect(
       formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.RU),
-    ).toBe('Плюс 15 очков, серия 4, бонус за скорость');
+    ).toBe('Плюс 15 очков, серия 6, бонус плюс 2, бонус за скорость');
+    expect(
+      formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.ES),
+    ).toBe('Más 15 puntos, racha 6, bono más 2, bono rápido');
+    expect(
+      formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.PT),
+    ).toBe('Mais 15 pontos, sequência 6, bônus mais 2, bônus rápido');
+    expect(
+      formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.DE),
+    ).toBe('Plus 15 Punkte, Serie 6, plus 2 Bonus, Tempobonus');
+    expect(
+      formatCaptureNoticeAnnouncement(UI_CAPTURE_NOTICE_STREAK_FAST, Locale.FR),
+    ).toBe('Plus 15 points, série 6, bonus plus 2, bonus rapide');
   });
 
   for (const { total, expected } of RU_POINT_PLURAL_CASES) {
@@ -143,15 +193,20 @@ describe('scoreNotice formatting helpers', () => {
     });
   }
 
-  it('omits streak text from announcements when streakBonus is zero or streak is below 2', () => {
+  it('omits streak text from announcements when streakBonus is zero or streak is below 3', () => {
     expect(formatCaptureNoticeAnnouncement(makeNotice({ streak: 3 }))).toBe(
       'Plus 10 points',
     );
     expect(
       formatCaptureNoticeAnnouncement(
-        makeNotice({ total: 12, streakBonus: 2, streak: 1 }),
+        makeNotice({ total: 11, streakBonus: 1, streak: 1 }),
       ),
-    ).toBe('Plus 12 points');
+    ).toBe('Plus 11 points');
+    expect(
+      formatCaptureNoticeAnnouncement(
+        makeNotice({ total: 11, streakBonus: 1, streak: 2 }),
+      ),
+    ).toBe('Plus 11 points');
   });
 
   it('rejects unsupported locales upfront even when timeBonus is zero or notice is invalid', () => {
@@ -204,8 +259,8 @@ describe('scoreNotice formatting helpers', () => {
     it(`rejects invalid streak ${badStreak} with RangeError for hidden and visible notices`, () => {
       const hiddenNotice = makeNotice({ streakBonus: 0, streak: badStreak });
       const visibleNotice = makeNotice({
-        total: 12,
-        streakBonus: 2,
+        total: 11,
+        streakBonus: 1,
         streak: badStreak,
       });
       expect(() => formatCaptureNoticeText(hiddenNotice)).toThrow(RangeError);
@@ -228,6 +283,20 @@ describe('scoreNotice formatting helpers', () => {
       expect(() =>
         formatCaptureNoticeAnnouncement(visibleNotice, Locale.RU),
       ).toThrow(RangeError);
+    });
+  }
+
+  for (const badBonus of BAD_STREAK_BONUS_VALUES) {
+    it(`rejects invalid streakBonus ${badBonus} with RangeError in text and announcement`, () => {
+      const notice = makeNotice({ streak: 3, streakBonus: badBonus });
+      expect(() => formatCaptureNoticeText(notice)).toThrow(RangeError);
+      expect(() => formatCaptureNoticeText(notice, Locale.RU)).toThrow(
+        RangeError,
+      );
+      expect(() => formatCaptureNoticeAnnouncement(notice)).toThrow(RangeError);
+      expect(() => formatCaptureNoticeAnnouncement(notice, Locale.RU)).toThrow(
+        RangeError,
+      );
     });
   }
 });

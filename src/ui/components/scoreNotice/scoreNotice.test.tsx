@@ -41,14 +41,14 @@ const NOTICE_RENDER_CASES = [
   {
     label: 'base points plus streak bonus',
     input: UI_CAPTURE_NOTICE_STREAK,
-    visual: '+12 · ×3',
-    announcement: 'Plus 12 points, streak 3',
+    visual: '+11 · +1 streak',
+    announcement: 'Plus 11 points, streak 3, plus 1 bonus',
   },
   {
     label: 'streak and fast bonuses',
     input: UI_CAPTURE_NOTICE_STREAK_FAST,
-    visual: '+15 · ×4 · Fast',
-    announcement: 'Plus 15 points, streak 4, fast bonus',
+    visual: '+15 · +2 streak · Fast',
+    announcement: 'Plus 15 points, streak 6, plus 2 bonus, fast bonus',
   },
 ] as const;
 
@@ -132,6 +132,33 @@ describe('ScoreNotice', () => {
     );
     expect(overlay.textContent).toBe('');
     expect(status.textContent).toBe('');
+    expect(status.firstElementChild).toBeNull();
+  });
+
+  it('replaces the keyed live-region child node across consecutive equal base-only captures', () => {
+    const { container, ui } = renderWithUiStore(<ScoreNotice />);
+    const overlay = getRequiredElement(container, SCORE_NOTICE_ELEMENT_ID);
+    const status = getRequiredElement(
+      container,
+      SCORE_NOTICE_STATUS_ELEMENT_ID,
+    );
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+      ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    });
+    const firstSpan = status.firstElementChild;
+    expect(firstSpan).not.toBeNull();
+    expect(status.textContent).toBe('Plus 10 points');
+
+    act(() => {
+      ui.hud.setCaptureNotice({ ...UI_CAPTURE_NOTICE_BASE, streak: 2 });
+    });
+    const secondSpan = status.firstElementChild;
+    expect(secondSpan).not.toBeNull();
+    expect(secondSpan).not.toBe(firstSpan);
+    expect(overlay.getAttribute('data-notice-token')).toBe('2');
+    expect(status.textContent).toBe('Plus 10 points');
   });
 
   it('hides and clears automatically on modal open, view leave, and PLAYING reload', () => {
@@ -147,7 +174,9 @@ describe('ScoreNotice', () => {
       ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
     });
     expect(overlay.hidden).toBe(false);
-    expect(status.textContent).toBe('Plus 15 points, streak 4, fast bonus');
+    expect(status.textContent).toBe(
+      'Plus 15 points, streak 6, plus 2 bonus, fast bonus',
+    );
 
     act(() => {
       ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
@@ -205,9 +234,9 @@ describe('ScoreNotice', () => {
       ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
       ui.setLocale(Locale.RU);
     });
-    expect(overlay.textContent).toBe('+15 · ×4 · Быстро');
+    expect(overlay.textContent).toBe('+15 · +2 серия · Быстро');
     expect(status.textContent).toBe(
-      'Плюс 15 очков, серия 4, бонус за скорость',
+      'Плюс 15 очков, серия 6, бонус плюс 2, бонус за скорость',
     );
 
     act(() => {

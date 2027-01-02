@@ -240,10 +240,11 @@ export class PlaySessionController {
     if (this.destroyed || this.activeState === null) {
       return null;
     }
-    const { activeWalls, startSteps, target } = this.activeState;
+    const { activeWalls, captures, startSteps, target } = this.activeState;
     return {
       headNumber: getHeadStep(this.activeState).number,
       startSteps,
+      captures,
       targetType: target.type,
       activeWallCount: countUniqueWalls(activeWalls),
       hasWrapWalls: activeWalls.some(isWrapWall),

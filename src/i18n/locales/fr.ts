@@ -7,8 +7,13 @@
  * labels, and passes all Board Guide and Interactive Tutorial invariants.
  */
 import {
+  DEPTH_STEP_CAPTURES,
+  MAX_BASE_CAPTURE_SCORE,
+  MAX_STREAK_BONUS,
+  MIN_STREAK_FOR_BONUS,
   MIN_VALID_START_STEPS,
   StepPhase,
+  STREAK_TIER_2_MIN,
   type TargetEffect,
   TargetType,
 } from 'src/game';
@@ -24,6 +29,7 @@ import {
   PluralCategory,
   type PluralForms,
   type StepPhaseMessageParams,
+  type StreakAriaLabelParams,
   type TutorialLockedTargetParams,
   type TutorialProgressParams,
   type TutorialResetCompleteParams,
@@ -33,6 +39,7 @@ import {
   assertInteger,
   assertMinInteger,
   assertNonZeroInteger,
+  assertValidCaptureAnnouncementParams,
   assertValidTargetSummaryParams,
   formatSignedDelta,
 } from '../validation';
@@ -113,19 +120,28 @@ function formatWallCountPhrase(count: number, includeColor: boolean): string {
   return `${count} ${noun}`;
 }
 
-/** Formats French HUD streak badge accessible label (`Série : 2 cibles`). */
-function formatStreakAriaLabel(streak: number): string {
+/** Formats French HUD streak badge accessible label (`Série : 3 cibles, bonus +1`). */
+function formatStreakAriaLabel({
+  streak,
+  bonus,
+}: StreakAriaLabelParams): string {
   assertMinInteger(streak, /* min= */ 1, 'streak');
-  return `Série\u00A0: ${streak} ${pluralizeTargets(streak)}`;
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `Série\u00A0: ${streak} ${pluralizeTargets(streak)}, bonus +${bonus}`;
+}
+
+/** Formats French compact additive streak pill label (`+1 série`, `+2 série`). */
+function formatStreakBonusLabel(bonus: number): string {
+  assertMinInteger(bonus, /* min= */ 1, 'bonus');
+  return `+${bonus} série`;
 }
 
 /** Formats polite French screen-reader text for a capture score notice. */
 function formatCaptureAnnouncement(params: CaptureAnnouncementParams): string {
-  assertMinInteger(params.total, /* min= */ 0, 'total');
+  assertValidCaptureAnnouncementParams(params);
   const parts = [`Plus ${params.total} ${pluralizePoints(params.total)}`];
   if (params.streak !== null) {
-    assertMinInteger(params.streak, /* min= */ 1, 'streak');
-    parts.push(`série ${params.streak}`);
+    parts.push(`série ${params.streak}, bonus plus ${params.streakBonus}`);
   }
   if (params.hasTimeBonus) {
     parts.push('bonus rapide');
@@ -165,23 +181,24 @@ function formatCapturePhase(
   assertMinInteger(params.basePoints, /* min= */ 1, 'basePoints');
   assertMinInteger(params.maxSeizableStep, /* min= */ 1, 'maxSeizableStep');
   const pointsLabel = `+${params.basePoints} ${pluralizeBasePoints(params.basePoints)}`;
+  const scoringTail =
+    ` (+1 toutes les ${DEPTH_STEP_CAPTURES} captures, jusqu'à ` +
+    `+${MAX_BASE_CAPTURE_SCORE}). La série ajoute +1 dès ` +
+    `${MIN_STREAK_FOR_BONUS} et +${MAX_STREAK_BONUS} dès ` +
+    `${STREAK_TIER_2_MIN} (le guide annule le bonus de vitesse de cette ` +
+    'manche). Cela efface votre queue\u00A0; les murs et votre queue bloquent.';
   if (!params.hasTarget) {
     const range = formatCapturableRange(params.maxSeizableStep);
     return {
       title: `${params.headNumber} — Zone de capture`,
       description:
-        `Lorsqu'une cible verte est sur le plateau, marcher dessus à ${range} ` +
-        `rapporte ${pointsLabel} plus tout bonus de série (le guide annule ` +
-        'le bonus de vitesse de cette manche). Cela efface votre ' +
-        'queue\u00A0; les murs et votre queue bloquent.',
+        `Avec une cible verte, marcher dessus à ${range} rapporte ` +
+        `${pointsLabel}${scoringTail}`,
     };
   }
   return {
     title: `${params.headNumber} — Cible ouverte`,
-    description:
-      `Marchez sur la cible pour gagner ${pointsLabel} plus tout bonus de ` +
-      'série (le guide annule le bonus de vitesse de cette manche). Cela ' +
-      'efface votre queue\u00A0; les murs et votre queue bloquent.',
+    description: `Marchez sur la cible pour gagner ${pointsLabel}${scoringTail}`,
   };
 }
 
@@ -535,6 +552,7 @@ export const FR_MESSAGES: MessageCatalog = {
   },
   scoreNotice: {
     fastLabel: 'Rapide',
+    formatStreakBonusLabel,
     formatCaptureAnnouncement,
   },
   gameOver: {

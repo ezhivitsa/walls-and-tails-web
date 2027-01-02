@@ -35,10 +35,10 @@ export const E2E_MIDGAME_STATE: GameState = {
 
 /**
  * Valid PLAYING state one `ArrowRight` move away from trapping the head at
- * `(2, 2)` with reachable v2 counters (score `138`, `12` targets, best streak
- * `4`: three 4-capture streaks of `46` separated by three `0`-step resets
- * across 15 completed rounds) so E2E exercises the real `PLAYING -> GAME_OVER`
- * edge and run summary row.
+ * `(2, 2)` with valid loadable pre-rebalance v2 counters (score `138`, `12`
+ * targets, best streak `4`, `captureStreak: 0`, `round: 16` — three 46-point
+ * 4-capture groups under `#56`, each followed by a `0`-step reset) so E2E
+ * exercises the real `PLAYING -> GAME_OVER` edge and run summary row.
  */
 export const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {
   status: GameStatus.PLAYING,
@@ -91,8 +91,9 @@ export const E2E_ONE_MOVE_FROM_GAME_OVER_UNDER_DIALOG: GameState = {
 };
 
 /**
- * Valid PLAYING state at head `0` with an active `×3` streak where pressing
- * `ArrowRight` triggers a `0`-step reset and breaks `captureStreak` back to 0.
+ * Valid PLAYING state at head `0` with an active streak of `3` (`+1` HUD pill)
+ * where pressing `ArrowRight` triggers a `0`-step reset and breaks
+ * `captureStreak` back to `0`.
  */
 export const E2E_ONE_MOVE_FROM_ZERO_RESET_STREAK: GameState = {
   status: GameStatus.PLAYING,
@@ -129,7 +130,8 @@ export const E2E_FOUR_DIGIT_LEADERBOARD_ENTRIES: readonly LeaderboardEntry[] =
 
 /**
  * Valid PLAYING state where `ArrowLeft` wraps `(1, 0) -> (1, 5)` (head `1`)
- * and a second `ArrowLeft` captures `ADD_WALL` at `(1, 4)` (`score: 50 -> 60`).
+ * and a second `ArrowLeft` captures `ADD_WALL` at `(1, 4)` (`score: 50 -> 61`
+ * with depth-scaled `+11` base at `captures: 5`).
  */
 export const E2E_WRAP_AND_CAPTURE_STATE: GameState = {
   status: GameStatus.PLAYING,
@@ -152,7 +154,8 @@ export const E2E_WRAP_AND_CAPTURE_STATE: GameState = {
 
 /**
  * Valid PLAYING state where `ArrowRight` captures `ADD_TAIL_REMOVE_TWO_WALL`
- * at `(2, 3)`, erasing two active walls (`score: 80 -> 90`).
+ * at `(2, 3)`, erasing two active walls (`score: 80 -> 91` with depth-scaled
+ * `+11` base at `captures: 8`).
  */
 export const E2E_REMOVE_WALLS_CAPTURE_STATE: GameState = {
   status: GameStatus.PLAYING,

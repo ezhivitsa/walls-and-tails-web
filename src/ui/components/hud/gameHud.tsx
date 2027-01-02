@@ -15,6 +15,7 @@ import {
   HUD_SETTINGS_BUTTON_ID,
   HUD_STREAK_ELEMENT_ID,
 } from 'src/domIds';
+import { computeStreakBonus } from 'src/game';
 import { getMessages, type HudMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
 import {
@@ -137,6 +138,12 @@ function HudReadout({ messages }: { readonly messages: HudMessages }) {
   const streak = useSelector(selectHudStreak);
   const streakLabel = formatHudStreak(streak);
   const streakVisible = streakLabel.length > 0;
+  const streakAriaLabel = streakVisible
+    ? messages.formatStreakAriaLabel({
+        streak,
+        bonus: computeStreakBonus(streak),
+      })
+    : undefined;
   const streakClass = streakVisible
     ? styles.hud__streak
     : `${styles.hud__streak} ${styles['hud__streak--hidden']}`;
@@ -160,9 +167,8 @@ function HudReadout({ messages }: { readonly messages: HudMessages }) {
         className={streakClass}
         role={streakVisible ? 'img' : undefined}
         aria-hidden={!streakVisible || undefined}
-        aria-label={
-          streakVisible ? messages.formatStreakAriaLabel(streak) : undefined
-        }
+        aria-label={streakAriaLabel}
+        title={streakAriaLabel}
       >
         <span className={styles['hud__streak-text']}>{streakLabel}</span>
       </span>

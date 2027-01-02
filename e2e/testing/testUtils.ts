@@ -410,6 +410,29 @@ function readLocatorOverflow(locator: Locator): Promise<ElementOverflow> {
   }));
 }
 
+/** Options controlling `expectBoardGuideBodyFits()`. */
+export interface BoardGuideFitOptions {
+  readonly assertVerticalFit: boolean;
+}
+
+/** Asserts Board Guide body fits horizontally and (optionally) vertically within 1px. */
+export async function expectBoardGuideBodyFits(
+  guideBody: Locator,
+  options: BoardGuideFitOptions,
+): Promise<void> {
+  const overflow = await readLocatorOverflow(guideBody);
+  expect(
+    overflow.scrollWidth,
+    'Board Guide body overflow-x',
+  ).toBeLessThanOrEqual(overflow.clientWidth);
+  if (options.assertVerticalFit) {
+    expect(
+      overflow.scrollHeight - overflow.clientHeight,
+      'Board Guide body overflow-y',
+    ).toBeLessThanOrEqual(1);
+  }
+}
+
 /** Captures an element's scroll and client dimensions across both axes. */
 export function readElementOverflow(
   page: Page,

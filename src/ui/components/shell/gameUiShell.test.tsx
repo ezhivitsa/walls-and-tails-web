@@ -79,7 +79,7 @@ describe('GameUiShell', () => {
     act(() => {
       ui.setView(BaseScreen.PLAYING);
       ui.hud.setScore(48);
-      ui.hud.setStreak(4);
+      ui.hud.setStreak(6);
       ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_STREAK_FAST);
     });
     const scoreNotice = getRequiredElement(container, SCORE_NOTICE_ELEMENT_ID);
@@ -95,12 +95,12 @@ describe('GameUiShell', () => {
     ).toBe('48');
     expect(
       getRequiredElement(container, HUD_STREAK_ELEMENT_ID).textContent,
-    ).toBe('×4');
+    ).toBe('+2');
     expect(stageRef.current?.nextElementSibling).toBe(scoreNotice);
     expect(scoreNotice.hidden).toBe(false);
-    expect(scoreNotice.textContent).toBe('+15 · ×4 · Fast');
+    expect(scoreNotice.textContent).toBe('+15 · +2 streak · Fast');
     expect(scoreNoticeStatus.textContent).toBe(
-      'Plus 15 points, streak 4, fast bonus',
+      'Plus 15 points, streak 6, plus 2 bonus, fast bonus',
     );
     expect(canvasRef.current).toBe(initialCanvas);
 

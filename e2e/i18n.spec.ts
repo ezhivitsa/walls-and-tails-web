@@ -6,7 +6,7 @@
  * narrow-portrait / compact-landscape overflow safety across
  * `mobile-portrait`, `mobile-landscape`, and `laptop`.
  */
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { AppTestAction } from 'src/dev';
 import {
@@ -83,6 +83,7 @@ import {
   attachAppErrorCollector,
   confirmRestartLiveRun,
   dispatchAppTestEvent,
+  expectBoardGuideBodyFits,
   openSeededPlayState,
   pauseClockNow,
   waitForAnimationFrame,
@@ -191,8 +192,8 @@ const RUSSIAN_LEADERBOARD_SPEC: LocalizedLeaderboardSpec = {
 
 const RUSSIAN_SCORE_NOTICE_SPEC: LocalizedScoreNoticeSpec = {
   locale: Locale.RU,
-  fastNoticeText: '+15 · ×4 · Быстро',
-  fastAnnouncement: 'Плюс 15 очков, серия 4, бонус за скорость',
+  fastNoticeText: '+15 · +2 серия · Быстро',
+  fastAnnouncement: 'Плюс 15 очков, серия 6, бонус плюс 2, бонус за скорость',
 };
 
 const SETTINGS_SCREEN_ROW_IDS: SettingsRowIds = {
@@ -216,8 +217,8 @@ const WAVE2_LOCALE_SPECS: readonly Wave2LocaleSpec[] = [
     settingsHeading: 'Ajustes',
     dates: ['20/12/2026', '21/12/2026', '22/12/2026', '23/12/2026'],
     datePlaceholder: '--/--/----',
-    fastNoticeText: '+15 · ×4 · Rápido',
-    fastAnnouncement: 'Más 15 puntos, racha 4, bono rápido',
+    fastNoticeText: '+15 · +2 racha · Rápido',
+    fastAnnouncement: 'Más 15 puntos, racha 6, bono más 2, bono rápido',
     boardGuideBodyLabel: 'Reglas del tablero',
     gameOverTitle: 'Fin de la partida',
     tutorial: {
@@ -240,8 +241,8 @@ const WAVE2_LOCALE_SPECS: readonly Wave2LocaleSpec[] = [
     settingsHeading: 'Ajustes',
     dates: ['20/12/2026', '21/12/2026', '22/12/2026', '23/12/2026'],
     datePlaceholder: '--/--/----',
-    fastNoticeText: '+15 · ×4 · Rápido',
-    fastAnnouncement: 'Mais 15 pontos, sequência 4, bônus rápido',
+    fastNoticeText: '+15 · +2 sequência · Rápido',
+    fastAnnouncement: 'Mais 15 pontos, sequência 6, bônus mais 2, bônus rápido',
     boardGuideBodyLabel: 'Regras do tabuleiro',
     gameOverTitle: 'Fim de jogo',
     tutorial: {
@@ -264,8 +265,8 @@ const WAVE2_LOCALE_SPECS: readonly Wave2LocaleSpec[] = [
     settingsHeading: 'Einstellungen',
     dates: ['20.12.2026', '21.12.2026', '22.12.2026', '23.12.2026'],
     datePlaceholder: '--.--.----',
-    fastNoticeText: '+15 · ×4 · Schnell',
-    fastAnnouncement: 'Plus 15 Punkte, Serie 4, Tempobonus',
+    fastNoticeText: '+15 · +2 Serie · Schnell',
+    fastAnnouncement: 'Plus 15 Punkte, Serie 6, plus 2 Bonus, Tempobonus',
     boardGuideBodyLabel: 'Feldregeln',
     gameOverTitle: 'Spiel vorbei',
     tutorial: {
@@ -288,8 +289,8 @@ const WAVE2_LOCALE_SPECS: readonly Wave2LocaleSpec[] = [
     settingsHeading: 'Paramètres',
     dates: ['20/12/2026', '21/12/2026', '22/12/2026', '23/12/2026'],
     datePlaceholder: '--/--/----',
-    fastNoticeText: '+15 · ×4 · Rapide',
-    fastAnnouncement: 'Plus 15 points, série 4, bonus rapide',
+    fastNoticeText: '+15 · +2 série · Rapide',
+    fastAnnouncement: 'Plus 15 points, série 6, bonus plus 2, bonus rapide',
     boardGuideBodyLabel: 'Règles du plateau',
     gameOverTitle: 'Partie terminée',
     tutorial: {
@@ -589,7 +590,23 @@ async function assertHudLayoutClean(page: Page, label: string): Promise<void> {
   }
 }
 
-/** Triggers a 4-capture streak (`+15 · ×4 · Быстро`) under `Math.random = 0`. */
+/** Moves head 1 -> 0 (`RESET`) and verifies the longest Board Guide step copy fits. */
+async function verifyBoardGuideResetFit(
+  page: Page,
+  guideDialog: Locator,
+  guideBody: Locator,
+  assertVerticalFit: boolean,
+): Promise<void> {
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
+  await expect(guideDialog).toBeVisible();
+  await expect(guideBody).toContainText('0 — ');
+  await expectBoardGuideBodyFits(guideBody, { assertVerticalFit });
+  await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
+  await expect(guideDialog).toBeHidden();
+}
+
+/** Triggers a 6-capture streak (`+15 · +2 <streak> · <Fast>`) under `Math.random = 0`. */
 async function triggerMaxStreakFastCapture(page: Page): Promise<void> {
   await pauseClockNow(page);
   await confirmRestartLiveRun(page);
@@ -599,6 +616,12 @@ async function triggerMaxStreakFastCapture(page: Page): Promise<void> {
     ARROW_RIGHT_KEY,
     ARROW_LEFT_KEY,
     ARROW_LEFT_KEY,
+    ARROW_DOWN_KEY,
+    ARROW_RIGHT_KEY,
+    ARROW_UP_KEY,
+    ARROW_DOWN_KEY,
+    ARROW_LEFT_KEY,
+    ARROW_UP_KEY,
     ARROW_DOWN_KEY,
     ARROW_RIGHT_KEY,
     ARROW_UP_KEY,
@@ -895,6 +918,7 @@ test('switches EN -> RU live without page reload across all screens and persists
     'Справка по полю',
   );
   await expect(guideDialog).toContainText('2 — Цель открыта');
+  await expect(guideDialog).toContainText('+11 базовых очков');
   await expect(guideDialog).toContainText('Длиннее хвост, убрать 2 стены');
   await expect(guideDialog).toContainText('Края соединены');
   await expect(page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`)).toHaveText(
@@ -906,11 +930,11 @@ test('switches EN -> RU live without page reload across all screens and persists
 
   // Live capture renders Russian ScoreNotice & polite aria-live announcement.
   await page.keyboard.press(ARROW_RIGHT_KEY);
-  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('90');
+  await expect(page.locator(`#${HUD_SCORE_ELEMENT_ID}`)).toHaveText('91');
   await expect(page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`)).toBeVisible();
-  await expect(page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`)).toHaveText('+10');
+  await expect(page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`)).toHaveText('+11');
   await expect(page.locator(`#${SCORE_NOTICE_STATUS_ELEMENT_ID}`)).toHaveText(
-    'Плюс 10 очков',
+    'Плюс 11 очков',
   );
   await expectNoReloadSentinelIntact(page);
 
@@ -1034,15 +1058,15 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   await expect(guideDialog).toBeVisible();
   await assertNoHorizontalOverflow(page, BOARD_GUIDE_ELEMENT_ID);
   const guideBody = guideDialog.getByRole('region', { name: 'Правила поля' });
-  const guideBodyOverflow = await guideBody.evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-  }));
-  expect(guideBodyOverflow.scrollWidth).toBeLessThanOrEqual(
-    guideBodyOverflow.clientWidth,
-  );
+  await expectBoardGuideBodyFits(guideBody, { assertVerticalFit: true });
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
+  await verifyBoardGuideResetFit(
+    page,
+    guideDialog,
+    guideBody,
+    /* assertVerticalFit= */ true,
+  );
 
   // Explicit 360x640 narrow portrait HUD and Settings check in Russian.
   await page.setViewportSize(NARROW_HUD_VIEWPORT);
@@ -1259,22 +1283,23 @@ async function verifyWave2PlayDialogs(
   const guideBody = guideDialog.getByRole('region', {
     name: spec.boardGuideBodyLabel,
   });
-  const guideOverflow = await guideBody.evaluate((el: HTMLElement) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-  }));
-  expect(guideOverflow.scrollWidth).toBeLessThanOrEqual(
-    guideOverflow.clientWidth,
-  );
+  await expectBoardGuideBodyFits(guideBody, {
+    assertVerticalFit: viewportLabel === 'default',
+  });
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
+  await verifyBoardGuideResetFit(
+    page,
+    guideDialog,
+    guideBody,
+    /* assertVerticalFit= */ viewportLabel === 'default',
+  );
 
   await verifyConfirmDialogGeometry(
     page,
     HUD_RELOAD_BUTTON_ID,
     `${spec.locale} ${viewportLabel} ConfirmRestart`,
   );
-
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 }
@@ -1679,7 +1704,7 @@ test.describe('Russian browser locale auto-detection', () => {
     expect(appErrors).toEqual([]);
   });
 
-  test('keeps compact-landscape Russian ScoreNotice pill (+15 · ×4 · Быстро) and 32px scaled panels clear of overflow and overlap', async ({
+  test('keeps compact-landscape Russian ScoreNotice pill (+15 · +2 серия · Быстро) and 32px scaled panels clear of overflow and overlap', async ({
     page,
   }, testInfo) => {
     test.skip(

@@ -42,13 +42,14 @@
     inset: auto auto calc(var(--safe-y) + 0.35rem) var(--safe-x);
     width: var(--hud-landscape-width);
     justify-content: center;
-    padding-inline: 0.35rem;
+    padding-inline: 0.2rem;
   }
 
   .score-notice__pill {
-    padding: 0.16rem 0.45rem;
-    font-size: 0.74rem;
-    line-height: 1.2;
+    padding: 0.14rem 0.35rem;
+    font-size: 0.7rem;
+    letter-spacing: 0;
+    line-height: 1.15;
   }
 
   .score-notice__pill:lang(ru),
@@ -56,7 +57,7 @@
   .score-notice__pill:lang(pt),
   .score-notice__pill:lang(de),
   .score-notice__pill:lang(fr) {
-    padding: 0.14rem 0.35rem;
-    font-size: 0.7rem;
+    padding: 0.12rem 0.28rem;
+    font-size: 0.66rem;
   }
 }

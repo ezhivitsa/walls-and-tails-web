@@ -32,9 +32,6 @@ export function ScoreNotice(): ReactElement {
   const visualText = activeNotice
     ? formatCaptureNoticeText(activeNotice, locale)
     : '';
-  const announcement = activeNotice
-    ? formatCaptureNoticeAnnouncement(activeNotice, locale)
-    : '';
   const overlayClass = activeNotice
     ? styles['score-notice']
     : `${styles['score-notice']} ${styles['score-notice--hidden']}`;
@@ -59,7 +56,11 @@ export function ScoreNotice(): ReactElement {
         aria-live="polite"
         aria-atomic="true"
       >
-        {announcement}
+        {activeNotice !== null ? (
+          <span key={activeNotice.token}>
+            {formatCaptureNoticeAnnouncement(activeNotice, locale)}
+          </span>
+        ) : null}
       </p>
     </>
   );

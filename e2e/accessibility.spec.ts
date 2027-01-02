@@ -963,9 +963,9 @@ test('moves by tapping orthogonally adjacent interior and wrap-edge cells across
   expect(wrappedCanvas).not.toBe(initialCanvas);
   await expect(hudScore).toHaveText('50');
 
-  // Interior adjacent tap on (1, 4) moves LEFT and captures target (+10).
+  // Interior adjacent tap on (1, 4) moves LEFT and captures target (+11 depth-scaled base).
   await tapBoardCell(page, { row: 1, col: 4 }, hasTouch);
-  await expect(hudScore).toHaveText('60');
+  await expect(hudScore).toHaveText('61');
   await expect(scoreNotice).toBeVisible();
 
   // Interactive tutorial Board 1: head starts at (2, 5) -> UP (1, 5) ->

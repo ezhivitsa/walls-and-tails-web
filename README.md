@@ -73,11 +73,13 @@ starts a fresh round with **+1** starting step (a longer tail next round) for
 
 ### Scoring
 
-Each captured target awards up to **15 points**:
+Each captured target awards up to **24 points**:
 
-- **Base capture:** `+10` points.
+- **Depth-scaled base:** Starts at `+10` points and increases by `+1` every 5
+  completed captures, capping at `+20` points from Capture 51 onward.
 - **Capture streak:** Consecutive captures without a 0-step reset award `+1`
-  (`×2`), `+2` (`×3`), or `+3` (`×4+`), displayed as a `×N` badge in the HUD.
+  (streaks 3–5) or `+2` (streaks 6+), displayed as an additive `+1`/`+2` badge
+  in the HUD.
 - **Fast bonus:** Capturing within a round's hidden step-scaled par window adds
   a flat `+2` **Fast** bonus. Opening the Main Menu, Settings, or Board Guide,
   switching tabs, or resuming via `Continue Game` skips only that single
