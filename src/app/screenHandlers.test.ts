@@ -145,13 +145,19 @@ describe('createScreenHandlers', () => {
     const harness = createHandlerHarness(/* tutorialOrigin= */ null);
     const tutorial = harness.screens[BaseScreen.TUTORIAL];
 
-    tutorial.onMove?.(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
-    expect(tutorial.getHeadCell?.()).toEqual({ row: 2, col: 5 });
-    tutorial.onEscape?.();
-    tutorial.onExit?.();
-    tutorial.settleBoard?.();
-    tutorial.onTutorialProceed?.();
-    tutorial.onTutorialSkip?.();
+    const onMove = requireHook(tutorial.onMove, 'onMove');
+    onMove(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
+    const getHeadCell = requireHook(tutorial.getHeadCell, 'getHeadCell');
+    expect(getHeadCell()).toEqual({ row: 2, col: 5 });
+    requireHook(tutorial.onEscape, 'onEscape')();
+    requireHook(tutorial.onExit, 'onExit')();
+    requireHook(tutorial.settleBoard, 'settleBoard')();
+    requireHook(tutorial.onTutorialProceed, 'onTutorialProceed')();
+    const onTutorialSkip = requireHook(
+      tutorial.onTutorialSkip,
+      'onTutorialSkip',
+    );
+    onTutorialSkip();
 
     expect(harness.tutorial.handleMove).toHaveBeenCalledWith(Direction.UP);
     expect(harness.openMainMenu).toHaveBeenCalledTimes(1);
@@ -161,7 +167,7 @@ describe('createScreenHandlers', () => {
     expect(harness.skipTutorial).not.toHaveBeenCalled();
 
     harness.setTutorialOrigin(TutorialOrigin.MENU_REPLAY);
-    tutorial.onTutorialSkip?.();
+    onTutorialSkip();
 
     expect(harness.skipTutorial).toHaveBeenCalledWith(
       TutorialOrigin.MENU_REPLAY,
@@ -171,9 +177,13 @@ describe('createScreenHandlers', () => {
   it('delegates MAIN_MENU Settings, LEADERBOARD Escape, and SETTINGS Escape cleanly', () => {
     const harness = createHandlerHarness();
 
-    harness.screens[BaseScreen.MAIN_MENU].onOpenSettings?.();
-    harness.screens[BaseScreen.LEADERBOARD].onEscape?.();
-    harness.screens[BaseScreen.SETTINGS].onEscape?.();
+    const mainMenu = harness.screens[BaseScreen.MAIN_MENU];
+    const leaderboard = harness.screens[BaseScreen.LEADERBOARD];
+    const settings = harness.screens[BaseScreen.SETTINGS];
+
+    requireHook(mainMenu.onOpenSettings, 'MAIN_MENU.onOpenSettings')();
+    requireHook(leaderboard.onEscape, 'LEADERBOARD.onEscape')();
+    requireHook(settings.onEscape, 'SETTINGS.onEscape')();
 
     expect(harness.openSettingsScreen).toHaveBeenCalledTimes(1);
     expect(harness.openMainMenu).toHaveBeenCalledTimes(2);

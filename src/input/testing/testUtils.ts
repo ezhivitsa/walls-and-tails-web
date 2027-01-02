@@ -43,9 +43,9 @@ type StageDispatchArgs =
 
 type StageEventType = InputEventType.POINTER_DOWN | InputEventType.TOUCH_END;
 
-/** Throws at runtime and enforces compile-time exhaustiveness on stage switches. */
-function unexpectedStageEvent(value: never): never {
-  throw new RangeError(`Unexpected stage event: ${String(value)}`);
+/** Throws and enforces compile-time exhaustiveness on fake event switches. */
+function unexpectedEvent(target: string, value: never): never {
+  throw new RangeError(`Unexpected ${target} event: ${String(value)}`);
 }
 
 type WindowListenerArgs =
@@ -90,7 +90,7 @@ export class FakeStageTarget implements InputStageTarget {
         }
         return;
       default:
-        return unexpectedStageEvent(args);
+        return unexpectedEvent('stage', args);
     }
   }
 
@@ -104,7 +104,7 @@ export class FakeStageTarget implements InputStageTarget {
         this.touchEndListeners.delete(args[1]);
         return;
       default:
-        return unexpectedStageEvent(args);
+        return unexpectedEvent('stage', args);
     }
   }
 
@@ -122,7 +122,7 @@ export class FakeStageTarget implements InputStageTarget {
         }
         return;
       default:
-        return unexpectedStageEvent(args);
+        return unexpectedEvent('stage', args);
     }
   }
 
@@ -137,7 +137,7 @@ export class FakeStageTarget implements InputStageTarget {
       case InputEventType.TOUCH_END:
         return this.touchEndListeners.size;
       default:
-        return unexpectedStageEvent(type);
+        return unexpectedEvent('stage', type);
     }
   }
 
@@ -175,6 +175,8 @@ export class FakeWindowTarget implements InputWindowTarget {
       case InputEventType.KEY_DOWN:
         this.keyDownListeners.add(args[1]);
         return;
+      default:
+        return unexpectedEvent('window', args);
     }
   }
 
@@ -193,6 +195,8 @@ export class FakeWindowTarget implements InputWindowTarget {
       case InputEventType.KEY_DOWN:
         this.keyDownListeners.delete(args[1]);
         return;
+      default:
+        return unexpectedEvent('window', args);
     }
   }
 
@@ -219,6 +223,8 @@ export class FakeWindowTarget implements InputWindowTarget {
           listener(args[1]);
         }
         return;
+      default:
+        return unexpectedEvent('window', args);
     }
   }
 
@@ -241,6 +247,8 @@ export class FakeWindowTarget implements InputWindowTarget {
         return this.blurListeners.size;
       case InputEventType.KEY_DOWN:
         return this.keyDownListeners.size;
+      default:
+        return unexpectedEvent('window', type);
     }
   }
 }
@@ -250,21 +258,16 @@ export interface MockTouchEvent extends TouchEventLike {
   readonly defaultPrevented: boolean;
 }
 
-/** Builds a synthetic TouchEventLike tracking preventDefault() calls. */
-export function createTouchEvent(
-  overrides: { readonly cancelable?: boolean } = {},
-): MockTouchEvent {
-  const cancelable = overrides.cancelable ?? true;
+/** Builds a cancelable TouchEventLike tracking preventDefault() calls. */
+export function createTouchEvent(): MockTouchEvent {
   let prevented = false;
   return {
-    cancelable,
+    cancelable: true,
     get defaultPrevented(): boolean {
       return prevented;
     },
     preventDefault(): void {
-      if (cancelable) {
-        prevented = true;
-      }
+      prevented = true;
     },
   };
 }

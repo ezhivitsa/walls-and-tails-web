@@ -1819,8 +1819,10 @@ describe('BoardCanvas.hitTestCell', () => {
     const tinyBoard = createBoardCanvas(tiny.canvas, tiny.stage);
     tiny.setCanvasRect({ left: 0, top: 0, width: 4, height: 4 });
     expect(tinyBoard.hitTestCell(2, 2)).toEqual({ row: 3, col: 3 });
+    expect(tinyBoard.hitTestCell(-1, 2)).toBeNull();
     expect(tinyBoard.hitTestCell(4, 2)).toBeNull();
     expect(tinyBoard.hitTestCell(2, -1)).toBeNull();
+    expect(tinyBoard.hitTestCell(2, 4)).toBeNull();
     tinyBoard.destroy();
 
     // 600x430: fieldX=111, fieldSize=378, cellSize=63 -> exclusive right edge x=489.

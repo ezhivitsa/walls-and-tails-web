@@ -1087,13 +1087,13 @@ describe('createInputController', () => {
   it('prevents cancelable stage touchend follow-ups even after movement disables', () => {
     const harness = createInputTestHarness();
 
-    const cancelableDuringPlay = createTouchEvent({ cancelable: true });
+    const cancelableDuringPlay = createTouchEvent();
     harness.stage.dispatch(InputEventType.TOUCH_END, cancelableDuringPlay);
     expect(cancelableDuringPlay.defaultPrevented).toBe(true);
 
     // Simulates lethal tap disabling movement on pointerup right before touchend.
     harness.setMoveEnabled(false);
-    const cancelableAfterModal = createTouchEvent({ cancelable: true });
+    const cancelableAfterModal = createTouchEvent();
     harness.stage.dispatch(InputEventType.TOUCH_END, cancelableAfterModal);
     expect(cancelableAfterModal.defaultPrevented).toBe(true);
 
@@ -1107,7 +1107,7 @@ describe('createInputController', () => {
 
     // Detached controller stops intercepting touchend.
     harness.controller.detach();
-    const afterDetach = createTouchEvent({ cancelable: true });
+    const afterDetach = createTouchEvent();
     harness.stage.dispatch(InputEventType.TOUCH_END, afterDetach);
     expect(afterDetach.defaultPrevented).toBe(false);
   });
