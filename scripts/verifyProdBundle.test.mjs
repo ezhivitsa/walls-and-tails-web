@@ -357,28 +357,35 @@ describe('verifyProdBundle', () => {
         source:
           `${swHeader}` +
           `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${CLOUDFLARE_HEADERS_FILE}"];\n`,
-        pattern: /must not precache Cloudflare Pages control file/,
+        pattern: /must not precache Cloudflare control file/,
       },
       {
         label: 'precached _redirects Cloudflare control file',
         source:
           `${swHeader}` +
           `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${CLOUDFLARE_REDIRECTS_FILE}"];\n`,
-        pattern: /must not precache Cloudflare Pages control file/,
+        pattern: /must not precache Cloudflare control file/,
       },
       {
         label: 'precached _routes.json Cloudflare control file',
         source:
           `${swHeader}` +
           `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${CLOUDFLARE_ROUTES_FILE}"];\n`,
-        pattern: /must not precache Cloudflare Pages control file/,
+        pattern: /must not precache Cloudflare control file/,
       },
       {
         label: 'precached _worker.js Cloudflare control file',
         source:
           `${swHeader}` +
           `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${CLOUDFLARE_WORKER_FILE}"];\n`,
-        pattern: /must not precache Cloudflare Pages control file/,
+        pattern: /must not precache Cloudflare control file/,
+      },
+      {
+        label: 'precached _worker.js directory Cloudflare control entry',
+        source:
+          `${swHeader}` +
+          `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${CLOUDFLARE_WORKER_FILE}/index.js"];\n`,
+        pattern: /must not precache Cloudflare control file/,
       },
     ];
 
@@ -438,7 +445,7 @@ describe('verifyProdBundle', () => {
     rmSync(join(e2eMissingHeaders.distDir, CLOUDFLARE_HEADERS_FILE));
     expect(() =>
       verifyProdBundle(e2eMissingHeaders.distDir, { expectPresent: true }),
-    ).toThrow(/missing required Cloudflare Pages headers file/);
+    ).toThrow(/missing required Cloudflare Static Assets headers file/);
 
     const e2eMissingOg = createFixture({ instrumented: true });
     rmSync(join(e2eMissingOg.distDir, OG_IMAGE_FILE));
@@ -453,7 +460,39 @@ describe('verifyProdBundle', () => {
     ).toThrow(/missing required SEO sitemap/);
   });
 
-  describe('validates Cloudflare Pages _headers', () => {
+  describe('rejects forbidden deployment artifacts in dist', () => {
+    for (const fileName of [
+      'wrangler.json',
+      'wrangler.jsonc',
+      'wrangler.toml',
+      'WRANGLER.JSON',
+      CLOUDFLARE_ROUTES_FILE,
+      CLOUDFLARE_WORKER_FILE,
+    ]) {
+      it(`rejects stray ${fileName} file at dist root`, () => {
+        const { distDir } = createFixture();
+        writeFileSync(join(distDir, fileName), '{}', 'utf8');
+        expect(() => verifyProdBundle(distDir)).toThrow(
+          new RegExp(`unexpected deployment artifact\\(s\\).*${fileName}`),
+        );
+      });
+    }
+
+    it('rejects stray _worker.js directory at dist root', () => {
+      const { distDir } = createFixture();
+      mkdirSync(join(distDir, CLOUDFLARE_WORKER_FILE), { recursive: true });
+      writeFileSync(
+        join(distDir, CLOUDFLARE_WORKER_FILE, 'index.js'),
+        'export default {};\n',
+        'utf8',
+      );
+      expect(() => verifyProdBundle(distDir)).toThrow(
+        /unexpected deployment artifact\(s\).*_worker\.js/,
+      );
+    });
+  });
+
+  describe('validates Cloudflare Static Assets _headers', () => {
     it('accepts the real public/_headers file', () => {
       const { distDir } = createFixture();
       expect(() => verifyCloudflareHeaders(distDir)).not.toThrow();
@@ -465,12 +504,12 @@ describe('verifyProdBundle', () => {
       const original = readFileSync(headersPath, 'utf8');
       rmSync(headersPath);
       expect(() => verifyCloudflareHeaders(distDir)).toThrow(
-        /missing required Cloudflare Pages headers file/,
+        /missing required Cloudflare Static Assets headers file/,
       );
 
       writeFileSync(join(distDir, '_HEADERS'), original, 'utf8');
       expect(() => verifyCloudflareHeaders(distDir)).toThrow(
-        /unexpected non-canonical Cloudflare Pages headers filename/,
+        /unexpected non-canonical Cloudflare Static Assets headers filename/,
       );
     });
 
@@ -481,9 +520,26 @@ describe('verifyProdBundle', () => {
         pattern: /header line must follow a path pattern/,
       },
       {
+        label: 'unindented header line masquerading as a path pattern',
+        mutate: (raw) =>
+          `${raw}\nStrict-Transport-Security: max-age=31536000\n`,
+        pattern: /invalid path pattern/,
+      },
+      {
+        label: 'unindented Cache-Control under global /* block',
+        mutate: (raw) =>
+          raw.replace('/*\n', '/*\nCache-Control: public, max-age=60\n'),
+        pattern: /invalid path pattern/,
+      },
+      {
         label: 'malformed header line without colon',
         content: '/*\n  X-Content-Type-Options nosniff\n',
         pattern: /malformed header line/,
+      },
+      {
+        label: 'empty header name',
+        content: '/*\n  : nosniff\n',
+        pattern: /header name and value must be non-empty/,
       },
       {
         label: 'empty header value',
@@ -493,7 +549,7 @@ describe('verifyProdBundle', () => {
       {
         label: 'line exceeding 2000 characters',
         content: `/*\n  X-Test: ${'a'.repeat(CLOUDFLARE_HEADERS_MAX_LINE_LENGTH)}\n`,
-        pattern: /exceeds Cloudflare Pages limit of 2000 characters/,
+        pattern: /exceeds Cloudflare Static Assets limit of 2000 characters/,
       },
       {
         label: 'more than 100 rule blocks',
@@ -501,7 +557,7 @@ describe('verifyProdBundle', () => {
           { length: CLOUDFLARE_HEADERS_MAX_RULES + 1 },
           (_, index) => `/p${index}\n  X-Test: 1`,
         ).join('\n'),
-        pattern: /exceeds Cloudflare Pages limit of 100 rules/,
+        pattern: /exceeds Cloudflare Static Assets limit of 100 rules/,
       },
       {
         label: 'Cache-Control declared on global /* block',
@@ -524,6 +580,20 @@ describe('verifyProdBundle', () => {
         pattern: /rule "\/sw\.js" must declare one "cache-control: no-cache"/,
       },
       {
+        label: 'duplicate /sw.js Cache-Control directive in same block',
+        mutate: (raw) =>
+          raw.replace(
+            '/sw.js\n  Cache-Control: no-cache\n',
+            '/sw.js\n  Cache-Control: no-cache\n  Cache-Control: no-cache\n',
+          ),
+        pattern: /rule "\/sw\.js" must declare one "cache-control: no-cache"/,
+      },
+      {
+        label: 'duplicate /sw.js Cache-Control split across repeated blocks',
+        mutate: (raw) => `${raw}\n/sw.js\n  Cache-Control: no-cache\n`,
+        pattern: /rule "\/sw\.js" must declare one "cache-control: no-cache"/,
+      },
+      {
         label: 'wrong /assets/* Cache-Control value',
         mutate: (raw) =>
           raw.replace(
@@ -532,6 +602,25 @@ describe('verifyProdBundle', () => {
           ),
         pattern:
           /rule "\/assets\/\*" must declare one "cache-control: public, max-age=31536000, immutable"/,
+      },
+      {
+        label: 'missing /manifest.webmanifest rule block',
+        mutate: (raw) =>
+          raw.replace(
+            '/manifest.webmanifest\n  Cache-Control: public, max-age=0, must-revalidate\n',
+            '',
+          ),
+        pattern: /missing required rule block "\/manifest\.webmanifest"/,
+      },
+      {
+        label: 'wrong /manifest.webmanifest Cache-Control value',
+        mutate: (raw) =>
+          raw.replace(
+            'Cache-Control: public, max-age=0, must-revalidate',
+            'Cache-Control: public, max-age=86400',
+          ),
+        pattern:
+          /rule "\/manifest\.webmanifest" must declare one "cache-control: public, max-age=0, must-revalidate"/,
       },
       {
         label: 'missing X-Frame-Options security header',

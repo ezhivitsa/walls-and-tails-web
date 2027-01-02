@@ -917,6 +917,7 @@ const ENTRY_AND_TOOLING_RULES = [
 export default defineConfig([
   globalIgnores([
     'dist',
+    '.wrangler',
     'coverage',
     'playwright-report',
     'test-results',

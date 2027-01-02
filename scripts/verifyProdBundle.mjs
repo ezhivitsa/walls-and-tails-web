@@ -1,14 +1,15 @@
 /**
- * Verifies that production JS, HTML, static PWA assets, Cloudflare Pages
- * `_headers`, and SEO metadata under `dist/` exist, that app CSS (including
- * `.app-noscript` fallback styles) is inlined with no stray `.css` files or
- * `.css`/SEO/Cloudflare-control SW precache entries, that outputs satisfy
- * manifest/icon/HTML/boot-loader/canonical/Open Graph/Twitter/`VideoGame`
- * JSON-LD/`og-image.png`/`sitemap.xml`/root-only `robots.txt`/`_headers`
- * invariants for `VITE_SITE_URL` (defaulting to `DEFAULT_SITE_URL`), and
- * contain none of the quarantined E2E markers (or, with `--expect-present`,
- * verifies every marker appears in an instrumented E2E build while still
- * validating PWA, Cloudflare Pages headers, and SEO assets).
+ * Verifies that production JS, HTML, static PWA assets, Cloudflare Static
+ * Assets `_headers`, and SEO metadata under `dist/` exist, that app CSS
+ * (including `.app-noscript` fallback styles) is inlined with no stray `.css`
+ * files, stray Wrangler/Pages deployment artifacts, or `.css`/SEO/Cloudflare
+ * SW precache entries, that outputs satisfy manifest/icon/HTML/boot-loader/
+ * canonical/Open Graph/Twitter/`VideoGame` JSON-LD/`og-image.png`/
+ * `sitemap.xml`/root-only `robots.txt`/`_headers` invariants for
+ * `VITE_SITE_URL` (defaulting to `DEFAULT_SITE_URL`), and contain none of the
+ * quarantined E2E markers (or, with `--expect-present`, verifies every marker
+ * appears in an instrumented E2E build while still validating PWA, Cloudflare
+ * Static Assets headers, and SEO assets).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -16,10 +17,12 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { APP_LOADER_ELEMENT_ID, APP_ROOT_ELEMENT_ID } from '../src/domIds';
 import {
   APP_MANIFEST_ID,
+  CLOUDFLARE_FORBIDDEN_DIST_ENTRIES,
   CLOUDFLARE_HEADERS_FILE,
   CLOUDFLARE_HEADERS_MAX_LINE_LENGTH,
   CLOUDFLARE_HEADERS_MAX_RULES,
   CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
+  CLOUDFLARE_WORKER_FILE,
 } from './hostingConfig';
 import {
   isPreloadStyleLink,
@@ -126,6 +129,7 @@ const REQUIRED_APP_CSS_TOKENS = [
   `.${APP_NOSCRIPT_CLASS}`,
 ];
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+const CLOUDFLARE_HEADER_PATH_RE = /^(?:\/|https?:\/\/)/i;
 
 const EXPECTED_PNG_ICONS = [
   {
@@ -972,7 +976,7 @@ function decodePrecacheDistPath(swPath, entry) {
     .join('/');
 }
 
-/** Verifies `dist/sw.js` `PRECACHE_PATHS` contains `index.html`, no `.css`/SEO, and real files. */
+/** Verifies `dist/sw.js` `PRECACHE_PATHS` contains `index.html`, no `.css`/SEO/Cloudflare-control files, and real files. */
 function verifyServiceWorkerPrecache(distDir, swPath) {
   const { precachePaths } = parseGeneratedSw(readFileSync(swPath, 'utf8'));
   if (!precachePaths.includes(INDEX_HTML_FILE)) {
@@ -987,10 +991,11 @@ function verifyServiceWorkerPrecache(distDir, swPath) {
     if (SEO_PRECACHE_EXCLUDED_PATHS.has(lowerPath)) {
       fail(`${swPath} must not precache SEO asset "${entry}"`);
     }
-    if (CLOUDFLARE_PRECACHE_EXCLUDED_PATHS.has(lowerPath)) {
-      fail(
-        `${swPath} must not precache Cloudflare Pages control file "${entry}"`,
-      );
+    if (
+      CLOUDFLARE_PRECACHE_EXCLUDED_PATHS.has(lowerPath) ||
+      lowerPath.startsWith(`${CLOUDFLARE_WORKER_FILE}/`)
+    ) {
+      fail(`${swPath} must not precache Cloudflare control file "${entry}"`);
     }
     assertExistingDistFile(distDir, decodedPath, entry, {
       escapePrefix: `${swPath} precache path escapes or normalizes outside dist`,
@@ -1417,7 +1422,7 @@ export function verifySeoAssets(distDir = DIST_DIR, options = {}) {
 
 /** Parses one indented header line under the active `_headers` path block. */
 function recordCloudflareHeaderLine(state, rawLine, lineNo, headersPath) {
-  if (state.currentPath === null) {
+  if (state.currentHeaders === null) {
     fail(`${headersPath}:${lineNo} header line must follow a path pattern`);
   }
   const colonIndex = rawLine.indexOf(':');
@@ -1436,10 +1441,13 @@ function recordCloudflareHeaderLine(state, rawLine, lineNo, headersPath) {
 
 /** Enters a path rule block in `_headers` while enforcing Cloudflare's rule cap. */
 function enterCloudflareHeaderPath(state, pathPattern, lineNo, headersPath) {
+  if (!CLOUDFLARE_HEADER_PATH_RE.test(pathPattern) || /\s/.test(pathPattern)) {
+    fail(`${headersPath}:${lineNo} invalid path pattern "${pathPattern}"`);
+  }
   state.ruleCount += 1;
   if (state.ruleCount > CLOUDFLARE_HEADERS_MAX_RULES) {
     fail(
-      `${headersPath}:${lineNo} exceeds Cloudflare Pages limit of ` +
+      `${headersPath}:${lineNo} exceeds Cloudflare Static Assets limit of ` +
         `${CLOUDFLARE_HEADERS_MAX_RULES} rules`,
     );
   }
@@ -1448,16 +1456,14 @@ function enterCloudflareHeaderPath(state, pathPattern, lineNo, headersPath) {
     headerMap = new Map();
     state.rules.set(pathPattern, headerMap);
   }
-  state.currentPath = pathPattern;
   state.currentHeaders = headerMap;
 }
 
-/** Parses a Cloudflare Pages `_headers` file into path -> header-value maps. */
+/** Parses a Cloudflare Static Assets `_headers` file into path -> header-value maps. */
 function parseCloudflareHeaders(headersPath, rawContent) {
   const state = {
     rules: new Map(),
     ruleCount: 0,
-    currentPath: null,
     currentHeaders: null,
   };
   const lines = rawContent.split(/\r?\n/);
@@ -1466,7 +1472,7 @@ function parseCloudflareHeaders(headersPath, rawContent) {
     const lineNo = index + 1;
     if (rawLine.length > CLOUDFLARE_HEADERS_MAX_LINE_LENGTH) {
       fail(
-        `${headersPath}:${lineNo} exceeds Cloudflare Pages limit of ` +
+        `${headersPath}:${lineNo} exceeds Cloudflare Static Assets limit of ` +
           `${CLOUDFLARE_HEADERS_MAX_LINE_LENGTH} characters`,
       );
     }
@@ -1505,16 +1511,33 @@ function assertRequiredCloudflareRule(headersPath, rules, spec) {
   }
 }
 
+/** Rejects stray Wrangler configs and Pages-only control entries at `distDir` root. */
+export function verifyNoForbiddenDeploymentArtifacts(distDir = DIST_DIR) {
+  const forbidden = readdirSync(distDir)
+    .filter((entry) =>
+      CLOUDFLARE_FORBIDDEN_DIST_ENTRIES.has(entry.toLowerCase()),
+    )
+    .sort();
+  if (forbidden.length > 0) {
+    fail(
+      `unexpected deployment artifact(s) in ${distDir}/: ` +
+        forbidden.join(', '),
+    );
+  }
+}
+
 /** Verifies `dist/_headers` exists, obeys Cloudflare limits, and sets required rules. */
 export function verifyCloudflareHeaders(distDir = DIST_DIR) {
   assertNoCaseAliasInDist(
     distDir,
     CLOUDFLARE_HEADERS_FILE,
-    'Cloudflare Pages headers',
+    'Cloudflare Static Assets headers',
   );
   const headersPath = join(distDir, CLOUDFLARE_HEADERS_FILE);
   if (!existsSync(headersPath) || !statSync(headersPath).isFile()) {
-    fail(`missing required Cloudflare Pages headers file ${headersPath}`);
+    fail(
+      `missing required Cloudflare Static Assets headers file ${headersPath}`,
+    );
   }
   const rules = parseCloudflareHeaders(
     headersPath,
@@ -1575,6 +1598,7 @@ export function verifyProdBundle(distDir = DIST_DIR, options = {}) {
   }
   verifyServiceWorkerPrecache(distDir, swPath);
   verifyPwaAssets(distDir);
+  verifyNoForbiddenDeploymentArtifacts(distDir);
   verifyCloudflareHeaders(distDir);
   verifySeoAssets(distDir, { siteUrl: resolvedSiteUrl });
 }

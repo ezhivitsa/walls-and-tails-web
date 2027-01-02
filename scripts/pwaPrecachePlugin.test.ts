@@ -290,7 +290,7 @@ describe('pwaPrecachePlugin', () => {
     expect(withBundleSeo.cacheName).toBe(baseline.cacheName);
   });
 
-  it('excludes Cloudflare Pages control files from publicDir and bundle without changing CACHE_NAME', () => {
+  it('excludes Cloudflare control files from publicDir and bundle without changing CACHE_NAME', () => {
     const publicDir = makeTempDir();
     writeFileSync(join(publicDir, 'manifest.webmanifest'), '{}', 'utf8');
 
@@ -313,8 +313,9 @@ describe('pwaPrecachePlugin', () => {
       '{"version":1,"include":["/api/*"],"exclude":[]}\n',
       'utf8',
     );
+    mkdirSync(join(publicDir, CLOUDFLARE_WORKER_FILE), { recursive: true });
     writeFileSync(
-      join(publicDir, CLOUDFLARE_WORKER_FILE),
+      join(publicDir, CLOUDFLARE_WORKER_FILE, 'index.js'),
       'export default {};\n',
       'utf8',
     );
@@ -342,6 +343,10 @@ describe('pwaPrecachePlugin', () => {
             type: 'asset',
             source: 'export default { fetch() {} };',
           },
+          [`${CLOUDFLARE_WORKER_FILE}/index.js`]: {
+            type: 'asset',
+            source: 'export default { fetch() {} };',
+          },
         }),
       ),
     );
@@ -359,6 +364,9 @@ describe('pwaPrecachePlugin', () => {
     );
     expect(withBundleControlFiles.precachePaths).not.toContain(
       CLOUDFLARE_WORKER_FILE,
+    );
+    expect(withBundleControlFiles.precachePaths).not.toContain(
+      `${CLOUDFLARE_WORKER_FILE}/index.js`,
     );
     expect(withBundleControlFiles.cacheName).toBe(baseline.cacheName);
   });

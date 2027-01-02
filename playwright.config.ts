@@ -3,11 +3,14 @@ import { defineConfig } from '@playwright/test';
 import { normalizeSiteUrl } from './scripts/seoConfig';
 
 const PREVIEW_PORT = 4173;
-const PREVIEW_URL = `http://127.0.0.1:${PREVIEW_PORT}`;
 const EXPECTED_SITE_URL = normalizeSiteUrl(process.env.VITE_SITE_URL);
+const SITE_PATHNAME = new URL(EXPECTED_SITE_URL).pathname;
+const PREVIEW_URL = `http://127.0.0.1:${PREVIEW_PORT}${SITE_PATHNAME}`;
+const PREVIEW_BASE_ARG =
+  SITE_PATHNAME === '/' ? '' : ` --base ${SITE_PATHNAME}`;
 const PREVIEW_CMD = [
   'bun run build',
-  `bun run preview -- --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort`,
+  `bun run preview -- --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort${PREVIEW_BASE_ARG}`,
 ].join(' && ');
 
 export default defineConfig({

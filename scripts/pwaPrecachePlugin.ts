@@ -16,7 +16,10 @@ import {
   CACHE_NAME_PREFIX,
   type ServiceWorkerSourceOptions,
 } from '../src/pwa';
-import { CLOUDFLARE_PRECACHE_EXCLUDED_PATHS } from './hostingConfig';
+import {
+  CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
+  CLOUDFLARE_WORKER_FILE,
+} from './hostingConfig';
 import { SEO_PRECACHE_EXCLUDED_PATHS } from './seoConfig';
 
 /** Emitted Service Worker filename at the build output root. */
@@ -94,6 +97,7 @@ function shouldExcludePrecachePath(posixPath: string): boolean {
     lowerPath === SERVICE_WORKER_FILE ||
     SEO_PRECACHE_EXCLUDED_PATHS.has(lowerPath) ||
     CLOUDFLARE_PRECACHE_EXCLUDED_PATHS.has(lowerPath) ||
+    lowerPath.startsWith(`${CLOUDFLARE_WORKER_FILE}/`) ||
     lowerPath.endsWith('.map')
   ) {
     return true;

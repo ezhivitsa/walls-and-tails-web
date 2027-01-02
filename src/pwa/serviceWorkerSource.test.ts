@@ -106,8 +106,8 @@ class FakeHeaders {
     return this.values.get(name.toLowerCase()) ?? null;
   }
 
-  entries(): IterableIterator<[string, string]> {
-    return this.values.entries();
+  delete(name: string): void {
+    this.values.delete(name.toLowerCase());
   }
 }
 
@@ -116,6 +116,7 @@ interface FakeResponseInit {
   readonly statusText?: string;
   readonly headers?: FakeHeaders | Readonly<Record<string, string>>;
   readonly redirected?: boolean;
+  readonly url?: string;
 }
 
 /** Decodes a string, `ArrayBuffer`, or `null` response body to `string | null`. */
@@ -131,13 +132,14 @@ function decodeResponseBody(
   return new TextDecoder().decode(new Uint8Array(body));
 }
 
-/** Lightweight Response double modeling `ok`, `redirected`, `headers`, and body. */
+/** Lightweight Response double modeling `ok`, `redirected`, `url`, `headers`, and body. */
 class FakeResponse {
   readonly body: string | null;
   readonly status: number;
   readonly statusText: string;
   readonly ok: boolean;
   readonly redirected: boolean;
+  readonly url: string;
   readonly headers: FakeHeaders;
 
   constructor(
@@ -154,7 +156,18 @@ class FakeResponse {
     this.statusText = init.statusText ?? '';
     this.ok = status >= 200 && status <= 299;
     this.redirected = Boolean(init.redirected);
+    this.url = init.url ?? '';
     this.headers = new FakeHeaders(init.headers);
+  }
+
+  clone(): FakeResponse {
+    return new FakeResponse(this.body, {
+      status: this.status,
+      statusText: this.statusText,
+      headers: this.headers,
+      redirected: this.redirected,
+      url: this.url,
+    });
   }
 
   async arrayBuffer(): Promise<ArrayBuffer> {
@@ -204,6 +217,9 @@ class FakeCache {
     key: string | FakeRequest,
     response: FakeResponse,
   ): Promise<undefined> {
+    if (response.status === 206) {
+      throw new TypeError('Cache.put does not support 206 Partial Content');
+    }
     const url = typeof key === 'string' ? key : key.url;
     if (this.failPutForUrl === url) {
       throw new Error(`Cache put failed for ${url}`);
@@ -211,6 +227,11 @@ class FakeCache {
     this.putUrls.push(url);
     this.entries.set(url, response);
     return undefined;
+  }
+
+  async delete(key: string | FakeRequest): Promise<boolean> {
+    const url = typeof key === 'string' ? key : key.url;
+    return this.entries.delete(url);
   }
 
   async match(
@@ -335,10 +356,20 @@ function mountServiceWorker(options: SwHarnessOptions = {}) {
     }
     const custom = options.networkResponses?.[request.url];
     if (custom) {
+      if (
+        custom.url !== '' &&
+        request.mode === 'same-origin' &&
+        new URL(custom.url).origin !== new URL(request.url).origin
+      ) {
+        throw new TypeError(
+          `Cross-origin redirect blocked in same-origin mode: ${custom.url}`,
+        );
+      }
       return custom;
     }
     return new FakeResponse(`network:${request.url}`, {
       status: 200,
+      url: request.url,
       headers: { vary: 'Accept-Encoding' },
     });
   };
@@ -505,10 +536,11 @@ describe('buildServiceWorkerSource', () => {
         expect(sw.fetchCalls).toHaveLength(DEFAULT_PRECACHE_PATHS.length);
         for (const req of sw.fetchCalls) {
           expect(req.cache).toBe('reload');
+          expect(req.mode).toBe('same-origin');
           expect(req.url.startsWith(scope)).toBe(true);
         }
         // index.html is requested via the scope root (./) to avoid clean-URL
-        // 308 redirects (such as Cloudflare Pages' /index.html -> /), while
+        // 307/308 redirects (such as Cloudflare's /index.html -> /), while
         // still being stored under `${scope}index.html`.
         expect(sw.fetchCalls.map((req) => req.url)).toContain(scope);
         expect(sw.fetchCalls.map((req) => req.url)).not.toContain(
@@ -539,15 +571,18 @@ describe('buildServiceWorkerSource', () => {
       expect(sw.getSkipWaitingCalls()).toBe(1);
     });
 
-    it('strips the redirected flag from redirected responses during precaching', async () => {
+    it('strips the redirected flag and wire compression headers on allowed same-origin redirects', async () => {
       const sw = mountServiceWorker({
         scope: CF_WORKERS_SCOPE,
         networkResponses: {
           [CF_WORKERS_SCOPE]: new FakeResponse('<html>clean-shell</html>', {
             status: 200,
             statusText: 'OK',
+            url: `${CF_WORKERS_SCOPE}index.html`,
             headers: {
               'content-type': 'text/html; charset=utf-8',
+              'content-encoding': 'br',
+              'content-length': '10',
               vary: 'Accept-Encoding',
             },
             redirected: true,
@@ -568,47 +603,101 @@ describe('buildServiceWorkerSource', () => {
         'text/html; charset=utf-8',
       );
       expect(stored?.headers.get('vary')).toBe('Accept-Encoding');
+      expect(stored?.headers.get('content-encoding')).toBeNull();
+      expect(stored?.headers.get('content-length')).toBeNull();
       expect(stored?.body).toBe('<html>clean-shell</html>');
     });
 
-    it('handles redirected null-body 204 responses without throwing', async () => {
-      const assetUrl = `${CF_WORKERS_SCOPE}assets/index-123.js`;
-      const sw = mountServiceWorker({
-        scope: CF_WORKERS_SCOPE,
-        precachePaths: ['assets/index-123.js'],
-        networkResponses: {
-          [assetUrl]: new FakeResponse(null, {
-            status: 204,
-            redirected: true,
-          }),
-        },
+    for (const status of [204, 205, 206, 404]) {
+      it(`rejects non-200 HTTP ${status} responses before any cache.put and deletes the empty cache`, async () => {
+        const targetUrl = `${CF_WORKERS_SCOPE}icons/icon-192.png`;
+        const body = NULL_BODY_STATUSES.has(status) ? null : 'unexpected';
+        const sw = mountServiceWorker({
+          scope: CF_WORKERS_SCOPE,
+          initialCaches: { [CACHE_V2]: {} },
+          networkResponses: {
+            [targetUrl]: new FakeResponse(body, {
+              status,
+              url: targetUrl,
+            }),
+          },
+        });
+        const store = sw.caches.stores.get(CACHE_V2);
+
+        await expect(sw.dispatchInstall()).rejects.toThrow(
+          `Precache fetch failed (${status}): ${targetUrl}`,
+        );
+
+        expect(store?.putUrls).toEqual([]);
+        expect(sw.caches.deleteCalls).toEqual([CACHE_V2]);
+        expect(sw.caches.stores.has(CACHE_V2)).toBe(false);
+        expect(sw.getSkipWaitingCalls()).toBe(0);
       });
+    }
 
-      await sw.dispatchInstall();
+    const INVALID_REDIRECT_CASES: readonly {
+      readonly label: string;
+      readonly requestUrl: string;
+      readonly responseUrl: string;
+      readonly errorPattern: RegExp;
+    }[] = [
+      {
+        label: 'cross-origin redirect',
+        requestUrl: CF_WORKERS_SCOPE,
+        responseUrl: 'https://other.example/shell',
+        errorPattern: /Cross-origin redirect blocked in same-origin mode/,
+      },
+      {
+        label: 'same-origin redirect to an unexpected path for index.html',
+        requestUrl: CF_WORKERS_SCOPE,
+        responseUrl: `${CF_WORKERS_SCOPE}cdn-cgi/access/login`,
+        errorPattern: /Unexpected precache redirect target/,
+      },
+      {
+        label: 'same-origin redirect adding a query string to index.html',
+        requestUrl: CF_WORKERS_SCOPE,
+        responseUrl: `${CF_WORKERS_SCOPE}?next=login`,
+        errorPattern: /Unexpected precache redirect target/,
+      },
+      {
+        label: 'same-origin redirect of an asset to index.html',
+        requestUrl: `${CF_WORKERS_SCOPE}assets/index-123.js`,
+        responseUrl: `${CF_WORKERS_SCOPE}index.html`,
+        errorPattern: /Unexpected precache redirect target/,
+      },
+      {
+        label: 'redirected response missing final URL',
+        requestUrl: CF_WORKERS_SCOPE,
+        responseUrl: '',
+        errorPattern: /Precache redirect missing final URL/,
+      },
+    ];
 
-      const stored = sw.caches.stores.get(CACHE_V2)?.entries.get(assetUrl);
-      expect(stored?.redirected).toBe(false);
-      expect(stored?.status).toBe(204);
-      expect(stored?.body).toBeNull();
-    });
+    for (const redirectCase of INVALID_REDIRECT_CASES) {
+      it(`rejects ${redirectCase.label} before any cache.put`, async () => {
+        const sw = mountServiceWorker({
+          scope: CF_WORKERS_SCOPE,
+          initialCaches: { [CACHE_V2]: {} },
+          networkResponses: {
+            [redirectCase.requestUrl]: new FakeResponse('<html>other</html>', {
+              status: 200,
+              url: redirectCase.responseUrl,
+              redirected: true,
+            }),
+          },
+        });
+        const store = sw.caches.stores.get(CACHE_V2);
 
-    it('rejects non-OK HTTP responses atomically and deletes the new empty cache', async () => {
-      const missingUrl = `${CF_WORKERS_SCOPE}icons/icon-192.png`;
-      const sw = mountServiceWorker({
-        scope: CF_WORKERS_SCOPE,
-        networkResponses: {
-          [missingUrl]: new FakeResponse('Not Found', { status: 404 }),
-        },
+        await expect(sw.dispatchInstall()).rejects.toThrow(
+          redirectCase.errorPattern,
+        );
+
+        expect(store?.putUrls).toEqual([]);
+        expect(sw.caches.deleteCalls).toEqual([CACHE_V2]);
+        expect(sw.caches.stores.has(CACHE_V2)).toBe(false);
+        expect(sw.getSkipWaitingCalls()).toBe(0);
       });
-
-      await expect(sw.dispatchInstall()).rejects.toThrow(
-        `Precache fetch failed (404): ${missingUrl}`,
-      );
-
-      expect(sw.caches.deleteCalls).toEqual([CACHE_V2]);
-      expect(sw.caches.stores.has(CACHE_V2)).toBe(false);
-      expect(sw.getSkipWaitingCalls()).toBe(0);
-    });
+    }
 
     it('deletes a newly created empty cache and skips skipWaiting on precache failure', async () => {
       const failingUrl = `${CF_WORKERS_SCOPE}icons/icon-192.png`;
@@ -636,6 +725,7 @@ describe('buildServiceWorkerSource', () => {
         `Cache put failed for ${failingPutUrl}`,
       );
 
+      expect(store?.putUrls.length ?? 0).toBeGreaterThan(0);
       expect(sw.caches.deleteCalls).toEqual([CACHE_V2]);
       expect(sw.caches.stores.has(CACHE_V2)).toBe(false);
       expect(sw.getSkipWaitingCalls()).toBe(0);
@@ -666,8 +756,37 @@ describe('buildServiceWorkerSource', () => {
       await expect(sw.dispatchInstall()).rejects.toThrow(failingUrl);
 
       const cache = sw.caches.stores.get(CACHE_V2);
+      expect(cache?.putUrls).toEqual([]);
       expect(sw.caches.deleteCalls).toEqual([]);
       expect(cache?.entries.get(indexUrl)).toEqual(existingIndex);
+      expect(sw.getSkipWaitingCalls()).toBe(0);
+    });
+
+    it('restores a pre-populated cache snapshot if cache.put rejects partway through reinstall', async () => {
+      const failingPutUrl = `${CF_WORKERS_SCOPE}icons/icon-192.png`;
+      const indexUrl = `${CF_WORKERS_SCOPE}index.html`;
+      const existingIndex = new FakeResponse('working-index', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+      const sw = mountServiceWorker({
+        scope: CF_WORKERS_SCOPE,
+        initialCaches: {
+          [CACHE_V2]: { [indexUrl]: existingIndex },
+        },
+      });
+      const cache = sw.caches.stores.get(CACHE_V2);
+      if (cache) {
+        cache.failPutForUrl = failingPutUrl;
+      }
+
+      await expect(sw.dispatchInstall()).rejects.toThrow(
+        `Cache put failed for ${failingPutUrl}`,
+      );
+
+      expect(sw.caches.deleteCalls).toEqual([]);
+      expect(Array.from(cache?.entries.keys() ?? [])).toEqual([indexUrl]);
+      expect(cache?.entries.get(indexUrl)?.body).toBe('working-index');
       expect(sw.getSkipWaitingCalls()).toBe(0);
     });
   });
@@ -739,34 +858,6 @@ describe('buildServiceWorkerSource', () => {
         ]);
       });
     }
-
-    it('sanitizes pre-existing redirected cached responses when serving navigations', async () => {
-      const indexUrl = `${CF_WORKERS_SCOPE}index.html`;
-      const sw = mountServiceWorker({
-        scope: CF_WORKERS_SCOPE,
-        initialCaches: {
-          [CACHE_V2]: {
-            [indexUrl]: new FakeResponse('<html>legacy-redirected</html>', {
-              status: 200,
-              statusText: 'OK',
-              headers: { 'content-type': 'text/html' },
-              redirected: true,
-            }),
-          },
-        },
-      });
-
-      const result = await sw.dispatchFetch(
-        new FakeRequest(CF_WORKERS_SCOPE, { mode: 'navigate' }),
-      );
-
-      expect(result.responded).toBe(true);
-      expect(result.response?.redirected).toBe(false);
-      expect(result.response?.status).toBe(200);
-      expect(result.response?.headers.get('content-type')).toBe('text/html');
-      expect(result.response?.body).toBe('<html>legacy-redirected</html>');
-      expect(sw.fetchCalls).toHaveLength(0);
-    });
 
     it('serves precached static assets cache-first with ignoreVary', async () => {
       const assetUrl = `${CF_WORKERS_SCOPE}assets/index-123.js`;

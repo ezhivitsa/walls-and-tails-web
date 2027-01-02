@@ -30,7 +30,6 @@ export interface ServiceWorkerSourceOptions {
 
 /** Static runtime lifecycle and fetch handlers appended below constants. */
 const SW_RUNTIME_BODY = `let cachedPrecacheUrls = null;
-const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 function getScopeUrl() {
   const url = new URL(self.registration.scope);
@@ -49,19 +48,47 @@ function getPrecachedUrls(scopeUrl) {
   return cachedPrecacheUrls;
 }
 
+function assertValidPrecacheResponseUrl(response, relPath, cacheUrl, scopeUrl) {
+  if (!response.url) {
+    if (response.redirected) {
+      throw new Error('Precache redirect missing final URL: ' + cacheUrl);
+    }
+    return;
+  }
+  const finalUrl = new URL(response.url);
+  const expectedPathname = new URL(cacheUrl).pathname;
+  const matchesAllowedPath =
+    finalUrl.pathname === expectedPathname ||
+    (relPath === INDEX_HTML_NAME && finalUrl.pathname === scopeUrl.pathname);
+  if (
+    finalUrl.origin !== scopeUrl.origin ||
+    !matchesAllowedPath ||
+    finalUrl.search !== ''
+  ) {
+    throw new Error(
+      'Unexpected precache redirect target (' +
+        response.url +
+        ') for: ' +
+        cacheUrl,
+    );
+  }
+}
+
 async function toCleanResponse(response) {
   if (!response.redirected) {
     return response;
   }
   // Browsers reject redirected cached responses for navigation requests
-  // (redirect mode "manual"); rebuild a clean non-redirected Response.
-  const body = NULL_BODY_STATUSES.has(response.status)
-    ? null
-    : await response.arrayBuffer();
+  // (redirect mode "manual"); rebuild a clean non-redirected Response and
+  // drop representation headers that describe the wire-compressed body.
+  const body = await response.arrayBuffer();
+  const headers = new Headers(response.headers);
+  headers.delete('content-encoding');
+  headers.delete('content-length');
   return new Response(body, {
     status: response.status,
     statusText: response.statusText,
-    headers: new Headers(response.headers),
+    headers,
   });
 }
 
@@ -71,38 +98,90 @@ async function fetchPrecacheEntry(relPath, scopeUrl) {
   // redirects (such as Cloudflare's /index.html -> / 307/308) return a direct
   // 200 without an extra redirect hop.
   const fetchUrl = relPath === INDEX_HTML_NAME ? scopeUrl.href : cacheUrl;
-  const response = await fetch(new Request(fetchUrl, { cache: 'reload' }));
-  if (!response.ok) {
+  const response = await fetch(
+    new Request(fetchUrl, { cache: 'reload', mode: 'same-origin' }),
+  );
+  if (response.status !== 200) {
     throw new Error(
       'Precache fetch failed (' + response.status + '): ' + fetchUrl,
     );
   }
+  assertValidPrecacheResponseUrl(response, relPath, cacheUrl, scopeUrl);
   return {
     cacheUrl,
     response: await toCleanResponse(response),
   };
 }
 
+async function snapshotCacheEntries(cache, urls) {
+  const snapshot = new Map();
+  await Promise.all(
+    urls.map(async (url) => {
+      const entry = await cache.match(url, { ignoreVary: true });
+      if (entry !== undefined) {
+        snapshot.set(url, entry);
+      }
+    }),
+  );
+  return snapshot;
+}
+
+async function restoreCacheSnapshot(cache, writtenUrls, snapshot) {
+  const ops = [];
+  for (const url of writtenUrls) {
+    const previous = snapshot.get(url);
+    if (previous === undefined) {
+      ops.push(cache.delete(url));
+    } else {
+      const copy =
+        typeof previous.clone === 'function' ? previous.clone() : previous;
+      ops.push(cache.put(url, copy));
+    }
+  }
+  await Promise.allSettled(ops);
+}
+
 async function precacheEntries() {
   const scopeUrl = getScopeUrl();
   const cache = await caches.open(CACHE_NAME);
   const hadEntries = (await cache.keys()).length > 0;
+  let fetched = [];
+  let snapshot = null;
   try {
-    // Fetch and validate every entry before writing so a failed download
-    // never leaves a partially populated cache.
-    const fetched = await Promise.all(
+    // Fetch and validate every response before writing. Non-redirected bodies
+    // stream during cache.put; settle all writes before rollback so a failed
+    // body read or storage write deletes a new cache or restores a reused one.
+    fetched = await Promise.all(
       PRECACHE_PATHS.map((relPath) => fetchPrecacheEntry(relPath, scopeUrl)),
     );
-    await Promise.all(
+    if (hadEntries) {
+      snapshot = await snapshotCacheEntries(
+        cache,
+        fetched.map(({ cacheUrl }) => cacheUrl),
+      );
+    }
+    const writeResults = await Promise.allSettled(
       fetched.map(({ cacheUrl, response }) => cache.put(cacheUrl, response)),
     );
+    const failedWrite = writeResults.find(
+      (result) => result.status === 'rejected',
+    );
+    if (failedWrite !== undefined) {
+      throw failedWrite.reason;
+    }
   } catch (error) {
-    if (!hadEntries) {
-      try {
+    try {
+      if (!hadEntries) {
         await caches.delete(CACHE_NAME);
-      } catch {
-        // Preserve original precache error if cache cleanup also fails.
+      } else if (snapshot !== null) {
+        await restoreCacheSnapshot(
+          cache,
+          fetched.map(({ cacheUrl }) => cacheUrl),
+          snapshot,
+        );
       }
+    } catch {
+      // Preserve original precache error if cache cleanup also fails.
     }
     throw error;
   }
@@ -124,7 +203,7 @@ async function matchCacheOrFetch(cacheKey, request) {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(cacheKey, { ignoreVary: true });
     if (cached !== undefined) {
-      return await toCleanResponse(cached);
+      return cached;
     }
   } catch {
     // Fall back to network if CacheStorage is temporarily unavailable.
