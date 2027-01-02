@@ -1187,7 +1187,7 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('bypasses tutorial via a single eligibility query and self-stamps dismissal for returning players', async () => {
+  it('checks saved run then bypasses tutorial via a single eligibility query and self-stamps dismissal for returning players', async () => {
     const db = new MemoryDatabase();
     const seedStorage = createGameStorage({ database: db });
     await seedStorage.commandBus.dispatch({
@@ -1211,7 +1211,10 @@ describe('createGameApp', () => {
     await flushAsyncWork();
 
     expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
-    expect(queries).toEqual([QueryType.SHOULD_SHOW_TUTORIAL]);
+    expect(queries).toEqual([
+      QueryType.GET_SAVED_GAME,
+      QueryType.SHOULD_SHOW_TUTORIAL,
+    ]);
     expect(commands).toEqual([CommandType.START_NEW_RUN]);
     expect(
       await storage.queryBus.execute({
@@ -3102,18 +3105,21 @@ describe('createGameApp', () => {
   it('handles destroy() mid-await during handleNewGame GET_SAVED_GAME cleanly', async () => {
     const db = new MemoryDatabase();
     const realStorage = createGameStorage({ database: db });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+      runId: 'run-mid-await',
+    });
     let releaseSavedGame: (() => void) | null = null;
     const queries: QueryType[] = [];
     const deferredStorage: GameStorage = {
       queryBus: {
-        execute(query) {
+        async execute(query) {
           queries.push(query.type);
           if (query.type === QueryType.GET_SAVED_GAME) {
-            return new Promise<GameState | null>((resolve) => {
-              releaseSavedGame = () => {
-                resolve(APP_ONE_MOVE_FROM_GAME_OVER);
-              };
-            }) as ReturnType<GameStorage['queryBus']['execute']>;
+            await new Promise<void>((resolve) => {
+              releaseSavedGame = resolve;
+            });
           }
           return realStorage.queryBus.execute(query);
         },
