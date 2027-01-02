@@ -1,14 +1,17 @@
 /**
  * Playwright end-to-end tests verifying PWA installability metadata, Service
- * Worker precaching, offline reloads (`/` and `/?source=pwa`), offline
- * gameplay persistence across reloads, `?e2e=board` isolation, and safe boot
- * when `navigator.serviceWorker` throws `SecurityError`.
+ * Worker precaching (non-redirected responses, scope isolation), offline
+ * reloads (`./`, `./index.html`, and `./?source=pwa`), simulated 307
+ * `/index.html` -> `/` redirect handling, offline gameplay persistence across
+ * reloads, `?e2e=board` isolation, and safe boot when
+ * `navigator.serviceWorker` throws `SecurityError`.
  */
 import {
   expect,
   type Page,
   type Request,
   type Response,
+  type Route,
   test,
 } from '@playwright/test';
 
@@ -23,6 +26,10 @@ import {
 } from 'src/domIds';
 import { CACHE_NAME_PREFIX } from 'src/pwa';
 
+import {
+  APP_MANIFEST_ID,
+  CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
+} from '../scripts/hostingConfig';
 import { SEO_PRECACHE_EXCLUDED_PATHS } from '../scripts/seoConfig';
 import {
   attachAppErrorCollector,
@@ -32,28 +39,25 @@ import {
   waitForReadyCanvas,
 } from './testing/testUtils';
 
-const APP_URL = '/';
-const PWA_LAUNCH_URL = '/?source=pwa';
-const BOARD_E2E_URL = '/?e2e=board';
-const SERVICE_WORKER_PATH = '/sw.js';
+const APP_URL = './';
+const INDEX_HTML_URL = './index.html';
+const PWA_LAUNCH_URL = './?source=pwa';
+const BOARD_E2E_URL = './?e2e=board';
+const SERVICE_WORKER_FILE = 'sw.js';
 const EXPECTED_MANIFEST_HREF = './manifest.webmanifest';
-const EXPECTED_MANIFEST_ID = '/walls-and-tails-web/';
+const EXPECTED_MANIFEST_ID = APP_MANIFEST_ID;
 const SW_ACTIVATION_TIMEOUT_MS = 15_000;
 const DIRECTIONAL_KEYS = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
 
-const REQUIRED_PRECACHED_PATHS = [
-  '/index.html',
-  '/manifest.webmanifest',
-  '/favicon.svg',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/icon-512-maskable.png',
-  '/icons/apple-touch-icon.png',
+const REQUIRED_PRECACHED_FILES = [
+  'index.html',
+  'manifest.webmanifest',
+  'favicon.svg',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/icon-512-maskable.png',
+  'icons/apple-touch-icon.png',
 ];
-const EXCLUDED_SEO_PATHS = Array.from(
-  SEO_PRECACHE_EXCLUDED_PATHS,
-  (file) => `/${file}`,
-);
 
 interface ManifestIconEntry {
   readonly src: string;
@@ -71,6 +75,8 @@ interface CacheSnapshot {
   readonly appCaches: readonly string[];
   readonly cachedUrls: readonly string[];
   readonly cachedPaths: readonly string[];
+  readonly redirectedUrls: readonly string[];
+  readonly missingUrls: readonly string[];
   readonly activeScriptUrls: readonly string[];
   readonly activeStylesheetUrls: readonly string[];
 }
@@ -145,6 +151,7 @@ async function verifyManifestAndIcons(page: Page): Promise<void> {
 
 /** Polls `getRegistration()` until the SW is activated and controlling page. */
 async function waitForControlledServiceWorker(page: Page): Promise<void> {
+  const expectedScope = new URL('./', page.url()).href;
   await expect
     .poll(
       () =>
@@ -154,6 +161,7 @@ async function waitForControlledServiceWorker(page: Page): Promise<void> {
               supported: false,
               activeState: 'none',
               controlled: false,
+              scope: '',
             };
           }
           const registration = await navigator.serviceWorker.getRegistration();
@@ -161,11 +169,17 @@ async function waitForControlledServiceWorker(page: Page): Promise<void> {
             supported: true,
             activeState: registration?.active?.state ?? 'none',
             controlled: navigator.serviceWorker.controller !== null,
+            scope: registration?.scope ?? '',
           };
         }),
       { timeout: SW_ACTIVATION_TIMEOUT_MS },
     )
-    .toEqual({ supported: true, activeState: 'activated', controlled: true });
+    .toEqual({
+      supported: true,
+      activeState: 'activated',
+      controlled: true,
+      scope: expectedScope,
+    });
 }
 
 /** Reads repo-scoped `CacheStorage` entries plus active DOM script/CSS URLs. */
@@ -190,6 +204,8 @@ async function readCacheSnapshot(page: Page): Promise<CacheSnapshot> {
         appCaches,
         cachedUrls: [],
         cachedPaths: [],
+        redirectedUrls: [],
+        missingUrls: [],
         activeScriptUrls,
         activeStylesheetUrls,
       };
@@ -198,10 +214,22 @@ async function readCacheSnapshot(page: Page): Promise<CacheSnapshot> {
     const requests = await cache.keys();
     const cachedUrls = requests.map((request) => request.url).sort();
     const cachedPaths = cachedUrls.map((url) => new URL(url).pathname).sort();
+    const redirectedUrls: string[] = [];
+    const missingUrls: string[] = [];
+    for (const request of requests) {
+      const cached = await cache.match(request, { ignoreVary: true });
+      if (cached === undefined) {
+        missingUrls.push(request.url);
+      } else if (cached.redirected) {
+        redirectedUrls.push(request.url);
+      }
+    }
     return {
       appCaches,
       cachedUrls,
       cachedPaths,
+      redirectedUrls: redirectedUrls.sort(),
+      missingUrls: missingUrls.sort(),
       activeScriptUrls,
       activeStylesheetUrls,
     };
@@ -211,16 +239,32 @@ async function readCacheSnapshot(page: Page): Promise<CacheSnapshot> {
 /** Verifies `CacheStorage` holds one repo-scoped cache with all active assets. */
 async function verifyPrecacheStorage(page: Page): Promise<void> {
   const snapshot = await readCacheSnapshot(page);
+  const scopeUrl = new URL('./', page.url());
+  const scopePath = scopeUrl.pathname;
+  const expectedShellPaths = REQUIRED_PRECACHED_FILES.map(
+    (file) => `${scopePath}${file}`,
+  );
+  const expectedShellUrls = REQUIRED_PRECACHED_FILES.map(
+    (file) => new URL(file, scopeUrl).href,
+  );
+  const excludedSeoPaths = Array.from(
+    SEO_PRECACHE_EXCLUDED_PATHS,
+    (file) => `${scopePath}${file}`,
+  );
+  const excludedCloudflarePaths = Array.from(
+    CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
+    (file) => `${scopePath}${file}`,
+  );
+
   expect(snapshot.appCaches).toHaveLength(1);
   expect(snapshot.appCaches[0]?.length ?? 0).toBeGreaterThan(
     CACHE_NAME_PREFIX.length,
   );
+  expect(snapshot.redirectedUrls).toEqual([]);
+  expect(snapshot.missingUrls).toEqual([]);
   expect(snapshot.activeScriptUrls.length).toBeGreaterThan(0);
   expect(snapshot.activeStylesheetUrls).toEqual([]);
 
-  const expectedShellUrls = REQUIRED_PRECACHED_PATHS.map(
-    (path) => new URL(path, page.url()).href,
-  );
   expect(snapshot.cachedUrls).toEqual(
     expect.arrayContaining([
       ...expectedShellUrls,
@@ -228,17 +272,24 @@ async function verifyPrecacheStorage(page: Page): Promise<void> {
     ]),
   );
   expect(snapshot.cachedPaths).toEqual(
-    expect.arrayContaining([
-      ...REQUIRED_PRECACHED_PATHS,
-      expect.stringMatching(/^\/assets\/.+\.js$/),
-    ]),
+    expect.arrayContaining(expectedShellPaths),
   );
+  expect(
+    snapshot.cachedPaths.some(
+      (path) => path.startsWith(`${scopePath}assets/`) && path.endsWith('.js'),
+    ),
+  ).toBe(true);
   expect(snapshot.cachedPaths.some((path) => path.endsWith('.css'))).toBe(
     false,
   );
-  expect(snapshot.cachedPaths).not.toContain(SERVICE_WORKER_PATH);
-  for (const seoPath of EXCLUDED_SEO_PATHS) {
+  expect(snapshot.cachedPaths).not.toContain(
+    `${scopePath}${SERVICE_WORKER_FILE}`,
+  );
+  for (const seoPath of excludedSeoPaths) {
     expect(snapshot.cachedPaths).not.toContain(seoPath);
+  }
+  for (const cfPath of excludedCloudflarePaths) {
+    expect(snapshot.cachedPaths).not.toContain(cfPath);
   }
   expect(snapshot.cachedPaths.some((path) => path.endsWith('.map'))).toBe(
     false,
@@ -292,10 +343,11 @@ async function verifyOfflineReloadAndPersistence(page: Page): Promise<void> {
   const mainMenu = page.locator(`#${MAIN_MENU_ELEMENT_ID}`);
   const continueButton = page.locator(`#${MENU_CONTINUE_BUTTON_ID}`);
   const hud = page.locator(`#${HUD_ELEMENT_ID}`);
+  const swPathname = new URL(SERVICE_WORKER_FILE, page.url()).pathname;
   const failedOfflineRequests: string[] = [];
   const onRequestFailed = (request: Request): void => {
     const url = request.url();
-    if (new URL(url).pathname !== SERVICE_WORKER_PATH) {
+    if (new URL(url).pathname !== swPathname) {
       failedOfflineRequests.push(url);
     }
   };
@@ -304,6 +356,10 @@ async function verifyOfflineReloadAndPersistence(page: Page): Promise<void> {
   try {
     const rootReload = await page.reload({ waitUntil: 'load' });
     await verifyControlledOfflineNavigation(page, rootReload);
+    await expect(mainMenu).toBeVisible();
+
+    const indexNav = await page.goto(INDEX_HTML_URL, { waitUntil: 'load' });
+    await verifyControlledOfflineNavigation(page, indexNav);
     await expect(mainMenu).toBeVisible();
 
     const pwaNav = await page.goto(PWA_LAUNCH_URL, { waitUntil: 'load' });
@@ -362,6 +418,49 @@ test.describe('PWA installability and offline support', () => {
     await context.setOffline(true);
     try {
       await verifyOfflineReloadAndPersistence(page);
+    } finally {
+      await context.setOffline(false);
+    }
+
+    expect(appErrors).toEqual([]);
+  });
+
+  test('serves offline index.html cleanly after a 307 /index.html -> / redirect', async ({
+    context,
+    page,
+    baseURL,
+  }) => {
+    if (baseURL === undefined) {
+      throw new Error('Expected Playwright baseURL to be configured.');
+    }
+    const appErrors = attachAppErrorCollector(page);
+    const scopeUrl = new URL('./', baseURL).href;
+    const indexUrl = new URL(INDEX_HTML_URL, scopeUrl).href;
+    const redirectHandler = async (route: Route): Promise<void> => {
+      await route.fulfill({
+        status: 307,
+        headers: { location: scopeUrl },
+      });
+    };
+
+    await context.route(indexUrl, redirectHandler);
+    try {
+      await page.goto(INDEX_HTML_URL, { waitUntil: 'load' });
+      expect(page.url()).toBe(scopeUrl);
+      await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+      await waitForControlledServiceWorker(page);
+      await verifyPrecacheStorage(page);
+    } finally {
+      await context.unroute(indexUrl, redirectHandler);
+    }
+
+    await context.setOffline(true);
+    try {
+      const offlineIndex = await page.goto(INDEX_HTML_URL, {
+        waitUntil: 'load',
+      });
+      await verifyControlledOfflineNavigation(page, offlineIndex);
+      await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
     } finally {
       await context.setOffline(false);
     }

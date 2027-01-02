@@ -1,0 +1,21 @@
+// Cloudflare Workers + Static Assets configuration.
+// Production deploys run from GitHub Actions (`ci.yml` `deploy` job on `main`
+// after `check`, `unit-tests`, and `screenshot-tests`); PR previews run via
+// Cloudflare Workers Builds (`SKIP_DEPENDENCY_INSTALL=true`, build
+// `bun install && bun run build && bun run verify:prod-bundle`, preview
+// `npx wrangler versions upload`). D1 bindings and Worker API entrypoint
+// (`main`) for `/api/*` will be added in follow-up #77 PRs.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "walls-and-tails",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": true,
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "none",
+  },
+  "observability": {
+    "enabled": true,
+  },
+}

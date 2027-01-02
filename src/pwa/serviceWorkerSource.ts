@@ -3,10 +3,11 @@
  * (`src/pwa/serviceWorkerSource.ts`).
  */
 
-/** Repo-scoped CacheStorage prefix protecting sibling GitHub Pages apps. */
+/** App-scoped CacheStorage prefix isolating this app's caches on any origin. */
 export const CACHE_NAME_PREFIX = 'walls-and-tails-cache-';
 
 const SERVICE_WORKER_FILENAME = 'sw.js';
+const INDEX_HTML_FILENAME = 'index.html';
 const CACHE_SUFFIX_RE = /^[A-Za-z0-9._-]+$/;
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const INVALID_PATH_CHAR_RE = /[\\?#]/;
@@ -47,25 +48,142 @@ function getPrecachedUrls(scopeUrl) {
   return cachedPrecacheUrls;
 }
 
+function assertValidPrecacheResponseUrl(response, relPath, cacheUrl, scopeUrl) {
+  if (!response.url) {
+    if (response.redirected) {
+      throw new Error('Precache redirect missing final URL: ' + cacheUrl);
+    }
+    return;
+  }
+  const finalUrl = new URL(response.url);
+  const expectedPathname = new URL(cacheUrl).pathname;
+  const matchesAllowedPath =
+    finalUrl.pathname === expectedPathname ||
+    (relPath === INDEX_HTML_NAME && finalUrl.pathname === scopeUrl.pathname);
+  if (
+    finalUrl.origin !== scopeUrl.origin ||
+    !matchesAllowedPath ||
+    finalUrl.search !== ''
+  ) {
+    throw new Error(
+      'Unexpected precache redirect target (' +
+        response.url +
+        ') for: ' +
+        cacheUrl,
+    );
+  }
+}
+
+async function toCleanResponse(response) {
+  if (!response.redirected) {
+    return response;
+  }
+  // Browsers reject redirected cached responses for navigation requests
+  // (redirect mode "manual"); rebuild a clean non-redirected Response and
+  // drop representation headers that describe the wire-compressed body.
+  const body = await response.arrayBuffer();
+  const headers = new Headers(response.headers);
+  headers.delete('content-encoding');
+  headers.delete('content-length');
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function fetchPrecacheEntry(relPath, scopeUrl) {
+  const cacheUrl = new URL(relPath, scopeUrl).href;
+  // Request the scope root (./) for index.html so hosts with clean-URL
+  // redirects (such as Cloudflare's /index.html -> / 307/308) return a direct
+  // 200 without an extra redirect hop.
+  const fetchUrl = relPath === INDEX_HTML_NAME ? scopeUrl.href : cacheUrl;
+  const response = await fetch(
+    new Request(fetchUrl, { cache: 'reload', mode: 'same-origin' }),
+  );
+  if (response.status !== 200) {
+    throw new Error(
+      'Precache fetch failed (' + response.status + '): ' + fetchUrl,
+    );
+  }
+  assertValidPrecacheResponseUrl(response, relPath, cacheUrl, scopeUrl);
+  return {
+    cacheUrl,
+    response: await toCleanResponse(response),
+  };
+}
+
+async function snapshotCacheEntries(cache, urls) {
+  const snapshot = new Map();
+  await Promise.all(
+    urls.map(async (url) => {
+      const entry = await cache.match(url, { ignoreVary: true });
+      if (entry !== undefined) {
+        snapshot.set(url, entry);
+      }
+    }),
+  );
+  return snapshot;
+}
+
+async function restoreCacheSnapshot(cache, writtenUrls, snapshot) {
+  const deleteUrls = [];
+  const restoreEntries = [];
+  for (const url of writtenUrls) {
+    const previous = snapshot.get(url);
+    if (previous === undefined) {
+      deleteUrls.push(url);
+    } else {
+      restoreEntries.push([url, previous]);
+    }
+  }
+  await Promise.allSettled(deleteUrls.map((url) => cache.delete(url)));
+  await Promise.allSettled(
+    restoreEntries.map(([url, previous]) => cache.put(url, previous)),
+  );
+}
+
 async function precacheEntries() {
   const scopeUrl = getScopeUrl();
-  const requests = PRECACHE_PATHS.map(
-    (relPath) =>
-      new Request(new URL(relPath, scopeUrl).href, {
-        cache: 'reload',
-      }),
-  );
   const cache = await caches.open(CACHE_NAME);
   const hadEntries = (await cache.keys()).length > 0;
+  let fetched = [];
+  let fulfilledUrls = [];
+  let snapshot = null;
   try {
-    await cache.addAll(requests);
+    // Fetch and validate every response before writing. Non-redirected bodies
+    // stream during cache.put; settle all writes before rollback so a failed
+    // body read or storage write deletes a new cache or restores a reused one.
+    fetched = await Promise.all(
+      PRECACHE_PATHS.map((relPath) => fetchPrecacheEntry(relPath, scopeUrl)),
+    );
+    if (hadEntries) {
+      snapshot = await snapshotCacheEntries(
+        cache,
+        fetched.map(({ cacheUrl }) => cacheUrl),
+      );
+    }
+    const writeResults = await Promise.allSettled(
+      fetched.map(({ cacheUrl, response }) => cache.put(cacheUrl, response)),
+    );
+    fulfilledUrls = fetched
+      .filter((_, index) => writeResults[index].status === 'fulfilled')
+      .map(({ cacheUrl }) => cacheUrl);
+    const failedWrite = writeResults.find(
+      (result) => result.status === 'rejected',
+    );
+    if (failedWrite !== undefined) {
+      throw failedWrite.reason;
+    }
   } catch (error) {
-    if (!hadEntries) {
-      try {
+    try {
+      if (!hadEntries) {
         await caches.delete(CACHE_NAME);
-      } catch {
-        // Preserve original precache error if cache cleanup also fails.
+      } else if (snapshot !== null && fulfilledUrls.length > 0) {
+        await restoreCacheSnapshot(cache, fulfilledUrls, snapshot);
       }
+    } catch {
+      // Preserve original precache error if cache cleanup also fails.
     }
     throw error;
   }
@@ -123,7 +241,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === swUrl.pathname) {
     return;
   }
-  const indexUrl = new URL('index.html', scopeUrl);
+  const indexUrl = new URL(INDEX_HTML_NAME, scopeUrl);
   if (request.mode === 'navigate') {
     if (
       url.pathname !== scopeUrl.pathname &&
@@ -242,6 +360,7 @@ export function buildServiceWorkerSource(
     "'use strict';",
     `const CACHE_PREFIX = ${JSON.stringify(CACHE_NAME_PREFIX)};`,
     `const SERVICE_WORKER_NAME = ${JSON.stringify(SERVICE_WORKER_FILENAME)};`,
+    `const INDEX_HTML_NAME = ${JSON.stringify(INDEX_HTML_FILENAME)};`,
     `const CACHE_NAME = ${JSON.stringify(cacheName)};`,
     `const PRECACHE_PATHS = ${JSON.stringify(precachePaths, null, 2)};`,
     '',

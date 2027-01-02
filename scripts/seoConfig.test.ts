@@ -33,7 +33,7 @@ import {
 describe('seoConfig constants', () => {
   it('defines canonical SEO constants and English catalog title parity', () => {
     expect(DEFAULT_SITE_URL).toBe(
-      'https://ezhivitsa.github.io/walls-and-tails-web/',
+      'https://walls-and-tails.j-zhivitsa.workers.dev/',
     );
     expect(EXPECTED_SEO_URL_OCCURRENCES).toBe(6);
     expect(SEO_SITE_NAME).toBe('Walls and Tails');
@@ -89,7 +89,7 @@ describe('normalizeSiteUrl', () => {
       'https://wallsandtails.example/',
     );
     expect(
-      normalizeSiteUrl('HTTPS://EZHIVITSA.GITHUB.IO:443/walls-and-tails-web'),
+      normalizeSiteUrl('HTTPS://WALLS-AND-TAILS.J-ZHIVITSA.WORKERS.DEV:443'),
     ).toBe(DEFAULT_SITE_URL);
     expect(
       normalizeSiteUrl('https://play.example.com:8443/v1.0/foo..bar'),
@@ -344,15 +344,15 @@ describe('normalizeSiteUrl', () => {
 });
 
 describe('isRootSiteUrl', () => {
-  it('returns true for origin-root URLs with or without trailing slash or custom port', () => {
+  it('returns true for origin-root URLs including DEFAULT_SITE_URL', () => {
+    expect(isRootSiteUrl(DEFAULT_SITE_URL)).toBe(true);
     expect(isRootSiteUrl('https://wallsandtails.example')).toBe(true);
     expect(isRootSiteUrl('https://wallsandtails.example/')).toBe(true);
     expect(isRootSiteUrl('https://wallsandtails.example:8443')).toBe(true);
     expect(isRootSiteUrl('https://wallsandtails.example:8443/')).toBe(true);
   });
 
-  it('returns false for subpath deployment URLs including DEFAULT_SITE_URL', () => {
-    expect(isRootSiteUrl(DEFAULT_SITE_URL)).toBe(false);
+  it('returns false for subpath deployment URLs', () => {
     expect(isRootSiteUrl('https://wallsandtails.example/game')).toBe(false);
     expect(isRootSiteUrl('https://wallsandtails.example/game/')).toBe(false);
   });

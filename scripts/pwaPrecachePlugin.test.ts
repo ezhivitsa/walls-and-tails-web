@@ -17,6 +17,12 @@ import type { ResolvedConfig } from 'vite';
 
 import { buildServiceWorkerSource, CACHE_NAME_PREFIX } from '../src/pwa';
 import {
+  CLOUDFLARE_HEADERS_FILE,
+  CLOUDFLARE_REDIRECTS_FILE,
+  CLOUDFLARE_ROUTES_FILE,
+  CLOUDFLARE_WORKER_FILE,
+} from './hostingConfig';
+import {
   buildSwAssetSource,
   type EmittedBundleLike,
   parseGeneratedSw,
@@ -282,6 +288,87 @@ describe('pwaPrecachePlugin', () => {
     expect(withBundleSeo.precachePaths).not.toContain(SITEMAP_FILE);
     expect(withBundleSeo.precachePaths).not.toContain(ROBOTS_FILE);
     expect(withBundleSeo.cacheName).toBe(baseline.cacheName);
+  });
+
+  it('excludes Cloudflare control files from publicDir and bundle without changing CACHE_NAME', () => {
+    const publicDir = makeTempDir();
+    writeFileSync(join(publicDir, 'manifest.webmanifest'), '{}', 'utf8');
+
+    const baseline = parseGeneratedSw(
+      buildSwAssetSource(publicDir, makeBaseBundle()),
+    );
+
+    writeFileSync(
+      join(publicDir, CLOUDFLARE_HEADERS_FILE),
+      '/*\n  X-Content-Type-Options: nosniff\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(publicDir, CLOUDFLARE_REDIRECTS_FILE),
+      '/old / 301\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(publicDir, CLOUDFLARE_ROUTES_FILE),
+      '{"version":1,"include":["/api/*"],"exclude":[]}\n',
+      'utf8',
+    );
+    mkdirSync(join(publicDir, CLOUDFLARE_WORKER_FILE), { recursive: true });
+    writeFileSync(
+      join(publicDir, CLOUDFLARE_WORKER_FILE, 'index.js'),
+      'export default {};\n',
+      'utf8',
+    );
+
+    const withPublicControlFiles = parseGeneratedSw(
+      buildSwAssetSource(publicDir, makeBaseBundle()),
+    );
+    expect(withPublicControlFiles.precachePaths).toEqual(
+      baseline.precachePaths,
+    );
+    expect(withPublicControlFiles.cacheName).toBe(baseline.cacheName);
+
+    const withBundleControlFiles = parseGeneratedSw(
+      buildSwAssetSource(
+        publicDir,
+        makeBaseBundle({
+          [CLOUDFLARE_HEADERS_FILE]: {
+            type: 'asset',
+            source: '/sw.js\n  Cache-Control: no-cache\n',
+          },
+          _HEADERS: { type: 'asset', source: 'uppercase' },
+          [CLOUDFLARE_REDIRECTS_FILE]: { type: 'asset', source: '/a /b 302\n' },
+          [CLOUDFLARE_ROUTES_FILE]: { type: 'asset', source: '{}' },
+          [CLOUDFLARE_WORKER_FILE]: {
+            type: 'asset',
+            source: 'export default { fetch() {} };',
+          },
+          [`${CLOUDFLARE_WORKER_FILE}/index.js`]: {
+            type: 'asset',
+            source: 'export default { fetch() {} };',
+          },
+        }),
+      ),
+    );
+    expect(withBundleControlFiles.precachePaths).toEqual(
+      baseline.precachePaths,
+    );
+    expect(withBundleControlFiles.precachePaths).not.toContain(
+      CLOUDFLARE_HEADERS_FILE,
+    );
+    expect(withBundleControlFiles.precachePaths).not.toContain(
+      CLOUDFLARE_REDIRECTS_FILE,
+    );
+    expect(withBundleControlFiles.precachePaths).not.toContain(
+      CLOUDFLARE_ROUTES_FILE,
+    );
+    expect(withBundleControlFiles.precachePaths).not.toContain(
+      CLOUDFLARE_WORKER_FILE,
+    );
+    expect(withBundleControlFiles.precachePaths).not.toContain(
+      `${CLOUDFLARE_WORKER_FILE}/index.js`,
+    );
+    expect(withBundleControlFiles.cacheName).toBe(baseline.cacheName);
   });
 
   it('rejects symlinks in publicDir while skipping excluded dot-directories', () => {

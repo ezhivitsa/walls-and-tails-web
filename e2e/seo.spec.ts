@@ -40,8 +40,8 @@ import {
   waitForReadyCanvas,
 } from './testing/testUtils';
 
-const APP_URL = '/';
-const BOARD_E2E_URL = '/?e2e=board';
+const APP_URL = './';
+const BOARD_E2E_URL = './?e2e=board';
 const LAPTOP_PROJECT_NAME = 'laptop';
 const NO_JS_VIEWPORT = { width: 844, height: 390 } as const;
 const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47] as const;

@@ -1,6 +1,10 @@
 # Walls and Tails
 
-Play online: https://ezhivitsa.github.io/walls-and-tails-web/
+Play online: https://walls-and-tails.j-zhivitsa.workers.dev/
+
+> **Moved from GitHub Pages:** Saved games, settings, and the local Top 10
+> leaderboard are stored per browser origin and do not transfer automatically
+> from the former GitHub Pages URL.
 
 Walls and Tails is a hand-drawn 6x6 torus strategy puzzle game for desktop and
 mobile browsers. Every step grows a blocking countdown tail, outer edges wrap

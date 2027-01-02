@@ -3,6 +3,7 @@ node_modules/
 
 # Build & test outputs
 dist/
+.wrangler/
 coverage/
 playwright-report/
 test-results/
