@@ -3,7 +3,7 @@
  * sibling polite screen-reader announcement region
  * (`src/ui/components/scoreNotice/`).
  */
-import { type ReactElement, useEffect, useState } from 'react';
+import type { ReactElement } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -23,71 +23,6 @@ import {
 
 import styles from './scoreNotice.module.css';
 
-interface AnnouncementState {
-  readonly prevToken: number | null;
-  readonly prevText: string | null;
-  /** Token held empty for one animation frame so identical text re-announces. */
-  readonly deferredToken: number | null;
-}
-
-const INITIAL_ANNOUNCEMENT_STATE: AnnouncementState = {
-  prevToken: null,
-  prevText: null,
-  deferredToken: null,
-};
-
-/** Reports whether a new notice repeats the previous live announcement text. */
-function shouldDeferAnnouncement(
-  state: AnnouncementState,
-  token: number | null,
-  text: string | null,
-): boolean {
-  if (token === null || text === null || state.prevToken === null) {
-    return false;
-  }
-  return token !== state.prevToken && text === state.prevText;
-}
-
-/**
- * Keeps distinct announcements synchronous while clearing identical
- * back-to-back notices for one animation frame so `aria-atomic` live regions
- * observe a real `text -> '' -> text` transition.
- */
-function useLiveAnnouncement(
-  token: number | null,
-  text: string | null,
-): string | null {
-  const [state, setState] = useState<AnnouncementState>(
-    INITIAL_ANNOUNCEMENT_STATE,
-  );
-
-  if (token !== state.prevToken || text !== state.prevText) {
-    const deferredToken = shouldDeferAnnouncement(state, token, text)
-      ? token
-      : null;
-    setState({ prevToken: token, prevText: text, deferredToken });
-  }
-
-  useEffect(() => {
-    const pendingToken = state.deferredToken;
-    if (pendingToken === null) {
-      return;
-    }
-    const frameId = requestAnimationFrame(() => {
-      setState((current) =>
-        current.deferredToken === pendingToken
-          ? { ...current, deferredToken: null }
-          : current,
-      );
-    });
-    return () => {
-      cancelAnimationFrame(frameId);
-    };
-  }, [state.deferredToken]);
-
-  return state.deferredToken === null ? text : null;
-}
-
 /** Renders the pointer-transparent capture notice pill and sibling live region. */
 export function ScoreNotice(): ReactElement {
   const notice = useSelector(selectCaptureNotice);
@@ -97,11 +32,6 @@ export function ScoreNotice(): ReactElement {
   const visualText = activeNotice
     ? formatCaptureNoticeText(activeNotice, locale)
     : '';
-  const activeToken = activeNotice?.token ?? null;
-  const activeAnnouncement = activeNotice
-    ? formatCaptureNoticeAnnouncement(activeNotice, locale)
-    : null;
-  const liveAnnouncement = useLiveAnnouncement(activeToken, activeAnnouncement);
   const overlayClass = activeNotice
     ? styles['score-notice']
     : `${styles['score-notice']} ${styles['score-notice--hidden']}`;
@@ -126,8 +56,10 @@ export function ScoreNotice(): ReactElement {
         aria-live="polite"
         aria-atomic="true"
       >
-        {liveAnnouncement !== null ? (
-          <span key={activeToken}>{liveAnnouncement}</span>
+        {activeNotice !== null ? (
+          <span key={activeNotice.token}>
+            {formatCaptureNoticeAnnouncement(activeNotice, locale)}
+          </span>
         ) : null}
       </p>
     </>

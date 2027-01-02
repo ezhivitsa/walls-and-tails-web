@@ -401,15 +401,27 @@ export interface ElementOverflow {
 }
 
 /** Measures scroll vs. client dimensions for any Playwright locator. */
-export function readLocatorOverflow(
-  locator: Locator,
-): Promise<ElementOverflow> {
+function readLocatorOverflow(locator: Locator): Promise<ElementOverflow> {
   return locator.evaluate((el: HTMLElement) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,
     scrollHeight: el.scrollHeight,
     clientHeight: el.clientHeight,
   }));
+}
+
+/** Asserts Board Guide body fits horizontally and (optionally) vertically within 1px. */
+export async function expectBoardGuideBodyFits(
+  guideBody: Locator,
+  assertVerticalFit: boolean,
+): Promise<void> {
+  const overflow = await readLocatorOverflow(guideBody);
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+  if (assertVerticalFit) {
+    expect(overflow.scrollHeight - overflow.clientHeight).toBeLessThanOrEqual(
+      1,
+    );
+  }
 }
 
 /** Captures an element's scroll and client dimensions across both axes. */

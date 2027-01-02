@@ -87,11 +87,11 @@ import {
   confirmRestartLiveRun,
   dispatchAppTestEvent,
   type ElementOverflow,
+  expectBoardGuideBodyFits,
   openSeededPlayState,
   pauseClockNow,
   readCanvasDataUrl,
   readElementOverflow,
-  readLocatorOverflow,
   SwipePointerType,
   swipeStage,
   swipeStageWithPointerType,
@@ -1038,10 +1038,7 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
   expect(lastLegendBox.y + lastLegendBox.height).toBeLessThanOrEqual(
     viewport.height,
   );
-  const bodyOverflow = await guideBody.evaluate(
-    (el: HTMLElement) => el.scrollHeight - el.clientHeight,
-  );
-  expect(bodyOverflow).toBeLessThanOrEqual(1);
+  await expectBoardGuideBodyFits(guideBody, /* assertVerticalFit= */ true);
   const hudInert = await page
     .locator(`#${HUD_ELEMENT_ID}`)
     .evaluate((el: HTMLElement) => el.inert);
@@ -1082,13 +1079,7 @@ test('opens Board Guide modal from HUD, blocks moves, and restores focus on Clos
   await hintButton.click();
   await expect(guideDialog).toBeVisible();
   await expect(guideBody).toContainText('0 — Reset move');
-  const resetOverflow = await readLocatorOverflow(guideBody);
-  expect(resetOverflow.scrollWidth).toBeLessThanOrEqual(
-    resetOverflow.clientWidth,
-  );
-  expect(
-    resetOverflow.scrollHeight - resetOverflow.clientHeight,
-  ).toBeLessThanOrEqual(1);
+  await expectBoardGuideBodyFits(guideBody, /* assertVerticalFit= */ true);
   await closeButton.click();
   await expect(guideDialog).toBeHidden();
 });

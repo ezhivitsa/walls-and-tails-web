@@ -83,9 +83,9 @@ import {
   attachAppErrorCollector,
   confirmRestartLiveRun,
   dispatchAppTestEvent,
+  expectBoardGuideBodyFits,
   openSeededPlayState,
   pauseClockNow,
-  readLocatorOverflow,
   waitForAnimationFrame,
   waitForCanvasStageMatch,
 } from './testing/testUtils';
@@ -587,20 +587,6 @@ async function assertHudLayoutClean(page: Page, label: string): Promise<void> {
       hudBox.y + hudBox.height + 1,
     );
     assertBoxesDisjoint(box, scoreBox, `${label} #${id} avoids score`);
-  }
-}
-
-/** Asserts Board Guide body fits horizontally and (on default viewports) vertically. */
-async function expectBoardGuideBodyFits(
-  guideBody: Locator,
-  assertVerticalFit: boolean,
-): Promise<void> {
-  const overflow = await readLocatorOverflow(guideBody);
-  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
-  if (assertVerticalFit) {
-    expect(overflow.scrollHeight - overflow.clientHeight).toBeLessThanOrEqual(
-      1,
-    );
   }
 }
 

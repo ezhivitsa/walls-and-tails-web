@@ -177,4 +177,30 @@ describe('createPlayHudListener', () => {
       null,
     ]);
   });
+
+  it('clears the capture notice on an intervening step between two captures', () => {
+    const { hud, notices } = createRecordingHud();
+    const listener = createPlayHudListener(hud);
+
+    const capture = expectCaptureOutcome(
+      resolveMove(APP_ONE_MOVE_FROM_CAPTURE, Direction.RIGHT),
+    );
+    const step = expectMovedOutcome(
+      resolveMove(APP_ZERO_SCORE_STATE, Direction.UP),
+    );
+    expect(step.kind).toBe(MoveTransitionKind.STEP);
+
+    listener.onMoveResolved?.(capture, MoveInputSource.KEYBOARD_OR_MOUSE);
+    listener.onMoveResolved?.(step, MoveInputSource.KEYBOARD_OR_MOUSE);
+    listener.onMoveResolved?.(capture, MoveInputSource.KEYBOARD_OR_MOUSE);
+
+    const expectedNotice = {
+      total: 10,
+      base: 10,
+      streakBonus: 0,
+      timeBonus: 0,
+      streak: 1,
+    };
+    expect(notices).toEqual([expectedNotice, null, expectedNotice]);
+  });
 });
