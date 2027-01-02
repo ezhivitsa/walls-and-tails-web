@@ -5,64 +5,45 @@
 # Synthesizes a standalone 1200x630 hand-drawn notebook-paper SVG depicting a
 # V4-legal 6x6 torus board excerpt (blue grid, red walls including mirrored
 # wrap edges, numbered countdown trail 4->3->2->1, and green + target) beside
-# the "Walls and Tails" title and "6x6 Torus Puzzle · Reverse Snake" subtitle.
+# the "Walls and Tails" title and "6×6 Torus Puzzle · Reverse Snake" subtitle.
 #
-# Supported SVG rasterizers (in preference order):
-#   1. rsvg-convert (librsvg)
-#   2. resvg
-#   3. google-chrome / chromium / chromium-browser (--headless=new, Skia)
+# Uses scripts/svgRasterizer.sh (rsvg-convert -> resvg -> headless Chrome Skia;
+# bare ImageMagick MSVG is never used). Reference environment for the checked-in
+# PNG24 card: Linux headless Google Chrome 159.0.8154.112 (Skia) with
+# Roboto-Regular.ttf. Because SVG <text> relies on host fonts, outputs from
+# other environments are previews and must be visually inspected before commit.
 #
-# Bare ImageMagick MSVG rasterization is intentionally NOT used because
-# ImageMagick's internal MSVG renderer drops strokes lacking per-element
-# stroke-opacity and produces inferior anti-aliasing. ImageMagick (`magick`)
-# is used only for deterministic PNG24 flattening and metadata stripping.
+# TODO: Consider migrating the inline SVG synthesis to a Bun TypeScript module
+# once offline asset generation no longer needs to run on python3-only hosts.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-OUT_PNG="${REPO_ROOT}/public/og-image.png"
-OG_WIDTH=1200
-OG_HEIGHT=630
-PAPER_HEX="#faf9f5"
+readonly SCRIPT_DIR REPO_ROOT
+readonly OUT_PNG="${REPO_ROOT}/public/og-image.png"
+readonly OG_WIDTH=1200
+readonly OG_HEIGHT=630
+readonly OG_MAX_BYTES=$((200 * 1024))
+readonly PAPER_HEX="#faf9f5"
+readonly PAPER_BG_HEX="faf9f5ff"
 
-if ! command -v magick >/dev/null 2>&1; then
-  echo "ERROR: ImageMagick 'magick' is required for PNG stripping and PNG24 output." >&2
-  exit 1
-fi
+# shellcheck source=./svgRasterizer.sh
+source "${SCRIPT_DIR}/svgRasterizer.sh"
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "ERROR: python3 is required to generate the standalone OG SVG and file URI." >&2
-  exit 1
-fi
+TMP_DIR=""
+STAGED_PNG=""
 
-detect_rasterizer() {
-  if command -v rsvg-convert >/dev/null 2>&1; then
-    echo "rsvg-convert"
-  elif command -v resvg >/dev/null 2>&1; then
-    echo "resvg"
-  elif command -v google-chrome >/dev/null 2>&1; then
-    echo "google-chrome"
-  elif command -v chromium >/dev/null 2>&1; then
-    echo "chromium"
-  elif command -v chromium-browser >/dev/null 2>&1; then
-    echo "chromium-browser"
-  else
-    echo ""
+# Cleans up scratch work directory and any uncommitted staged output file.
+cleanup() {
+  if [[ -n "${TMP_DIR}" ]]; then
+    rm -rf "${TMP_DIR}"
+  fi
+  if [[ -n "${STAGED_PNG}" ]]; then
+    rm -f "${STAGED_PNG}"
   fi
 }
 
-RASTERIZER="$(detect_rasterizer)"
-if [[ -z "${RASTERIZER}" ]]; then
-  cat >&2 <<'EOF'
-ERROR: No supported SVG rasterizer found (tried rsvg-convert, resvg, google-chrome, chromium).
-Refusing to fall back to bare ImageMagick MSVG. Install librsvg, resvg, or Chrome/Chromium.
-EOF
-  exit 1
-fi
-
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "${TMP_DIR}"' EXIT
-
+# Writes the standalone 1200x630 Open Graph SVG card to $1.
 build_og_svg() {
   local out_svg="$1"
   python3 - "${out_svg}" "${OG_WIDTH}" "${OG_HEIGHT}" "${PAPER_HEX}" <<'PY'
@@ -85,6 +66,7 @@ TAIL_INK = '#454b57'
 HEAD_INK = '#232730'
 HEAD_TINT = '#2f323b'
 SHADOW_INK = '#6874ad'
+FONT_STACK = "'Avenir Next', 'Segoe UI', 'Roboto', 'DejaVu Sans', sans-serif"
 
 # Board geometry on the left half of the 1200x630 canvas.
 CELL = 72
@@ -319,8 +301,7 @@ for idx, (row, col, num, is_head) in enumerate(trail):
   )
   parts.append(
       f'  <text x="{cx:.1f}" y="{cy + 9.5:.1f}" text-anchor="middle" '
-      f'fill="{ink}" fill-opacity="1" '
-      'font-family="\'Avenir Next\', \'Segoe UI\', \'Roboto\', \'DejaVu Sans\', sans-serif" '
+      f'fill="{ink}" fill-opacity="1" font-family="{FONT_STACK}" '
       f'font-size="27" font-weight="{"700" if is_head else "600"}">{num}</text>'
   )
 
@@ -344,7 +325,6 @@ parts.extend([
 
 # Right column: brand title, subtitle, notebook divider, and core mechanic cues.
 TEXT_X = 626
-FONT_STACK = "'Avenir Next', 'Segoe UI', 'Roboto', 'DejaVu Sans', sans-serif"
 
 # Accent pill badge above title.
 parts.extend([
@@ -373,7 +353,7 @@ parts.append(
     'stroke-width="2.5" stroke-linecap="round" />'
 )
 
-# Three crisp hand-drawn legend items for instant visual comprehension.
+# Three crisp hand-drawn legend items reflecting exact game rules.
 legend_y = [398, 456, 514]
 # 1) Countdown tail icon + label
 ly0 = legend_y[0]
@@ -386,7 +366,7 @@ parts.extend([
     'font-size="16" font-weight="700">1</text>',
     f'  <text x="{TEXT_X + 48}" y="{ly0}" fill="{TAIL_INK}" fill-opacity="1" '
     f'font-family="{FONT_STACK}" font-size="23" font-weight="500">'
-    'Every step leaves a blocking tail</text>',
+    'Open steps grow your blocking tail</text>',
 ])
 
 # 2) Red wall icon + label
@@ -399,7 +379,7 @@ parts.extend([
     'stroke-width="5.2" stroke-linecap="round" />',
     f'  <text x="{TEXT_X + 48}" y="{ly1}" fill="{TAIL_INK}" fill-opacity="1" '
     f'font-family="{FONT_STACK}" font-size="23" font-weight="500">'
-    'Walls shift as edges wrap around</text>',
+    'Captures shift walls · Edges wrap</text>',
 ])
 
 # 3) Green target icon + label
@@ -425,85 +405,49 @@ out_path.write_text('\n'.join(parts) + '\n', encoding='utf-8')
 PY
 }
 
-rasterize_svg() {
-  local svg_path="$1"
-  local raw_png="$2"
+main() {
+  if ! command -v magick >/dev/null 2>&1; then
+    echo "ERROR: ImageMagick 'magick' is required for PNG stripping and PNG24 output." >&2
+    exit 1
+  fi
 
-  case "${RASTERIZER}" in
-    rsvg-convert)
-      rsvg-convert -w "${OG_WIDTH}" -h "${OG_HEIGHT}" "${svg_path}" -o "${raw_png}"
-      ;;
-    resvg)
-      resvg -w "${OG_WIDTH}" -h "${OG_HEIGHT}" "${svg_path}" -o "${raw_png}"
-      ;;
-    google-chrome|chromium|chromium-browser)
-      local html_path="${TMP_DIR}/render_og.html"
-      local input_svg="${TMP_DIR}/og-card.svg"
-      local full_png="${raw_png%.png}-full.png"
-      local chrome_log="${TMP_DIR}/chrome.log"
-      local win_w="${OG_WIDTH}"
-      local win_h=$(( OG_HEIGHT + 200 ))
-      cp "${svg_path}" "${input_svg}"
-      cat > "${html_path}" <<EOF
-<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <style>
-      html, body {
-        margin: 0;
-        padding: 0;
-        width: ${OG_WIDTH}px;
-        height: ${OG_HEIGHT}px;
-        background: ${PAPER_HEX};
-        overflow: hidden;
-      }
-      img {
-        display: block;
-        width: ${OG_WIDTH}px;
-        height: ${OG_HEIGHT}px;
-      }
-    </style>
-  </head>
-  <body>
-    <img src="./og-card.svg" alt="" />
-  </body>
-</html>
-EOF
-      local html_uri
-      html_uri="$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "${html_path}")"
-      if ! "${RASTERIZER}" \
-        --headless=new \
-        --user-data-dir="${TMP_DIR}/chrome-profile" \
-        --disable-gpu \
-        --hide-scrollbars \
-        --force-device-scale-factor=1 \
-        --window-size="${win_w},${win_h}" \
-        --screenshot="${full_png}" \
-        "${html_uri}" >"${chrome_log}" 2>&1 || [[ ! -s "${full_png}" ]]; then
-        echo "ERROR: ${RASTERIZER} failed to rasterize ${svg_path} (${OG_WIDTH}x${OG_HEIGHT}):" >&2
-        cat "${chrome_log}" >&2 || true
-        exit 1
-      fi
-      magick "${full_png}" -crop "${OG_WIDTH}x${OG_HEIGHT}+0+0" +repage "${raw_png}"
-      ;;
-  esac
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required to generate the standalone OG SVG and file URI." >&2
+    exit 1
+  fi
+
+  local rasterizer
+  rasterizer="$(require_rasterizer)"
+
+  TMP_DIR="$(mktemp -d)"
+  trap cleanup EXIT
+
+  local svg_path="${TMP_DIR}/og-image.svg"
+  local raw_png="${TMP_DIR}/og-image-raw.png"
+  local out_dir
+  out_dir="$(dirname "${OUT_PNG}")"
+  mkdir -p "${out_dir}"
+  STAGED_PNG="$(mktemp "${out_dir}/.og-image.XXXXXX")"
+
+  build_og_svg "${svg_path}"
+  echo "Rasterizing ${OG_WIDTH}x${OG_HEIGHT} Open Graph share card with ${rasterizer}..."
+  rasterize_svg_wh "${svg_path}" "${OG_WIDTH}" "${OG_HEIGHT}" "${raw_png}" \
+    "${rasterizer}" "${PAPER_HEX}" "${PAPER_BG_HEX}" "${TMP_DIR}"
+  finalize_png "${raw_png}" "${STAGED_PNG}" true "${PAPER_HEX}"
+
+  local size_bytes
+  size_bytes="$(wc -c < "${STAGED_PNG}" | tr -d '[:space:]')"
+  if (( size_bytes > OG_MAX_BYTES )); then
+    echo "ERROR: Generated ${OUT_PNG} (${size_bytes} bytes) exceeds ${OG_MAX_BYTES}-byte limit." >&2
+    exit 1
+  fi
+
+  chmod 0644 "${STAGED_PNG}"
+  mv -f "${STAGED_PNG}" "${OUT_PNG}"
+  STAGED_PNG=""
+
+  echo "Generated metadata-stripped ${OG_WIDTH}x${OG_HEIGHT} PNG24 share card at ${OUT_PNG} (${size_bytes} bytes)."
+  echo "Note: SVG text uses host fonts; visually inspect ${OUT_PNG} before committing."
 }
 
-SVG_PATH="${TMP_DIR}/og-image.svg"
-RAW_PNG="${TMP_DIR}/og-image-raw.png"
-
-build_og_svg "${SVG_PATH}"
-echo "Rasterizing ${OG_WIDTH}x${OG_HEIGHT} Open Graph share card with ${RASTERIZER}..."
-rasterize_svg "${SVG_PATH}" "${RAW_PNG}"
-
-mkdir -p "$(dirname "${OUT_PNG}")"
-magick "${RAW_PNG}" \
-  -background "${PAPER_HEX}" \
-  -alpha remove \
-  -alpha off \
-  -strip \
-  -define png:exclude-chunk=date,time \
-  "PNG24:${OUT_PNG}"
-
-echo "Generated deterministic ${OG_WIDTH}x${OG_HEIGHT} PNG24 share card at ${OUT_PNG}."
+main "$@"

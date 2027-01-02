@@ -8,6 +8,7 @@ import { getMessages, Locale } from 'src/i18n';
 
 import {
   DEFAULT_SITE_URL,
+  EXPECTED_SEO_URL_OCCURRENCES,
   normalizeSiteUrl,
   OG_IMAGE_ALT,
   OG_IMAGE_FILE,
@@ -18,16 +19,18 @@ import {
   SEO_ALTERNATE_NAME,
   SEO_DESCRIPTION,
   SEO_GENRES,
+  SEO_PRECACHE_EXCLUDED_PATHS,
   SEO_SITE_NAME,
   SEO_TITLE,
   SITEMAP_FILE,
 } from './seoConfig';
 
 describe('seoConfig constants', () => {
-  it('defines canonical SEO constants, keywords, and English catalog title parity', () => {
+  it('defines canonical SEO constants and English catalog title parity', () => {
     expect(DEFAULT_SITE_URL).toBe(
       'https://ezhivitsa.github.io/walls-and-tails-web/',
     );
+    expect(EXPECTED_SEO_URL_OCCURRENCES).toBe(6);
     expect(SEO_SITE_NAME).toBe('Walls and Tails');
     expect(SEO_ALTERNATE_NAME).toBe('Reverse Snake');
     expect(SEO_TITLE).toBe(
@@ -37,15 +40,6 @@ describe('seoConfig constants', () => {
 
     expect(SEO_DESCRIPTION.length).toBeGreaterThanOrEqual(120);
     expect(SEO_DESCRIPTION.length).toBeLessThanOrEqual(160);
-    for (const phrase of [
-      'Walls and Tails',
-      'reverse-snake',
-      '6x6 torus puzzle',
-      'free browser game',
-      'offline',
-    ]) {
-      expect(SEO_DESCRIPTION).toContain(phrase);
-    }
 
     expect(OG_IMAGE_FILE).toBe('og-image.png');
     expect(OG_IMAGE_WIDTH).toBe(1200);
@@ -54,7 +48,27 @@ describe('seoConfig constants', () => {
     expect(OG_IMAGE_ALT.length).toBeGreaterThan(20);
     expect(SITEMAP_FILE).toBe('sitemap.xml');
     expect(ROBOTS_FILE).toBe('robots.txt');
+    expect(Array.from(SEO_PRECACHE_EXCLUDED_PATHS).sort()).toEqual([
+      'og-image.png',
+      'robots.txt',
+      'sitemap.xml',
+    ]);
     expect(SEO_GENRES).toEqual(['Puzzle', 'Strategy']);
+  });
+
+  describe('SEO_DESCRIPTION includes required keywords', () => {
+    const requiredPhrases = [
+      'Walls and Tails',
+      'reverse-snake',
+      '6x6 torus puzzle',
+      'free browser game',
+      'offline',
+    ];
+    for (const phrase of requiredPhrases) {
+      it(`contains ${JSON.stringify(phrase)}`, () => {
+        expect(SEO_DESCRIPTION).toContain(phrase);
+      });
+    }
   });
 });
 
@@ -65,7 +79,7 @@ describe('normalizeSiteUrl', () => {
     expect(normalizeSiteUrl('')).toBe(DEFAULT_SITE_URL);
   });
 
-  it('canonicalizes valid HTTPS origins, subpaths, ports, and trailing slashes', () => {
+  it('canonicalizes valid HTTPS origins, subpaths, ports, and safe percent-encoding', () => {
     expect(normalizeSiteUrl('https://wallsandtails.example')).toBe(
       'https://wallsandtails.example/',
     );
@@ -81,71 +95,249 @@ describe('normalizeSiteUrl', () => {
     expect(normalizeSiteUrl('https://example.com/@org/walls-and-tails')).toBe(
       'https://example.com/@org/walls-and-tails/',
     );
+    expect(normalizeSiteUrl('https://example.com/my%20game')).toBe(
+      'https://example.com/my%20game/',
+    );
+    expect(normalizeSiteUrl('https://example.com/$$')).toBe(
+      'https://example.com/$$/',
+    );
   });
 
-  it('rejects whitespace, control chars, line separators, and unsafe raw chars', () => {
-    const invalidInputs = [
-      ' ',
-      '   ',
-      '\t\n',
-      ' https://example.com/',
-      'https://example.com/ ',
-      'https://example.com/my game/',
-      'https://example.com/\x00/',
-      'https://example.com/\x1f/',
-      'https://example.com/\x7f/',
-      'https://example.com/\u2028/',
-      'https://example.com/\u2029/',
-      'https://example.com/"quote"/',
-      "https://example.com/'quote'/",
-      'https://example.com/<tag>/',
-      'https://example.com/>tag/',
-      'https://example.com/a&b/',
-      'https://example.com/a\\b/',
-      'https://example.com/?a=1',
-      'https://example.com/?',
-      'https://example.com/#top',
-      'https://example.com/#',
+  describe('rejects whitespace, control chars, and unsafe raw URL chars', () => {
+    const cases: readonly {
+      readonly candidate: string;
+      readonly pattern: RegExp;
+    }[] = [
+      { candidate: ' ', pattern: /whitespace is not allowed/ },
+      { candidate: '   ', pattern: /whitespace is not allowed/ },
+      { candidate: '\t\n', pattern: /whitespace is not allowed/ },
+      {
+        candidate: ' https://example.com/',
+        pattern: /whitespace is not allowed/,
+      },
+      {
+        candidate: 'https://example.com/ ',
+        pattern: /whitespace is not allowed/,
+      },
+      {
+        candidate: 'https://example.com/my game/',
+        pattern: /whitespace is not allowed/,
+      },
+      {
+        candidate: 'https://example.com/\u2028/',
+        pattern: /whitespace is not allowed/,
+      },
+      {
+        candidate: 'https://example.com/\u2029/',
+        pattern: /whitespace is not allowed/,
+      },
+      {
+        candidate: 'https://example.com/\x00/',
+        pattern: /control characters are not allowed/,
+      },
+      {
+        candidate: 'https://example.com/\x1f/',
+        pattern: /control characters are not allowed/,
+      },
+      {
+        candidate: 'https://example.com/\x7f/',
+        pattern: /control characters are not allowed/,
+      },
+      {
+        candidate: 'https://example.com/"quote"/',
+        pattern: /disallowed URL\/markup character/,
+      },
+      {
+        candidate: "https://example.com/'quote'/",
+        pattern: /disallowed URL\/markup character/,
+      },
+      {
+        candidate: 'https://example.com/<tag>/',
+        pattern: /disallowed URL\/markup character/,
+      },
+      {
+        candidate: 'https://example.com/>tag/',
+        pattern: /disallowed URL\/markup character/,
+      },
+      {
+        candidate: 'https://example.com/a&b/',
+        pattern: /disallowed URL\/markup character/,
+      },
+      {
+        candidate: 'https://example.com/a\\b/',
+        pattern: /disallowed URL\/markup character/,
+      },
+      {
+        candidate: 'https://example.com/?a=1',
+        pattern: /disallowed URL\/markup character/,
+      },
+      {
+        candidate: 'https://example.com/?',
+        pattern: /disallowed URL\/markup character/,
+      },
+      {
+        candidate: 'https://example.com/#top',
+        pattern: /disallowed URL\/markup character/,
+      },
+      {
+        candidate: 'https://example.com/#',
+        pattern: /disallowed URL\/markup character/,
+      },
     ];
-    for (const candidate of invalidInputs) {
-      expect(() => normalizeSiteUrl(candidate)).toThrow(
-        /Invalid VITE_SITE_URL/,
-      );
+    for (const { candidate, pattern } of cases) {
+      it(`rejects ${JSON.stringify(candidate)}`, () => {
+        expect(() => normalizeSiteUrl(candidate)).toThrow(pattern);
+      });
     }
   });
 
-  it('rejects non-HTTPS schemes, empty hosts, authority credentials, and bad paths', () => {
-    const invalidInputs = [
-      'http://example.com/',
-      'ftp://example.com/',
-      'javascript:alert(1)',
-      'https:/example.com/',
-      '/walls-and-tails-web/',
-      'https://',
-      'https:///walls-and-tails-web/',
-      'https://@example.com/',
-      'https://user@example.com/',
-      'https://user:pass@example.com/',
-      'https://example.com//',
-      'https://example.com/a//b/',
-      'https://example.com/a/b//',
-      'https://example.com/.',
-      'https://example.com/./',
-      'https://example.com/..',
-      'https://example.com/a/../b/',
-      'https://example.com/%2e/',
-      'https://example.com/%2E/',
-      'https://example.com/%2e%2e/',
-      'https://example.com/%2E%2e/b/',
-      'https://example.com/.%2e/',
-      'https://example.com/%2e./',
-      'https://example.com:99999/',
-      'https://[::1/',
+  describe('rejects non-HTTPS schemes, authority credentials, and unsafe paths', () => {
+    const cases: readonly {
+      readonly candidate: string;
+      readonly pattern: RegExp;
+    }[] = [
+      {
+        candidate: 'http://example.com/',
+        pattern: /must start with "https:\/\/"/,
+      },
+      {
+        candidate: 'ftp://example.com/',
+        pattern: /must start with "https:\/\/"/,
+      },
+      {
+        candidate: 'javascript:alert(1)',
+        pattern: /must start with "https:\/\/"/,
+      },
+      {
+        candidate: 'https:/example.com/',
+        pattern: /must start with "https:\/\/"/,
+      },
+      {
+        candidate: '/walls-and-tails-web/',
+        pattern: /must start with "https:\/\/"/,
+      },
+      { candidate: 'https://', pattern: /host must not be empty/ },
+      {
+        candidate: 'https:///walls-and-tails-web/',
+        pattern: /host must not be empty/,
+      },
+      {
+        candidate: 'https://@example.com/',
+        pattern: /credentials and "@" are not allowed/,
+      },
+      {
+        candidate: 'https://user@example.com/',
+        pattern: /credentials and "@" are not allowed/,
+      },
+      {
+        candidate: 'https://user:pass@example.com/',
+        pattern: /credentials and "@" are not allowed/,
+      },
+      {
+        candidate: 'https://example.com//',
+        pattern: /empty "\/\/" path segment/,
+      },
+      {
+        candidate: 'https://example.com/a//b/',
+        pattern: /empty "\/\/" path segment/,
+      },
+      {
+        candidate: 'https://example.com/a/b//',
+        pattern: /empty "\/\/" path segment/,
+      },
+      { candidate: 'https://example.com/.', pattern: /dot path segments/ },
+      { candidate: 'https://example.com/./', pattern: /dot path segments/ },
+      { candidate: 'https://example.com/..', pattern: /dot path segments/ },
+      {
+        candidate: 'https://example.com/a/../b/',
+        pattern: /dot path segments/,
+      },
+      { candidate: 'https://example.com/%2e/', pattern: /dot path segments/ },
+      { candidate: 'https://example.com/%2E/', pattern: /dot path segments/ },
+      {
+        candidate: 'https://example.com/%2e%2e/',
+        pattern: /dot path segments/,
+      },
+      {
+        candidate: 'https://example.com/%2E%2e/b/',
+        pattern: /dot path segments/,
+      },
+      { candidate: 'https://example.com/.%2e/', pattern: /dot path segments/ },
+      { candidate: 'https://example.com/%2e./', pattern: /dot path segments/ },
+      {
+        candidate: 'https://example.com/a%2fb/',
+        pattern: /encoded path separators and control characters/,
+      },
+      {
+        candidate: 'https://example.com/a%2Fb/',
+        pattern: /encoded path separators and control characters/,
+      },
+      {
+        candidate: 'https://example.com/a%5cb/',
+        pattern: /encoded path separators and control characters/,
+      },
+      {
+        candidate: 'https://example.com/a%5Cb/',
+        pattern: /encoded path separators and control characters/,
+      },
+      {
+        candidate: 'https://example.com/%00/',
+        pattern: /encoded path separators and control characters/,
+      },
+      {
+        candidate: 'https://example.com/%0a/',
+        pattern: /encoded path separators and control characters/,
+      },
+      {
+        candidate: 'https://example.com/%0d/',
+        pattern: /encoded path separators and control characters/,
+      },
+      {
+        candidate: 'https://example.com/%1f/',
+        pattern: /encoded path separators and control characters/,
+      },
+      {
+        candidate: 'https://example.com/%7f/',
+        pattern: /encoded path separators and control characters/,
+      },
+      {
+        candidate: 'https://example.com/%ZZ/',
+        pattern: /malformed percent-encoding/,
+      },
+      {
+        candidate: 'https://example.com/%2/',
+        pattern: /malformed percent-encoding/,
+      },
+      { candidate: 'https://example.com:99999/', pattern: /malformed URL/ },
+      { candidate: 'https://[::1/', pattern: /malformed URL/ },
     ];
-    for (const candidate of invalidInputs) {
-      expect(() => normalizeSiteUrl(candidate)).toThrow(
-        /Invalid VITE_SITE_URL/,
-      );
+    for (const { candidate, pattern } of cases) {
+      it(`rejects ${JSON.stringify(candidate)}`, () => {
+        expect(() => normalizeSiteUrl(candidate)).toThrow(pattern);
+      });
+    }
+  });
+
+  describe('omits raw rejected input from error messages', () => {
+    const secretInputs = [
+      ' https://user:s3cr3t@example.com/',
+      'https://user:s3cr3t@example.com/',
+      'https://user:s3cr3t@example.com/?token=s3cr3t',
+      'http://user:s3cr3t@example.com/',
+    ];
+    for (const candidate of secretInputs) {
+      it(`does not echo secret from ${JSON.stringify(candidate)}`, () => {
+        let caughtMessage = '';
+        try {
+          normalizeSiteUrl(candidate);
+        } catch (error) {
+          caughtMessage =
+            error instanceof Error ? error.message : String(error);
+        }
+        expect(caughtMessage).toContain('Invalid VITE_SITE_URL:');
+        expect(caughtMessage).not.toContain('s3cr3t');
+        expect(caughtMessage).not.toContain('user:');
+      });
     }
   });
 

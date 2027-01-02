@@ -61,7 +61,8 @@ afterEach(() => {
 });
 
 const INLINED_APP_CSS_TAG =
-  '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}</style>';
+  '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}' +
+  '.app-noscript{display:block;overflow-y:auto}</style>';
 
 /** Creates a temporary `<root>/dist` fixture populated from `public/`. */
 function createFixture(options = {}) {
@@ -77,7 +78,7 @@ function createFixture(options = {}) {
   cpSync(PUBLIC_DIR, distDir, { recursive: true });
   const sourceIndexHtml = readFileSync(ROOT_INDEX_HTML, 'utf8');
   const rewrittenHtml = options.siteUrl
-    ? sourceIndexHtml.replaceAll(DEFAULT_SITE_URL, options.siteUrl)
+    ? sourceIndexHtml.replaceAll(DEFAULT_SITE_URL, () => options.siteUrl)
     : sourceIndexHtml;
   const distIndexHtml = options.omitInlinedAppCss
     ? rewrittenHtml
@@ -98,11 +99,11 @@ function createFixture(options = {}) {
 }
 
 /** Builds a raw 13-byte PNG IHDR payload with the requested dimensions. */
-function makeIhdr(width, height, colorType) {
+function makeIhdr(width, height, colorType, bitDepth = 8) {
   const payload = Buffer.alloc(13);
   payload.writeUInt32BE(width, 0);
   payload.writeUInt32BE(height, 4);
-  payload.writeUInt8(8, 8);
+  payload.writeUInt8(bitDepth, 8);
   payload.writeUInt8(colorType, 9);
   return payload;
 }
@@ -146,6 +147,7 @@ describe('verifyProdBundle', () => {
     const ogMeta = parsePngMetadata(join(prod.distDir, OG_IMAGE_FILE));
     expect(ogMeta.width).toBe(OG_IMAGE_WIDTH);
     expect(ogMeta.height).toBe(OG_IMAGE_HEIGHT);
+    expect(ogMeta.bitDepth).toBe(8);
     expect(ogMeta.colorType).toBe(2);
     expect(ogMeta.chunks).not.toContain('tRNS');
 
@@ -864,6 +866,14 @@ describe('verifyProdBundle', () => {
         pattern: /missing inlined app stylesheet tokens/,
       },
       {
+        label: 'inlined app stylesheet missing .app-noscript token',
+        replace: [
+          INLINED_APP_CSS_TAG,
+          '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}</style>',
+        ],
+        pattern: /missing inlined app stylesheet tokens/,
+      },
+      {
         label: 'CSS custom property declaration in boot-loader style',
         replace: [
           'background-color: #faf9f5;',
@@ -1120,6 +1130,7 @@ describe('verifyProdBundle', () => {
       .replace(
         INLINED_APP_CSS_TAG,
         '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}' +
+          '.app-noscript{display:block;overflow-y:auto}' +
           '.doc::after{content:"</head><link rel=\\"stylesheet\\" href=\\"fake.css\\">"}</style>',
       )
       .replace(
@@ -1177,16 +1188,71 @@ describe('verifyProdBundle', () => {
   });
 
   describe('validates SEO HTML metadata, JSON-LD, noscript, and og-image.png', () => {
-    it('accepts a custom siteUrl when HTML canonical, OG, Twitter, and JSON-LD URLs match', () => {
+    it('accepts custom, literal-$$, and overlapping-prefix siteUrls', () => {
       const customSiteUrl = 'https://wallsandtails.example/';
       const { distDir } = createFixture({ siteUrl: customSiteUrl });
       expect(() =>
         verifyProdBundle(distDir, { siteUrl: 'https://wallsandtails.example' }),
       ).not.toThrow();
-      expect(() => verifySeoAssets(distDir, customSiteUrl)).not.toThrow();
+      expect(() =>
+        verifySeoAssets(distDir, { siteUrl: customSiteUrl }),
+      ).not.toThrow();
       expect(() => verifySeoAssets(distDir)).toThrow(
         /<link rel="canonical"> href must equal/,
       );
+
+      const dollarUrl = 'https://example.com/$$/';
+      const dollarFixture = createFixture({ siteUrl: dollarUrl });
+      expect(() =>
+        verifySeoAssets(dollarFixture.distDir, { siteUrl: dollarUrl }),
+      ).not.toThrow();
+
+      const overlappingUrl = `${DEFAULT_SITE_URL}beta/`;
+      const overlappingFixture = createFixture({ siteUrl: overlappingUrl });
+      expect(() =>
+        verifySeoAssets(overlappingFixture.distDir, {
+          siteUrl: overlappingUrl,
+        }),
+      ).not.toThrow();
+    });
+
+    it('ignores ambient process.env.VITE_SITE_URL during programmatic verification', () => {
+      const { distDir } = createFixture();
+      const previous = process.env.VITE_SITE_URL;
+      try {
+        process.env.VITE_SITE_URL = 'https://other.example/';
+        expect(() => verifyProdBundle(distDir)).not.toThrow();
+        expect(() => verifySeoAssets(distDir)).not.toThrow();
+
+        process.env.VITE_SITE_URL = 'http://insecure.example/';
+        expect(() => verifyProdBundle(distDir)).not.toThrow();
+        expect(() => verifySeoAssets(distDir)).not.toThrow();
+      } finally {
+        if (previous === undefined) {
+          delete process.env.VITE_SITE_URL;
+        } else {
+          process.env.VITE_SITE_URL = previous;
+        }
+      }
+    });
+
+    it('rejects residual DEFAULT_SITE_URL in custom and overlapping-prefix builds', () => {
+      for (const siteUrl of [
+        'https://wallsandtails.example/',
+        `${DEFAULT_SITE_URL}beta/`,
+      ]) {
+        const { distDir } = createFixture({ siteUrl });
+        const htmlPath = join(distDir, 'index.html');
+        const original = readFileSync(htmlPath, 'utf8');
+        const mutated = original.replace(
+          '</body>',
+          `<!-- stale ${DEFAULT_SITE_URL} --></body>`,
+        );
+        writeFileSync(htmlPath, mutated, 'utf8');
+        expect(() => verifySeoAssets(distDir, { siteUrl })).toThrow(
+          /residual default site URL/,
+        );
+      }
     });
 
     const seoHtmlCases = [
@@ -1207,12 +1273,41 @@ describe('verifyProdBundle', () => {
         pattern: /exactly one <title> element/,
       },
       {
+        label: '<title> moved into <body>',
+        replace: [/(<title>[^<]+<\/title>)([\s\S]*?)(<\/body>)/, '$2$1$3'],
+        pattern: /<head> must contain exactly one <title> element/,
+      },
+      {
         label: 'duplicate canonical link',
         replace: [
           '<meta property="og:type" content="website" />',
           '<link rel="canonical" href="https://ezhivitsa.github.io/walls-and-tails-web/" /><meta property="og:type" content="website" />',
         ],
         pattern: /exactly one <link rel="canonical">/,
+      },
+      {
+        label: 'canonical link moved into <body>',
+        replace: [
+          /(<link\s+rel="canonical"[\s\S]*?\/>)([\s\S]*?)(<\/body>)/,
+          '$2$1$3',
+        ],
+        pattern: /<head> must contain exactly one <link rel="canonical">/,
+      },
+      {
+        label: 'canonical link duplicated in <body>',
+        replace: [
+          '</body>',
+          '<link rel="canonical" href="https://ezhivitsa.github.io/walls-and-tails-web/" /></body>',
+        ],
+        pattern: /must contain exactly one <link rel="canonical">/,
+      },
+      {
+        label: 'og:title meta moved into <body>',
+        replace: [
+          /(<meta\s+property="og:title"[\s\S]*?\/>)([\s\S]*?)(<\/body>)/,
+          '$2$1$3',
+        ],
+        pattern: /<head> must contain exactly one <meta property="og:title">/,
       },
       {
         label: 'duplicate meta description',
@@ -1276,6 +1371,11 @@ describe('verifyProdBundle', () => {
         pattern: /<meta name="twitter:image"> content must equal/,
       },
       {
+        label: '7th literal deployment URL in an HTML comment',
+        replace: ['</body>', `<!-- ${DEFAULT_SITE_URL} --></body>`],
+        pattern: /must contain exactly 6 occurrences/,
+      },
+      {
         label: 'duplicate JSON-LD script',
         replace: [
           '<script type="application/ld+json">',
@@ -1284,9 +1384,38 @@ describe('verifyProdBundle', () => {
         pattern: /exactly one <script type="application\/ld\+json">/,
       },
       {
+        label: 'JSON-LD script with src attribute',
+        replace: [
+          '<script type="application/ld+json">',
+          '<script type="application/ld+json" src="./schema.json">',
+        ],
+        pattern: /JSON-LD script must be inline without a src attribute/,
+      },
+      {
+        label: 'JSON-LD script containing HTML comment marker',
+        replace: ['"Reverse Snake",', '"Reverse Snake <!--",'],
+        pattern: /JSON-LD script must not contain "<!--"/,
+      },
+      {
         label: 'broken JSON-LD syntax',
         replace: ['"@type": "VideoGame",', '"@type": VideoGame,'],
         pattern: /JSON-LD script is not valid JSON/,
+      },
+      {
+        label: 'unexpected top-level key in JSON-LD',
+        replace: [
+          '"inLanguage": "en"',
+          '"inLanguage": "en", "author": "Extra"',
+        ],
+        pattern: /JSON-LD contains unexpected key "author"/,
+      },
+      {
+        label: 'unexpected offers.url key in JSON-LD',
+        replace: [
+          '"priceCurrency": "USD"',
+          '"priceCurrency": "USD", "url": "https://other.example/"',
+        ],
+        pattern: /JSON-LD offers contains unexpected key "url"/,
       },
       {
         label: 'missing Offer @type in JSON-LD',
@@ -1309,12 +1438,45 @@ describe('verifyProdBundle', () => {
         pattern: /must contain exactly one <noscript class="app-noscript">/,
       },
       {
+        label: 'app-noscript nested inside #app-loader',
+        replace: [
+          /<\/div>\s*(<noscript class="app-noscript">[\s\S]*?<\/noscript>)/,
+          '$1</div>',
+        ],
+        pattern:
+          /must place <noscript class="app-noscript"> directly inside #app-root/,
+      },
+      {
         label: 'missing app-noscript__content main wrapper',
         replace: [
           '<main class="app-noscript__content">',
           '<section class="other">',
         ],
         pattern: /must wrap <main class="app-noscript__content">/,
+      },
+      {
+        label: 'empty app-noscript__content main',
+        replace: [
+          /<main class="app-noscript__content">[\s\S]*?<\/main>/,
+          '<main class="app-noscript__content">   </main>',
+        ],
+        pattern: /must contain non-empty fallback text/,
+      },
+      {
+        label: 'app-noscript__content missing site h1 heading',
+        replace: [
+          '<h1 class="app-noscript__title">Walls and Tails</h1>',
+          '<h2 class="app-noscript__title">Walls and Tails</h2>',
+        ],
+        pattern: /must include <h1>Walls and Tails<\/h1>/,
+      },
+      {
+        label: 'inlined CSS missing .app-noscript overflow-y: auto rule',
+        replace: [
+          INLINED_APP_CSS_TAG,
+          '<style>:root{--color-paper:#faf9f5;--board-max-width:600px}</style>',
+        ],
+        pattern: /inlined CSS must style \.app-noscript with overflow-y: auto/,
       },
     ];
 
@@ -1330,88 +1492,122 @@ describe('verifyProdBundle', () => {
       });
     }
 
-    it('rejects missing, wrong-size, non-PNG24, metadata-chunk, and oversized og-image.png', () => {
+    describe('validates og-image.png format and size', () => {
       const validIdat = makeChunk('IDAT', Buffer.from([1, 2, 3]));
       const iend = makeChunk('IEND');
 
-      const missing = createFixture();
-      rmSync(join(missing.distDir, OG_IMAGE_FILE));
-      expect(() => verifySeoAssets(missing.distDir)).toThrow(
-        /missing required Open Graph image/,
-      );
+      it('rejects missing og-image.png', () => {
+        const { distDir } = createFixture();
+        rmSync(join(distDir, OG_IMAGE_FILE));
+        expect(() => verifySeoAssets(distDir)).toThrow(
+          /missing required Open Graph image/,
+        );
+      });
 
-      const wrongSize = createFixture();
-      writeFileSync(
-        join(wrongSize.distDir, OG_IMAGE_FILE),
-        buildPng([makeChunk('IHDR', makeIhdr(1200, 628, 2)), validIdat, iend]),
-      );
-      expect(() => verifySeoAssets(wrongSize.distDir)).toThrow(
-        /dimensions 1200x628/,
-      );
+      const ogPngCases = [
+        {
+          label: 'wrong dimensions (1200x628)',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 628, 2)),
+            validIdat,
+            iend,
+          ]),
+          pattern: /dimensions 1200x628/,
+        },
+        {
+          label: '16-bit PNG48 (bitDepth=16, colorType=2)',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 630, 2, 16)),
+            validIdat,
+            iend,
+          ]),
+          pattern: /opaque PNG24 encoding/,
+        },
+        {
+          label: 'grayscale PNG (colorType=0)',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 630, 0)),
+            validIdat,
+            iend,
+          ]),
+          pattern: /opaque PNG24 encoding/,
+        },
+        {
+          label: 'grayscale+alpha PNG (colorType=4)',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 630, 4)),
+            validIdat,
+            iend,
+          ]),
+          pattern: /opaque PNG24 encoding/,
+        },
+        {
+          label: 'RGBA PNG (colorType=6)',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 630, 6)),
+            validIdat,
+            iend,
+          ]),
+          pattern: /opaque PNG24 encoding/,
+        },
+        {
+          label: 'indexed PNG (colorType=3)',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 630, 3)),
+            makeChunk('PLTE', Buffer.from([250, 249, 245])),
+            validIdat,
+            iend,
+          ]),
+          pattern: /opaque PNG24 encoding/,
+        },
+        {
+          label: 'RGB PNG with tRNS chunk',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 630, 2)),
+            makeChunk('tRNS', Buffer.alloc(6)),
+            validIdat,
+            iend,
+          ]),
+          pattern: /opaque PNG24 encoding/,
+        },
+        {
+          label: 'tIME metadata chunk',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 630, 2)),
+            makeChunk('tIME', Buffer.alloc(7)),
+            validIdat,
+            iend,
+          ]),
+          pattern: /non-deterministic PNG chunk tIME/,
+        },
+        {
+          label: 'eXIf metadata chunk',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 630, 2)),
+            makeChunk('eXIf', Buffer.from([1, 2, 3, 4])),
+            validIdat,
+            iend,
+          ]),
+          pattern: /non-deterministic PNG chunk eXIf/,
+        },
+        {
+          label: 'oversized PNG exceeding 200 KiB',
+          bytes: buildPng([
+            makeChunk('IHDR', makeIhdr(1200, 630, 2)),
+            makeChunk('IDAT', Buffer.alloc(OG_IMAGE_MAX_BYTES + 1)),
+            iend,
+          ]),
+          pattern: /exceeds maximum/,
+        },
+      ];
 
-      const rgba = createFixture();
-      writeFileSync(
-        join(rgba.distDir, OG_IMAGE_FILE),
-        buildPng([makeChunk('IHDR', makeIhdr(1200, 630, 6)), validIdat, iend]),
-      );
-      expect(() => verifySeoAssets(rgba.distDir)).toThrow(
-        /opaque PNG24 encoding/,
-      );
-
-      const indexed = createFixture();
-      writeFileSync(
-        join(indexed.distDir, OG_IMAGE_FILE),
-        buildPng([
-          makeChunk('IHDR', makeIhdr(1200, 630, 3)),
-          makeChunk('PLTE', Buffer.from([250, 249, 245])),
-          validIdat,
-          iend,
-        ]),
-      );
-      expect(() => verifySeoAssets(indexed.distDir)).toThrow(
-        /opaque PNG24 encoding/,
-      );
-
-      const withTrns = createFixture();
-      writeFileSync(
-        join(withTrns.distDir, OG_IMAGE_FILE),
-        buildPng([
-          makeChunk('IHDR', makeIhdr(1200, 630, 2)),
-          makeChunk('tRNS', Buffer.alloc(6)),
-          validIdat,
-          iend,
-        ]),
-      );
-      expect(() => verifySeoAssets(withTrns.distDir)).toThrow(
-        /opaque PNG24 encoding/,
-      );
-
-      const withTime = createFixture();
-      writeFileSync(
-        join(withTime.distDir, OG_IMAGE_FILE),
-        buildPng([
-          makeChunk('IHDR', makeIhdr(1200, 630, 2)),
-          makeChunk('tIME', Buffer.alloc(7)),
-          validIdat,
-          iend,
-        ]),
-      );
-      expect(() => verifySeoAssets(withTime.distDir)).toThrow(
-        /non-deterministic PNG chunk tIME/,
-      );
-
-      const oversized = createFixture();
-      writeFileSync(
-        join(oversized.distDir, OG_IMAGE_FILE),
-        buildPng([
-          makeChunk('IHDR', makeIhdr(1200, 630, 2)),
-          makeChunk('IDAT', Buffer.alloc(OG_IMAGE_MAX_BYTES + 1)),
-          iend,
-        ]),
-      );
-      expect(() => verifySeoAssets(oversized.distDir)).toThrow(
-        /exceeds maximum/,
-      );
+      for (const { label, bytes, pattern } of ogPngCases) {
+        it(`rejects ${label}`, () => {
+          const { distDir } = createFixture();
+          writeFileSync(join(distDir, OG_IMAGE_FILE), bytes);
+          expect(() => verifySeoAssets(distDir)).toThrow(pattern);
+        });
+      }
     });
   });
 
@@ -1441,14 +1637,24 @@ describe('verifyProdBundle', () => {
     });
     expect(okCustom.status).toBe(0);
 
+    const mismatchEnv = spawnSync('bun', [SCRIPT_PATH], {
+      cwd: prod.root,
+      env: cleanCliEnv({ VITE_SITE_URL: customUrl }),
+      encoding: 'utf8',
+    });
+    expect(mismatchEnv.status).toBe(1);
+    expect(mismatchEnv.stderr).toContain('ERROR:');
+    expect(mismatchEnv.stderr).toContain('<link rel="canonical">');
+
     const badEnv = spawnSync('bun', [SCRIPT_PATH], {
       cwd: prod.root,
-      env: cleanCliEnv({ VITE_SITE_URL: 'http://insecure.example/' }),
+      env: cleanCliEnv({ VITE_SITE_URL: 'https://user:s3cr3t@example.com/' }),
       encoding: 'utf8',
     });
     expect(badEnv.status).toBe(1);
     expect(badEnv.stderr).toContain('ERROR:');
     expect(badEnv.stderr).toContain('Invalid VITE_SITE_URL');
+    expect(badEnv.stderr).not.toContain('s3cr3t');
 
     // Broken asset exits 1 with diagnostic in --expect-present mode too.
     editManifest(e2e.distDir, (m) => {

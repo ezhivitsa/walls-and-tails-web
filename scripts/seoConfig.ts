@@ -12,6 +12,9 @@
 export const DEFAULT_SITE_URL =
   'https://ezhivitsa.github.io/walls-and-tails-web/';
 
+/** Exact number of canonical site URL occurrences expected in `index.html`. */
+export const EXPECTED_SEO_URL_OCCURRENCES = 6;
+
 /** Canonical application name shared across Open Graph and JSON-LD metadata. */
 export const SEO_SITE_NAME = 'Walls and Tails';
 
@@ -54,6 +57,13 @@ export const SITEMAP_FILE = 'sitemap.xml';
 /** Relative filename of the root-only robots policy (excluded from SW precache). */
 export const ROBOTS_FILE = 'robots.txt';
 
+/** Lowercase root-relative SEO assets excluded from Service Worker precaching. */
+export const SEO_PRECACHE_EXCLUDED_PATHS: ReadonlySet<string> = new Set([
+  OG_IMAGE_FILE.toLowerCase(),
+  SITEMAP_FILE.toLowerCase(),
+  ROBOTS_FILE.toLowerCase(),
+]);
+
 /** Pinned Schema.org `VideoGame.genre` values emitted in `index.html` JSON-LD. */
 export const SEO_GENRES: readonly string[] = ['Puzzle', 'Strategy'];
 
@@ -62,42 +72,68 @@ const FORBIDDEN_RAW_URL_CHAR_RE = /["'<>&\\?#]/;
 const WHITESPACE_RE = /\s/;
 const DOT_SEGMENT_RE = /^(?:\.|%2e){1,2}$/i;
 
-/** Returns true when `value` contains an ASCII control or Unicode line sep. */
-function hasControlOrLineSeparator(value: string): boolean {
+/** Returns true when `value` contains an ASCII control character. */
+function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f || code === 0x2028 || code === 0x2029) {
+    if (code <= 0x1f || code === 0x7f) {
       return true;
     }
   }
   return false;
 }
 
-/** Rejects disallowed whitespace, control chars, and unsafe raw URL chars. */
+/** Rejects disallowed whitespace, ASCII control chars, and unsafe raw URL chars. */
 function assertSafeRawSiteUrl(raw: string): void {
-  if (raw.trim() !== raw || WHITESPACE_RE.test(raw)) {
-    throw new Error(
-      `Invalid VITE_SITE_URL: whitespace is not allowed (${JSON.stringify(raw)})`,
-    );
+  if (WHITESPACE_RE.test(raw)) {
+    throw new Error('Invalid VITE_SITE_URL: whitespace is not allowed');
   }
-  if (hasControlOrLineSeparator(raw)) {
+  if (hasControlChar(raw)) {
     throw new Error(
-      `Invalid VITE_SITE_URL: control or line-separator characters are not allowed (${JSON.stringify(raw)})`,
+      'Invalid VITE_SITE_URL: control characters are not allowed',
     );
   }
   if (FORBIDDEN_RAW_URL_CHAR_RE.test(raw)) {
-    throw new Error(
-      `Invalid VITE_SITE_URL: disallowed URL/markup character in "${raw}"`,
-    );
+    throw new Error('Invalid VITE_SITE_URL: disallowed URL/markup character');
   }
   if (!HTTPS_SCHEME_RE.test(raw)) {
+    throw new Error('Invalid VITE_SITE_URL: must start with "https://"');
+  }
+}
+
+/**
+ * Validates one raw URL path segment against dot segments, malformed
+ * percent-encoding, and encoded path separators or ASCII control characters.
+ * Encoded spaces (`%20`) remain valid and are preserved verbatim on output.
+ */
+function assertSafePathSegment(segment: string): void {
+  if (segment.length === 0) {
+    return;
+  }
+  if (DOT_SEGMENT_RE.test(segment)) {
+    throw new Error('Invalid VITE_SITE_URL: dot path segments are not allowed');
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
     throw new Error(
-      `Invalid VITE_SITE_URL: must start with "https://" ("${raw}")`,
+      'Invalid VITE_SITE_URL: malformed percent-encoding in path segment',
+    );
+  }
+  if (
+    decoded.includes('/') ||
+    decoded.includes('\\') ||
+    hasControlChar(decoded)
+  ) {
+    throw new Error(
+      'Invalid VITE_SITE_URL: encoded path separators and control characters ' +
+        'are not allowed',
     );
   }
 }
 
-/** Rejects empty/credentialed authority, empty `//` segments, and dot segments. */
+/** Rejects empty/credentialed authority, empty `//` segments, and unsafe path segments. */
 function assertSafeAuthorityAndPath(raw: string): void {
   const afterScheme = raw.slice('https://'.length);
   const slashIndex = afterScheme.indexOf('/');
@@ -106,22 +142,20 @@ function assertSafeAuthorityAndPath(raw: string): void {
   const rawPath = slashIndex === -1 ? '' : afterScheme.slice(slashIndex);
 
   if (authority.length === 0) {
-    throw new Error(`Invalid VITE_SITE_URL: host must not be empty ("${raw}")`);
+    throw new Error('Invalid VITE_SITE_URL: host must not be empty');
   }
   if (authority.includes('@')) {
     throw new Error(
-      `Invalid VITE_SITE_URL: credentials and "@" are not allowed in authority ("${raw}")`,
+      'Invalid VITE_SITE_URL: credentials and "@" are not allowed in authority',
     );
   }
   if (rawPath.includes('//')) {
     throw new Error(
-      `Invalid VITE_SITE_URL: empty "//" path segment is not allowed ("${raw}")`,
+      'Invalid VITE_SITE_URL: empty "//" path segment is not allowed',
     );
   }
-  if (rawPath.split('/').some((segment) => DOT_SEGMENT_RE.test(segment))) {
-    throw new Error(
-      `Invalid VITE_SITE_URL: dot path segments are not allowed ("${raw}")`,
-    );
+  for (const segment of rawPath.split('/')) {
+    assertSafePathSegment(segment);
   }
 }
 
@@ -131,7 +165,7 @@ function parseNormalizedHttpsUrl(raw: string): string {
   try {
     parsed = new URL(raw);
   } catch {
-    throw new Error(`Invalid VITE_SITE_URL: malformed URL ("${raw}")`);
+    throw new Error('Invalid VITE_SITE_URL: malformed URL');
   }
   if (
     parsed.protocol !== 'https:' ||
@@ -142,7 +176,8 @@ function parseNormalizedHttpsUrl(raw: string): string {
     parsed.hash !== ''
   ) {
     throw new Error(
-      `Invalid VITE_SITE_URL: expected clean HTTPS URL without credentials, query, or hash ("${raw}")`,
+      'Invalid VITE_SITE_URL: expected clean HTTPS URL without credentials, ' +
+        'query, or hash',
     );
   }
   if (!parsed.pathname.endsWith('/')) {
@@ -156,9 +191,12 @@ function parseNormalizedHttpsUrl(raw: string): string {
  * canonical trailing-slash `https://` URL.
  *
  * Treats `undefined` and `''` (matching unset GitHub Actions `${{ vars.* }}`)
- * as `DEFAULT_SITE_URL`, while failing fast on whitespace-only values,
- * non-HTTPS schemes, unsafe raw characters, authority credentials, empty `//`
- * path segments, or dot path segments (`.`, `..`, `%2e`, `%2e%2e`).
+ * as `DEFAULT_SITE_URL`, while failing fast (without echoing raw input) on
+ * whitespace, ASCII control chars, non-HTTPS schemes, unsafe raw characters,
+ * authority credentials, empty `//` path segments, dot path segments (`.`,
+ * `..`, `%2e`, `%2e%2e`), malformed percent-encoding, or encoded path
+ * separators/control characters (`%2f`, `%5c`, `%00`–`%1f`, `%7f`). Safe
+ * percent-encoded segments such as `%20` are preserved verbatim.
  */
 export function normalizeSiteUrl(raw?: string): string {
   if (raw === undefined || raw === '') {

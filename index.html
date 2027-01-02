@@ -68,6 +68,8 @@
       href="./icons/apple-touch-icon.png"
     />
     <title>Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game</title>
+    <!-- Static HTML and JSON-LD describe the canonical English document;
+         client-side i18n switches UI copy between English and Russian at runtime. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -306,9 +308,10 @@
               around to the opposite side of the board.
             </li>
             <li>
-              <strong>Countdown trail &amp; captures:</strong> Each round begins
-              with a numbered active head (starting at 3). Every move leaves a
-              blocking tail circle and counts down by 1. Capture the green
+              <strong>Countdown trail &amp; captures:</strong> Round 1 starts
+              with a head of 3 (later rounds shift with target glyphs or 0-step
+              resets). Each step onto an open cell from a positive number leaves
+              a blocking tail circle and counts down by 1. Capture the green
               target when your head shows 1 or 2 to clear your trail and score
               points.
             </li>
