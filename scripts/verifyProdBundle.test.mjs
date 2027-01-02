@@ -1209,8 +1209,8 @@ describe('verifyProdBundle', () => {
       {
         label: 'duplicate canonical link',
         replace: [
-          'rel="canonical"',
-          'rel="canonical" /><link rel="canonical" href="https://ezhivitsa.github.io/walls-and-tails-web/" data-dup="1"',
+          '<meta property="og:type" content="website" />',
+          '<link rel="canonical" href="https://ezhivitsa.github.io/walls-and-tails-web/" /><meta property="og:type" content="website" />',
         ],
         pattern: /exactly one <link rel="canonical">/,
       },
