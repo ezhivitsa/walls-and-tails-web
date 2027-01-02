@@ -38,6 +38,16 @@ jobs:
       - name: Verify production bundle (E2E hooks stripped, PWA assets valid)
         run: bun run verify:prod-bundle
 
+      - name: Build and verify with custom root-origin VITE_SITE_URL
+        env:
+          VITE_SITE_URL: https://wallsandtails.example
+        run: |
+          default_cache=$(bun -e "import { readFileSync } from 'node:fs'; import { parseGeneratedSw } from './scripts/pwaPrecachePlugin.ts'; console.log(parseGeneratedSw(readFileSync('dist/sw.js', 'utf8')).cacheName);")
+          bun run build:bundle
+          bun run verify:prod-bundle
+          custom_cache=$(bun -e "import { readFileSync } from 'node:fs'; import { parseGeneratedSw } from './scripts/pwaPrecachePlugin.ts'; console.log(parseGeneratedSw(readFileSync('dist/sw.js', 'utf8')).cacheName);")
+          test -n "$default_cache" && test -n "$custom_cache" && test "$custom_cache" != "$default_cache"
+
   unit-tests:
     runs-on: ubuntu-latest
     steps:

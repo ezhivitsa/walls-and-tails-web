@@ -231,3 +231,91 @@ export function buildRobotsTxt(siteUrl: string): string {
   const normalized = normalizeSiteUrl(siteUrl);
   return `User-agent: *\nAllow: /\n\nSitemap: ${normalized}${SITEMAP_FILE}\n`;
 }
+
+/** Expected `(key, content)` pair for a `<meta>` element in `index.html`. */
+export type SeoMetaEntry = readonly [key: string, content: string];
+
+/** Expected Schema.org `Offer` payload inside `VideoGame` JSON-LD. */
+export interface ExpectedVideoGameOfferJsonLd {
+  readonly '@type': 'Offer';
+  readonly price: '0';
+  readonly priceCurrency: 'USD';
+}
+
+/** Expected Schema.org `VideoGame` JSON-LD payload in `index.html`. */
+export interface ExpectedVideoGameJsonLd {
+  readonly '@context': 'https://schema.org';
+  readonly '@type': 'VideoGame';
+  readonly name: string;
+  readonly description: string;
+  readonly url: string;
+  readonly image: string;
+  readonly genre: readonly string[];
+  readonly playMode: 'SinglePlayer';
+  readonly gamePlatform: 'Web browser';
+  readonly applicationCategory: 'GameApplication';
+  readonly operatingSystem: 'Any';
+  readonly isAccessibleForFree: true;
+  readonly offers: ExpectedVideoGameOfferJsonLd;
+  readonly inLanguage: 'en';
+}
+
+/** Builds expected Open Graph `(property, content)` entries for `siteUrl`. */
+export function buildExpectedOgMeta(siteUrl: string): readonly SeoMetaEntry[] {
+  const normalized = normalizeSiteUrl(siteUrl);
+  const ogImageUrl = `${normalized}${OG_IMAGE_FILE}`;
+  return [
+    ['og:type', 'website'],
+    ['og:site_name', SEO_SITE_NAME],
+    ['og:title', SEO_TITLE],
+    ['og:description', SEO_DESCRIPTION],
+    ['og:url', normalized],
+    ['og:image', ogImageUrl],
+    ['og:image:width', String(OG_IMAGE_WIDTH)],
+    ['og:image:height', String(OG_IMAGE_HEIGHT)],
+    ['og:image:alt', OG_IMAGE_ALT],
+  ];
+}
+
+/** Builds expected name-keyed SEO `(name, content)` entries for `siteUrl`. */
+export function buildExpectedNameSeoMeta(
+  siteUrl: string,
+): readonly SeoMetaEntry[] {
+  const normalized = normalizeSiteUrl(siteUrl);
+  const ogImageUrl = `${normalized}${OG_IMAGE_FILE}`;
+  return [
+    ['description', SEO_DESCRIPTION],
+    ['twitter:card', 'summary_large_image'],
+    ['twitter:title', SEO_TITLE],
+    ['twitter:description', SEO_DESCRIPTION],
+    ['twitter:image', ogImageUrl],
+    ['twitter:image:alt', OG_IMAGE_ALT],
+  ];
+}
+
+/** Builds expected Schema.org `VideoGame` + `Offer` JSON-LD for `siteUrl`. */
+export function buildExpectedVideoGameJsonLd(
+  siteUrl: string,
+): ExpectedVideoGameJsonLd {
+  const normalized = normalizeSiteUrl(siteUrl);
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'VideoGame',
+    name: SEO_SITE_NAME,
+    description: SEO_DESCRIPTION,
+    url: normalized,
+    image: `${normalized}${OG_IMAGE_FILE}`,
+    genre: [...SEO_GENRES],
+    playMode: 'SinglePlayer',
+    gamePlatform: 'Web browser',
+    applicationCategory: 'GameApplication',
+    operatingSystem: 'Any',
+    isAccessibleForFree: true,
+    offers: {
+      '@type': 'Offer',
+      price: '0',
+      priceCurrency: 'USD',
+    },
+    inLanguage: 'en',
+  };
+}

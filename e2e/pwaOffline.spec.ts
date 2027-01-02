@@ -23,7 +23,7 @@ import {
 } from 'src/domIds';
 import { CACHE_NAME_PREFIX } from 'src/pwa';
 
-import { OG_IMAGE_FILE, ROBOTS_FILE, SITEMAP_FILE } from '../scripts/seoConfig';
+import { SEO_PRECACHE_EXCLUDED_PATHS } from '../scripts/seoConfig';
 import {
   attachAppErrorCollector,
   readCanvasDataUrl,
@@ -50,11 +50,10 @@ const REQUIRED_PRECACHED_PATHS = [
   '/icons/icon-512-maskable.png',
   '/icons/apple-touch-icon.png',
 ];
-const EXCLUDED_SEO_PATHS = [
-  `/${OG_IMAGE_FILE}`,
-  `/${SITEMAP_FILE}`,
-  `/${ROBOTS_FILE}`,
-];
+const EXCLUDED_SEO_PATHS = Array.from(
+  SEO_PRECACHE_EXCLUDED_PATHS,
+  (file) => `/${file}`,
+);
 
 interface ManifestIconEntry {
   readonly src: string;

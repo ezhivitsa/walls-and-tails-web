@@ -16,10 +16,11 @@
  * `dist/index.html` while excluding `sitemap.xml` and `robots.txt` from
  * precaching.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin, ResolvedConfig } from 'vite';
 
+import { normalizePosixPath } from './pwaPrecachePlugin';
 import {
   buildRobotsTxt,
   buildSitemapXml,
@@ -31,6 +32,11 @@ import {
   SITEMAP_FILE,
 } from './seoConfig';
 
+const RESERVED_SEO_FILES: ReadonlySet<string> = new Set([
+  SITEMAP_FILE,
+  ROBOTS_FILE,
+]);
+
 /** Optional configuration overrides for `seoPlugin`. */
 export interface SeoPluginOptions {
   /** Explicit deployment URL override (defaults to `process.env.VITE_SITE_URL`). */
@@ -41,7 +47,7 @@ export interface SeoPluginOptions {
  * Rewrites the exact 6 canonical `DEFAULT_SITE_URL` occurrences in `index.html`
  * to `siteUrl` without regex `$` replacement hazards.
  */
-export function rewriteIndexHtmlSiteUrl(html: string, siteUrl: string): string {
+function rewriteIndexHtmlSiteUrl(html: string, siteUrl: string): string {
   const normalized = normalizeSiteUrl(siteUrl);
   const parts = html.split(DEFAULT_SITE_URL);
   const count = parts.length - 1;
@@ -54,17 +60,17 @@ export function rewriteIndexHtmlSiteUrl(html: string, siteUrl: string): string {
   return parts.join(normalized);
 }
 
-/** Rejects static `sitemap.xml` or `robots.txt` files inside `publicDir`. */
+/** Rejects static `sitemap.xml` or `robots.txt` entries inside `publicDir`. */
 function assertNoStaticSeoFilesInPublicDir(publicDir: string): void {
-  if (publicDir.length === 0) {
+  if (publicDir.length === 0 || !existsSync(publicDir)) {
     return;
   }
-  for (const fileName of [SITEMAP_FILE, ROBOTS_FILE]) {
-    const staticPath = join(publicDir, fileName);
-    if (existsSync(staticPath)) {
+  for (const entry of readdirSync(publicDir, { withFileTypes: true })) {
+    if (RESERVED_SEO_FILES.has(entry.name.toLowerCase())) {
+      const staticPath = join(publicDir, entry.name);
       throw new Error(
-        `Static "${fileName}" found in publicDir ("${staticPath}"); ` +
-          'seoPlugin generates this file at build time',
+        `Static "${entry.name}" found in publicDir ("${staticPath}"); ` +
+          'seoPlugin manages sitemap.xml and robots.txt at build time',
       );
     }
   }
@@ -75,10 +81,10 @@ function assertNoExistingBundleSeoAssets(
   bundle: Record<string, unknown>,
 ): void {
   for (const fileName of Object.keys(bundle)) {
-    const lower = fileName.replaceAll('\\', '/').toLowerCase();
-    if (lower === SITEMAP_FILE || lower === ROBOTS_FILE) {
+    const lower = normalizePosixPath(fileName).toLowerCase();
+    if (RESERVED_SEO_FILES.has(lower)) {
       throw new Error(
-        `seoPlugin cannot emit "${fileName}": asset already exists in bundle`,
+        `seoPlugin conflict for "${fileName}": asset already exists in bundle`,
       );
     }
   }
@@ -89,26 +95,14 @@ function assertNoExistingBundleSeoAssets(
  * and emits `sitemap.xml` plus origin-root-only `robots.txt`.
  */
 export function seoPlugin(options?: SeoPluginOptions): Plugin {
-  let resolvedSiteUrl: string | null = null;
-  let publicDir = '';
-
-  const resolveSiteUrl = (): string => {
-    if (resolvedSiteUrl === null) {
-      const rawSiteUrl =
-        options?.siteUrl !== undefined
-          ? options.siteUrl
-          : process.env.VITE_SITE_URL;
-      resolvedSiteUrl = normalizeSiteUrl(rawSiteUrl);
-    }
-    return resolvedSiteUrl;
-  };
+  let siteUrl = DEFAULT_SITE_URL;
 
   return {
     name: 'seo',
     apply: 'build',
     configResolved(resolvedConfig: ResolvedConfig) {
-      resolveSiteUrl();
-      publicDir = resolvedConfig.build.copyPublicDir
+      siteUrl = normalizeSiteUrl(options?.siteUrl ?? process.env.VITE_SITE_URL);
+      const publicDir = resolvedConfig.build.copyPublicDir
         ? resolvedConfig.publicDir
         : '';
       assertNoStaticSeoFilesInPublicDir(publicDir);
@@ -116,12 +110,10 @@ export function seoPlugin(options?: SeoPluginOptions): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html: string) {
-        return rewriteIndexHtmlSiteUrl(html, resolveSiteUrl());
+        return rewriteIndexHtmlSiteUrl(html, siteUrl);
       },
     },
     generateBundle(_options, bundle) {
-      const siteUrl = resolveSiteUrl();
-      assertNoStaticSeoFilesInPublicDir(publicDir);
       assertNoExistingBundleSeoAssets(bundle);
       this.emitFile({
         type: 'asset',
@@ -138,3 +130,6 @@ export function seoPlugin(options?: SeoPluginOptions): Plugin {
     },
   };
 }
+
+/** Internal helpers exposed solely for unit tests. */
+export const TEST_ONLY = { rewriteIndexHtmlSiteUrl };

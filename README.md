@@ -395,9 +395,9 @@ compatible with both root hosting and GitHub Pages subpaths
   200, SW activation and `CacheStorage` (including SEO asset exclusions),
   inlined CSS offline reloads, offline gameplay persistence, and `?e2e=board`
   isolation across all three Playwright viewports; and `e2e/seo.spec.ts`
-  verifies rendered SEO/JSON-LD metadata, served `og-image.png` and
-  `sitemap.xml` assets, `<noscript>` teardown on mount, and no-JS scrolling at
-  `844×390`.
+  verifies rendered SEO/JSON-LD metadata, served `og-image.png`,
+  `sitemap.xml`, and root-only `robots.txt` assets, `<noscript>` teardown on
+  mount, and no-JS scrolling at `844×390`.
 
 ## Development Commands
 
@@ -427,3 +427,11 @@ Note: `bun run bench:perf` replaces `dist/` with an instrumented
 `VITE_ENABLE_TEST_HOOK=true` build (matching `bun run test:screenshots`). Run
 `bun run build && bun run verify:prod-bundle` with `VITE_ENABLE_TEST_HOOK`
 unset before previewing or publishing production files.
+
+To deploy to another origin, set `VITE_SITE_URL` (an `https://` URL, defaulting
+to the GitHub Pages URL) for both the build and verification:
+
+```bash
+export VITE_SITE_URL=https://example.com/
+bun run build && bun run verify:prod-bundle
+```

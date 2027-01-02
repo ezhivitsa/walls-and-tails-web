@@ -7,6 +7,9 @@ import { describe, expect, it } from 'bun:test';
 import { getMessages, Locale } from 'src/i18n';
 
 import {
+  buildExpectedNameSeoMeta,
+  buildExpectedOgMeta,
+  buildExpectedVideoGameJsonLd,
   buildRobotsTxt,
   buildSitemapXml,
   DEFAULT_SITE_URL,
@@ -409,5 +412,65 @@ describe('buildRobotsTxt', () => {
     expect(() => buildRobotsTxt('http://wallsandtails.example/')).toThrow(
       /Invalid VITE_SITE_URL/,
     );
+  });
+});
+
+describe('expected SEO metadata and JSON-LD builders', () => {
+  it('normalizes unslashed URLs across OG, name meta, and VideoGame JSON-LD', () => {
+    const custom = 'https://wallsandtails.example';
+    const expectedUrl = 'https://wallsandtails.example/';
+    const expectedOgImage = `${expectedUrl}${OG_IMAGE_FILE}`;
+
+    expect(buildExpectedOgMeta(custom)).toEqual([
+      ['og:type', 'website'],
+      ['og:site_name', SEO_SITE_NAME],
+      ['og:title', SEO_TITLE],
+      ['og:description', SEO_DESCRIPTION],
+      ['og:url', expectedUrl],
+      ['og:image', expectedOgImage],
+      ['og:image:width', String(OG_IMAGE_WIDTH)],
+      ['og:image:height', String(OG_IMAGE_HEIGHT)],
+      ['og:image:alt', OG_IMAGE_ALT],
+    ]);
+    expect(buildExpectedNameSeoMeta(custom)).toEqual([
+      ['description', SEO_DESCRIPTION],
+      ['twitter:card', 'summary_large_image'],
+      ['twitter:title', SEO_TITLE],
+      ['twitter:description', SEO_DESCRIPTION],
+      ['twitter:image', expectedOgImage],
+      ['twitter:image:alt', OG_IMAGE_ALT],
+    ]);
+    expect(buildExpectedVideoGameJsonLd(custom)).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'VideoGame',
+      name: SEO_SITE_NAME,
+      description: SEO_DESCRIPTION,
+      url: expectedUrl,
+      image: expectedOgImage,
+      genre: [...SEO_GENRES],
+      playMode: 'SinglePlayer',
+      gamePlatform: 'Web browser',
+      applicationCategory: 'GameApplication',
+      operatingSystem: 'Any',
+      isAccessibleForFree: true,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+      inLanguage: 'en',
+    });
+  });
+
+  it('rejects invalid URLs in metadata builders', () => {
+    expect(() => buildExpectedOgMeta('http://wallsandtails.example/')).toThrow(
+      /Invalid VITE_SITE_URL/,
+    );
+    expect(() =>
+      buildExpectedNameSeoMeta('http://wallsandtails.example/'),
+    ).toThrow(/Invalid VITE_SITE_URL/);
+    expect(() =>
+      buildExpectedVideoGameJsonLd('http://wallsandtails.example/'),
+    ).toThrow(/Invalid VITE_SITE_URL/);
   });
 });

@@ -9,13 +9,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'bun:test';
-import type { ResolvedConfig } from 'vite';
+import type { Plugin, ResolvedConfig } from 'vite';
 
 import {
-  buildSwAssetSource,
-  type EmittedBundleLike,
-  parseGeneratedSw,
-} from './pwaPrecachePlugin';
+  type MutableEmittedBundleLike,
+  TEST_ONLY as INLINE_CSS_TEST_ONLY,
+} from './inlineCssPlugin';
+import { buildSwAssetSource, parseGeneratedSw } from './pwaPrecachePlugin';
 import {
   buildRobotsTxt,
   buildSitemapXml,
@@ -24,11 +24,9 @@ import {
   ROBOTS_FILE,
   SITEMAP_FILE,
 } from './seoConfig';
-import {
-  rewriteIndexHtmlSiteUrl,
-  seoPlugin,
-  type SeoPluginOptions,
-} from './seoPlugin';
+import { seoPlugin, type SeoPluginOptions, TEST_ONLY } from './seoPlugin';
+
+const { rewriteIndexHtmlSiteUrl } = TEST_ONLY;
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT_INDEX_HTML = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
@@ -45,8 +43,8 @@ afterEach(() => {
 });
 
 /** Creates a temporary directory cleaned up automatically after each test. */
-function makeTempDir(prefix = 'seo-plugin-'): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'seo-plugin-'));
   tempRoots.push(dir);
   return dir;
 }
@@ -69,18 +67,14 @@ function extractHookHandler<T>(hook: unknown, label: string): T {
   return fn as T;
 }
 
-/** Runs `configResolved`, `transformIndexHtml`, and `generateBundle` hooks. */
-function runSeoPlugin(params: {
-  readonly options?: SeoPluginOptions;
-  readonly html?: string;
-  readonly publicDir?: string;
-  readonly copyPublicDir?: boolean;
-  readonly bundle?: Record<string, unknown>;
-}): {
-  readonly html: string;
-  readonly emitted: readonly EmittedSeoAsset[];
-} {
-  const plugin = seoPlugin(params.options);
+/** Runs only `configResolved` against a synthetic Vite config. */
+function runConfigResolved(
+  plugin: Plugin,
+  params: {
+    readonly publicDir?: string;
+    readonly copyPublicDir?: boolean;
+  } = {},
+): void {
   const configFn = extractHookHandler<(config: ResolvedConfig) => void>(
     plugin.configResolved,
     'configResolved',
@@ -92,16 +86,21 @@ function runSeoPlugin(params: {
       build: { copyPublicDir: params.copyPublicDir ?? true },
     } as ResolvedConfig,
   );
+}
 
+/** Runs `transformIndexHtml` and `generateBundle` on an already-configured plugin. */
+function runConfiguredPluginHooks(
+  plugin: Plugin,
+  bundle: Record<string, unknown> = {},
+): {
+  readonly html: string;
+  readonly emitted: readonly EmittedSeoAsset[];
+} {
   const htmlFn = extractHookHandler<(html: string, ctx: never) => unknown>(
     plugin.transformIndexHtml,
     'transformIndexHtml',
   );
-  const transformed = htmlFn.call(
-    {} as never,
-    params.html ?? ROOT_INDEX_HTML,
-    {} as never,
-  );
+  const transformed = htmlFn.call({} as never, ROOT_INDEX_HTML, {} as never);
   if (typeof transformed !== 'string') {
     throw new Error('Expected string HTML from transformIndexHtml.');
   }
@@ -118,11 +117,26 @@ function runSeoPlugin(params: {
       },
     } as never,
     {} as never,
-    (params.bundle ?? {}) as never,
+    bundle as never,
     /* isWrite= */ true,
   );
 
   return { html: transformed, emitted };
+}
+
+/** Runs `configResolved`, `transformIndexHtml`, and `generateBundle` hooks. */
+function runSeoPlugin(params: {
+  readonly options?: SeoPluginOptions;
+  readonly publicDir?: string;
+  readonly copyPublicDir?: boolean;
+  readonly bundle?: Record<string, unknown>;
+}): {
+  readonly html: string;
+  readonly emitted: readonly EmittedSeoAsset[];
+} {
+  const plugin = seoPlugin(params.options);
+  runConfigResolved(plugin, params);
+  return runConfiguredPluginHooks(plugin, params.bundle);
 }
 
 /** Runs `fn` with a temporarily overridden `process.env.VITE_SITE_URL`. */
@@ -190,10 +204,20 @@ describe('rewriteIndexHtmlSiteUrl', () => {
 });
 
 describe('seoPlugin', () => {
-  it('declares build-only Vite plugin metadata', () => {
+  it('declares build-only Vite plugin metadata without throwing in factory', () => {
+    expect(() =>
+      seoPlugin({ siteUrl: 'http://wallsandtails.example/' }),
+    ).not.toThrow();
+
     const plugin = seoPlugin({ siteUrl: DEFAULT_SITE_URL });
     expect(plugin.name).toBe('seo');
     expect(plugin.apply).toBe('build');
+    expect(plugin.enforce).toBeUndefined();
+    const transformHook = plugin.transformIndexHtml;
+    expect(
+      typeof transformHook === 'object' ? transformHook.order : null,
+    ).toBe('post');
+    expect(typeof plugin.generateBundle).toBe('function');
   });
 
   it('emits only sitemap.xml (no robots.txt) for default GitHub Pages subpath builds', () => {
@@ -273,6 +297,31 @@ describe('seoPlugin', () => {
     ]);
   });
 
+  it('refreshes resolved siteUrl when configResolved runs again on the same instance', () => {
+    const plugin = seoPlugin();
+    const firstRun = withSiteUrlEnv('https://first.example', () => {
+      runConfigResolved(plugin);
+      return runConfiguredPluginHooks(plugin);
+    });
+    expect(firstRun.emitted.map((asset) => asset.fileName)).toEqual([
+      SITEMAP_FILE,
+      ROBOTS_FILE,
+    ]);
+
+    const secondRun = withSiteUrlEnv('https://second.example/subpath', () => {
+      runConfigResolved(plugin);
+      return runConfiguredPluginHooks(plugin);
+    });
+    expect(secondRun.html).toContain('https://second.example/subpath/');
+    expect(secondRun.emitted).toEqual([
+      {
+        type: 'asset',
+        fileName: SITEMAP_FILE,
+        source: buildSitemapXml('https://second.example/subpath/'),
+      },
+    ]);
+  });
+
   describe('fails build eagerly during configResolved on malformed VITE_SITE_URL', () => {
     const invalidUrls = [
       'http://wallsandtails.example/',
@@ -284,65 +333,88 @@ describe('seoPlugin', () => {
     ];
     for (const candidate of invalidUrls) {
       it(`rejects ${JSON.stringify(candidate)}`, () => {
-        expect(() => withSiteUrlEnv(candidate, () => runSeoPlugin({}))).toThrow(
-          /Invalid VITE_SITE_URL/,
-        );
+        withSiteUrlEnv(candidate, () => {
+          const plugin = seoPlugin();
+          expect(() => runConfigResolved(plugin)).toThrow(
+            /Invalid VITE_SITE_URL/,
+          );
+        });
       });
     }
   });
 
-  for (const fileName of [SITEMAP_FILE, ROBOTS_FILE]) {
-    it(`rejects static ${fileName} in publicDir when copyPublicDir is true`, () => {
+  it('ignores a non-existent publicDir without throwing ENOENT', () => {
+    const missingPublicDir = join(makeTempDir(), 'does-not-exist');
+    const plugin = seoPlugin({ siteUrl: DEFAULT_SITE_URL });
+    expect(() =>
+      runConfigResolved(plugin, {
+        publicDir: missingPublicDir,
+        copyPublicDir: true,
+      }),
+    ).not.toThrow();
+  });
+
+  for (const fileName of [
+    SITEMAP_FILE,
+    ROBOTS_FILE,
+    'Sitemap.xml',
+    'ROBOTS.TXT',
+  ]) {
+    it(`rejects static ${fileName} in publicDir eagerly during configResolved`, () => {
       const publicDir = makeTempDir();
       writeFileSync(join(publicDir, fileName), 'static', 'utf8');
 
+      const enabledPlugin = seoPlugin({ siteUrl: DEFAULT_SITE_URL });
       expect(() =>
-        runSeoPlugin({
-          options: { siteUrl: DEFAULT_SITE_URL },
-          publicDir,
-          copyPublicDir: true,
-        }),
-      ).toThrow(new RegExp(`Static "${fileName}" found in publicDir`));
+        runConfigResolved(enabledPlugin, { publicDir, copyPublicDir: true }),
+      ).toThrow(`Static "${fileName}" found in publicDir`);
 
+      const disabledPlugin = seoPlugin({ siteUrl: DEFAULT_SITE_URL });
       expect(() =>
-        runSeoPlugin({
-          options: { siteUrl: DEFAULT_SITE_URL },
-          publicDir,
-          copyPublicDir: false,
-        }),
+        runConfigResolved(disabledPlugin, { publicDir, copyPublicDir: false }),
       ).not.toThrow();
-    });
-
-    it(`rejects pre-existing ${fileName} entry in bundle`, () => {
-      expect(() =>
-        runSeoPlugin({
-          options: { siteUrl: DEFAULT_SITE_URL },
-          bundle: { [fileName]: { type: 'asset', source: 'existing' } },
-        }),
-      ).toThrow(new RegExp(`cannot emit "${fileName}"`));
     });
   }
 
-  it('composes cleanly ahead of pwaPrecachePlugin without precaching sitemap.xml or robots.txt', () => {
+  for (const bundleKey of [
+    SITEMAP_FILE,
+    ROBOTS_FILE,
+    'Sitemap.xml',
+    'ROBOTS.TXT',
+    `./${SITEMAP_FILE}`,
+    `./${ROBOTS_FILE.toUpperCase()}`,
+    `.\\${ROBOTS_FILE}`,
+  ]) {
+    it(`rejects pre-existing ${JSON.stringify(bundleKey)} entry in bundle`, () => {
+      expect(() =>
+        runSeoPlugin({
+          options: { siteUrl: DEFAULT_SITE_URL },
+          bundle: { [bundleKey]: { type: 'asset', source: 'existing' } },
+        }),
+      ).toThrow(`seoPlugin conflict for "${bundleKey}"`);
+    });
+  }
+
+  it('composes cleanly ahead of inlineCssPlugin and pwaPrecachePlugin without precaching SEO assets', () => {
     const defaultRun = runSeoPlugin({ options: { siteUrl: DEFAULT_SITE_URL } });
     const customRun = runSeoPlugin({
       options: { siteUrl: 'https://wallsandtails.example/' },
     });
 
-    const toBundle = (
+    const toInlinedBundle = (
       html: string,
       emitted: readonly EmittedSeoAsset[],
-    ): EmittedBundleLike => {
-      const bundle: Record<
-        string,
-        | { readonly type: 'asset'; readonly source: string }
-        | {
-            readonly type: 'chunk';
-            readonly code: string;
-            readonly isDynamicEntry: boolean;
-          }
-      > = {
-        'index.html': { type: 'asset', source: html },
+    ): MutableEmittedBundleLike => {
+      const htmlWithStylesheet = html.replace(
+        '</head>',
+        '  <link rel="stylesheet" crossorigin href="./assets/app.css" />\n  </head>',
+      );
+      const bundle: MutableEmittedBundleLike = {
+        'index.html': { type: 'asset', source: htmlWithStylesheet },
+        'assets/app.css': {
+          type: 'asset',
+          source: ':root{--color-paper:#faf9f5}.app-noscript{overflow-y:auto}',
+        },
         'assets/app.js': {
           type: 'chunk',
           code: 'export const ok = true;',
@@ -352,15 +424,18 @@ describe('seoPlugin', () => {
       for (const asset of emitted) {
         bundle[asset.fileName] = { type: 'asset', source: asset.source };
       }
+      INLINE_CSS_TEST_ONLY.inlineCssAssetsInBundle(bundle);
       return bundle;
     };
 
-    const swDefault = parseGeneratedSw(
-      buildSwAssetSource('', toBundle(defaultRun.html, defaultRun.emitted)),
-    );
-    const swCustom = parseGeneratedSw(
-      buildSwAssetSource('', toBundle(customRun.html, customRun.emitted)),
-    );
+    const defaultBundle = toInlinedBundle(defaultRun.html, defaultRun.emitted);
+    const customBundle = toInlinedBundle(customRun.html, customRun.emitted);
+
+    expect('assets/app.css' in defaultBundle).toBe(false);
+    expect('assets/app.css' in customBundle).toBe(false);
+
+    const swDefault = parseGeneratedSw(buildSwAssetSource('', defaultBundle));
+    const swCustom = parseGeneratedSw(buildSwAssetSource('', customBundle));
 
     expect(swDefault.precachePaths).toEqual(['assets/app.js', 'index.html']);
     expect(swCustom.precachePaths).toEqual(['assets/app.js', 'index.html']);

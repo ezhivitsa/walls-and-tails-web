@@ -1,10 +1,11 @@
 /**
  * Playwright end-to-end SEO tests verifying rendered `<head>` metadata,
- * `VideoGame` + `Offer` JSON-LD, served `og-image.png` and `sitemap.xml`
- * preview assets, `<noscript>` teardown on JS mount (`/` and `/?e2e=board`),
- * and scrollable `.app-noscript` fallback layout when JavaScript is disabled.
+ * `VideoGame` + `Offer` JSON-LD, served `og-image.png`, `sitemap.xml`, and
+ * root-only `robots.txt` preview assets, `<noscript>` teardown on JS mount
+ * (`/` and `/?e2e=board`), and scrollable `.app-noscript` fallback layout when
+ * JavaScript is disabled.
  */
-import { expect, type Page, test, type TestInfo } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import {
   APP_LOADER_ELEMENT_ID,
@@ -13,17 +14,20 @@ import {
 } from 'src/domIds';
 
 import {
+  buildExpectedNameSeoMeta,
+  buildExpectedOgMeta,
+  buildExpectedVideoGameJsonLd,
+  buildRobotsTxt,
   buildSitemapXml,
   DEFAULT_SITE_URL,
-  OG_IMAGE_ALT,
+  isRootSiteUrl,
+  normalizeSiteUrl,
   OG_IMAGE_FILE,
-  OG_IMAGE_HEIGHT,
   OG_IMAGE_MAX_BYTES,
-  OG_IMAGE_WIDTH,
-  SEO_DESCRIPTION,
-  SEO_GENRES,
+  ROBOTS_FILE,
   SEO_SITE_NAME,
   SEO_TITLE,
+  type SeoMetaEntry,
   SITEMAP_FILE,
 } from '../scripts/seoConfig';
 import {
@@ -37,19 +41,20 @@ const LAPTOP_PROJECT_NAME = 'laptop';
 const NO_JS_VIEWPORT = { width: 844, height: 390 } as const;
 const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47] as const;
 
-/** Skips non-laptop Playwright projects because SEO assertions are shared. */
-function skipUnlessLaptop(testInfo: TestInfo): void {
-  test.skip(
-    testInfo.project.name !== LAPTOP_PROJECT_NAME,
-    'SEO metadata and asset assertions are viewport-independent.',
-  );
+/** Reads the normalized deployment URL passed via `playwright.config.ts` metadata. */
+function readExpectedSiteUrl(): string {
+  const configured: unknown = test.info().config.metadata['siteUrl'];
+  if (typeof configured !== 'string') {
+    return DEFAULT_SITE_URL;
+  }
+  return normalizeSiteUrl(configured);
 }
 
 /** Verifies each `<meta>` entry exists once inside `<head>` with exact content. */
 async function assertHeadMetaTags(
   page: Page,
   attrName: 'name' | 'property',
-  expectedEntries: readonly (readonly [string, string])[],
+  expectedEntries: readonly SeoMetaEntry[],
 ): Promise<void> {
   for (const [key, expectedContent] of expectedEntries) {
     const locator = page.locator(`head meta[${attrName}="${key}"]`);
@@ -69,10 +74,17 @@ async function assertJsMountedNoscriptState(page: Page): Promise<void> {
 }
 
 test.describe('SEO metadata, static assets, and no-JS fallback', () => {
+  test.beforeEach(() => {
+    test.skip(
+      test.info().project.name !== LAPTOP_PROJECT_NAME,
+      'SEO metadata and asset assertions are viewport-independent.',
+    );
+  });
+
   test('renders canonical, Open Graph, Twitter Card, and VideoGame JSON-LD metadata', async ({
     page,
-  }, testInfo) => {
-    skipUnlessLaptop(testInfo);
+  }) => {
+    const expectedSiteUrl = readExpectedSiteUrl();
     const appErrors = attachAppErrorCollector(page);
 
     await page.goto(APP_URL, { waitUntil: 'load' });
@@ -81,87 +93,61 @@ test.describe('SEO metadata, static assets, and no-JS fallback', () => {
 
     const canonical = page.locator('head link[rel="canonical"]');
     await expect(canonical).toHaveCount(1);
-    await expect(canonical).toHaveAttribute('href', DEFAULT_SITE_URL);
+    await expect(canonical).toHaveAttribute('href', expectedSiteUrl);
 
-    const ogImageUrl = `${DEFAULT_SITE_URL}${OG_IMAGE_FILE}`;
-    await assertHeadMetaTags(page, 'property', [
-      ['og:type', 'website'],
-      ['og:site_name', SEO_SITE_NAME],
-      ['og:title', SEO_TITLE],
-      ['og:description', SEO_DESCRIPTION],
-      ['og:url', DEFAULT_SITE_URL],
-      ['og:image', ogImageUrl],
-      ['og:image:width', String(OG_IMAGE_WIDTH)],
-      ['og:image:height', String(OG_IMAGE_HEIGHT)],
-      ['og:image:alt', OG_IMAGE_ALT],
-    ]);
-    await assertHeadMetaTags(page, 'name', [
-      ['description', SEO_DESCRIPTION],
-      ['twitter:card', 'summary_large_image'],
-      ['twitter:title', SEO_TITLE],
-      ['twitter:description', SEO_DESCRIPTION],
-      ['twitter:image', ogImageUrl],
-      ['twitter:image:alt', OG_IMAGE_ALT],
-    ]);
+    await assertHeadMetaTags(
+      page,
+      'property',
+      buildExpectedOgMeta(expectedSiteUrl),
+    );
+    await assertHeadMetaTags(
+      page,
+      'name',
+      buildExpectedNameSeoMeta(expectedSiteUrl),
+    );
 
     const jsonLdLocator = page.locator('script[type="application/ld+json"]');
     await expect(jsonLdLocator).toHaveCount(1);
     const rawJsonLd = await jsonLdLocator.textContent();
     expect(rawJsonLd).not.toBeNull();
     const parsedJsonLd: unknown = JSON.parse(rawJsonLd ?? '');
-    expect(parsedJsonLd).toEqual({
-      '@context': 'https://schema.org',
-      '@type': 'VideoGame',
-      name: SEO_SITE_NAME,
-      description: SEO_DESCRIPTION,
-      url: DEFAULT_SITE_URL,
-      image: ogImageUrl,
-      genre: [...SEO_GENRES],
-      playMode: 'SinglePlayer',
-      gamePlatform: 'Web browser',
-      applicationCategory: 'GameApplication',
-      operatingSystem: 'Any',
-      isAccessibleForFree: true,
-      offers: {
-        '@type': 'Offer',
-        price: '0',
-        priceCurrency: 'USD',
-      },
-      inLanguage: 'en',
-    });
+    expect(parsedJsonLd).toEqual(buildExpectedVideoGameJsonLd(expectedSiteUrl));
 
     expect(appErrors).toEqual([]);
   });
 
-  test('serves og-image.png and deterministic sitemap.xml from the preview bundle', async ({
-    page,
-  }, testInfo) => {
-    skipUnlessLaptop(testInfo);
+  test('serves og-image.png, deterministic sitemap.xml, and root-only robots.txt from the preview bundle', async ({
+    request,
+  }) => {
+    const expectedSiteUrl = readExpectedSiteUrl();
 
-    await page.goto(APP_URL, { waitUntil: 'load' });
-
-    const ogResponse = await page.request.get(
-      new URL(`./${OG_IMAGE_FILE}`, page.url()).href,
-    );
+    const ogResponse = await request.get(`./${OG_IMAGE_FILE}`);
     expect(ogResponse.status()).toBe(200);
     expect(ogResponse.headers()['content-type']).toContain('image/png');
     const ogBytes = await ogResponse.body();
     expect(Array.from(ogBytes.subarray(0, 4))).toEqual([...PNG_MAGIC_BYTES]);
     expect(ogBytes.byteLength).toBeLessThanOrEqual(OG_IMAGE_MAX_BYTES);
 
-    const sitemapResponse = await page.request.get(
-      new URL(`./${SITEMAP_FILE}`, page.url()).href,
-    );
+    const sitemapResponse = await request.get(`./${SITEMAP_FILE}`);
     expect(sitemapResponse.status()).toBe(200);
-    expect(await sitemapResponse.text()).toBe(
-      buildSitemapXml(DEFAULT_SITE_URL),
+    expect(sitemapResponse.headers()['content-type']).toMatch(
+      /(?:application|text)\/xml/i,
     );
+    expect(await sitemapResponse.text()).toBe(buildSitemapXml(expectedSiteUrl));
+
+    const robotsResponse = await request.get(`./${ROBOTS_FILE}`);
+    if (isRootSiteUrl(expectedSiteUrl)) {
+      expect(robotsResponse.status()).toBe(200);
+      expect(robotsResponse.headers()['content-type']).toMatch(/text\/plain/i);
+      expect(await robotsResponse.text()).toBe(buildRobotsTxt(expectedSiteUrl));
+    } else {
+      expect(robotsResponse.status()).toBe(404);
+    }
   });
 
   test('removes #app-root <noscript> fallback on JS mount while preserving <head> loader suppression', async ({
     page,
-  }, testInfo) => {
-    skipUnlessLaptop(testInfo);
+  }) => {
     const appErrors = attachAppErrorCollector(page);
 
     await page.goto(APP_URL, { waitUntil: 'load' });
@@ -178,9 +164,7 @@ test.describe('SEO metadata, static assets, and no-JS fallback', () => {
   test('renders scrollable .app-noscript fallback and hides #app-loader when JavaScript is disabled', async ({
     browser,
     baseURL,
-  }, testInfo) => {
-    skipUnlessLaptop(testInfo);
-
+  }) => {
     const context = await browser.newContext({
       baseURL,
       javaScriptEnabled: false,

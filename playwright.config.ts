@@ -1,7 +1,10 @@
 import { defineConfig } from '@playwright/test';
 
+import { normalizeSiteUrl } from './scripts/seoConfig';
+
 const PREVIEW_PORT = 4173;
 const PREVIEW_URL = `http://127.0.0.1:${PREVIEW_PORT}`;
+const EXPECTED_SITE_URL = normalizeSiteUrl(process.env.VITE_SITE_URL);
 const PREVIEW_CMD = [
   'bun run build',
   `bun run preview -- --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort`,
@@ -10,6 +13,9 @@ const PREVIEW_CMD = [
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
+  metadata: {
+    siteUrl: EXPECTED_SITE_URL,
+  },
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
@@ -57,7 +63,10 @@ export default defineConfig({
   webServer: {
     command: PREVIEW_CMD,
     url: PREVIEW_URL,
-    env: { VITE_ENABLE_TEST_HOOK: 'true' },
+    env: {
+      VITE_ENABLE_TEST_HOOK: 'true',
+      VITE_SITE_URL: EXPECTED_SITE_URL,
+    },
     reuseExistingServer: false,
   },
 });
