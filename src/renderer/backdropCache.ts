@@ -111,6 +111,10 @@ export class BackdropCache {
     } catch (error) {
       this.releaseBacking();
       throw error;
+    } finally {
+      // The offscreen bitmap is already the cache; drop temporary grid
+      // strokes so window resizes do not retain stale geometry in memory.
+      backing.pen.clearCache();
     }
     if (backing.surface.isContextLost()) {
       return null;

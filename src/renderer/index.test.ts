@@ -38,6 +38,8 @@ enum GlobalKey {
 
 interface BrowserFakeEnv {
   readonly triggerResize: () => void;
+  readonly triggerResizeObserver: () => void;
+  readonly triggerDetachedResizeObservers: () => void;
   readonly setDpr: (dpr: number) => void;
   readonly getObserverCount: () => number;
   readonly getDisconnectCount: () => number;
@@ -54,6 +56,7 @@ interface BrowserFakeEnv {
 
 interface BrowserFakeOptions {
   readonly withResizeObserver?: boolean;
+  readonly syncObserve?: boolean;
   readonly withRaf?: boolean;
   readonly withMatchMedia?: boolean;
   readonly withPerformance?: boolean;
@@ -102,15 +105,39 @@ function buildFakeRafHooks(
   };
 }
 
+interface ResolvedBrowserFakeOptions {
+  readonly withResizeObserver: boolean;
+  readonly syncObserve: boolean;
+  readonly withRaf: boolean;
+  readonly withMatchMedia: boolean;
+  readonly withPerformance: boolean;
+  readonly initialReducedMotion: boolean;
+}
+
+/** Applies default flags to optional browser fake configuration. */
+function normalizeBrowserFakeOptions(
+  options: BrowserFakeOptions = {},
+): ResolvedBrowserFakeOptions {
+  return {
+    withResizeObserver: options.withResizeObserver ?? true,
+    syncObserve: options.syncObserve ?? false,
+    withRaf: options.withRaf ?? true,
+    withMatchMedia: options.withMatchMedia ?? true,
+    withPerformance: options.withPerformance ?? true,
+    initialReducedMotion: options.initialReducedMotion ?? false,
+  };
+}
+
 /** Installs lightweight window and ResizeObserver fakes for facade tests. */
-function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
+function installBrowserFakes(options?: BrowserFakeOptions): BrowserFakeEnv {
   const {
-    withResizeObserver = true,
-    withRaf = true,
-    withMatchMedia = true,
-    withPerformance = true,
-    initialReducedMotion = false,
-  } = options;
+    withResizeObserver,
+    syncObserve,
+    withRaf,
+    withMatchMedia,
+    withPerformance,
+    initialReducedMotion,
+  } = normalizeBrowserFakeOptions(options);
   const originalWindow = Object.getOwnPropertyDescriptor(
     globalThis,
     GlobalKey.WINDOW,
@@ -124,6 +151,8 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     GlobalKey.PERFORMANCE,
   );
   const resizeListeners = new Set<() => void>();
+  const observerCallbacks = new Set<ResizeObserverCallback>();
+  const detachedCallbacks = new Set<ResizeObserverCallback>();
   const mediaListeners = new Set<(event: MediaQueryListEvent) => void>();
   const pendingRafs = new Map<number, (timestampMs: number) => void>();
   let cancelRafCount = 0;
@@ -134,12 +163,25 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
   let windowAddCount = 0;
 
   class FakeResizeObserver {
+    private readonly callback: ResizeObserverCallback;
+
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+
     observe(): void {
       observerCount += 1;
+      detachedCallbacks.delete(this.callback);
+      observerCallbacks.add(this.callback);
+      if (syncObserve) {
+        this.callback([], this as unknown as ResizeObserver);
+      }
     }
 
     disconnect(): void {
       disconnectCount += 1;
+      observerCallbacks.delete(this.callback);
+      detachedCallbacks.add(this.callback);
     }
   }
 
@@ -202,6 +244,16 @@ function installBrowserFakes(options: BrowserFakeOptions = {}): BrowserFakeEnv {
     triggerResize: () => {
       for (const listener of resizeListeners) {
         listener();
+      }
+    },
+    triggerResizeObserver: () => {
+      for (const callback of [...observerCallbacks]) {
+        callback([], {} as ResizeObserver);
+      }
+    },
+    triggerDetachedResizeObservers: () => {
+      for (const callback of [...detachedCallbacks]) {
+        callback([], {} as ResizeObserver);
       }
     },
     setDpr: (dpr: number) => {
@@ -438,6 +490,144 @@ describe('createBoardCanvas', () => {
     expect(mockCtx.getClearRectCalls()).toBe(2);
     expect(mockCtx.getFillTextCalls()).toBe(1);
     expect(getRectReads()).toBe(1);
+  });
+
+  it('skips duplicate initial paint on no-op ResizeObserver callback after mount', () => {
+    activeFakes = installBrowserFakes();
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage, setStageSize } = createDomDoubles(mockCtx.ctx);
+
+    const board = createBoardCanvas(canvas, stage);
+    expect(mockCtx.getClearRectCalls()).toBe(1);
+
+    // Mandatory initial ResizeObserver callback with identical size is skipped.
+    activeFakes.triggerResizeObserver();
+    expect(mockCtx.getClearRectCalls()).toBe(1);
+
+    // Actual container resize repaints cleanly.
+    setStageSize(/* width= */ 480, /* height= */ 520);
+    activeFakes.triggerResizeObserver();
+    expect(mockCtx.getClearRectCalls()).toBe(2);
+    board.destroy();
+  });
+
+  /** Mounts a board canvas with browser fakes and an error recorder. */
+  function mountBoardForObserverRecovery() {
+    const fakes = installBrowserFakes({ withRaf: true });
+    activeFakes = fakes;
+    const mockCtx = createMockCanvasContext();
+    const dom = createDomDoubles(mockCtx.ctx);
+    const errors: unknown[] = [];
+    const board = createBoardCanvas(dom.canvas, dom.stage, {
+      onError: (error) => errors.push(error),
+    });
+    return { fakes, mockCtx, dom, board, errors };
+  }
+
+  it('repaints on a follow-up same-size ResizeObserver callback when both animated and recovery renders throw', () => {
+    const { fakes, mockCtx, dom, board, errors } =
+      mountBoardForObserverRecovery();
+    board.animateMove(makeStepMoveOutcome());
+
+    const fillSpy = spyOn(mockCtx.ctx, 'fill')
+      .mockImplementationOnce(() => {
+        throw new Error('animated resize boom');
+      })
+      .mockImplementationOnce(() => {
+        throw new Error('recovery snap boom');
+      });
+    dom.setStageSize(/* width= */ 420, /* height= */ 420);
+    fakes.triggerResizeObserver();
+    fillSpy.mockRestore();
+
+    expect(errors).toHaveLength(1);
+    expect(fakes.getPendingRafCount()).toBe(0);
+
+    // Follow-up same-size observer callback repaints because recovery failed.
+    const clearsBeforeRetry = mockCtx.getClearRectCalls();
+    fakes.triggerResizeObserver();
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeRetry + 1);
+
+    // Subsequent identical observer callback deduplicates once painted cleanly.
+    fakes.triggerResizeObserver();
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeRetry + 1);
+    board.destroy();
+  });
+
+  it('repaints on a same-size ResizeObserver callback after board.render throws mid-paint', () => {
+    const { fakes, mockCtx, board } = mountBoardForObserverRecovery();
+    board.render(OPENING_BOARD_STATE);
+    const fillSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('sync render boom');
+    });
+
+    expect(() => board.render(OPENING_BOARD_STATE)).toThrow('sync render boom');
+    fillSpy.mockRestore();
+    const clearsBeforeRetry = mockCtx.getClearRectCalls();
+    fakes.triggerResizeObserver();
+    fakes.triggerResizeObserver();
+
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeRetry + 1);
+    board.destroy();
+  });
+
+  it('repaints on a same-size ResizeObserver callback when animateMove throws with no prior state', () => {
+    const { fakes, mockCtx, board } = mountBoardForObserverRecovery();
+    const fillSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('initial animate boom');
+    });
+
+    expect(() => board.animateMove(makeStepMoveOutcome())).toThrow(
+      'initial animate boom',
+    );
+    fillSpy.mockRestore();
+    const clearsBeforeRetry = mockCtx.getClearRectCalls();
+    fakes.triggerResizeObserver();
+    fakes.triggerResizeObserver();
+
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeRetry + 1);
+    board.destroy();
+  });
+
+  it('keeps ResizeObserver deduplication when animateMove recovers cleanly to prior state', () => {
+    const { fakes, mockCtx, board } = mountBoardForObserverRecovery();
+    board.render(OPENING_BOARD_STATE);
+    const fillSpy = spyOn(mockCtx.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('recovered animate boom');
+    });
+
+    expect(() => board.animateMove(makeStepMoveOutcome())).toThrow(
+      'recovered animate boom',
+    );
+    fillSpy.mockRestore();
+    const clearsBeforeObserver = mockCtx.getClearRectCalls();
+    fakes.triggerResizeObserver();
+
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeObserver);
+    board.destroy();
+  });
+
+  it('repaints on a same-size ResizeObserver callback when animateMove and prior-state recovery both throw', () => {
+    const { fakes, mockCtx, board } = mountBoardForObserverRecovery();
+    board.render(OPENING_BOARD_STATE);
+    const fillSpy = spyOn(mockCtx.ctx, 'fill')
+      .mockImplementationOnce(() => {
+        throw new Error('animate frame boom');
+      })
+      .mockImplementationOnce(() => {
+        throw new Error('animate recovery boom');
+      });
+
+    expect(() => board.animateMove(makeStepMoveOutcome())).toThrow(
+      'animate frame boom',
+    );
+    fillSpy.mockRestore();
+    const clearsBeforeRetry = mockCtx.getClearRectCalls();
+    fakes.triggerResizeObserver();
+    fakes.triggerResizeObserver();
+
+    expect(mockCtx.getClearRectCalls()).toBe(clearsBeforeRetry + 1);
+    board.destroy();
   });
 
   it('preserves the previous valid state when a render throws', () => {
@@ -1230,6 +1420,289 @@ describe('CanvasViewport', () => {
     expect(canvas.style.height).toBe('300px');
     expect(getCanvasWidthWrites()).toBe(1);
     expect(getCanvasHeightWrites()).toBe(1);
+    viewport.detach();
+  });
+
+  it('skips unchanged ResizeObserver callbacks while emitting on dimension or DPR changes', () => {
+    activeFakes = installBrowserFakes();
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage, setStageSize } = createDomDoubles(mockCtx.ctx);
+    const emittedLayouts: { readonly width: number; readonly dpr: number }[] =
+      [];
+    const viewport = new CanvasViewport(canvas, stage, (layout) => {
+      emittedLayouts.push({ width: layout.width, dpr: layout.dpr });
+    });
+
+    viewport.attach();
+    expect(emittedLayouts).toEqual([{ width: 600, dpr: 2 }]);
+
+    // Mandatory initial and repeat no-op ResizeObserver callbacks are skipped.
+    activeFakes.triggerResizeObserver();
+    activeFakes.triggerResizeObserver();
+    expect(emittedLayouts).toHaveLength(1);
+
+    // Logical dimension change emits once, then deduplicates repeats.
+    setStageSize(/* width= */ 480, /* height= */ 600);
+    activeFakes.triggerResizeObserver();
+    activeFakes.triggerResizeObserver();
+    expect(emittedLayouts).toEqual([
+      { width: 600, dpr: 2 },
+      { width: 480, dpr: 2 },
+    ]);
+
+    // DPR-only change emits even with identical CSS dimensions.
+    activeFakes.setDpr(/* dpr= */ 1);
+    activeFakes.triggerResizeObserver();
+    activeFakes.triggerResizeObserver();
+    expect(emittedLayouts).toEqual([
+      { width: 600, dpr: 2 },
+      { width: 480, dpr: 2 },
+      { width: 480, dpr: 1 },
+    ]);
+
+    // Inverse CSS + DPR change with identical physical pixels (480x600) emits.
+    setStageSize(/* width= */ 240, /* height= */ 300);
+    activeFakes.setDpr(/* dpr= */ 2);
+    activeFakes.triggerResizeObserver();
+    expect(emittedLayouts).toEqual([
+      { width: 600, dpr: 2 },
+      { width: 480, dpr: 2 },
+      { width: 480, dpr: 1 },
+      { width: 240, dpr: 2 },
+    ]);
+    viewport.detach();
+  });
+
+  it('always emits on window.resize, repeat attach, update, contextrestored, and post-detach re-attach', () => {
+    activeFakes = installBrowserFakes();
+    const mockCtx = createMockCanvasContext();
+    const { canvas, stage, dispatchCanvasEvent } = createDomDoubles(
+      mockCtx.ctx,
+    );
+    let resizeCount = 0;
+    const viewport = new CanvasViewport(canvas, stage, () => {
+      resizeCount += 1;
+    });
+
+    viewport.attach();
+    expect(resizeCount).toBe(1);
+
+    activeFakes.triggerResizeObserver();
+    expect(resizeCount).toBe(1);
+
+    activeFakes.triggerResize();
+    expect(resizeCount).toBe(2);
+
+    viewport.attach();
+    expect(resizeCount).toBe(3);
+
+    viewport.update();
+    expect(resizeCount).toBe(4);
+
+    dispatchCanvasEvent('contextrestored');
+    expect(resizeCount).toBe(5);
+
+    activeFakes.triggerResizeObserver();
+    expect(resizeCount).toBe(5);
+
+    // Re-emits when canvas backing dimensions were cleared externally.
+    canvas.width = 0;
+    activeFakes.triggerResizeObserver();
+    expect(resizeCount).toBe(6);
+
+    viewport.detach();
+    activeFakes.triggerResizeObserver();
+    expect(resizeCount).toBe(6);
+
+    viewport.attach();
+    expect(resizeCount).toBe(7);
+
+    activeFakes.triggerResizeObserver();
+    expect(resizeCount).toBe(7);
+    viewport.detach();
+  });
+
+  it('ignores a synchronous ResizeObserver callback fired inside observe()', () => {
+    const fakes = installBrowserFakes({ syncObserve: true });
+    activeFakes = fakes;
+    const { canvas, stage } = createDomDoubles(createMockCanvasContext().ctx);
+    let resizeCount = 0;
+    const viewport = new CanvasViewport(canvas, stage, () => {
+      resizeCount += 1;
+    });
+
+    viewport.attach();
+
+    expect(resizeCount).toBe(1);
+    viewport.detach();
+  });
+
+  it('ignores a queued ResizeObserver callback delivered after detach()', () => {
+    const fakes = installBrowserFakes();
+    activeFakes = fakes;
+    const { canvas, stage, getRectReads, setStageSize } = createDomDoubles(
+      createMockCanvasContext().ctx,
+    );
+    let resizeCount = 0;
+    const viewport = new CanvasViewport(canvas, stage, () => {
+      resizeCount += 1;
+    });
+    viewport.attach();
+    viewport.detach();
+    const readsAfterDetach = getRectReads();
+    setStageSize(/* width= */ 480, /* height= */ 480);
+
+    fakes.triggerDetachedResizeObservers();
+
+    expect(resizeCount).toBe(1);
+    expect(getRectReads()).toBe(readsAfterDetach);
+  });
+
+  it('tears down listeners cleanly when onResize calls detach() during attach()', () => {
+    const fakes = installBrowserFakes();
+    activeFakes = fakes;
+    const { canvas, stage, getCanvasListenerCount } = createDomDoubles(
+      createMockCanvasContext().ctx,
+    );
+    let resizeCount = 0;
+    const viewport = new CanvasViewport(canvas, stage, () => {
+      resizeCount += 1;
+      viewport.detach();
+    });
+
+    viewport.attach();
+    fakes.triggerDetachedResizeObservers();
+
+    expect(resizeCount).toBe(1);
+    expect(fakes.getDisconnectCount()).toBe(1);
+    expect(fakes.getWindowListenerCount()).toBe(0);
+    expect(getCanvasListenerCount('contextrestored')).toBe(0);
+  });
+
+  it('re-emits unchanged layouts after invalidate() outside or inside onResize', () => {
+    const fakes = installBrowserFakes();
+    activeFakes = fakes;
+    const { canvas, stage } = createDomDoubles(createMockCanvasContext().ctx);
+    let invalidateOnNextResize = false;
+    let resizeCount = 0;
+    const viewport = new CanvasViewport(canvas, stage, () => {
+      resizeCount += 1;
+      if (invalidateOnNextResize) {
+        invalidateOnNextResize = false;
+        viewport.invalidate();
+      }
+    });
+
+    viewport.attach();
+    fakes.triggerResizeObserver();
+    expect(resizeCount).toBe(1);
+
+    // Calling invalidate() outside onResize forces the next observer emit.
+    viewport.invalidate();
+    invalidateOnNextResize = true;
+    fakes.triggerResizeObserver();
+    expect(resizeCount).toBe(2);
+
+    // Because onResize called invalidate(), layoutEpoch prevented caching.
+    fakes.triggerResizeObserver();
+    expect(resizeCount).toBe(3);
+
+    // Once onResize returns cleanly without invalidating, repeats skip again.
+    fakes.triggerResizeObserver();
+    expect(resizeCount).toBe(3);
+    viewport.detach();
+  });
+
+  /** Creates a viewport fixture whose `onResize` callback throws on demand. */
+  function createThrowingViewportFixture(initialThrow = false) {
+    const fakes = installBrowserFakes();
+    activeFakes = fakes;
+    const dom = createDomDoubles(createMockCanvasContext().ctx);
+    let shouldThrow = initialThrow;
+    const emittedWidths: number[] = [];
+    const viewport = new CanvasViewport(dom.canvas, dom.stage, (layout) => {
+      if (shouldThrow) {
+        throw new Error('resize handler failed');
+      }
+      emittedWidths.push(layout.width);
+    });
+    return {
+      fakes,
+      viewport,
+      emittedWidths,
+      setStageSize: dom.setStageSize,
+      setShouldThrow: (next: boolean) => {
+        shouldThrow = next;
+      },
+    };
+  }
+
+  it('re-attaches cleanly and deduplicates observer callbacks after initial attach throws', () => {
+    const { fakes, viewport, emittedWidths, setShouldThrow } =
+      createThrowingViewportFixture(/* initialThrow= */ true);
+
+    expect(() => viewport.attach()).toThrow('resize handler failed');
+    setShouldThrow(false);
+    viewport.attach();
+    fakes.triggerResizeObserver();
+
+    expect(emittedWidths).toEqual([600]);
+    viewport.detach();
+  });
+
+  it('retries an observed resize after a throwing callback', () => {
+    const { fakes, viewport, emittedWidths, setStageSize, setShouldThrow } =
+      createThrowingViewportFixture();
+    viewport.attach();
+    setStageSize(/* width= */ 420, /* height= */ 420);
+    setShouldThrow(true);
+
+    expect(() => fakes.triggerResizeObserver()).toThrow(
+      'resize handler failed',
+    );
+    setShouldThrow(false);
+    fakes.triggerResizeObserver();
+
+    expect(emittedWidths).toEqual([600, 420]);
+    viewport.detach();
+  });
+
+  it('re-emits on ResizeObserver after a same-size window.resize throw without backing-store reset', () => {
+    const { fakes, viewport, emittedWidths, setShouldThrow } =
+      createThrowingViewportFixture();
+    viewport.attach();
+    setShouldThrow(true);
+
+    expect(() => fakes.triggerResize()).toThrow('resize handler failed');
+    setShouldThrow(false);
+    fakes.triggerResizeObserver();
+    fakes.triggerResizeObserver();
+
+    expect(emittedWidths).toEqual([600, 600]);
+    viewport.detach();
+  });
+
+  it('re-emits on equal-pixel CSS and DPR throw-and-revert without backing-store reset', () => {
+    const { fakes, viewport, emittedWidths, setStageSize, setShouldThrow } =
+      createThrowingViewportFixture();
+    setStageSize(/* width= */ 420, /* height= */ 420);
+    viewport.attach();
+
+    // Swap 420x420 @2x -> 840x840 @1x (identical 840x840 physical pixels, so
+    // backingStoreReset stays false) and throw, then revert to 420x420 @2x.
+    setStageSize(/* width= */ 840, /* height= */ 840);
+    fakes.setDpr(/* dpr= */ 1);
+    setShouldThrow(true);
+    expect(() => fakes.triggerResizeObserver()).toThrow(
+      'resize handler failed',
+    );
+
+    setStageSize(/* width= */ 420, /* height= */ 420);
+    fakes.setDpr(/* dpr= */ 2);
+    setShouldThrow(false);
+    fakes.triggerResizeObserver();
+
+    expect(emittedWidths).toEqual([420, 420]);
     viewport.detach();
   });
 });

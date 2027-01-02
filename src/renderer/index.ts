@@ -150,7 +150,12 @@ class MountedBoardController implements BoardCanvas {
     }
     // Render before cancelling or committing boardState so a throwing render
     // never freezes a running animation mid-flight or poisons resize redraws.
-    this.renderer.render(this.currentLayout, state);
+    try {
+      this.renderer.render(this.currentLayout, state);
+    } catch (error) {
+      this.viewport?.invalidate();
+      throw error;
+    }
     this.cancelAnimations();
     this.boardState = state;
   }
@@ -285,8 +290,12 @@ class MountedBoardController implements BoardCanvas {
         try {
           this.renderer.render(this.currentLayout, this.boardState);
         } catch {
-          // Best-effort resting repaint of prior valid state before rethrowing.
+          // Best-effort resting repaint failed; invalidate viewport
+          // deduplication so a follow-up same-size observer repaints cleanly.
+          this.viewport?.invalidate();
         }
+      } else {
+        this.viewport?.invalidate();
       }
       throw error;
     }
@@ -336,7 +345,9 @@ class MountedBoardController implements BoardCanvas {
       try {
         this.renderer.render(this.currentLayout, this.boardState);
       } catch {
-        // Best-effort resting snap; preserve original failure for onError.
+        // Best-effort resting snap failed; invalidate viewport deduplication so
+        // a follow-up same-size ResizeObserver callback repaints cleanly.
+        this.viewport?.invalidate();
       }
     }
     this.onError?.(error);

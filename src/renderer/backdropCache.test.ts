@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
 import { BackdropCache } from './backdropCache';
+import { SketchPen } from './sketch/pen';
 import { createMockCanvasContext, createTestLayout } from './testing/testUtils';
 import {
   type BackdropSurface,
@@ -82,6 +83,7 @@ describe('BackdropCache', () => {
   afterEach(() => {
     mock.restore();
   });
+
   it('paints once and reuses the cached bitmap for identical layouts', () => {
     const fake = createFakeSurface();
     const factory = mock(() => fake.surface);
@@ -326,5 +328,42 @@ describe('BackdropCache', () => {
 
     expect(cache.getOrRender(badLayout)).toBeNull();
     expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('clears its offscreen SketchPen cache after every rebuild and on paint error', () => {
+    const fake = createFakeSurface();
+    const clearSpy = spyOn(SketchPen.prototype, 'clearCache');
+    const cache = new BackdropCache(() => fake.surface);
+    const layoutA = calculateViewportLayout(
+      /* rawWidth= */ 400,
+      /* rawHeight= */ 400,
+      /* rawDpr= */ 1,
+    );
+    const layoutB = calculateViewportLayout(
+      /* rawWidth= */ 500,
+      /* rawHeight= */ 500,
+      /* rawDpr= */ 1,
+    );
+    const layoutC = calculateViewportLayout(
+      /* rawWidth= */ 600,
+      /* rawHeight= */ 600,
+      /* rawDpr= */ 1,
+    );
+
+    cache.getOrRender(layoutA);
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+
+    // Bitmap cache hit skips rebuild and does not touch clearCache again.
+    cache.getOrRender(layoutA);
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+
+    cache.getOrRender(layoutB);
+    expect(clearSpy).toHaveBeenCalledTimes(2);
+
+    spyOn(fake.surface.ctx, 'fill').mockImplementationOnce(() => {
+      throw new Error('backdrop paint boom');
+    });
+    expect(() => cache.getOrRender(layoutC)).toThrow('backdrop paint boom');
+    expect(clearSpy).toHaveBeenCalledTimes(3);
   });
 });
