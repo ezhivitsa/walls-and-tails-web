@@ -434,6 +434,19 @@ export async function assertNoOverflowBothAxes(
   await assertLocatorNoOverflow(page.locator(`#${id}`), `#${id}`);
 }
 
+/** Asserts both an overlay container and its inner card fit horizontally. */
+export async function assertNoCardHorizontalOverflow(
+  page: Page,
+  containerId: string,
+  label = `#${containerId}`,
+): Promise<void> {
+  await assertNoHorizontalOverflow(page, containerId);
+  const card = await readLocatorOverflow(page.locator(`#${containerId} > div`));
+  expect(card.scrollWidth, `${label} card overflow-x`).toBeLessThanOrEqual(
+    card.clientWidth,
+  );
+}
+
 /** Asserts both an overlay container and its inner card fit cleanly. */
 export async function assertNoCardOverflowBothAxes(
   page: Page,

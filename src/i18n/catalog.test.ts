@@ -1128,6 +1128,15 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
       }).description,
     ).toContain('la guía anula el bono de velocidad');
     expect(
+      es.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: false,
+      }).description,
+    ).toContain('la guía anula el bono de velocidad');
+    expect(
       es.tutorial.chrome.formatProgressAriaLabel({
         boardNumber: 2,
         totalBoards: 3,
@@ -1392,6 +1401,15 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         basePoints: CAPTURE_SCORE_DELTA,
         maxSeizableStep: MAX_SEIZABLE_STEP,
         hasTarget: true,
+      }).description,
+    ).toContain('le guide annule le bonus de vitesse');
+    expect(
+      fr.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: false,
       }).description,
     ).toContain('le guide annule le bonus de vitesse');
     expect(

@@ -87,7 +87,7 @@ const FORBIDDEN_COPY_PATTERNS: readonly RegExp[] = [
   /\bswipe\b/i,
   /свайп/iu,
   /desliz/iu,
-  /(?:^|[^\p{L}])(?:ge)?wisch/iu,
+  /(?<!z|\ber|\bver)wisch/iu,
   /gliss/iu,
   /balay/iu,
 ];
@@ -697,6 +697,8 @@ describe('tutorialCopy', () => {
   for (const badSample of [
     'Wischen zum Bewegen',
     'gewischt',
+    'hochwischen',
+    'weiterwischen',
     'toroidal',
     'toroides',
     'toriques',
@@ -709,7 +711,11 @@ describe('tutorialCopy', () => {
     });
   }
 
-  for (const allowedSample of ['zwischen zwei Feldern', 'Ziel erwischen']) {
+  for (const allowedSample of [
+    'zwischen zwei Feldern',
+    'Ziel erwischen',
+    'Kanten verwischen',
+  ]) {
     it(`allows unrelated German phrase ${JSON.stringify(allowedSample)}`, () => {
       expect(
         FORBIDDEN_COPY_PATTERNS.some((pattern) => pattern.test(allowedSample)),

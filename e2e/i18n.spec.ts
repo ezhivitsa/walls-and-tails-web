@@ -73,6 +73,7 @@ import {
   E2E_REMOVE_WALLS_CAPTURE_STATE,
 } from './testing/testData';
 import {
+  assertNoCardHorizontalOverflow,
   assertNoCardOverflowBothAxes,
   assertNoHorizontalOverflow,
   assertNoOverflowBothAxes,
@@ -627,25 +628,6 @@ async function assertSettingsRowsSingleLine(
   await assertLanguageRowSingleLine(page, ids.languageSelectId, label);
 }
 
-/** Asserts both an overlay container and its inner card fit horizontally. */
-async function assertCardNoHorizontalOverflow(
-  page: Page,
-  containerId: string,
-  label: string,
-): Promise<void> {
-  await assertNoHorizontalOverflow(page, containerId);
-  const card = await page
-    .locator(`#${containerId} > div`)
-    .evaluate((el: HTMLElement) => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-    }));
-  expect(
-    card.scrollWidth,
-    `${label} #${containerId} card overflow-x`,
-  ).toBeLessThanOrEqual(card.clientWidth);
-}
-
 /** Asserts tutorial chrome, copy, and title stay overflow-free on a step. */
 async function assertTutorialStepClean(page: Page): Promise<void> {
   await assertNoOverflowBothAxes(page, TUTORIAL_CHROME_ELEMENT_ID);
@@ -1177,7 +1159,7 @@ async function verifyWave2Leaderboard(
 ): Promise<void> {
   await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
   await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
-  await assertCardNoHorizontalOverflow(
+  await assertNoCardHorizontalOverflow(
     page,
     LEADERBOARD_ELEMENT_ID,
     `${spec.locale} ${viewportLabel}`,
@@ -1232,7 +1214,7 @@ async function verifyWave2PlayDialogs(
   await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
   const guideDialog = page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`);
   await expect(guideDialog).toBeVisible();
-  await assertCardNoHorizontalOverflow(
+  await assertNoCardHorizontalOverflow(
     page,
     BOARD_GUIDE_ELEMENT_ID,
     `${spec.locale} ${viewportLabel}`,
@@ -1269,7 +1251,7 @@ async function verifyWave2GameOver(
   const gameOver = page.locator(`#${GAME_OVER_ELEMENT_ID}`);
   await expect(gameOver).toBeVisible();
   await expect(gameOver).toContainText(spec.gameOverTitle);
-  await assertCardNoHorizontalOverflow(
+  await assertNoCardHorizontalOverflow(
     page,
     GAME_OVER_ELEMENT_ID,
     `${spec.locale} ${viewportLabel}`,
@@ -1343,10 +1325,10 @@ async function verifyWave2AllScreens(
 /** Verifies Main Menu, Settings, and Game Over inner cards fit horizontally at scaled root font. */
 async function verifyScaledLandscapePanels(
   page: Page,
-  spec: Wave2LocaleSpec,
+  locale: Locale,
   viewport: CompactLandscapeNoticeCase,
 ): Promise<void> {
-  const label = `${spec.locale} ${viewport.width}x${viewport.height}@${viewport.rootFontPx}px`;
+  const label = `${locale} ${viewport.width}x${viewport.height}@${viewport.rootFontPx}px`;
   await page.setViewportSize({
     width: viewport.width,
     height: viewport.height,
@@ -1357,7 +1339,7 @@ async function verifyScaledLandscapePanels(
   }, viewport.rootFontPx);
   await waitForAnimationFrame(page);
 
-  await assertCardNoHorizontalOverflow(page, MAIN_MENU_ELEMENT_ID, label);
+  await assertNoCardHorizontalOverflow(page, MAIN_MENU_ELEMENT_ID, label);
   await assertMinTouchTargets(
     page,
     [
@@ -1370,7 +1352,7 @@ async function verifyScaledLandscapePanels(
 
   await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
   await expect(page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`)).toBeVisible();
-  await assertCardNoHorizontalOverflow(page, SETTINGS_SCREEN_ELEMENT_ID, label);
+  await assertNoCardHorizontalOverflow(page, SETTINGS_SCREEN_ELEMENT_ID, label);
   await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
 
   await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
@@ -1380,7 +1362,7 @@ async function verifyScaledLandscapePanels(
   await waitForAnimationFrame(page);
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
-  await assertCardNoHorizontalOverflow(page, GAME_OVER_ELEMENT_ID, label);
+  await assertNoCardHorizontalOverflow(page, GAME_OVER_ELEMENT_ID, label);
   await assertMinTouchTargets(
     page,
     [GAME_OVER_TRY_AGAIN_BUTTON_ID, GAME_OVER_MENU_BUTTON_ID],
@@ -1548,7 +1530,7 @@ for (const spec of WAVE2_LOCALE_SPECS) {
       );
       const appErrors = attachAppErrorCollector(page);
       for (const viewport of SCALED_LANDSCAPE_PANEL_CASES) {
-        await verifyScaledLandscapePanels(page, spec, viewport);
+        await verifyScaledLandscapePanels(page, spec.locale, viewport);
       }
 
       await page.addInitScript(() => {
@@ -1645,10 +1627,18 @@ test.describe('Russian browser locale auto-detection', () => {
     expect(appErrors).toEqual([]);
   });
 
-  test('keeps compact-landscape Russian ScoreNotice pill (+15 · ×4 · Быстро) clear of board cells and HUD controls', async ({
+  test('keeps compact-landscape Russian ScoreNotice pill (+15 · ×4 · Быстро) and 32px scaled panels clear of overflow and overlap', async ({
     page,
-  }) => {
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'mobile-landscape',
+      'Uses explicit compact-landscape viewports',
+    );
     const appErrors = attachAppErrorCollector(page);
+    for (const viewport of SCALED_LANDSCAPE_PANEL_CASES) {
+      await verifyScaledLandscapePanels(page, Locale.RU, viewport);
+    }
+
     await page.addInitScript(() => {
       Math.random = () => 0;
     });
