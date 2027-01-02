@@ -13,6 +13,7 @@ import {
   RecordGameOverHandler,
   RecordScoreHandler,
   SaveGameStateHandler,
+  SetAnalyticsConsentHandler,
   SetLocaleHandler,
   SetSoundEnabledHandler,
   StartNewRunHandler,
@@ -55,6 +56,10 @@ export function createStorageCommandBus(
   bus.register(
     CommandType.SET_SOUND_ENABLED,
     new SetSoundEnabledHandler(deps.preferencesRepo),
+  );
+  bus.register(
+    CommandType.SET_ANALYTICS_CONSENT,
+    new SetAnalyticsConsentHandler(deps.preferencesRepo),
   );
   return bus;
 }

@@ -1,12 +1,13 @@
 /**
  * Pure structured-record validators and mappers for persisted user preferences
- * (`GameStateRecordKey.LOCALE` and `GameStateRecordKey.SOUND`)
- * (`src/storage/preferences/`).
+ * (`GameStateRecordKey.LOCALE`, `GameStateRecordKey.SOUND`, and
+ * `GameStateRecordKey.ANALYTICS_CONSENT`) (`src/storage/preferences/`).
  */
 import { assertSupportedLocale, type Locale, parseLocale } from 'src/i18n';
 
 import { isRecord } from '../guards';
 import {
+  ANALYTICS_CONSENT_RECORD_VERSION,
   LOCALE_PREFERENCE_RECORD_VERSION,
   SOUND_PREFERENCE_RECORD_VERSION,
 } from '../types';
@@ -24,6 +25,12 @@ export interface LocalePreferenceRecord {
 export interface SoundPreferenceRecord {
   readonly version: typeof SOUND_PREFERENCE_RECORD_VERSION;
   readonly enabled: boolean;
+}
+
+/** Structured record persisted at `game_state['analytics_consent']` under v1. */
+export interface AnalyticsConsentRecord {
+  readonly version: typeof ANALYTICS_CONSENT_RECORD_VERSION;
+  readonly granted: boolean;
 }
 
 /**
@@ -93,5 +100,39 @@ export function createSoundPreferenceRecord(
   return {
     version: SOUND_PREFERENCE_RECORD_VERSION,
     enabled: assertSoundEnabledFlag(enabled),
+  };
+}
+
+/**
+ * Extracts the persisted boolean analytics consent flag only from a valid
+ * schema-v1 record, returning `null` when absent, corrupt, or from an unknown
+ * schema version.
+ */
+export function readExactAnalyticsConsent(raw: unknown): boolean | null {
+  if (
+    !isRecord(raw) ||
+    raw.version !== ANALYTICS_CONSENT_RECORD_VERSION ||
+    typeof raw.granted !== 'boolean'
+  ) {
+    return null;
+  }
+  return raw.granted;
+}
+
+/** Asserts `granted` is a strict boolean, throwing `RangeError` otherwise. */
+export function assertAnalyticsConsentFlag(granted: unknown): boolean {
+  if (typeof granted !== 'boolean') {
+    throw new RangeError('Expected a boolean analytics-consent flag');
+  }
+  return granted;
+}
+
+/** Builds a validated schema-v1 analytics consent record ready for persistence. */
+export function createAnalyticsConsentRecord(
+  granted: boolean,
+): AnalyticsConsentRecord {
+  return {
+    version: ANALYTICS_CONSENT_RECORD_VERSION,
+    granted: assertAnalyticsConsentFlag(granted),
   };
 }

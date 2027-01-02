@@ -19,6 +19,7 @@ export enum CommandType {
   DISMISS_TUTORIAL = 'storage:dismiss_tutorial',
   SET_LOCALE = 'storage:set_locale',
   SET_SOUND_ENABLED = 'storage:set_sound_enabled',
+  SET_ANALYTICS_CONSENT = 'storage:set_analytics_consent',
 }
 
 /**
@@ -112,6 +113,12 @@ export interface SetSoundEnabledCommand {
   readonly enabled: boolean;
 }
 
+/** Validates and persists the user's analytics opt-in consent preference. */
+export interface SetAnalyticsConsentCommand {
+  readonly type: CommandType.SET_ANALYTICS_CONSENT;
+  readonly granted: boolean;
+}
+
 /** Discriminated union of all write commands handled by `CommandBus`. */
 export type StorageCommand =
   | SaveGameStateCommand
@@ -122,7 +129,8 @@ export type StorageCommand =
   | StartNewRunCommand
   | DismissTutorialCommand
   | SetLocaleCommand
-  | SetSoundEnabledCommand;
+  | SetSoundEnabledCommand
+  | SetAnalyticsConsentCommand;
 
 /** Single-responsibility handler executing one concrete write command type. */
 export interface CommandHandler<C extends StorageCommand> {

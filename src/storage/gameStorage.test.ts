@@ -1851,7 +1851,7 @@ describe('CQRS v1 -> v2 score migration', () => {
     }
   });
 
-  it('loads locale, sound preference, and active saved game via GET_STARTUP_STATE', async () => {
+  it('loads locale, sound preference, analytics consent, and active saved game via GET_STARTUP_STATE', async () => {
     const indexedDb = createTestIndexedDb();
     const localStorage = createTestLocalStorage();
     const storage = createGameStorage({ indexedDb, localStorage });
@@ -1865,6 +1865,10 @@ describe('CQRS v1 -> v2 score migration', () => {
         enabled: false,
       });
       await storage.commandBus.dispatch({
+        type: CommandType.SET_ANALYTICS_CONSENT,
+        granted: true,
+      });
+      await storage.commandBus.dispatch({
         type: CommandType.SAVE_GAME_STATE,
         state: VALID_MIDGAME_STATE,
       });
@@ -1874,6 +1878,7 @@ describe('CQRS v1 -> v2 score migration', () => {
       ).toEqual({
         locale: Locale.RU,
         soundEnabled: false,
+        analyticsConsent: true,
         savedGame: VALID_MIDGAME_STATE,
       });
     } finally {
@@ -1909,6 +1914,10 @@ describe('CQRS v1 -> v2 score migration', () => {
         type: CommandType.SET_LOCALE,
         locale: Locale.RU,
       });
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_ANALYTICS_CONSENT,
+        granted: false,
+      });
 
       const localRevsBefore = readLocalSyncRevs();
       const idbRevsBefore = await readIdbSyncRevs();
@@ -1918,11 +1927,19 @@ describe('CQRS v1 -> v2 score migration', () => {
       expect(
         localRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE],
       ).toBeGreaterThanOrEqual(1);
+      expect(
+        localRevsBefore.gameStateKeys[GameStateRecordKey.ANALYTICS_CONSENT],
+      ).toBeGreaterThanOrEqual(1);
       expect(idbRevsBefore.gameStateKeys[GameStateRecordKey.SOUND]).toBe(
         localRevsBefore.gameStateKeys[GameStateRecordKey.SOUND],
       );
       expect(idbRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE]).toBe(
         localRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE],
+      );
+      expect(
+        idbRevsBefore.gameStateKeys[GameStateRecordKey.ANALYTICS_CONSENT],
+      ).toBe(
+        localRevsBefore.gameStateKeys[GameStateRecordKey.ANALYTICS_CONSENT],
       );
 
       await storage.commandBus.dispatch({
@@ -1933,6 +1950,10 @@ describe('CQRS v1 -> v2 score migration', () => {
         type: CommandType.SET_LOCALE,
         locale: Locale.RU,
       });
+      await storage.commandBus.dispatch({
+        type: CommandType.SET_ANALYTICS_CONSENT,
+        granted: false,
+      });
 
       const localRevsAfter = readLocalSyncRevs();
       const idbRevsAfter = await readIdbSyncRevs();
@@ -1942,12 +1963,20 @@ describe('CQRS v1 -> v2 score migration', () => {
       expect(localRevsAfter.gameStateKeys[GameStateRecordKey.LOCALE]).toBe(
         localRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE],
       );
+      expect(
+        localRevsAfter.gameStateKeys[GameStateRecordKey.ANALYTICS_CONSENT],
+      ).toBe(
+        localRevsBefore.gameStateKeys[GameStateRecordKey.ANALYTICS_CONSENT],
+      );
       expect(idbRevsAfter.gameStateKeys[GameStateRecordKey.SOUND]).toBe(
         idbRevsBefore.gameStateKeys[GameStateRecordKey.SOUND],
       );
       expect(idbRevsAfter.gameStateKeys[GameStateRecordKey.LOCALE]).toBe(
         idbRevsBefore.gameStateKeys[GameStateRecordKey.LOCALE],
       );
+      expect(
+        idbRevsAfter.gameStateKeys[GameStateRecordKey.ANALYTICS_CONSENT],
+      ).toBe(idbRevsBefore.gameStateKeys[GameStateRecordKey.ANALYTICS_CONSENT]);
     } finally {
       idbReader.close();
       storage.close();
@@ -1998,6 +2027,7 @@ describe('CQRS v1 -> v2 score migration', () => {
       ).toEqual({
         locale: Locale.RU,
         soundEnabled: false,
+        analyticsConsent: null,
         savedGame: VALID_MIDGAME_STATE,
       });
       expect(openCalls).toBe(1);
@@ -2079,6 +2109,7 @@ describe('CQRS v1 -> v2 score migration', () => {
       ).toEqual({
         locale: Locale.RU,
         soundEnabled: false,
+        analyticsConsent: null,
         savedGame: VALID_MIDGAME_STATE,
       });
       expect(openCalls).toBe(1);

@@ -26,6 +26,7 @@ type TestedRuleId =
   | 'max-params'
   | 'no-restricted-globals'
   | 'no-restricted-imports'
+  | 'prefer-rest-params'
   | 'react-hooks/rules-of-hooks'
   | 'simple-import-sort/imports';
 
@@ -183,6 +184,8 @@ const DEV_BLOCKED_PATHS = [
   'src/storage/queries/handlers/getSavedGameHandler.ts',
   'src/storage/commands/handlers/startNewRunHandler.ts',
   'src/audio/browserAudioAdapter.ts',
+  'src/analytics/config.ts',
+  'src/analytics/browserGtagAdapter.ts',
   'src/pwa/serviceWorkerSource.ts',
   'src/ui/gameUi.tsx',
   'src/ui/components/shared.tsx',
@@ -469,6 +472,69 @@ describe('eslint.config.js architectural invariants', () => {
       'src/audio/browserAudioAdapter.ts',
       'export const val = self.sessionStorage.getItem("k");\n',
       'no-restricted-globals',
+    );
+  });
+
+  it('blocks bare and qualified storage globals in browserGtagAdapter while enforcing PURE_GLOBALS on pure analytics modules', async () => {
+    await expectRuleClean(
+      'src/analytics/browserGtagAdapter.ts',
+      'export const refs = [window, document];\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/browserGtagAdapter.ts',
+      'export const val = localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/browserGtagAdapter.ts',
+      'export const val = window.localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/browserGtagAdapter.ts',
+      'export const idb = indexedDB;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/browserGtagAdapter.ts',
+      'export const idb = globalThis.indexedDB;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/browserGtagAdapter.ts',
+      'export const val = sessionStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/browserGtagAdapter.ts',
+      'export const val = self.sessionStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/config.ts',
+      'export const hasWin = Boolean(window);\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/config.test.ts',
+      'export const hasDoc = Boolean(document);\n',
+      'no-restricted-globals',
+    );
+    await expectRuleClean(
+      'src/analytics/browserGtagAdapter.test.ts',
+      'export const hasDoc = Boolean(document);\n',
+      'no-restricted-globals',
+    );
+    await expectRuleClean(
+      'src/analytics/browserGtagAdapter.ts',
+      'export function pushArgs(): unknown { return arguments; }\n',
+      'prefer-rest-params',
+    );
+    await expectRuleError(
+      'src/analytics/config.ts',
+      'export function pushArgs(): unknown { return arguments; }\n',
+      'prefer-rest-params',
     );
   });
 
@@ -1132,6 +1198,56 @@ describe('eslint.config.js architectural invariants', () => {
       'export const val = localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
+    await expectRuleError(
+      'src/analytics/config.ts',
+      "import { CONSTANT } from '../constants';\nexport const c = CONSTANT;\n",
+      'no-restricted-imports',
+      'parent directories',
+    );
+    await expectRuleError(
+      'src/analytics/browserGtagAdapter.ts',
+      "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
+      'no-restricted-imports',
+      'local modules',
+    );
+    await expectRuleError(
+      'src/analytics/config.test.ts',
+      "import { helper } from '../testing/helper';\nexport const h = helper;\n",
+      'no-restricted-imports',
+      'parent directories',
+    );
+    await expectRuleClean(
+      'src/app/gameApp.ts',
+      "import { AnalyticsEventName } from 'src/analytics';\nexport const ev = AnalyticsEventName;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/app/gameApp.ts',
+      "import { parseMeasurementId } from 'src/analytics/config';\nexport const fn = parseMeasurementId;\n",
+      'no-restricted-imports',
+      'src/analytics barrel',
+    );
+    await expectRuleError(
+      'src/app/moveSound.ts',
+      "import { AnalyticsEventName } from 'src/analytics';\nexport const ev = AnalyticsEventName;\n",
+      'no-restricted-imports',
+      'src/game and src/audio',
+    );
+    await expectRuleError(
+      'src/storage/gameStorage.ts',
+      "import { AnalyticsEventName } from 'src/analytics';\nexport const ev = AnalyticsEventName;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/ui/components/shell/gameUiShell.tsx',
+      "import { AnalyticsEventName } from 'src/analytics';\nexport const ev = AnalyticsEventName;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/dev/testHook.ts',
+      "import { parseMeasurementId } from 'src/analytics';\nexport const fn = parseMeasurementId;\n",
+      'no-restricted-imports',
+    );
   });
 
   it('enforces cross-slice barrels, L3 entry/tooling boundaries, and documented exemptions', async () => {
@@ -1256,6 +1372,28 @@ describe('eslint.config.js architectural invariants', () => {
       "import { buildServiceWorker } from 'src/pwa/serviceWorkerSource';\nexport const fn = buildServiceWorker;\n",
       'no-restricted-imports',
       'src/pwa barrel',
+    );
+    await expectRuleClean(
+      'scripts/verifyProdBundle.mjs',
+      "import { parseMeasurementId } from 'src/analytics';\nexport const fn = parseMeasurementId;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'scripts/verifyProdBundle.mjs',
+      "import { parseMeasurementId } from 'src/analytics/config';\nexport const fn = parseMeasurementId;\n",
+      'no-restricted-imports',
+      'src/analytics barrel',
+    );
+    await expectRuleClean(
+      'src/main.ts',
+      "import { createBrowserGtagTracker } from 'src/analytics';\nexport const fn = createBrowserGtagTracker;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'src/main.ts',
+      "import { createBrowserGtagTracker } from 'src/analytics/browserGtagAdapter';\nexport const fn = createBrowserGtagTracker;\n",
+      'no-restricted-imports',
+      'src/analytics barrel',
     );
     await expectRuleClean(
       'e2e/animations.spec.ts',

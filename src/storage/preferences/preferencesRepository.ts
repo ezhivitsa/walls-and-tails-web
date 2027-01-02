@@ -1,6 +1,6 @@
 /**
- * Domain Repository for persisted user preferences (`locale` and `sound`)
- * (`src/storage/preferences/`).
+ * Domain Repository for persisted user preferences (`locale`, `sound`, and
+ * `analytics_consent`) (`src/storage/preferences/`).
  *
  * Encapsulates schema validation and record mapping behind the
  * `PreferencesRepository` contract over the unified `Database`
@@ -17,8 +17,10 @@ import {
 } from '../db';
 import { GameStateRecordKey } from '../types';
 import {
+  createAnalyticsConsentRecord,
   createLocalePreferenceRecord,
   createSoundPreferenceRecord,
+  readExactAnalyticsConsent,
   readExactSoundPreference,
   validateSavedLocale,
   validateSoundEnabled,
@@ -42,6 +44,13 @@ export interface PreferencesRepository {
    * `dismissTutorialInTransaction`).
    */
   setSoundEnabled(enabled: boolean): Promise<void>;
+  /** Returns persisted analytics consent, or `null` when absent/corrupt. */
+  getAnalyticsConsent(): Promise<boolean | null>;
+  /**
+   * Validates and persists the analytics consent flag (throws `RangeError`).
+   * Equal v1 values skip `store.put` without triggering replica repair.
+   */
+  setAnalyticsConsent(granted: boolean): Promise<void>;
   /** Reads and validates the saved canonical `Locale` inside an existing tx. */
   getLocaleInTransaction(
     tx: ReadOnlyDatabaseTransaction,
@@ -50,6 +59,10 @@ export interface PreferencesRepository {
   getSoundEnabledInTransaction(
     tx: ReadOnlyDatabaseTransaction,
   ): Promise<boolean>;
+  /** Reads and validates analytics consent inside an existing transaction. */
+  getAnalyticsConsentInTransaction(
+    tx: ReadOnlyDatabaseTransaction,
+  ): Promise<boolean | null>;
 }
 
 /** `Database`-backed implementation of `PreferencesRepository`. */
@@ -147,6 +160,51 @@ export class DatabasePreferencesRepository implements PreferencesRepository {
       .store(ObjectStoreName.GAME_STATE)
       .get(GameStateRecordKey.LOCALE);
     return validateSavedLocale(raw);
+  }
+
+  /** Loads and validates persisted analytics consent in a read-only tx. */
+  getAnalyticsConsent(): Promise<boolean | null> {
+    return this.db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_ONLY,
+      },
+      (tx) => this.getAnalyticsConsentInTransaction(tx),
+    );
+  }
+
+  /**
+   * Validates and persists analytics consent when absent, changed, or corrupt;
+   * equal v1 values skip `store.put` without triggering replica repair.
+   */
+  async setAnalyticsConsent(granted: boolean): Promise<void> {
+    const record = createAnalyticsConsentRecord(granted);
+    await this.db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        const store = tx.store(ObjectStoreName.GAME_STATE);
+        const existing: unknown = await store.get(
+          GameStateRecordKey.ANALYTICS_CONSENT,
+        );
+        if (readExactAnalyticsConsent(existing) === record.granted) {
+          return;
+        }
+        await store.put(record, GameStateRecordKey.ANALYTICS_CONSENT);
+      },
+    );
+  }
+
+  /** Reads and validates analytics consent inside an existing transaction. */
+  async getAnalyticsConsentInTransaction(
+    tx: ReadOnlyDatabaseTransaction,
+  ): Promise<boolean | null> {
+    const raw: unknown = await tx
+      .store(ObjectStoreName.GAME_STATE)
+      .get(GameStateRecordKey.ANALYTICS_CONSENT);
+    return readExactAnalyticsConsent(raw);
   }
 }
 

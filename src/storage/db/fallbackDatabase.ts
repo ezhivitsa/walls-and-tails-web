@@ -69,6 +69,10 @@ import {
 
 const DEFAULT_DEMOTE_CLEANUP: readonly DemoteCleanupTarget[] = [
   { store: ObjectStoreName.GAME_STATE, key: GameStateRecordKey.ACTIVE },
+  {
+    store: ObjectStoreName.GAME_STATE,
+    key: GameStateRecordKey.ANALYTICS_CONSENT,
+  },
 ];
 
 const MAX_STAGED_CONFLICT_RETRIES = 2;

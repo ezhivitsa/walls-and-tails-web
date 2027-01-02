@@ -10,7 +10,7 @@ import tseslint from 'typescript-eslint';
  * Declarative 4-layer architecture DAG for ESLint import & global boundaries:
  * - L0 (Pure Core): `game`, `tutorial`, `i18n`
  * - L1 (Peer Drivers & Representation): `renderer`, `input`, `storage`,
- *   `audio`, `pwa`, `ui`
+ *   `audio`, `analytics`, `pwa`, `ui`
  * - L2 (Orchestration): `app`
  * - L3 (Composition Root & Tooling): `main.ts`, `dev`, `e2e`, `scripts`
  *
@@ -28,6 +28,7 @@ const ALL_SLICES = [
   'input',
   'storage',
   'audio',
+  'analytics',
   'ui',
   'app',
   'dev',
@@ -56,7 +57,7 @@ const BASE_RESTRICTED_GLOBALS = [
   'sessionStorage',
 ];
 const STORAGE_COORDINATOR_GLOBALS = ['error', ...BASE_RESTRICTED_GLOBALS];
-const AUDIO_ADAPTER_GLOBALS = [
+const STORAGE_FREE_ADAPTER_GLOBALS = [
   'error',
   {
     globals: ['localStorage', 'indexedDB', 'sessionStorage'],
@@ -375,7 +376,7 @@ function standaloneSliceRules(spec) {
 
 // ---------------------------------------------------------------------------
 // L0–L3 Slice Rules (`game`, `tutorial`, `i18n`, `renderer`, `input`,
-// `storage`, `audio`, `pwa`, `app`, `dev`)
+// `storage`, `audio`, `analytics`, `pwa`, `app`, `dev`)
 // ---------------------------------------------------------------------------
 const I18N_NO_SELF_BARREL = {
   regex:
@@ -566,10 +567,20 @@ const SLICE_RULES = [
     prodOverrides: [
       {
         files: ['src/audio/browserAudioAdapter.ts'],
-        globalsRule: AUDIO_ADAPTER_GLOBALS,
+        globalsRule: STORAGE_FREE_ADAPTER_GLOBALS,
       },
     ],
     domTestGlobs: ['src/audio/browserAudioAdapter.test.ts'],
+  }),
+  ...standaloneSliceRules({
+    slice: 'analytics',
+    prodOverrides: [
+      {
+        files: ['src/analytics/browserGtagAdapter.ts'],
+        globalsRule: STORAGE_FREE_ADAPTER_GLOBALS,
+      },
+    ],
+    domTestGlobs: ['src/analytics/browserGtagAdapter.test.ts'],
   }),
   ...standaloneSliceRules({ slice: 'pwa' }),
   ...sliceRules({
@@ -582,6 +593,7 @@ const SLICE_RULES = [
       'input',
       'storage',
       'audio',
+      'analytics',
       'ui',
       'app',
     ],
@@ -872,7 +884,7 @@ const ENTRY_AND_TOOLING_RULES = [
   }),
   rule({
     files: ['vite.config.ts', 'scripts/**/*.{mjs,ts}'],
-    patterns: [DEEP_RELATIVE, rootDeepSlice('pwa')],
+    patterns: [DEEP_RELATIVE, rootDeepSlice('pwa'), rootDeepSlice('analytics')],
   }),
   rule({
     files: ['src/**/*.{ts,tsx}'],
@@ -964,6 +976,10 @@ export default defineConfig([
   ...SLICE_RULES,
   ...UI_RULES,
   ...ENTRY_AND_TOOLING_RULES,
+  {
+    files: ['src/analytics/browserGtagAdapter.ts'],
+    rules: { 'prefer-rest-params': 'off' },
+  },
   {
     files: ['**/*.{test,spec}.{mjs,ts,tsx}'],
     rules: { 'max-lines-per-function': 'off' },

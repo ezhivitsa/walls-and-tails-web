@@ -64,6 +64,9 @@ describe('src/storage barrel', () => {
     expect<string>(CommandType.SET_SOUND_ENABLED).toBe(
       'storage:set_sound_enabled',
     );
+    expect<string>(CommandType.SET_ANALYTICS_CONSENT).toBe(
+      'storage:set_analytics_consent',
+    );
     expect<string>(QueryType.GET_SAVED_GAME).toBe('storage:get_saved_game');
     expect<string>(QueryType.GET_TUTORIAL_DISMISSED).toBe(
       'storage:get_tutorial_dismissed',

@@ -70,6 +70,7 @@ export interface GetSoundEnabledQuery {
 export interface StartupState {
   readonly locale: Locale | null;
   readonly soundEnabled: boolean;
+  readonly analyticsConsent: boolean | null;
   readonly savedGame: GameState | null;
 }
 

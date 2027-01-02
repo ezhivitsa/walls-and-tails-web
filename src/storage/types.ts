@@ -65,6 +65,9 @@ export const LOCALE_PREFERENCE_RECORD_VERSION = 1;
 /** Current record schema version stored inside sound preference records. */
 export const SOUND_PREFERENCE_RECORD_VERSION = 1;
 
+/** Current record schema version stored inside analytics consent records. */
+export const ANALYTICS_CONSENT_RECORD_VERSION = 1;
+
 /**
  * Maximum number of top scores retained in the local leaderboard.
  * Keep in sync with `LEADERBOARD_ROW_COUNT` in
