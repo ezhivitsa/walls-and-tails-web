@@ -724,7 +724,7 @@ describe('projectBoardHint', () => {
   }
 
   it('rejects unknown targetType and unsupported locales with RangeError', () => {
-    const invalidLocale = 'fr' as Locale;
+    const invalidLocale = 'ja' as Locale;
     expect(() => describeTargetType('unknown' as TargetType)).toThrow(
       RangeError,
     );

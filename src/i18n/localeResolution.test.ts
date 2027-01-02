@@ -45,9 +45,9 @@ describe('matchLocaleTag', () => {
   for (const tag of [
     '',
     '   ',
-    'fr',
-    'fr-FR',
-    'de-DE',
+    'ja',
+    'ja-JP',
+    'ja_JP',
     'uk-UA',
     'russian',
     'eng',
@@ -122,7 +122,7 @@ describe('resolveInitialLocale', () => {
     ).toBe(Locale.EN);
     expect(
       resolveInitialLocale({
-        savedLocale: 'fr-FR',
+        savedLocale: 'ja-JP',
         navigatorLanguages: ['ru-Cyrl-RU'],
       }),
     ).toBe(Locale.RU);
@@ -131,7 +131,7 @@ describe('resolveInitialLocale', () => {
   it('selects the first supported locale in navigatorLanguages order', () => {
     expect(
       resolveInitialLocale({
-        navigatorLanguages: ['fr-FR', 'de-DE', 'ru-RU', 'en-US'],
+        navigatorLanguages: ['ja-JP', 'ja', 'ru-RU', 'en-US'],
       }),
     ).toBe(Locale.RU);
     expect(
@@ -172,8 +172,8 @@ describe('resolveInitialLocale', () => {
     ).toBe(Locale.EN);
     expect(
       resolveInitialLocale({
-        savedLocale: 'es',
-        navigatorLanguages: ['', '  ', 'fr-FR', 'ja-JP', 'de'],
+        savedLocale: 'ja',
+        navigatorLanguages: ['', '  ', 'ja-JP', 'ja_JP', 'ja'],
       }),
     ).toBe(Locale.EN);
   });

@@ -169,7 +169,7 @@ describe('DatabasePreferencesRepository', () => {
       async (tx) => {
         const store = tx.store(ObjectStoreName.GAME_STATE);
         await store.put(
-          { version: 1, locale: 'de' },
+          { version: 1, locale: 'ja' },
           GameStateRecordKey.LOCALE,
         );
         await store.put(
@@ -217,7 +217,7 @@ describe('DatabasePreferencesRepository', () => {
       (tx) =>
         tx
           .store(ObjectStoreName.GAME_STATE)
-          .put({ version: 1, locale: 'fr' }, GameStateRecordKey.LOCALE),
+          .put({ version: 1, locale: 'ja' }, GameStateRecordKey.LOCALE),
     );
     expect(await readBoth()).toEqual({ locale: null, soundEnabled: false });
   });

@@ -126,17 +126,17 @@ describe('projectLeaderboardRows', () => {
   });
 
   it('rejects unsupported locales with RangeError', () => {
-    expect(() => projectLeaderboardRows([], 'fr' as Locale)).toThrow(
+    expect(() => projectLeaderboardRows([], 'ja' as Locale)).toThrow(
       RangeError,
     );
-    expect(() => projectLeaderboardRows([], 'fr' as Locale)).toThrow(
+    expect(() => projectLeaderboardRows([], 'ja' as Locale)).toThrow(
       /Unsupported locale/,
     );
     expect(() =>
-      projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, 'fr' as Locale),
+      projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, 'ja' as Locale),
     ).toThrow(RangeError);
     expect(() =>
-      projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, 'fr' as Locale),
+      projectLeaderboardRows(UI_LEADERBOARD_ENTRIES, 'ja' as Locale),
     ).toThrow(/Unsupported locale/);
   });
 });

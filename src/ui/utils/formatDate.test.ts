@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { Locale } from 'src/i18n';
+import { Locale, SUPPORTED_LOCALES } from 'src/i18n';
 
 import {
   DATE_PLACEHOLDER,
@@ -26,6 +26,10 @@ const INVALID_ISO_TIMESTAMPS = [
   '2025-02-29T10:00:00.000Z',
 ] as const;
 
+const EXPECTED_DATE_LENGTH = 10;
+const EXPECTED_DATE_DIGIT_COUNT = 8;
+const SAMPLE_ISO_DATE = '2026-12-20T00:00:00.000Z';
+
 describe('getDatePlaceholder', () => {
   it('returns compact locale-specific placeholders matching 10-char dates', () => {
     expect(getDatePlaceholder()).toBe('--/--/----');
@@ -33,9 +37,22 @@ describe('getDatePlaceholder', () => {
     expect(getDatePlaceholder(Locale.RU)).toBe('--.--.----');
   });
 
+  for (const locale of SUPPORTED_LOCALES) {
+    it(`matches 10-character formatIsoDate separator pattern for ${locale}`, () => {
+      const placeholder = getDatePlaceholder(locale);
+      const formatted = formatIsoDate(SAMPLE_ISO_DATE, locale);
+      expect(placeholder).toHaveLength(EXPECTED_DATE_LENGTH);
+      expect(formatted).toHaveLength(EXPECTED_DATE_LENGTH);
+      expect(formatted.replace(/\D/g, '')).toHaveLength(
+        EXPECTED_DATE_DIGIT_COUNT,
+      );
+      expect(placeholder).toBe(formatted.replace(/\d/g, '-'));
+    });
+  }
+
   it('rejects unsupported locales with RangeError', () => {
-    expect(() => getDatePlaceholder('fr' as Locale)).toThrow(RangeError);
-    expect(() => getDatePlaceholder('fr' as Locale)).toThrow(
+    expect(() => getDatePlaceholder('ja' as Locale)).toThrow(RangeError);
+    expect(() => getDatePlaceholder('ja' as Locale)).toThrow(
       /Unsupported locale/,
     );
   });
@@ -115,15 +132,15 @@ describe('formatIsoDate', () => {
 
   it('rejects unsupported locales with RangeError for valid and invalid dates', () => {
     expect(() =>
-      formatIsoDate('2026-12-20T00:00:00.000Z', 'fr' as Locale),
+      formatIsoDate('2026-12-20T00:00:00.000Z', 'ja' as Locale),
     ).toThrow(RangeError);
     expect(() =>
-      formatIsoDate('2026-12-20T00:00:00.000Z', 'fr' as Locale),
+      formatIsoDate('2026-12-20T00:00:00.000Z', 'ja' as Locale),
     ).toThrow(/Unsupported locale/);
-    expect(() => formatIsoDate('not-a-date', 'fr' as Locale)).toThrow(
+    expect(() => formatIsoDate('not-a-date', 'ja' as Locale)).toThrow(
       RangeError,
     );
-    expect(() => formatIsoDate('not-a-date', 'fr' as Locale)).toThrow(
+    expect(() => formatIsoDate('not-a-date', 'ja' as Locale)).toThrow(
       /Unsupported locale/,
     );
   });
@@ -157,7 +174,7 @@ describe('formatIsoDate', () => {
         '05.01.0042',
       );
       expect(() =>
-        formatIsoDate('2026-12-20T23:59:59Z', 'fr' as Locale),
+        formatIsoDate('2026-12-20T23:59:59Z', 'ja' as Locale),
       ).toThrow(/Unsupported locale/);
     } finally {
       Intl.DateTimeFormat = originalDateTimeFormat;

@@ -36,7 +36,7 @@ const MALFORMED_LOCALE_RECORDS: readonly unknown[] = [
   { version: 1, locale: 'EN' },
   { version: 1, locale: 'en-US' },
   { version: 1, locale: ' ru ' },
-  { version: 1, locale: 'fr' },
+  { version: 1, locale: 'ja' },
   { version: 1, locale: 123 },
   { version: 2, locale: Locale.RU },
   { version: '1', locale: Locale.EN },
@@ -48,7 +48,7 @@ const INVALID_LOCALE_INPUTS: readonly unknown[] = [
   '',
   'EN',
   'ru-RU',
-  'de',
+  'ja',
   1,
   {},
 ];

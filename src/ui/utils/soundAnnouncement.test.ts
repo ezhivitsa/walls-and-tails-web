@@ -29,7 +29,7 @@ describe('formatSoundAnnouncement', () => {
   });
 
   it('rejects unsupported locales upfront across null, ON, OFF, and unknown kind', () => {
-    const invalidLocale = 'fr' as Locale;
+    const invalidLocale = 'ja' as Locale;
     expect(() => formatSoundAnnouncement(null, invalidLocale)).toThrow(
       RangeError,
     );
