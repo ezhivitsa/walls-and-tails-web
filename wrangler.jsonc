@@ -3,17 +3,21 @@
 // `main` after `check`, `unit-tests`, and `screenshot-tests`); PR previews run
 // via Cloudflare Workers Builds (`SKIP_DEPENDENCY_INSTALL=true`, build
 // `bun install && bun run build && bun run verify:prod-bundle`, preview
-// `npx wrangler versions upload`). D1 bindings and Worker API entrypoint
-// (`main`) for `/api/*` will be added in follow-up #77 PRs.
+// `npx wrangler versions upload`). `packages/backend/src/index.ts` handles
+// Worker-first `/api` and `/api/*` endpoints and delegates non-API requests to
+// `env.ASSETS` (`packages/frontend/dist`).
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "walls-and-tails",
+  "main": "packages/backend/src/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": true,
   "assets": {
-    "directory": "./dist",
+    "directory": "./packages/frontend/dist",
+    "binding": "ASSETS",
     "not_found_handling": "none",
+    "run_worker_first": ["/api", "/api/*"],
   },
   "observability": {
     "enabled": true,

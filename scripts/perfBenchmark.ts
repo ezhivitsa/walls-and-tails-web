@@ -24,6 +24,11 @@ import {
 import { preview } from 'vite';
 
 import {
+  BASE_CAPTURE_SCORE,
+  type GameState,
+} from '@walls-and-tails/shared/game';
+
+import {
   assertAppTestOk,
   attachAppErrorCollector,
   DEFAULT_APP_TEST_TIMEOUT_MS,
@@ -41,7 +46,7 @@ import {
   BOARD_ONLY_STAGE_MARKER,
   BOARD_RENDER_EVENT,
   isRecord,
-} from '../src/dev';
+} from '../packages/frontend/src/dev';
 import {
   GAME_CANVAS_ELEMENT_ID,
   HUD_ELEMENT_ID,
@@ -50,14 +55,13 @@ import {
   MAIN_MENU_ELEMENT_ID,
   MENU_CONTINUE_BUTTON_ID,
   STAGE_ELEMENT_ID,
-} from '../src/domIds';
-import { BASE_CAPTURE_SCORE, type GameState } from '../src/game';
+} from '../packages/frontend/src/domIds';
 import {
   DEFAULT_STORAGE_DB_NAME,
   GameStateRecordKey,
   LocalStorageKey,
   ObjectStoreName,
-} from '../src/storage/types';
+} from '../packages/frontend/src/storage/types';
 import {
   assertObservedThrottleRatio,
   assertRealClockCalibration,
@@ -88,7 +92,9 @@ import {
   summarizeDurations,
 } from './perfBenchmarkHelpers';
 
-const DIST_INDEX_PATH = resolve('dist', 'index.html');
+const FRONTEND_DIR = resolve('packages', 'frontend');
+const FRONTEND_VITE_CONFIG_PATH = resolve(FRONTEND_DIR, 'vite.config.ts');
+const DIST_INDEX_PATH = resolve(FRONTEND_DIR, 'dist', 'index.html');
 const UI_READY_TIMEOUT_MS = DEFAULT_APP_TEST_TIMEOUT_MS;
 const TRACE_STOP_TIMEOUT_MS = 30_000;
 const RESTING_WARMUP_BURSTS = 2;
@@ -251,11 +257,12 @@ async function startPreviewServer(
   }
   if (!existsSync(DIST_INDEX_PATH)) {
     throw new Error(
-      'Missing dist/index.html; omit --skip-build or build with ' +
-        'VITE_ENABLE_TEST_HOOK=true first.',
+      'Missing packages/frontend/dist/index.html; omit --skip-build or build ' +
+        'with VITE_ENABLE_TEST_HOOK=true first.',
     );
   }
   const server = await preview({
+    configFile: FRONTEND_VITE_CONFIG_PATH,
     preview: {
       host: '127.0.0.1',
       port,

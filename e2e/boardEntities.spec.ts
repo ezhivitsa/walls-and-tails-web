@@ -5,8 +5,13 @@
  */
 import { expect, test } from '@playwright/test';
 
+import {
+  Direction,
+  TARGET_TYPES,
+  WallSide,
+} from '@walls-and-tails/shared/game';
+
 import { BOARD_ONLY_QUERY_PARAM } from 'src/dev';
-import { Direction, TARGET_TYPES, WallSide } from 'src/game';
 import { BoardOverlayKind, type BoardRenderState } from 'src/renderer';
 import {
   DENSE_TRAPPED_BOARD_STATE,

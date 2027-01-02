@@ -171,62 +171,65 @@ const DEV_IMPORT_SNIPPET =
   "import { APP_TEST_EVENT } from 'src/dev';\nexport const ev = APP_TEST_EVENT;\n";
 
 const DEV_BLOCKED_PATHS = [
-  'src/game/types.ts',
-  'src/tutorial/stepMachine.ts',
-  'src/i18n/catalog.ts',
-  'src/i18n/locales/en.ts',
-  'src/renderer/boardRenderer.ts',
-  'src/renderer/animationDriver.ts',
-  'src/input/inputController.ts',
-  'src/storage/gameStorage.ts',
-  'src/storage/db/fallbackDatabase.ts',
-  'src/storage/queries/handlers/getSavedGameHandler.ts',
-  'src/storage/commands/handlers/startNewRunHandler.ts',
-  'src/audio/browserAudioAdapter.ts',
-  'src/pwa/serviceWorkerSource.ts',
-  'src/ui/gameUi.tsx',
-  'src/ui/components/shared.tsx',
-  'src/ui/hooks/useFoo.ts',
-  'src/app/gameApp.ts',
-  'src/app/tutorialController.ts',
-  'src/app/moveSound.ts',
-  'src/domIds.ts',
+  'packages/shared/src/game/types.ts',
+  'packages/frontend/src/tutorial/stepMachine.ts',
+  'packages/frontend/src/i18n/catalog.ts',
+  'packages/frontend/src/i18n/locales/en.ts',
+  'packages/frontend/src/renderer/boardRenderer.ts',
+  'packages/frontend/src/renderer/animationDriver.ts',
+  'packages/frontend/src/input/inputController.ts',
+  'packages/frontend/src/storage/gameStorage.ts',
+  'packages/frontend/src/storage/db/fallbackDatabase.ts',
+  'packages/frontend/src/storage/queries/handlers/getSavedGameHandler.ts',
+  'packages/frontend/src/storage/commands/handlers/startNewRunHandler.ts',
+  'packages/frontend/src/audio/browserAudioAdapter.ts',
+  'packages/frontend/src/pwa/serviceWorkerSource.ts',
+  'packages/frontend/src/ui/gameUi.tsx',
+  'packages/frontend/src/ui/components/shared.tsx',
+  'packages/frontend/src/ui/hooks/useFoo.ts',
+  'packages/frontend/src/app/gameApp.ts',
+  'packages/frontend/src/app/tutorialController.ts',
+  'packages/frontend/src/app/moveSound.ts',
+  'packages/frontend/src/domIds.ts',
 ];
 
 describe('eslint.config.js architectural invariants', () => {
   beforeAll(async () => {
-    await lintVirtual('src/game/types.ts', 'export const warmup = 1;\n');
+    await lintVirtual(
+      'packages/shared/src/game/types.ts',
+      'export const warmup = 1;\n',
+    );
   }, WARMUP_TIMEOUT_MS);
 
-  it('enforces GAME_PURE_GLOBALS and slice purity on src/game/ and src/tutorial/', async () => {
+  it('enforces GAME_PURE_GLOBALS and slice purity on packages/shared/src/game/ and src/tutorial/', async () => {
     await expectRuleError(
-      'src/game/engine/engine.ts',
+      'packages/shared/src/game/engine/engine.ts',
       'export const now = Date.now();\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/game/engine/engine.ts',
+      'packages/shared/src/game/engine/engine.ts',
       'export const hasWin = Boolean(window);\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/game/engine/engine.ts',
+      'packages/shared/src/game/engine/engine.ts',
       "import { createBoardCanvas } from 'src/renderer';\nexport const fn = createBoardCanvas;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/tutorial/stepMachine.ts',
-      "import { Direction } from 'src/game';\nexport const d = Direction;\n",
+      'packages/frontend/src/tutorial/stepMachine.ts',
+      "import { Direction } from '@walls-and-tails/shared/game';\nexport const d = Direction;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/tutorial/stepMachine.ts',
-      "import { Direction } from 'src/game/types';\nexport const d = Direction;\n",
+      'packages/frontend/src/tutorial/stepMachine.ts',
+      "import { Direction } from '@walls-and-tails/shared/game/types';\nexport const d = Direction;\n",
       'no-restricted-imports',
-      'src/game barrel',
+      '@walls-and-tails/shared/{api,game,hosting} barrel',
     );
     await expectRuleError(
-      'src/tutorial/stepMachine.ts',
+      'packages/frontend/src/tutorial/stepMachine.ts',
       'export const hasWin = Boolean(window);\n',
       'no-restricted-globals',
     );
@@ -234,110 +237,110 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('enforces src/i18n/ internal purity, globals, root-parent, and circular-import guards', async () => {
     await expectRuleClean(
-      'src/i18n/locales/en.ts',
-      "import { StepPhase } from 'src/game';\nimport { selectPluralForm } from '../plural';\nexport const pair = [StepPhase, selectPluralForm];\n",
+      'packages/frontend/src/i18n/locales/en.ts',
+      "import { StepPhase } from '@walls-and-tails/shared/game';\nimport { selectPluralForm } from '../plural';\nexport const pair = [StepPhase, selectPluralForm];\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/i18n/plural.ts',
-      "import { StepPhase } from '../game';\nimport { Locale } from './types';\nexport const pair = [StepPhase, Locale];\n",
+      'packages/frontend/src/i18n/plural.ts',
+      "import { StepPhase } from '@walls-and-tails/shared/game';\nimport { Locale } from './types';\nexport const pair = [StepPhase, Locale];\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/i18n/locales/en.ts',
-      "import { StepPhase } from 'src/game/types';\nexport const p = StepPhase;\n",
+      'packages/frontend/src/i18n/locales/en.ts',
+      "import { StepPhase } from '@walls-and-tails/shared/game/types';\nexport const p = StepPhase;\n",
       'no-restricted-imports',
-      'src/game barrel',
+      '@walls-and-tails/shared/{api,game,hosting} barrel',
     );
     await expectRuleError(
-      'src/i18n/locales/en.ts',
+      'packages/frontend/src/i18n/locales/en.ts',
       "import { getMessages } from '../catalog';\nexport const fn = getMessages;\n",
       'no-restricted-imports',
       'circular dependencies',
     );
     await expectRuleError(
-      'src/i18n/locales/en.ts',
+      'packages/frontend/src/i18n/locales/en.ts',
       "import { getMessages } from '..';\nexport const fn = getMessages;\n",
       'no-restricted-imports',
       'circular dependencies',
     );
     await expectRuleError(
-      'src/i18n/locales/en.ts',
+      'packages/frontend/src/i18n/locales/en.ts',
       "import { getMessages } from '../index';\nexport const fn = getMessages;\n",
       'no-restricted-imports',
       'circular dependencies',
     );
     await expectRuleError(
-      'src/i18n/locales/en.ts',
+      'packages/frontend/src/i18n/locales/en.ts',
       "import { getMessages } from 'src/i18n';\nexport const fn = getMessages;\n",
       'no-restricted-imports',
       'circular dependencies',
     );
     await expectRuleError(
-      'src/i18n/plural.ts',
+      'packages/frontend/src/i18n/plural.ts',
       "import { getMessages } from './index';\nexport const fn = getMessages;\n",
       'no-restricted-imports',
       'src/i18n barrel',
     );
     await expectRuleError(
-      'src/i18n/plural.ts',
+      'packages/frontend/src/i18n/plural.ts',
       "import { getMessages } from './';\nexport const fn = getMessages;\n",
       'no-restricted-imports',
       'src/i18n barrel',
     );
     await expectRuleError(
-      'src/i18n/plural.ts',
+      'packages/frontend/src/i18n/plural.ts',
       "import { FOO } from '../constants';\nexport const c = FOO;\n",
       'no-restricted-imports',
       'parent directories',
     );
     await expectRuleError(
-      'src/i18n/plural.ts',
+      'packages/frontend/src/i18n/plural.ts',
       "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/i18n/plural.ts',
+      'packages/frontend/src/i18n/plural.ts',
       "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/i18n/plural.ts',
+      'packages/frontend/src/i18n/plural.ts',
       "import { createElement } from 'react';\nexport const el = createElement;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/i18n/plural.ts',
+      'packages/frontend/src/i18n/plural.ts',
       "export const pr = new Intl.PluralRules('ru-RU');\nexport const tags = Intl.getCanonicalLocales('ru-RU');\n",
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localeResolution.ts',
+      'packages/frontend/src/i18n/localeResolution.ts',
       'export const val = localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localeResolution.ts',
+      'packages/frontend/src/i18n/localeResolution.ts',
       'export const val = globalThis.localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localeResolution.ts',
+      'packages/frontend/src/i18n/localeResolution.ts',
       'export const langs = navigator.languages;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localeResolution.ts',
+      'packages/frontend/src/i18n/localeResolution.ts',
       'export const langs = self.navigator.languages;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/i18n/localeResolution.test.ts',
+      'packages/frontend/src/i18n/localeResolution.test.ts',
       'export const val = globalThis.localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { getMessages } from '../i18n';\nexport const fn = getMessages;\n",
       'no-restricted-imports',
       'language-agnostic',
@@ -350,15 +353,15 @@ describe('eslint.config.js architectural invariants', () => {
     "import { EN_MESSAGES } from 'src/i18n/locales/en';\nexport const m = EN_MESSAGES;\n";
 
   for (const blockedConsumer of [
-    'src/game/types.ts',
-    'src/tutorial/stepMachine.ts',
-    'src/renderer/boardRenderer.ts',
-    'src/input/inputController.ts',
-    'src/audio/webAudioSoundPlayer.ts',
-    'src/pwa/serviceWorkerSource.ts',
-    'src/dev/appTestHook.ts',
-    'src/app/moveSound.ts',
-    'src/app/tutorialController.ts',
+    'packages/shared/src/game/types.ts',
+    'packages/frontend/src/tutorial/stepMachine.ts',
+    'packages/frontend/src/renderer/boardRenderer.ts',
+    'packages/frontend/src/input/inputController.ts',
+    'packages/frontend/src/audio/webAudioSoundPlayer.ts',
+    'packages/frontend/src/pwa/serviceWorkerSource.ts',
+    'packages/frontend/src/dev/appTestHook.ts',
+    'packages/frontend/src/app/moveSound.ts',
+    'packages/frontend/src/app/tutorialController.ts',
   ]) {
     it(`blocks src/i18n imports in ${blockedConsumer}`, async () => {
       await expectRuleError(
@@ -370,19 +373,19 @@ describe('eslint.config.js architectural invariants', () => {
   }
 
   for (const allowedConsumer of [
-    'src/storage/gameStorage.ts',
-    'src/storage/preferences/preferencesValidator.ts',
-    'src/ui/utils/formatDate.ts',
-    'src/ui/utils/boardHint.ts',
-    'src/ui/utils/tutorialCopy.ts',
-    'src/ui/state/uiSlice.ts',
-    'src/ui/components/menu/mainMenu.tsx',
-    'src/ui/components/settings/settingsScreen.tsx',
-    'src/ui/components/button/sketchButton.tsx',
-    'src/ui/components/menu/mainMenu.test.tsx',
-    'src/app/gameApp.ts',
-    'src/app/gameApp.test.ts',
-    'src/main.ts',
+    'packages/frontend/src/storage/gameStorage.ts',
+    'packages/frontend/src/storage/preferences/preferencesValidator.ts',
+    'packages/frontend/src/ui/utils/formatDate.ts',
+    'packages/frontend/src/ui/utils/boardHint.ts',
+    'packages/frontend/src/ui/utils/tutorialCopy.ts',
+    'packages/frontend/src/ui/state/uiSlice.ts',
+    'packages/frontend/src/ui/components/menu/mainMenu.tsx',
+    'packages/frontend/src/ui/components/settings/settingsScreen.tsx',
+    'packages/frontend/src/ui/components/button/sketchButton.tsx',
+    'packages/frontend/src/ui/components/menu/mainMenu.test.tsx',
+    'packages/frontend/src/app/gameApp.ts',
+    'packages/frontend/src/app/gameApp.test.ts',
+    'packages/frontend/src/main.ts',
     'e2e/uiScreens.spec.ts',
   ]) {
     it(`allows src/i18n barrel and blocks deep internals in ${allowedConsumer}`, async () => {
@@ -409,9 +412,9 @@ describe('eslint.config.js architectural invariants', () => {
     "import { resolveInitialLocale } from 'src/i18n';\nexport const fn = resolveInitialLocale;\n";
 
   for (const storageFile of [
-    'src/storage/preferences/preferencesValidator.ts',
-    'src/storage/queries/handlers/getLocaleHandler.ts',
-    'src/storage/commands/handlers/setLocaleHandler.ts',
+    'packages/frontend/src/storage/preferences/preferencesValidator.ts',
+    'packages/frontend/src/storage/queries/handlers/getLocaleHandler.ts',
+    'packages/frontend/src/storage/commands/handlers/setLocaleHandler.ts',
   ]) {
     it(`narrows src/i18n imports to canonical locale types/guards in ${storageFile}`, async () => {
       await expectRuleClean(
@@ -436,37 +439,37 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('blocks bare and qualified storage globals in browserAudioAdapter while keeping DOM/audio globals', async () => {
     await expectRuleClean(
-      'src/audio/browserAudioAdapter.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.ts',
       'export const refs = [window, document, navigator, AudioContext];\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/audio/browserAudioAdapter.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.ts',
       'export const val = localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/audio/browserAudioAdapter.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.ts',
       'export const val = window.localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/audio/browserAudioAdapter.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.ts',
       'export const idb = indexedDB;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/audio/browserAudioAdapter.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.ts',
       'export const idb = globalThis.indexedDB;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/audio/browserAudioAdapter.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.ts',
       'export const val = sessionStorage.getItem("k");\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/audio/browserAudioAdapter.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.ts',
       'export const val = self.sessionStorage.getItem("k");\n',
       'no-restricted-globals',
     );
@@ -474,27 +477,27 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('keeps PURE_GLOBALS on all constructor-injected DB engines and scopes STORAGE_COORDINATOR_GLOBALS', async () => {
     await expectRuleError(
-      'src/storage/db/indexedDb/indexedDbDatabase.ts',
+      'packages/frontend/src/storage/db/indexedDb/indexedDbDatabase.ts',
       'export const hasIdb = Boolean(indexedDB);\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/storage/db/localStorage/localStorageDatabase.ts',
+      'packages/frontend/src/storage/db/localStorage/localStorageDatabase.ts',
       'export const val = localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/storage/db/memory/memoryDatabase.ts',
+      'packages/frontend/src/storage/db/memory/memoryDatabase.ts',
       'export const hasIdb = Boolean(indexedDB);\n',
       'no-restricted-globals',
     );
     await expectRuleClean(
-      'src/storage/db/fallbackDatabase.ts',
+      'packages/frontend/src/storage/db/fallbackDatabase.ts',
       'export const hasIdb = Boolean(indexedDB) && Boolean(localStorage);\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/storage/db/fallbackDatabase.ts',
+      'packages/frontend/src/storage/db/fallbackDatabase.ts',
       'export const hasDoc = Boolean(document);\n',
       'no-restricted-globals',
     );
@@ -502,42 +505,42 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('enforces browser adapter and pure-vs-DOM test global boundaries', async () => {
     await expectRuleClean(
-      'src/renderer/animationDriver.ts',
+      'packages/frontend/src/renderer/animationDriver.ts',
       'export const raf = window.requestAnimationFrame;\n',
       'no-restricted-globals',
     );
     await expectRuleClean(
-      'src/renderer/viewport.ts',
+      'packages/frontend/src/renderer/viewport.ts',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/renderer/animation/animationTimeline.test.ts',
+      'packages/frontend/src/renderer/animation/animationTimeline.test.ts',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
     await expectRuleClean(
-      'src/input/inputController.ts',
+      'packages/frontend/src/input/inputController.ts',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/input/inputController.ts',
+      'packages/frontend/src/input/inputController.ts',
       'export const body = document.body;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/input/keyboard/keyboardMapper.test.ts',
+      'packages/frontend/src/input/keyboard/keyboardMapper.test.ts',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/dev/boardTestHook.ts',
+      'packages/frontend/src/dev/boardTestHook.ts',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
     await expectRuleClean(
-      'src/dev/boardTestHook.test.ts',
+      'packages/frontend/src/dev/boardTestHook.test.ts',
       'export const body = document.body;\n',
       'no-restricted-globals',
     );
@@ -558,68 +561,68 @@ describe('eslint.config.js architectural invariants', () => {
     const reactImport =
       "import { createElement } from 'react';\nexport const el = createElement;\n";
     await expectRuleError(
-      'src/renderer/boardRenderer.ts',
+      'packages/frontend/src/renderer/boardRenderer.ts',
       reactImport,
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/app/gameApp.ts',
+      'packages/frontend/src/app/gameApp.ts',
       reactImport,
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/utils/formatDate.ts',
+      'packages/frontend/src/ui/utils/formatDate.ts',
       reactImport,
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/utils/formatDate.ts',
+      'packages/frontend/src/ui/utils/formatDate.ts',
       "import { useUiCallbacks } from '../context';\nexport const cb = useUiCallbacks;\n",
       'no-restricted-imports',
       'src/ui/utils cannot import',
     );
     await expectRuleError(
-      'src/ui/utils/formatDate.ts',
+      'packages/frontend/src/ui/utils/formatDate.ts',
       "import { mountReactGameUi } from 'src/ui/gameUi';\nexport const m = mountReactGameUi;\n",
       'no-restricted-imports',
       'src/ui root or gameUi',
     );
     await expectRuleError(
-      'src/ui/state/uiSlice.ts',
+      'packages/frontend/src/ui/state/uiSlice.ts',
       reactImport,
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/state/uiSlice.ts',
+      'packages/frontend/src/ui/state/uiSlice.ts',
       "import { useUiCallbacks } from '../context';\nexport const cb = useUiCallbacks;\n",
       'no-restricted-imports',
       'src/ui/state cannot import',
     );
     await expectRuleClean(
-      'src/ui/context/uiCallbacksContext.tsx',
+      'packages/frontend/src/ui/context/uiCallbacksContext.tsx',
       reactImport,
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/context/uiCallbacksContext.tsx',
+      'packages/frontend/src/ui/context/uiCallbacksContext.tsx',
       "import { createRoot } from 'react-dom/client';\nexport const fn = createRoot;\n",
       'no-restricted-imports',
       'src/ui/context production code may only import core react APIs',
     );
     await expectRuleError(
-      'src/ui/context/uiCallbacksContext.tsx',
+      'packages/frontend/src/ui/context/uiCallbacksContext.tsx',
       "import { createGameUiStore } from '../state';\nexport const s = createGameUiStore;\n",
       'no-restricted-imports',
       'src/ui/context cannot import',
     );
     await expectRuleError(
-      'src/ui/utils/formatDate.test.ts',
+      'packages/frontend/src/ui/utils/formatDate.test.ts',
       "import { GameUiShell } from '../components';\nexport const S = GameUiShell;\n",
       'no-restricted-imports',
       'src/ui/utils cannot import',
     );
     await expectRuleError(
-      'src/ui/state/uiStore.test.ts',
+      'packages/frontend/src/ui/state/uiStore.test.ts',
       "import { mountReactGameUi } from 'src/ui';\nexport const m = mountReactGameUi;\n",
       'no-restricted-imports',
       'src/ui root or gameUi',
@@ -627,7 +630,7 @@ describe('eslint.config.js architectural invariants', () => {
   });
 
   it('isolates src/ui/hooks as pure React hooks and blocks hooks from utils, state, context, and pure UI test helpers', async () => {
-    const hookPath = 'src/ui/hooks/useScreenFocus.ts';
+    const hookPath = 'packages/frontend/src/ui/hooks/useScreenFocus.ts';
     await expectRuleClean(
       hookPath,
       "import { useEffect } from 'react';\nexport const fn = useEffect;\n",
@@ -676,25 +679,25 @@ describe('eslint.config.js architectural invariants', () => {
       'src/ui root or gameUi',
     );
     await expectRuleError(
-      'src/ui/utils/formatDate.ts',
+      'packages/frontend/src/ui/utils/formatDate.ts',
       "import { useScreenFocus } from '../hooks';\nexport const fn = useScreenFocus;\n",
       'no-restricted-imports',
       'src/ui/utils cannot import',
     );
     await expectRuleError(
-      'src/ui/state/uiSlice.ts',
+      'packages/frontend/src/ui/state/uiSlice.ts',
       "import { useScreenFocus } from '../hooks';\nexport const fn = useScreenFocus;\n",
       'no-restricted-imports',
       'src/ui/state cannot import',
     );
     await expectRuleError(
-      'src/ui/context/uiCallbacksContext.tsx',
+      'packages/frontend/src/ui/context/uiCallbacksContext.tsx',
       "import { useScreenFocus } from '../hooks';\nexport const fn = useScreenFocus;\n",
       'no-restricted-imports',
       'src/ui/context cannot import',
     );
     await expectRuleError(
-      'src/ui/testing/recordingCallbacks.ts',
+      'packages/frontend/src/ui/testing/recordingCallbacks.ts',
       "import { useScreenFocus } from '../hooks';\nexport const fn = useScreenFocus;\n",
       'no-restricted-imports',
       'Pure UI test helpers cannot import',
@@ -702,7 +705,8 @@ describe('eslint.config.js architectural invariants', () => {
   });
 
   it('isolates leaf UI components from Redux, domIds, state/context, screens, and gameUi while allowing local ./state', async () => {
-    const leafPath = 'src/ui/components/button/sketchButton.tsx';
+    const leafPath =
+      'packages/frontend/src/ui/components/button/sketchButton.tsx';
     await expectRuleError(
       leafPath,
       "import { useSelector } from 'react-redux';\nexport const hook = useSelector;\n",
@@ -757,7 +761,7 @@ describe('eslint.config.js architectural invariants', () => {
     );
 
     const settingsControlsPath =
-      'src/ui/components/settingsControls/settingsControls.tsx';
+      'packages/frontend/src/ui/components/settingsControls/settingsControls.tsx';
     await expectRuleError(
       settingsControlsPath,
       "import { useSelector } from 'react-redux';\nexport const hook = useSelector;\n",
@@ -779,7 +783,7 @@ describe('eslint.config.js architectural invariants', () => {
     // ConfirmDialog is a connected screen component allowed Redux/domIds/state/context,
     // while leaf components cannot import it.
     const confirmDialogPath =
-      'src/ui/components/confirmDialog/confirmDialog.tsx';
+      'packages/frontend/src/ui/components/confirmDialog/confirmDialog.tsx';
     await expectRuleClean(
       confirmDialogPath,
       [
@@ -808,73 +812,73 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('fails closed on flat UI component files, new UI folders, and pure UI test helpers', async () => {
     await expectRuleError(
-      'src/ui/components/shared.tsx',
+      'packages/frontend/src/ui/components/shared.tsx',
       "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/components/shared.tsx',
+      'packages/frontend/src/ui/components/shared.tsx',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/ui/hooks/useFoo.ts',
+      'packages/frontend/src/ui/hooks/useFoo.ts',
       "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/hooks/useFoo.ts',
+      'packages/frontend/src/ui/hooks/useFoo.ts',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/ui/hooks/useFoo.test.ts',
-      "import { FOUR_WALLS } from 'src/game/testing/testData';\nexport const walls = FOUR_WALLS;\n",
+      'packages/frontend/src/ui/hooks/useFoo.test.ts',
+      "import { createStorageFixture } from 'src/storage/testing/testData';\nexport const fixture = createStorageFixture;\n",
       'no-restricted-imports',
       'external testing',
     );
     await expectRuleError(
-      'src/ui/experimental/foo.ts',
+      'packages/frontend/src/ui/experimental/foo.ts',
       "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/experimental/foo.ts',
+      'packages/frontend/src/ui/experimental/foo.ts',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/ui/experimental/foo.test.ts',
-      "import { FOUR_WALLS } from 'src/game/testing/testData';\nexport const walls = FOUR_WALLS;\n",
+      'packages/frontend/src/ui/experimental/foo.test.ts',
+      "import { createStorageFixture } from 'src/storage/testing/testData';\nexport const fixture = createStorageFixture;\n",
       'no-restricted-imports',
       'external testing',
     );
     await expectRuleError(
-      'src/ui/testing/recordingCallbacks.ts',
+      'packages/frontend/src/ui/testing/recordingCallbacks.ts',
       "import { renderWithUiStore } from './testUtils';\nexport const fn = renderWithUiStore;\n",
       'no-restricted-imports',
       'React rendering harness',
     );
     await expectRuleError(
-      'src/ui/testing/testData.ts',
+      'packages/frontend/src/ui/testing/testData.ts',
       "import { renderWithUiStore } from 'src/ui/testing/testUtils';\nexport const fn = renderWithUiStore;\n",
       'no-restricted-imports',
       'React rendering harness',
     );
     await expectRuleError(
-      'src/ui/testing/recordingCallbacks.ts',
+      'packages/frontend/src/ui/testing/recordingCallbacks.ts',
       "import { UiCallbacksProvider } from '../context';\nexport const P = UiCallbacksProvider;\n",
       'no-restricted-imports',
       'Pure UI test helpers cannot import',
     );
     await expectRuleError(
-      'src/ui/testing/testData.ts',
+      'packages/frontend/src/ui/testing/testData.ts',
       "import { createGameUiStore } from '../state';\nexport const s = createGameUiStore;\n",
       'no-restricted-imports',
       'Pure UI test helpers cannot import',
     );
     await expectRuleError(
-      'src/ui/testing/recordingCallbacks.ts',
+      'packages/frontend/src/ui/testing/recordingCallbacks.ts',
       'export const w = window.innerWidth;\n',
       'no-restricted-globals',
     );
@@ -882,14 +886,14 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('blocks testing imports in prod and cross-slice testing imports in tests', async () => {
     await expectRuleError(
-      'src/renderer/boardRenderer.ts',
+      'packages/frontend/src/renderer/boardRenderer.ts',
       "import { OPENING_BOARD_STATE } from './testing/testData';\nexport const state = OPENING_BOARD_STATE;\n",
       'no-restricted-imports',
       'testing',
     );
     await expectRuleError(
-      'src/renderer/boardRenderer.test.ts',
-      "import { FOUR_WALLS } from 'src/game/testing/testData';\nexport const walls = FOUR_WALLS;\n",
+      'packages/frontend/src/renderer/boardRenderer.test.ts',
+      "import { createStorageFixture } from 'src/storage/testing/testData';\nexport const fixture = createStorageFixture;\n",
       'no-restricted-imports',
       'external testing',
     );
@@ -899,19 +903,19 @@ describe('eslint.config.js architectural invariants', () => {
     const fakeIdbImport =
       "import { IDBFactory } from 'fake-indexeddb';\nexport const Ctor = IDBFactory;\n";
     await expectRuleError(
-      'src/storage/gameStorage.ts',
+      'packages/frontend/src/storage/gameStorage.ts',
       fakeIdbImport,
       'no-restricted-imports',
       'fake-indexeddb',
     );
     await expectRuleError(
-      'src/storage/queries/handlers/getSavedGameHandler.ts',
+      'packages/frontend/src/storage/queries/handlers/getSavedGameHandler.ts',
       fakeIdbImport,
       'no-restricted-imports',
       'fake-indexeddb',
     );
     await expectRuleClean(
-      'src/storage/testing/testUtils.ts',
+      'packages/frontend/src/storage/testing/testUtils.ts',
       fakeIdbImport,
       'no-restricted-imports',
     );
@@ -919,55 +923,55 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('enforces CQRS read-only boundaries on src/storage/queries/**', async () => {
     await expectRuleError(
-      'src/storage/queries/queryBus.ts',
+      'packages/frontend/src/storage/queries/queryBus.ts',
       "import { CommandType } from '../commands';\nexport const t = CommandType;\n",
       'no-restricted-imports',
       'CQRS queries are read-only',
     );
     await expectRuleError(
-      'src/storage/queries/queryBus.ts',
+      'packages/frontend/src/storage/queries/queryBus.ts',
       "import { MemoryDatabase } from '../db';\nexport const Db = MemoryDatabase;\n",
       'no-restricted-imports',
       'CQRS queries are read-only',
     );
     await expectRuleError(
-      'src/storage/queries/queryBus.ts',
+      'packages/frontend/src/storage/queries/queryBus.ts',
       "import { createGameStorage } from '../gameStorage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
       'CQRS queries are read-only',
     );
     await expectRuleError(
-      'src/storage/queries/queryBus.ts',
+      'packages/frontend/src/storage/queries/queryBus.ts',
       "import { MemoryDatabase } from '..';\nexport const Db = MemoryDatabase;\n",
       'no-restricted-imports',
       'CQRS queries are read-only',
     );
     await expectRuleError(
-      'src/storage/queries/handlers/getSavedGameHandler.ts',
+      'packages/frontend/src/storage/queries/handlers/getSavedGameHandler.ts',
       "import { CommandType } from 'src/storage/commands';\nexport const t = CommandType;\n",
       'no-restricted-imports',
       'CQRS queries are read-only',
     );
     await expectRuleError(
-      'src/storage/queries/handlers/getSavedGameHandler.ts',
+      'packages/frontend/src/storage/queries/handlers/getSavedGameHandler.ts',
       "import { MemoryDatabase } from 'src/storage/db';\nexport const Db = MemoryDatabase;\n",
       'no-restricted-imports',
       'CQRS queries are read-only',
     );
     await expectRuleError(
-      'src/storage/queries/handlers/getSavedGameHandler.ts',
+      'packages/frontend/src/storage/queries/handlers/getSavedGameHandler.ts',
       "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
       'CQRS queries are read-only',
     );
     await expectRuleError(
-      'src/storage/queries/handlers/getSavedGameHandler.ts',
+      'packages/frontend/src/storage/queries/handlers/getSavedGameHandler.ts',
       "import { createGameStorage } from 'src/storage/gameStorage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
       'CQRS queries are read-only',
     );
     await expectRuleClean(
-      'src/storage/queries/handlers/getSavedGameHandler.test.ts',
+      'packages/frontend/src/storage/queries/handlers/getSavedGameHandler.test.ts',
       "import { MemoryDatabase } from 'src/storage/db';\nexport const Db = MemoryDatabase;\n",
       'no-restricted-imports',
     );
@@ -975,31 +979,31 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('enforces CQRS write-only boundaries on src/storage/commands/**', async () => {
     await expectRuleError(
-      'src/storage/commands/commandBus.ts',
+      'packages/frontend/src/storage/commands/commandBus.ts',
       "import { QueryType } from '../queries';\nexport const t = QueryType;\n",
       'no-restricted-imports',
       'CQRS commands cannot import',
     );
     await expectRuleError(
-      'src/storage/commands/commandBus.ts',
+      'packages/frontend/src/storage/commands/commandBus.ts',
       "import { createGameStorage } from '..';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
       'CQRS commands cannot import',
     );
     await expectRuleError(
-      'src/storage/commands/handlers/startNewRunHandler.ts',
+      'packages/frontend/src/storage/commands/handlers/startNewRunHandler.ts',
       "import { QueryType } from 'src/storage/queries';\nexport const t = QueryType;\n",
       'no-restricted-imports',
       'CQRS commands cannot import',
     );
     await expectRuleError(
-      'src/storage/commands/handlers/startNewRunHandler.ts',
+      'packages/frontend/src/storage/commands/handlers/startNewRunHandler.ts',
       "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
       'CQRS commands cannot import',
     );
     await expectRuleClean(
-      'src/storage/commands/handlers/startNewRunHandler.ts',
+      'packages/frontend/src/storage/commands/handlers/startNewRunHandler.ts',
       "import { DbTransactionMode } from 'src/storage/db';\nexport const m = DbTransactionMode;\n",
       'no-restricted-imports',
     );
@@ -1007,54 +1011,54 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('keeps tutorialController isolated from src/storage and storage-backed app modules', async () => {
     await expectRuleError(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { CommandType } from 'src/storage';\nexport const t = CommandType;\n",
       'no-restricted-imports',
       'storage-blind',
     );
     await expectRuleError(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { PlaySessionController } from './playSession';\nexport const C = PlaySessionController;\n",
       'no-restricted-imports',
       'storage-backed app modules',
     );
     await expectRuleError(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { PlaySessionController } from 'src/app/playSession';\nexport const C = PlaySessionController;\n",
       'no-restricted-imports',
       'storage-backed app modules',
     );
     await expectRuleError(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { createGameApp } from 'src/app';\nexport const fn = createGameApp;\n",
       'no-restricted-imports',
       'storage-backed app modules',
     );
     await expectRuleError(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { PlaySessionController } from '../app/playSession';\nexport const C = PlaySessionController;\n",
       'no-restricted-imports',
       'storage-backed app modules',
     );
     await expectRuleError(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { helper } from 'src/app/playSession/sub';\nexport const h = helper;\n",
       'no-restricted-imports',
       'storage-backed app modules',
     );
     await expectRuleError(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { helper } from './gameApp/sub';\nexport const h = helper;\n",
       'no-restricted-imports',
       'storage-backed app modules',
     );
     await expectRuleClean(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { helper } from './playSessionHelper';\nexport const h = helper;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/app/tutorialController.ts',
+      'packages/frontend/src/app/tutorialController.ts',
       "import { playMoveSound } from './moveSound';\nexport const fn = playMoveSound;\n",
       'no-restricted-imports',
     );
@@ -1062,25 +1066,25 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('limits moveSound to src/game and src/audio without sibling app imports', async () => {
     await expectRuleError(
-      'src/app/moveSound.ts',
+      'packages/frontend/src/app/moveSound.ts',
       "import { CommandType } from 'src/storage';\nexport const t = CommandType;\n",
       'no-restricted-imports',
-      'src/game and src/audio',
+      '@walls-and-tails/shared/game and src/audio',
     );
     await expectRuleError(
-      'src/app/moveSound.ts',
+      'packages/frontend/src/app/moveSound.ts',
       "import { PlaySessionController } from './playSession';\nexport const C = PlaySessionController;\n",
       'no-restricted-imports',
       'sibling app modules',
     );
     await expectRuleError(
-      'src/app/moveSound.ts',
+      'packages/frontend/src/app/moveSound.ts',
       "import { PlaySessionController } from 'src/app/playSession';\nexport const C = PlaySessionController;\n",
       'no-restricted-imports',
-      'src/game and src/audio',
+      '@walls-and-tails/shared/game and src/audio',
     );
     await expectRuleClean(
-      'src/app/moveSound.ts',
+      'packages/frontend/src/app/moveSound.ts',
       "import { SoundEffect } from 'src/audio';\nexport const fx = SoundEffect;\n",
       'no-restricted-imports',
     );
@@ -1088,47 +1092,47 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('enforces standalone root-parent guards and browserAudioAdapter exemptions on audio and pwa', async () => {
     await expectRuleError(
-      'src/audio/soundRecipes.ts',
+      'packages/frontend/src/audio/soundRecipes.ts',
       "import { CONSTANT } from '../constants';\nexport const c = CONSTANT;\n",
       'no-restricted-imports',
       'parent directories',
     );
     await expectRuleError(
-      'src/audio/soundRecipes.ts',
+      'packages/frontend/src/audio/soundRecipes.ts',
       "import { SoundEffect } from '../audio/types';\nexport const fx = SoundEffect;\n",
       'no-restricted-imports',
       'parent directories',
     );
     await expectRuleError(
-      'src/pwa/index.ts',
+      'packages/frontend/src/pwa/index.ts',
       "import { CONSTANT } from '../constants';\nexport const c = CONSTANT;\n",
       'no-restricted-imports',
       'parent directories',
     );
     await expectRuleError(
-      'src/audio/soundRecipes.test.ts',
+      'packages/frontend/src/audio/soundRecipes.test.ts',
       "import { helper } from '../testing/helper';\nexport const h = helper;\n",
       'no-restricted-imports',
       'parent directories',
     );
     await expectRuleClean(
-      'src/audio/sub/helper.ts',
+      'packages/frontend/src/audio/sub/helper.ts',
       "import { SoundEffect } from '../types';\nexport const fx = SoundEffect;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/audio/browserAudioAdapter.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.ts',
       'export const hasCtx = Boolean(AudioContext);\n',
       'no-restricted-globals',
     );
     await expectRuleError(
-      'src/audio/browserAudioAdapter.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.ts',
       "import { CONSTANT } from '../constants';\nexport const c = CONSTANT;\n",
       'no-restricted-imports',
       'parent directories',
     );
     await expectRuleClean(
-      'src/audio/browserAudioAdapter.test.ts',
+      'packages/frontend/src/audio/browserAudioAdapter.test.ts',
       'export const val = localStorage.getItem("k");\n',
       'no-restricted-globals',
     );
@@ -1136,123 +1140,123 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('enforces cross-slice barrels, L3 entry/tooling boundaries, and documented exemptions', async () => {
     await expectRuleError(
-      'src/renderer/boardRenderer.ts',
-      "import { Direction } from 'src/game/types';\nexport const d = Direction;\n",
+      'packages/frontend/src/renderer/boardRenderer.ts',
+      "import { Direction } from '@walls-and-tails/shared/game/types';\nexport const d = Direction;\n",
       'no-restricted-imports',
-      'src/game barrel',
+      '@walls-and-tails/shared/{api,game,hosting} barrel',
     );
     await expectRuleClean(
-      'src/renderer/boardRenderer.ts',
+      'packages/frontend/src/renderer/boardRenderer.ts',
       "import { drawWalls } from './entities/wall/wallRenderer';\nexport const fn = drawWalls;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/ui/components/shell/gameUiShell.tsx',
+      'packages/frontend/src/ui/components/shell/gameUiShell.tsx',
       "import { TutorialChrome } from '../tutorial';\nexport const Comp = TutorialChrome;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/ui/components/shell/gameUiShell.tsx',
+      'packages/frontend/src/ui/components/shell/gameUiShell.tsx',
       "import { TutorialChrome } from '../tutorial/tutorialChrome';\nexport const Comp = TutorialChrome;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/components/shell/gameUiShell.tsx',
+      'packages/frontend/src/ui/components/shell/gameUiShell.tsx',
       "import { createTutorialSession } from 'src/tutorial';\nexport const fn = createTutorialSession;\n",
       'no-restricted-imports',
       'src/tutorial metadata is limited',
     );
     await expectRuleError(
-      'src/ui/components/shell/gameUiShell.tsx',
+      'packages/frontend/src/ui/components/shell/gameUiShell.tsx',
       "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
       'no-restricted-imports',
       'src/tutorial metadata is limited',
     );
     await expectRuleError(
-      'src/ui/state/uiSlice.ts',
+      'packages/frontend/src/ui/state/uiSlice.ts',
       "import { createTutorialSession } from 'src/tutorial';\nexport const fn = createTutorialSession;\n",
       'no-restricted-imports',
       'src/tutorial metadata is limited',
     );
     await expectRuleClean(
-      'src/ui/types.ts',
+      'packages/frontend/src/ui/types.ts',
       "import type { TutorialBoardId } from 'src/tutorial';\nexport type Id = TutorialBoardId;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/types.ts',
+      'packages/frontend/src/ui/types.ts',
       "import { getTutorialBoardSpec } from '../tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
       'no-restricted-imports',
       'src/tutorial barrel',
     );
     await expectRuleError(
-      'src/ui/types.ts',
+      'packages/frontend/src/ui/types.ts',
       "import { applyTutorialMove } from '../tutorial';\nexport const fn = applyTutorialMove;\n",
       'no-restricted-imports',
       'step-machine transition functions',
     );
     await expectRuleClean(
-      'src/ui/utils/tutorialCopy.ts',
+      'packages/frontend/src/ui/utils/tutorialCopy.ts',
       "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/utils/tutorialCopy.ts',
+      'packages/frontend/src/ui/utils/tutorialCopy.ts',
       "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
       'no-restricted-imports',
       'src/tutorial barrel',
     );
     await expectRuleError(
-      'src/ui/utils/tutorialCopy.ts',
+      'packages/frontend/src/ui/utils/tutorialCopy.ts',
       "import { applyTutorialMove } from 'src/tutorial';\nexport const fn = applyTutorialMove;\n",
       'no-restricted-imports',
       'step-machine transition functions',
     );
     await expectRuleError(
-      'src/ui/utils/tutorialCopy.ts',
+      'packages/frontend/src/ui/utils/tutorialCopy.ts',
       "import { undoTutorialMove } from 'src/tutorial';\nexport const fn = undoTutorialMove;\n",
       'no-restricted-imports',
       'step-machine transition functions',
     );
     await expectRuleClean(
-      'src/ui/utils/tutorialCopy.test.ts',
+      'packages/frontend/src/ui/utils/tutorialCopy.test.ts',
       "import { applyTutorialMove } from 'src/tutorial';\nexport const fn = applyTutorialMove;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/ui/components/tutorial/tutorialChrome.test.tsx',
+      'packages/frontend/src/ui/components/tutorial/tutorialChrome.test.tsx',
       "import { TutorialBoardId } from 'src/tutorial';\nexport const id = TutorialBoardId;\n",
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/ui/components/tutorial/tutorialChrome.test.tsx',
+      'packages/frontend/src/ui/components/tutorial/tutorialChrome.test.tsx',
       "import { getTutorialBoardSpec } from 'src/tutorial/scenarios';\nexport const fn = getTutorialBoardSpec;\n",
       'no-restricted-imports',
       'src/tutorial barrel',
     );
     await expectRuleError(
-      'src/ui/components/shell/gameUiShell.tsx',
+      'packages/frontend/src/ui/components/shell/gameUiShell.tsx',
       "import { createGameStorage } from 'src/storage';\nexport const fn = createGameStorage;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/ui/context/uiCallbacksContext.test.tsx',
+      'packages/frontend/src/ui/context/uiCallbacksContext.test.tsx',
       "import { render } from '@testing-library/react';\nexport const fn = render;\n",
       'no-restricted-imports',
     );
     await expectRuleClean(
-      'src/main.ts',
+      'packages/frontend/src/main.ts',
       DEV_IMPORT_SNIPPET,
       'no-restricted-imports',
     );
     await expectRuleError(
-      'src/main.ts',
-      "import { Direction } from 'src/game/types';\nexport const d = Direction;\n",
+      'packages/frontend/src/main.ts',
+      "import { Direction } from '@walls-and-tails/shared/game/types';\nexport const d = Direction;\n",
       'no-restricted-imports',
-      'src/game barrel',
+      '@walls-and-tails/shared/{api,game,hosting} barrel',
     );
     await expectRuleError(
-      'scripts/pwaPrecachePlugin.ts',
+      'packages/frontend/scripts/pwaPrecachePlugin.ts',
       "import { buildServiceWorker } from 'src/pwa/serviceWorkerSource';\nexport const fn = buildServiceWorker;\n",
       'no-restricted-imports',
       'src/pwa barrel',
@@ -1272,23 +1276,23 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('preserves DEEP_RELATIVE, simple-import-sort, react-hooks, complexity, and max-depth', async () => {
     await expectRuleError(
-      'src/storage/queries/handlers/getSavedGameHandler.ts',
+      'packages/frontend/src/storage/queries/handlers/getSavedGameHandler.ts',
       "import { GameState } from '../../game';\nexport const g = GameState;\n",
       'no-restricted-imports',
       'Avoid ../../',
     );
     await expectRuleError(
-      'src/game/types.ts',
+      'packages/shared/src/game/types.ts',
       "import { b } from './b';\nimport { a } from './a';\nexport const pair = [a, b];\n",
       'simple-import-sort/imports',
     );
     await expectRuleError(
-      'src/ui/components/button/sketchButton.tsx',
+      'packages/frontend/src/ui/components/button/sketchButton.tsx',
       "import { useState } from 'react';\nexport function Bad(flag: boolean): number {\n  if (flag) {\n    return useState(0)[0];\n  }\n  return 0;\n}\n",
       'react-hooks/rules-of-hooks',
     );
     await expectRuleError(
-      'src/game/types.ts',
+      'packages/shared/src/game/types.ts',
       [
         'export function branchy(n: number): number {',
         '  if (n === 1) return 1;',
@@ -1308,7 +1312,7 @@ describe('eslint.config.js architectural invariants', () => {
       'complexity',
     );
     await expectRuleError(
-      'src/game/types.ts',
+      'packages/shared/src/game/types.ts',
       [
         'export function nested(a: boolean, b: boolean, c: boolean, d: boolean): number {',
         '  if (a) {',
@@ -1330,7 +1334,7 @@ describe('eslint.config.js architectural invariants', () => {
 
   it('enforces exact max-lines-per-function (80/81) and max-params (4/5) thresholds', async () => {
     await expectRuleClean(
-      'src/game/types.ts',
+      'packages/shared/src/game/types.ts',
       buildSizedFunctionSource(
         /* totalLines= */ 80,
         /* includeBlanksAndComments= */ true,
@@ -1338,17 +1342,17 @@ describe('eslint.config.js architectural invariants', () => {
       'max-lines-per-function',
     );
     await expectRuleError(
-      'src/game/types.ts',
+      'packages/shared/src/game/types.ts',
       buildSizedFunctionSource(/* totalLines= */ 81),
       'max-lines-per-function',
     );
     await expectRuleClean(
-      'src/game/types.test.ts',
+      'packages/shared/src/game/types.test.ts',
       buildSizedFunctionSource(/* totalLines= */ 81),
       'max-lines-per-function',
     );
     await expectRuleClean(
-      'src/game/types.spec.ts',
+      'packages/shared/src/game/types.spec.ts',
       buildSizedFunctionSource(/* totalLines= */ 81),
       'max-lines-per-function',
     );
@@ -1362,14 +1366,138 @@ describe('eslint.config.js architectural invariants', () => {
       'max-lines-per-function',
     );
     await expectRuleClean(
-      'src/game/types.ts',
+      'packages/shared/src/game/types.ts',
       'export function sumFour(a: number, b: number, c: number, d: number): number {\n  return a + b + c + d;\n}\n',
       'max-params',
     );
     await expectRuleError(
-      'src/game/types.ts',
+      'packages/shared/src/game/types.ts',
       'export function sumFive(a: number, b: number, c: number, d: number, e: number): number {\n  return a + b + c + d + e;\n}\n',
       'max-params',
+    );
+  });
+
+  it('enforces pure ES2022 and isolation rules on packages/shared/src/{hosting,api}', async () => {
+    for (const filePath of [
+      'packages/shared/src/hosting/hostingConfig.ts',
+      'packages/shared/src/api/types.ts',
+    ]) {
+      await expectRuleError(
+        filePath,
+        'export const now = Date.now();\n',
+        'no-restricted-globals',
+      );
+      await expectRuleError(
+        filePath,
+        'export const hasWin = Boolean(window);\n',
+        'no-restricted-globals',
+      );
+      await expectRuleError(
+        filePath,
+        "import { Direction } from '../game';\nexport const d = Direction;\n",
+        'no-restricted-imports',
+        'parent directories',
+      );
+      await expectRuleError(
+        filePath,
+        "import { createElement } from 'react';\nexport const el = createElement;\n",
+        'no-restricted-imports',
+      );
+      await expectRuleError(
+        filePath,
+        "import worker from '@walls-and-tails/backend';\nexport const w = worker;\n",
+        'no-restricted-imports',
+      );
+    }
+  });
+
+  it('enforces WORKER_GLOBALS and workspace boundaries on packages/backend/src/', async () => {
+    await expectRuleClean(
+      'packages/backend/src/routes/health.ts',
+      [
+        "import { API_HEALTH_PATH } from '@walls-and-tails/shared/api';",
+        "import { FIELD_ROWS } from '@walls-and-tails/shared/game';",
+        "import { CLOUDFLARE_SECURITY_HEADERS } from '@walls-and-tails/shared/hosting';",
+        '',
+        "import { jsonResponse } from '../http';",
+        'export const out = [API_HEALTH_PATH, FIELD_ROWS, CLOUDFLARE_SECURITY_HEADERS, jsonResponse, Request, Response, Headers, URL, fetch];',
+        '',
+      ].join('\n'),
+      'no-restricted-imports',
+    );
+    await expectRuleClean(
+      'packages/backend/src/routes/health.ts',
+      'export const ctors = [Request, Response, Headers, URL, fetch, console];\n',
+      'no-restricted-globals',
+    );
+    for (const forbiddenGlobal of [
+      'export const w = window;\n',
+      'export const d = document;\n',
+      'export const p = process.env;\n',
+      'export const gp = globalThis.process;\n',
+      'export const b = Bun.version;\n',
+      'export const buf = Buffer.from("a");\n',
+      'export const ls = localStorage.getItem("k");\n',
+    ]) {
+      await expectRuleError(
+        'packages/backend/src/routes/health.ts',
+        forbiddenGlobal,
+        'no-restricted-globals',
+      );
+    }
+    await expectRuleError(
+      'packages/backend/src/routes/health.ts',
+      "import { Direction } from '@walls-and-tails/shared/game/types';\nexport const d = Direction;\n",
+      'no-restricted-imports',
+      '@walls-and-tails/shared/{api,game,hosting} barrel',
+    );
+    await expectRuleError(
+      'packages/backend/src/routes/health.ts',
+      "import { createElement } from 'react';\nexport const el = createElement;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'packages/backend/src/routes/health.ts',
+      "import { createGameApp } from '@walls-and-tails/frontend';\nexport const fn = createGameApp;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'packages/backend/src/index.ts',
+      "import { foo } from '../outside';\nexport const f = foo;\n",
+      'no-restricted-imports',
+      'parent directories',
+    );
+    await expectRuleClean(
+      'packages/backend/src/index.test.ts',
+      "import { describe } from 'bun:test';\n\nimport { API_HEALTH_PATH } from '@walls-and-tails/shared/api';\n\nimport worker from './index';\nexport const items = [describe, API_HEALTH_PATH, worker];\n",
+      'no-restricted-imports',
+    );
+  });
+
+  it('blocks backend and legacy src/game imports inside packages/frontend/src/ and e2e/', async () => {
+    for (const filePath of [
+      'packages/frontend/src/app/gameApp.ts',
+      'packages/frontend/src/ui/components/menu/mainMenu.tsx',
+      'packages/frontend/src/main.ts',
+      'e2e/uiScreens.spec.ts',
+    ]) {
+      await expectRuleError(
+        filePath,
+        "import worker from '@walls-and-tails/backend';\nexport const w = worker;\n",
+        'no-restricted-imports',
+        'Only packages/backend',
+      );
+      await expectRuleError(
+        filePath,
+        "import { Direction } from 'src/game';\nexport const d = Direction;\n",
+        'no-restricted-imports',
+        '@walls-and-tails/shared/game',
+      );
+    }
+    await expectRuleError(
+      'packages/frontend/src/renderer/boardRenderer.ts',
+      "import { CLOUDFLARE_SECURITY_HEADERS } from '@walls-and-tails/shared/hosting';\nexport const h = CLOUDFLARE_SECURITY_HEADERS;\n",
+      'no-restricted-imports',
     );
   });
 });

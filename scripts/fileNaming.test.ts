@@ -2,10 +2,11 @@
  * Repository-wide `camelCase` filename and directory naming enforcement tests
  * (`scripts/fileNaming.test.ts`).
  *
- * Audits every code, test, CSS Module, and script path under `src/`, `e2e/`
- * (excluding Playwright's `e2e/__snapshots__/` directory), `scripts/`, and
- * `tests/` so new files cannot drift away from the shared `camelCase` naming
- * convention.
+ * Audits every code, test, CSS Module, and script path under
+ * `packages/shared/src/`, `packages/frontend/{src,scripts,tests}/`,
+ * `packages/backend/src/`, `e2e/` (excluding Playwright's `e2e/__snapshots__/`
+ * directory), and `scripts/` so new files cannot drift away from the shared
+ * `camelCase` naming convention.
  */
 import {
   type Dirent,
@@ -21,7 +22,15 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'bun:test';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const GOVERNED_ROOTS = ['src', 'e2e', 'scripts', 'tests'] as const;
+const GOVERNED_ROOTS = [
+  'packages/shared/src',
+  'packages/frontend/src',
+  'packages/frontend/scripts',
+  'packages/frontend/tests',
+  'packages/backend/src',
+  'e2e',
+  'scripts',
+] as const;
 const EXCLUDED_DIRECTORIES = new Set(['e2e/__snapshots__']);
 const IGNORED_FILENAMES = new Set(['.DS_Store']);
 const GENERATED_FILE_SUFFIXES = [

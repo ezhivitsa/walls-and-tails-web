@@ -7,21 +7,30 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 /**
- * Declarative 4-layer architecture DAG for ESLint import & global boundaries:
- * - L0 (Pure Core): `game`, `tutorial`, `i18n`
- * - L1 (Peer Drivers & Representation): `renderer`, `input`, `storage`,
- *   `audio`, `pwa`, `ui`
- * - L2 (Orchestration): `app`
- * - L3 (Composition Root & Tooling): `main.ts`, `dev`, `e2e`, `scripts`
+ * Declarative monorepo architecture DAG for ESLint import & global boundaries:
+ * - Shared (`packages/shared/src/`): pure ES2022 `game`, `hosting`, `api`
+ *   modules with zero DOM, Worker, or external runtime dependencies
+ * - Backend (`packages/backend/src/`): Cloudflare Worker runtime importing
+ *   only local backend modules and `@walls-and-tails/shared/{api,game,hosting}`
+ * - Frontend (`packages/frontend/src/`): 4-layer slice DAG
+ *   - L0 (Pure Core): `tutorial`, `i18n`
+ *   - L1 (Peer Drivers & Representation): `renderer`, `input`, `storage`,
+ *     `audio`, `pwa`, `ui`
+ *   - L2 (Orchestration): `app`
+ *   - L3 (Composition Root & Tooling): `main.ts`, `dev`, `e2e`, `scripts`
  *
- * Enforces cross-slice public barrels, CQRS isolation, UI purity/direction
- * guards, and global restrictions without policing intra-slice subfolder
- * barrels. In ESLint flat config, every block declaring
- * `no-restricted-imports` composes its complete slice base patterns (because
- * flat config replaces rather than merges rule options).
+ * Enforces workspace/package boundaries, cross-slice public barrels, CQRS
+ * isolation, UI purity/direction guards, and global restrictions. In ESLint
+ * flat config, every block declaring `no-restricted-imports` composes its
+ * complete base patterns (because flat config replaces rather than merges
+ * rule options).
  */
-const ALL_SLICES = [
-  'game',
+const FRONTEND_SRC = 'packages/frontend/src';
+const SHARED_SRC = 'packages/shared/src';
+const BACKEND_SRC = 'packages/backend/src';
+
+const SHARED_MODULES = ['api', 'game', 'hosting'];
+const FRONTEND_SLICES = [
   'tutorial',
   'i18n',
   'renderer',
@@ -33,7 +42,7 @@ const ALL_SLICES = [
   'dev',
   'pwa',
 ];
-const ALL_TARGETS = [...ALL_SLICES, 'main', 'domIds', 'styles'];
+const FRONTEND_TARGETS = [...FRONTEND_SLICES, 'main', 'domIds', 'styles'];
 const UI_SCREEN_COMPONENTS = [
   'boardGuide',
   'confirmDialog',
@@ -63,13 +72,32 @@ const AUDIO_ADAPTER_GLOBALS = [
     checkGlobalObject: true,
   },
 ];
-const PURE_GLOBALS = [
-  'error',
+const PURE_GLOBAL_NAMES = [
   ...BASE_RESTRICTED_GLOBALS,
   'localStorage',
   'indexedDB',
   'AudioContext',
   'webkitAudioContext',
+];
+const PURE_GLOBALS = ['error', ...PURE_GLOBAL_NAMES];
+const WORKER_GLOBALS = [
+  'error',
+  {
+    globals: [
+      ...PURE_GLOBAL_NAMES,
+      'Bun',
+      'Buffer',
+      'process',
+      'location',
+      'history',
+      'XMLHttpRequest',
+      'DOMParser',
+      'alert',
+      'confirm',
+      'prompt',
+    ],
+    checkGlobalObject: true,
+  },
 ];
 const GAME_PURE_GLOBALS = [
   ...PURE_GLOBALS,
@@ -87,14 +115,16 @@ const GAME_PURE_GLOBALS = [
 ];
 const NODE_FILES = [
   'eslint.config.js',
-  'vite.config.ts',
   'playwright.config.ts',
+  'packages/frontend/vite.config.ts',
+  'packages/frontend/scripts/**/*.{mjs,ts}',
+  'packages/frontend/tests/**/*.ts',
   'scripts/**/*.{mjs,ts}',
-  'tests/**/*.ts',
 ];
 const IMPORT_SORT_GROUPS = [
   ['^\\u0000'],
-  ['^node:', '^bun:', '^@(?!/)\\w', '^(?!src/)\\w'],
+  ['^node:', '^bun:', '^@(?!walls-and-tails/|/)\\w', '^(?!src/)\\w'],
+  ['^@walls-and-tails/'],
   ['^src/'],
   ['^\\.\\.', '^\\.'],
 ];
@@ -102,13 +132,14 @@ const IMPORT_SORT_GROUPS = [
 const DEEP_RELATIVE = {
   regex: '^(?:\\.{1,2}|src)/(?:[^/]+/)*\\.{1,2}(?:/|$)',
   message:
-    'Avoid ../../ or non-canonical ./.. path segments; use src/... or ' +
-    'normalized ./ or ../ imports instead.',
+    'Avoid ../../ or non-canonical ./.. path segments; use ' +
+    '@walls-and-tails/shared/..., src/..., or normalized ./ or ../ imports ' +
+    'instead.',
 };
 const NO_REACT = {
   regex:
     '^(?:react(?:-dom|-redux)?|@reduxjs/toolkit|@testing-library/react)(?:/|$)',
-  message: 'Only src/ui may import React or Redux packages.',
+  message: 'Only packages/frontend/src/ui may import React or Redux packages.',
 };
 const NO_REACT_IN_STATE = {
   regex: '^(?:react(?:-dom|-redux)?|@testing-library/react)(?:/|$)',
@@ -179,8 +210,27 @@ const NO_UI_CONNECTED_COMPONENTS = {
   message:
     'Leaf UI components cannot import connected screen or shell components.',
 };
+const NO_SHARED_DEEP = {
+  regex: '^@walls-and-tails/shared/(?:api|game|hosting)/',
+  message:
+    'Import from the @walls-and-tails/shared/{api,game,hosting} barrel ' +
+    'instead of deep internals.',
+};
+const NO_BACKEND_PKG = {
+  regex: '^(?:@walls-and-tails/backend|(?:\\.\\./)+packages/backend)(?:/|$)',
+  message: 'Only packages/backend may import backend modules.',
+};
+const NO_FRONTEND_PKG = {
+  regex: '^(?:@walls-and-tails/frontend|(?:\\.\\./)+packages/frontend)(?:/|$)',
+  message: 'Shared and backend code cannot import frontend modules.',
+};
+const NO_LEGACY_SRC_GAME = {
+  regex: '^(?:\\.{1,2}/|src/)game' + EXT_SUFFIX,
+  message:
+    'Import game logic from @walls-and-tails/shared/game instead of src/game.',
+};
 
-/** Builds a regex restricting deep imports into `slice/` internals. */
+/** Builds a regex restricting deep imports into a frontend `slice/` internals. */
 function deepSlice(slice, prefix = '(?:\\.{1,2}/|src/)') {
   return {
     regex: `^${prefix}${slice}/`,
@@ -188,11 +238,25 @@ function deepSlice(slice, prefix = '(?:\\.{1,2}/|src/)') {
   };
 }
 
-/** Builds a regex banning imports from any target outside `allowed`. */
+/** Builds a regex banning frontend imports outside `allowed`. */
 function denyTargets(options) {
   const { allowed, prefix = '(?:\\.{1,2}/|src/)', message } = options;
-  const blocked = ALL_TARGETS.filter((name) => !allowed.includes(name));
+  const blocked = FRONTEND_TARGETS.filter((name) => !allowed.includes(name));
   return { regex: `^${prefix}(?:${blocked.join('|')})${EXT_SUFFIX}`, message };
+}
+
+/** Builds patterns banning `@walls-and-tails/shared/*` modules outside `allowed`. */
+function denySharedModules(allowed, message) {
+  const blocked = SHARED_MODULES.filter((name) => !allowed.includes(name));
+  if (blocked.length === 0) {
+    return [];
+  }
+  return [
+    {
+      regex: `^@walls-and-tails/shared/(?:${blocked.join('|')})${EXT_SUFFIX}`,
+      message,
+    },
+  ];
 }
 
 /** Builds a regex banning external `src/<other>/testing` imports in tests. */
@@ -219,20 +283,168 @@ function rule(options) {
   return ignores ? { files, ignores, rules } : { files, rules };
 }
 
+// ---------------------------------------------------------------------------
+// Shared Package (`packages/shared/src/{game,hosting,api}`)
+// ---------------------------------------------------------------------------
+/** Builds strict pure-ES2022 rules for one module under `packages/shared/src`. */
+function sharedModuleRules(mod) {
+  const prod = [
+    DEEP_RELATIVE,
+    NO_REACT,
+    NO_FRONTEND_PKG,
+    NO_BACKEND_PKG,
+    NO_DEV_SLICE,
+    NO_TESTING,
+    {
+      regex: '^(?!\\.{1,2}/)',
+      message: `packages/shared/src/${mod} production code may only import local modules.`,
+    },
+  ];
+  const test = [
+    DEEP_RELATIVE,
+    NO_REACT,
+    NO_FRONTEND_PKG,
+    NO_BACKEND_PKG,
+    NO_DEV_SLICE,
+    NO_SHARED_DEEP,
+    {
+      regex: '^(?!\\.{1,2}/|bun:test$)',
+      message: `packages/shared/src/${mod} tests may only import bun:test and local modules.`,
+    },
+  ];
+  const rootParent = {
+    regex: '^\\.\\.(?:/|$)',
+    message: `packages/shared/src/${mod} root files cannot import parent directories.`,
+  };
+  const testIgnores = [TEST_GLOB, `${SHARED_SRC}/${mod}/testing/**/*.ts`];
+  return [
+    rule({
+      files: [`${SHARED_SRC}/${mod}/**/*.ts`],
+      ignores: testIgnores,
+      patterns: prod,
+      globalsRule: GAME_PURE_GLOBALS,
+    }),
+    rule({
+      files: [`${SHARED_SRC}/${mod}/*.ts`],
+      ignores: [TEST_GLOB],
+      patterns: [...prod, rootParent],
+    }),
+    rule({
+      files: [
+        `${SHARED_SRC}/${mod}/**/*.test.ts`,
+        `${SHARED_SRC}/${mod}/testing/**/*.ts`,
+      ],
+      patterns: test,
+      globalsRule: GAME_PURE_GLOBALS,
+    }),
+    rule({
+      files: [`${SHARED_SRC}/${mod}/*.test.ts`],
+      patterns: [...test, rootParent],
+    }),
+  ];
+}
+
+const SHARED_MODULE_GLOBS = SHARED_MODULES.map(
+  (mod) => `${SHARED_SRC}/${mod}/**/*.ts`,
+);
+const SHARED_RULES = [
+  ...SHARED_MODULES.flatMap(sharedModuleRules),
+  rule({
+    files: [`${SHARED_SRC}/**/*.ts`],
+    ignores: [...SHARED_MODULE_GLOBS, TEST_GLOB],
+    patterns: [
+      DEEP_RELATIVE,
+      NO_REACT,
+      NO_FRONTEND_PKG,
+      NO_BACKEND_PKG,
+      NO_DEV_SLICE,
+      NO_TESTING,
+      NO_SHARED_DEEP,
+    ],
+    globalsRule: GAME_PURE_GLOBALS,
+  }),
+];
+
+// ---------------------------------------------------------------------------
+// Backend Package (`packages/backend/src/`)
+// ---------------------------------------------------------------------------
+const BACKEND_PROD_PATTERNS = [
+  DEEP_RELATIVE,
+  NO_REACT,
+  NO_FRONTEND_PKG,
+  NO_DEV_SLICE,
+  NO_TESTING,
+  NO_SHARED_DEEP,
+  {
+    regex: '^(?!\\.{1,2}/|@walls-and-tails/shared/(?:api|game|hosting)$)',
+    message:
+      'packages/backend production code may only import local backend ' +
+      'modules and @walls-and-tails/shared/{api,game,hosting}.',
+  },
+];
+const BACKEND_TEST_PATTERNS = [
+  DEEP_RELATIVE,
+  NO_REACT,
+  NO_FRONTEND_PKG,
+  NO_DEV_SLICE,
+  NO_EXTERNAL_TESTING,
+  NO_SHARED_DEEP,
+  {
+    regex:
+      '^(?!\\.{1,2}/|@walls-and-tails/shared/(?:api|game|hosting)$|bun:test$)',
+    message:
+      'packages/backend tests may only import bun:test, local backend ' +
+      'modules, and @walls-and-tails/shared/{api,game,hosting}.',
+  },
+];
+const BACKEND_ROOT_PARENT = {
+  regex: '^\\.\\.(?:/|$)',
+  message: 'packages/backend/src root files cannot import parent directories.',
+};
+const BACKEND_RULES = [
+  rule({
+    files: [`${BACKEND_SRC}/**/*.ts`],
+    ignores: [TEST_GLOB, `${BACKEND_SRC}/**/testing/**/*.ts`],
+    patterns: BACKEND_PROD_PATTERNS,
+    globalsRule: WORKER_GLOBALS,
+  }),
+  rule({
+    files: [`${BACKEND_SRC}/*.ts`],
+    ignores: [TEST_GLOB],
+    patterns: [...BACKEND_PROD_PATTERNS, BACKEND_ROOT_PARENT],
+  }),
+  rule({
+    files: [`${BACKEND_SRC}/**/*.test.ts`, `${BACKEND_SRC}/**/testing/**/*.ts`],
+    patterns: BACKEND_TEST_PATTERNS,
+    globalsRule: PURE_GLOBALS,
+  }),
+  rule({
+    files: [`${BACKEND_SRC}/*.test.ts`],
+    patterns: [...BACKEND_TEST_PATTERNS, BACKEND_ROOT_PARENT],
+  }),
+];
+
+// ---------------------------------------------------------------------------
+// Frontend Package Helpers & Slices (`packages/frontend/src/`)
+// ---------------------------------------------------------------------------
 /** Builds prod and test `no-restricted-imports` pattern arrays for a slice. */
 function buildSlicePatterns(spec) {
-  const { slice, allowed, message } = spec;
+  const { slice, allowed, sharedAllowed = [], message } = spec;
   const deps = allowed.filter(
-    (name) => name !== slice && ALL_SLICES.includes(name),
+    (name) => name !== slice && FRONTEND_SLICES.includes(name),
   );
   const common = [
     DEEP_RELATIVE,
     NO_REACT,
+    NO_BACKEND_PKG,
+    NO_SHARED_DEEP,
+    NO_LEGACY_SRC_GAME,
     ...(spec.allowDev ? [] : [NO_DEV_SLICE]),
   ];
   const crossSlice = [
     ...deps.map((dep) => deepSlice(dep)),
     denyTargets({ allowed, message }),
+    ...denySharedModules(sharedAllowed, message),
   ];
   return {
     prod: [...common, NO_TESTING, ...(spec.prodPatterns ?? []), ...crossSlice],
@@ -260,8 +472,8 @@ function buildSliceTestRules(slice, patterns, spec) {
   const globalsRule =
     spec.globalsRule === undefined ? PURE_GLOBALS : spec.globalsRule;
   const allTests = [
-    `src/${slice}/**/*.test.{ts,tsx}`,
-    `src/${slice}/testing/**/*.{ts,tsx}`,
+    `${FRONTEND_SRC}/${slice}/**/*.test.{ts,tsx}`,
+    `${FRONTEND_SRC}/${slice}/testing/**/*.{ts,tsx}`,
   ];
   if (spec.testsPure === false) {
     return [rule({ files: allTests, patterns, globalsRule: null })];
@@ -281,27 +493,16 @@ function buildSliceTestRules(slice, patterns, spec) {
   return [rule({ files: allTests, patterns, globalsRule })];
 }
 
-/**
- * Builds default prod, prod-override, and test flat-config blocks for a
- * top-level slice.
- *
- * - `globalsRule`: defaults to `PURE_GLOBALS` when omitted (`undefined`); pass
- *   `null` to emit `'no-restricted-globals': 'off'`.
- * - `prodOverrides`: layered after the default prod block and automatically
- *   ignoring test and `testing/` files. Omit `globalsRule` on an entry to
- *   inherit the slice default; pass `null` to clear global restrictions. Each
- *   matching override replaces `no-restricted-imports` with
- *   `[...prod, ...extraPatterns]`, so overlapping overrides must be merged
- *   into a single entry.
- * - `testsPure`, `pureTestGlobs`, `domTestGlobs`: mutually exclusive test
- *   global-isolation modes (default: all tests use `globalsRule`).
- */
+/** Builds default prod, prod-override, and test blocks for a frontend slice. */
 function sliceRules(spec) {
   const { slice, prodOverrides = [] } = spec;
   const globalsRule =
     spec.globalsRule === undefined ? PURE_GLOBALS : spec.globalsRule;
   const { prod, test } = buildSlicePatterns(spec);
-  const testIgnores = [TEST_GLOB, `src/${slice}/testing/**/*.{ts,tsx}`];
+  const testIgnores = [
+    TEST_GLOB,
+    `${FRONTEND_SRC}/${slice}/testing/**/*.{ts,tsx}`,
+  ];
   const overrideRules = prodOverrides.map((entry) =>
     rule({
       files: entry.files,
@@ -312,7 +513,7 @@ function sliceRules(spec) {
   );
   return [
     rule({
-      files: [`src/${slice}/**/*.{ts,tsx}`],
+      files: [`${FRONTEND_SRC}/${slice}/**/*.{ts,tsx}`],
       ignores: testIgnores,
       patterns: prod,
       globalsRule,
@@ -322,14 +523,7 @@ function sliceRules(spec) {
   ];
 }
 
-/**
- * Builds rules for a zero-dependency slice (local prod, bun:test tests) and
- * blocks `..` imports from root-level files.
- *
- * `prodOverrides` cannot set `extraPatterns` (the trailing root block replaces
- * `no-restricted-imports`); `allowed`, `message`, `prodPatterns`, and
- * `testPatterns` are fixed by this helper.
- */
+/** Builds rules for a zero-dependency frontend slice (`audio`, `pwa`). */
 function standaloneSliceRules(spec) {
   const { slice } = spec;
   if (spec.prodOverrides?.some((entry) => entry.extraPatterns !== undefined)) {
@@ -340,6 +534,7 @@ function standaloneSliceRules(spec) {
   const fullSpec = {
     ...spec,
     allowed: [slice],
+    sharedAllowed: [],
     message: `src/${slice} must stay pure with zero sibling slice imports.`,
     prodPatterns: [
       {
@@ -362,21 +557,17 @@ function standaloneSliceRules(spec) {
   return [
     ...sliceRules(fullSpec),
     rule({
-      files: [`src/${slice}/*.{ts,tsx}`],
+      files: [`${FRONTEND_SRC}/${slice}/*.{ts,tsx}`],
       ignores: [TEST_GLOB],
       patterns: [...prod, rootParent],
     }),
     rule({
-      files: [`src/${slice}/*.test.{ts,tsx}`],
+      files: [`${FRONTEND_SRC}/${slice}/*.test.{ts,tsx}`],
       patterns: [...test, rootParent],
     }),
   ];
 }
 
-// ---------------------------------------------------------------------------
-// L0–L3 Slice Rules (`game`, `tutorial`, `i18n`, `renderer`, `input`,
-// `storage`, `audio`, `pwa`, `app`, `dev`)
-// ---------------------------------------------------------------------------
 const I18N_NO_SELF_BARREL = {
   regex:
     '^(?:\\.\\./|src/)i18n(?:/|$)|^\\./index' + EXT_SUFFIX + '|^\\.\\.?/?$',
@@ -385,10 +576,8 @@ const I18N_NO_SELF_BARREL = {
     'src/i18n barrel.',
 };
 const I18N_ROOT_NO_PARENT = {
-  regex: '^\\.\\.(?:/(?!game(?:\\.[cm]?[jt]sx?)?$)|$)',
-  message:
-    'src/i18n root files cannot import parent directories other than the ' +
-    'src/game barrel.',
+  regex: '^\\.\\.(?:/|$)',
+  message: 'src/i18n root files cannot import parent directories.',
 };
 const I18N_LOCALE_NO_BARREL_OR_CATALOG = {
   regex: '^\\.\\.(?:/(?:index|catalog)' + EXT_SUFFIX + '|/?$)|^src/i18n(?:/|$)',
@@ -415,7 +604,6 @@ const STORAGE_I18N_IMPORTS_ONLY = {
     'guards (Locale, parseLocale, assertSupportedLocale) from src/i18n, not ' +
     'message catalogs or resolution helpers.',
 };
-
 const STORAGE_QUERY_READ_ONLY = storageCqrsPatterns(
   ['commands', 'db'],
   'CQRS queries are read-only and cannot import commands, db, gameStorage, ' +
@@ -446,9 +634,15 @@ const TUTORIAL_CTRL_ISOLATION = [
 ];
 const MOVE_SOUND_ISOLATION = [
   denyTargets({
-    allowed: ['game', 'audio'],
-    message: 'moveSound must depend only on src/game and src/audio.',
+    allowed: ['audio'],
+    message:
+      'moveSound must depend only on @walls-and-tails/shared/game and ' +
+      'src/audio.',
   }),
+  ...denySharedModules(
+    ['game'],
+    'moveSound must depend only on @walls-and-tails/shared/game and src/audio.',
+  ),
   {
     regex: '^\\.(?:/|$)',
     message: 'moveSound cannot import sibling app modules.',
@@ -457,125 +651,129 @@ const MOVE_SOUND_ISOLATION = [
 
 const SLICE_RULES = [
   ...sliceRules({
-    slice: 'game',
-    allowed: ['game'],
-    message: 'src/game must stay pure with zero external or DOM imports.',
-    prodPatterns: [
-      {
-        regex: '^(?!\\.{1,2}/)',
-        message: 'src/game production code may only import local modules.',
-      },
-    ],
-    globalsRule: GAME_PURE_GLOBALS,
-  }),
-  ...sliceRules({
     slice: 'tutorial',
-    allowed: ['game', 'tutorial'],
-    message: 'src/tutorial may only import src/game and its own internals.',
+    allowed: ['tutorial'],
+    sharedAllowed: ['game'],
+    message:
+      'src/tutorial may only import @walls-and-tails/shared/game and its own ' +
+      'internals.',
     prodPatterns: [
       {
-        regex: '^(?!\\.{1,2}/|src/game$)',
-        message: 'Tutorial prod code may only use local modules and src/game.',
+        regex: '^(?!\\.{1,2}/|@walls-and-tails/shared/game$)',
+        message:
+          'Tutorial prod code may only use local modules and ' +
+          '@walls-and-tails/shared/game.',
       },
     ],
   }),
   ...sliceRules({
     slice: 'i18n',
-    allowed: ['game', 'i18n'],
-    message: 'src/i18n may only import src/game and its own internals.',
+    allowed: ['i18n'],
+    sharedAllowed: ['game'],
+    message:
+      'src/i18n may only import @walls-and-tails/shared/game and its own ' +
+      'internals.',
     globalsRule: GAME_PURE_GLOBALS,
     prodPatterns: [
       {
-        regex: '^(?!\\.{1,2}/|src/game$)',
+        regex: '^(?!\\.{1,2}/|@walls-and-tails/shared/game$)',
         message:
           'src/i18n production code may only import local modules and ' +
-          'src/game.',
+          '@walls-and-tails/shared/game.',
       },
       I18N_NO_SELF_BARREL,
     ],
     prodOverrides: [
       {
-        files: ['src/i18n/*.{ts,tsx}'],
+        files: [`${FRONTEND_SRC}/i18n/*.{ts,tsx}`],
         extraPatterns: [I18N_ROOT_NO_PARENT],
       },
       {
-        files: ['src/i18n/locales/**/*.{ts,tsx}'],
+        files: [`${FRONTEND_SRC}/i18n/locales/**/*.{ts,tsx}`],
         extraPatterns: [I18N_LOCALE_NO_BARREL_OR_CATALOG],
       },
     ],
   }),
   ...sliceRules({
     slice: 'renderer',
-    allowed: ['game', 'renderer', 'styles'],
+    allowed: ['renderer', 'styles'],
+    sharedAllowed: ['game'],
     message:
-      'src/renderer may only import src/game, src/styles, and its own ' +
-      'internals.',
+      'src/renderer may only import @walls-and-tails/shared/game, ' +
+      'src/styles, and its own internals.',
     prodOverrides: [
       {
-        files: ['src/renderer/animationDriver.ts', 'src/renderer/viewport.ts'],
+        files: [
+          `${FRONTEND_SRC}/renderer/animationDriver.ts`,
+          `${FRONTEND_SRC}/renderer/viewport.ts`,
+        ],
         globalsRule: null,
       },
     ],
     pureTestGlobs: [
-      'src/renderer/animation/**/*.test.{ts,tsx}',
-      'src/renderer/sketch/**/*.test.{ts,tsx}',
+      `${FRONTEND_SRC}/renderer/animation/**/*.test.{ts,tsx}`,
+      `${FRONTEND_SRC}/renderer/sketch/**/*.test.{ts,tsx}`,
     ],
   }),
   ...sliceRules({
     slice: 'input',
-    allowed: ['game', 'input'],
-    message: 'src/input may only import src/game and its own internals.',
+    allowed: ['input'],
+    sharedAllowed: ['game'],
+    message:
+      'src/input may only import @walls-and-tails/shared/game and its own ' +
+      'internals.',
     prodOverrides: [
       {
-        files: ['src/input/inputController.ts'],
+        files: [`${FRONTEND_SRC}/input/inputController.ts`],
         globalsRule: ['error', 'document'],
       },
     ],
     pureTestGlobs: [
-      'src/input/swipe/**/*.test.{ts,tsx}',
-      'src/input/keyboard/**/*.test.{ts,tsx}',
+      `${FRONTEND_SRC}/input/swipe/**/*.test.{ts,tsx}`,
+      `${FRONTEND_SRC}/input/keyboard/**/*.test.{ts,tsx}`,
     ],
   }),
   ...sliceRules({
     slice: 'storage',
-    allowed: ['game', 'i18n', 'storage'],
+    allowed: ['i18n', 'storage'],
+    sharedAllowed: ['game'],
     message:
-      'src/storage may only import src/game, src/i18n, and its own internals.',
+      'src/storage may only import @walls-and-tails/shared/game, src/i18n, ' +
+      'and its own internals.',
     prodPatterns: [NO_FAKE_IDB, STORAGE_I18N_IMPORTS_ONLY],
     prodOverrides: [
       {
-        files: ['src/storage/queries/**/*.{ts,tsx}'],
+        files: [`${FRONTEND_SRC}/storage/queries/**/*.{ts,tsx}`],
         extraPatterns: STORAGE_QUERY_READ_ONLY,
       },
       {
-        files: ['src/storage/commands/**/*.{ts,tsx}'],
+        files: [`${FRONTEND_SRC}/storage/commands/**/*.{ts,tsx}`],
         extraPatterns: STORAGE_COMMAND_WRITE_ONLY,
       },
       {
-        files: ['src/storage/db/fallbackDatabase.ts'],
+        files: [`${FRONTEND_SRC}/storage/db/fallbackDatabase.ts`],
         globalsRule: STORAGE_COORDINATOR_GLOBALS,
       },
     ],
     domTestGlobs: [
-      'src/storage/*.test.{ts,tsx}',
-      'src/storage/testing/**/*.{ts,tsx}',
+      `${FRONTEND_SRC}/storage/*.test.{ts,tsx}`,
+      `${FRONTEND_SRC}/storage/testing/**/*.{ts,tsx}`,
     ],
   }),
   ...standaloneSliceRules({
     slice: 'audio',
     prodOverrides: [
       {
-        files: ['src/audio/browserAudioAdapter.ts'],
+        files: [`${FRONTEND_SRC}/audio/browserAudioAdapter.ts`],
         globalsRule: AUDIO_ADAPTER_GLOBALS,
       },
     ],
-    domTestGlobs: ['src/audio/browserAudioAdapter.test.ts'],
+    domTestGlobs: [`${FRONTEND_SRC}/audio/browserAudioAdapter.test.ts`],
   }),
   ...standaloneSliceRules({ slice: 'pwa' }),
   ...sliceRules({
     slice: 'app',
     allowed: [
-      'game',
       'tutorial',
       'i18n',
       'renderer',
@@ -585,57 +783,58 @@ const SLICE_RULES = [
       'ui',
       'app',
     ],
+    sharedAllowed: ['game'],
     message: 'src/app cannot import dev, pwa, main, domIds, or styles.',
     prodOverrides: [
       {
-        files: ['src/app/tutorialController.ts'],
+        files: [`${FRONTEND_SRC}/app/tutorialController.ts`],
         extraPatterns: TUTORIAL_CTRL_ISOLATION,
       },
       {
-        files: ['src/app/moveSound.ts'],
+        files: [`${FRONTEND_SRC}/app/moveSound.ts`],
         extraPatterns: MOVE_SOUND_ISOLATION,
       },
     ],
   }),
   ...sliceRules({
     slice: 'dev',
-    allowed: ['game', 'renderer', 'storage', 'domIds', 'dev'],
+    allowed: ['renderer', 'storage', 'domIds', 'dev'],
+    sharedAllowed: ['game'],
     allowDev: true,
     message:
-      'src/dev may only import game, renderer, storage, domIds, and itself.',
+      'src/dev may only import @walls-and-tails/shared/game, renderer, ' +
+      'storage, domIds, and itself.',
     testsPure: false,
   }),
 ];
 
 // ---------------------------------------------------------------------------
-// L1 UI Slice (`src/ui/` — React/Redux boundary & leaf component isolation)
+// L1 UI Slice (`packages/frontend/src/ui/` — React/Redux & leaf isolation)
 // ---------------------------------------------------------------------------
 const UI_FORBIDDEN_MSG =
-  'src/ui may only import src/game, src/i18n, src/domIds, and its own ' +
-  'internals (src/tutorial metadata is limited to src/ui/types.ts, ' +
-  'src/ui/utils/, and UI tests; zero src/storage or sibling slice imports).';
+  'src/ui may only import @walls-and-tails/shared/game, src/i18n, ' +
+  'src/domIds, and its own internals (src/tutorial metadata is limited to ' +
+  'src/ui/types.ts, src/ui/utils/, and UI tests; zero src/storage or sibling ' +
+  'slice imports).';
 const UI_FORBIDDEN_ROOT = denyTargets({
-  allowed: ['game', 'i18n', 'ui', 'domIds'],
+  allowed: ['i18n', 'ui', 'domIds'],
   message: UI_FORBIDDEN_MSG,
 });
 const UI_FORBIDDEN_ROOT_WITH_TUTORIAL = denyTargets({
-  allowed: ['game', 'tutorial', 'i18n', 'ui', 'domIds'],
+  allowed: ['tutorial', 'i18n', 'ui', 'domIds'],
   message: UI_FORBIDDEN_MSG,
 });
-// `src/ui/components/tutorial/` shares a folder name with L0 `src/tutorial/`.
-// Using `prefix: 'src/'` lets `../tutorial` and `./tutorial` work while
-// blocking `src/tutorial` in prod components and deep `src/tutorial/*` in
-// component tests, and `DEEP_RELATIVE` prevents `../../tutorial` escapes.
 const UI_FORBIDDEN_NESTED = denyTargets({
-  allowed: ['game', 'i18n', 'ui', 'domIds'],
+  allowed: ['i18n', 'ui', 'domIds'],
   prefix: 'src/',
   message: UI_FORBIDDEN_MSG,
 });
 const UI_FORBIDDEN_NESTED_TEST = denyTargets({
-  allowed: ['game', 'tutorial', 'i18n', 'ui', 'domIds'],
+  allowed: ['tutorial', 'i18n', 'ui', 'domIds'],
   prefix: 'src/',
   message: UI_FORBIDDEN_MSG,
 });
+const UI_SHARED_DENY = denySharedModules(['game'], UI_FORBIDDEN_MSG);
 const TUTORIAL_SEMANTIC_IMPORTS_ONLY = {
   regex: '^(?:\\.{1,2}/|src/)tutorial(?:/index)?(?:\\.[cm]?[jt]sx?)?$',
   allowImportNames: [
@@ -651,72 +850,71 @@ const TUTORIAL_SEMANTIC_IMPORTS_ONLY = {
     'src/ui production code may only import semantic types and enums from ' +
     'src/tutorial, not step-machine transition functions or other exports.',
 };
-const UI_ROOT_PROD = [
+const UI_BASE_COMMON = [
   DEEP_RELATIVE,
+  NO_BACKEND_PKG,
+  NO_SHARED_DEEP,
+  NO_LEGACY_SRC_GAME,
   NO_DEV_SLICE,
+  ...UI_SHARED_DENY,
+];
+const UI_ROOT_PROD = [
+  ...UI_BASE_COMMON,
   NO_TESTING,
-  deepSlice('game'),
   deepSlice('i18n'),
   UI_FORBIDDEN_ROOT,
 ];
 const UI_TUTORIAL_META_PROD = [
-  DEEP_RELATIVE,
-  NO_DEV_SLICE,
+  ...UI_BASE_COMMON,
   NO_TESTING,
-  deepSlice('game'),
   deepSlice('tutorial'),
   deepSlice('i18n'),
   TUTORIAL_SEMANTIC_IMPORTS_ONLY,
   UI_FORBIDDEN_ROOT_WITH_TUTORIAL,
 ];
 const UI_ROOT_TEST = [
-  DEEP_RELATIVE,
-  NO_DEV_SLICE,
+  ...UI_BASE_COMMON,
   denyExternalTesting('ui'),
-  deepSlice('game'),
   deepSlice('tutorial'),
   deepSlice('i18n'),
   UI_FORBIDDEN_ROOT_WITH_TUTORIAL,
 ];
 const UI_COMP_PROD = [
-  DEEP_RELATIVE,
-  NO_DEV_SLICE,
+  ...UI_BASE_COMMON,
   NO_TESTING,
-  deepSlice('game'),
   deepSlice('i18n'),
   UI_FORBIDDEN_NESTED,
 ];
 const UI_COMP_TEST = [
-  DEEP_RELATIVE,
-  NO_DEV_SLICE,
+  ...UI_BASE_COMMON,
   denyExternalTesting('ui'),
-  deepSlice('game'),
   deepSlice('tutorial', 'src/'),
   deepSlice('i18n'),
   UI_FORBIDDEN_NESTED_TEST,
 ];
 const UI_CONNECTED_GLOBS = UI_CONNECTED_COMPONENTS.map(
-  (name) => `src/ui/components/${name}/**/*.{ts,tsx}`,
+  (name) => `${FRONTEND_SRC}/ui/components/${name}/**/*.{ts,tsx}`,
 );
 const UI_PURE_TEST_HELPERS = [
-  'src/ui/testing/recordingCallbacks.{ts,tsx}',
-  'src/ui/testing/testData.{ts,tsx}',
+  `${FRONTEND_SRC}/ui/testing/recordingCallbacks.{ts,tsx}`,
+  `${FRONTEND_SRC}/ui/testing/testData.{ts,tsx}`,
 ];
 const UI_RULES = [
-  // Fail-closed recursive defaults for all UI prod & test files; specialized
-  // overrides below layer cleanly on top.
   rule({
-    files: ['src/ui/**/*.{ts,tsx}'],
-    ignores: [TEST_GLOB, 'src/ui/testing/**/*.{ts,tsx}'],
+    files: [`${FRONTEND_SRC}/ui/**/*.{ts,tsx}`],
+    ignores: [TEST_GLOB, `${FRONTEND_SRC}/ui/testing/**/*.{ts,tsx}`],
     patterns: UI_ROOT_PROD,
     globalsRule: PURE_GLOBALS,
   }),
   rule({
-    files: ['src/ui/types.ts'],
+    files: [`${FRONTEND_SRC}/ui/types.ts`],
     patterns: UI_TUTORIAL_META_PROD,
   }),
   rule({
-    files: ['src/ui/**/*.test.{ts,tsx}', 'src/ui/testing/**/*.{ts,tsx}'],
+    files: [
+      `${FRONTEND_SRC}/ui/**/*.test.{ts,tsx}`,
+      `${FRONTEND_SRC}/ui/testing/**/*.{ts,tsx}`,
+    ],
     patterns: UI_ROOT_TEST,
     globalsRule: null,
   }),
@@ -787,23 +985,23 @@ const UI_RULES = [
     },
   ].flatMap(({ dir, baseProd = UI_ROOT_PROD, prod, test, cross, pureTest }) => [
     rule({
-      files: [`src/ui/${dir}/**/*.{ts,tsx}`],
+      files: [`${FRONTEND_SRC}/ui/${dir}/**/*.{ts,tsx}`],
       ignores: [TEST_GLOB],
       patterns: [...baseProd, ...prod, ...cross, NO_DOM_IDS],
     }),
     rule({
-      files: [`src/ui/${dir}/**/*.test.{ts,tsx}`],
+      files: [`${FRONTEND_SRC}/ui/${dir}/**/*.test.{ts,tsx}`],
       patterns: [...UI_ROOT_TEST, ...test, ...cross, NO_DOM_IDS, NO_UI_HARNESS],
       globalsRule: pureTest ? PURE_GLOBALS : null,
     }),
   ]),
   rule({
-    files: ['src/ui/components/**/*.{ts,tsx}'],
+    files: [`${FRONTEND_SRC}/ui/components/**/*.{ts,tsx}`],
     ignores: [TEST_GLOB],
     patterns: UI_COMP_PROD,
   }),
   rule({
-    files: ['src/ui/components/*/**/*.{ts,tsx}'],
+    files: [`${FRONTEND_SRC}/ui/components/*/**/*.{ts,tsx}`],
     ignores: [TEST_GLOB, ...UI_CONNECTED_GLOBS],
     patterns: [
       ...UI_COMP_PROD,
@@ -815,7 +1013,7 @@ const UI_RULES = [
     ],
   }),
   rule({
-    files: ['src/ui/components/**/*.test.{ts,tsx}'],
+    files: [`${FRONTEND_SRC}/ui/components/**/*.test.{ts,tsx}`],
     patterns: UI_COMP_TEST,
   }),
   rule({
@@ -844,58 +1042,85 @@ const UI_RULES = [
 // ---------------------------------------------------------------------------
 /** Builds a deep-import ban for source-root files outside named slices. */
 function rootDeepSlice(slice) {
-  return deepSlice(slice, '(?:\\.{1,2}/|(?:\\.{1,2}/)?src/)');
+  return deepSlice(
+    slice,
+    '(?:\\.{1,2}/|(?:\\.{1,2}/)?(?:packages/frontend/)?src/)',
+  );
 }
 
-const ALL_SLICE_GLOBS = ALL_SLICES.map((slice) => `src/${slice}/**/*.{ts,tsx}`);
-const NON_DEV_DEEP = ALL_SLICES.filter((slice) => slice !== 'dev').map(
+const FRONTEND_SLICE_GLOBS = FRONTEND_SLICES.map(
+  (slice) => `${FRONTEND_SRC}/${slice}/**/*.{ts,tsx}`,
+);
+const NON_DEV_DEEP = FRONTEND_SLICES.filter((slice) => slice !== 'dev').map(
   rootDeepSlice,
 );
-const E2E_DEEP = ALL_SLICES.map((slice) =>
+const E2E_DEEP = FRONTEND_SLICES.map((slice) =>
   slice === 'renderer'
     ? {
-        regex: '^(?:\\.\\./src/|src/)renderer/(?!testing/testData$)',
+        regex:
+          '^(?:\\.\\./packages/frontend/src/|src/)renderer/(?!testing/testData$)',
         message:
           'Import from src/renderer barrel or renderer/testing/testData.',
       }
-    : deepSlice(slice, '(?:\\.\\./src/|src/)'),
+    : deepSlice(slice, '(?:\\.\\./packages/frontend/src/|src/)'),
 );
 const ENTRY_AND_TOOLING_RULES = [
   rule({
-    files: ['src/main.ts'],
+    files: [`${FRONTEND_SRC}/main.ts`],
     patterns: [
       DEEP_RELATIVE,
       NO_REACT,
+      NO_BACKEND_PKG,
+      NO_SHARED_DEEP,
+      NO_LEGACY_SRC_GAME,
       NO_TESTING,
-      ...ALL_SLICES.map(rootDeepSlice),
+      ...FRONTEND_SLICES.map(rootDeepSlice),
     ],
   }),
   rule({
-    files: ['vite.config.ts', 'scripts/**/*.{mjs,ts}'],
-    patterns: [DEEP_RELATIVE, rootDeepSlice('pwa')],
+    files: [
+      'packages/frontend/vite.config.ts',
+      'packages/frontend/scripts/**/*.{mjs,ts}',
+      'scripts/**/*.{mjs,ts}',
+    ],
+    patterns: [
+      DEEP_RELATIVE,
+      NO_BACKEND_PKG,
+      NO_SHARED_DEEP,
+      rootDeepSlice('pwa'),
+    ],
   }),
   rule({
-    files: ['src/**/*.{ts,tsx}'],
+    files: [`${FRONTEND_SRC}/**/*.{ts,tsx}`],
     ignores: [
-      ...ALL_SLICE_GLOBS,
-      'src/main.ts',
+      ...FRONTEND_SLICE_GLOBS,
+      `${FRONTEND_SRC}/main.ts`,
       TEST_GLOB,
-      'src/**/testing/**/*.{ts,tsx}',
+      `${FRONTEND_SRC}/**/testing/**/*.{ts,tsx}`,
     ],
     patterns: [
       DEEP_RELATIVE,
       NO_REACT,
+      NO_BACKEND_PKG,
+      NO_SHARED_DEEP,
+      NO_LEGACY_SRC_GAME,
       NO_DEV_SLICE,
       NO_TESTING,
       ...NON_DEV_DEEP,
     ],
   }),
   rule({
-    files: ['src/**/*.test.{ts,tsx}', 'src/**/testing/**/*.{ts,tsx}'],
-    ignores: ALL_SLICE_GLOBS,
+    files: [
+      `${FRONTEND_SRC}/**/*.test.{ts,tsx}`,
+      `${FRONTEND_SRC}/**/testing/**/*.{ts,tsx}`,
+    ],
+    ignores: FRONTEND_SLICE_GLOBS,
     patterns: [
       DEEP_RELATIVE,
       NO_REACT,
+      NO_BACKEND_PKG,
+      NO_SHARED_DEEP,
+      NO_LEGACY_SRC_GAME,
       NO_DEV_SLICE,
       NO_EXTERNAL_TESTING,
       ...NON_DEV_DEEP,
@@ -906,9 +1131,13 @@ const ENTRY_AND_TOOLING_RULES = [
     patterns: [
       DEEP_RELATIVE,
       NO_REACT,
+      NO_BACKEND_PKG,
+      NO_SHARED_DEEP,
+      NO_LEGACY_SRC_GAME,
       ...E2E_DEEP,
       {
-        regex: '^(?:\\.\\./src/|src/)main(?:\\.[cm]?[jt]sx?)?$',
+        regex:
+          '^(?:\\.\\./packages/frontend/src/|src/)main(?:\\.[cm]?[jt]sx?)?$',
         message: 'E2E tests cannot import browser bootstrap src/main.',
       },
     ],
@@ -918,6 +1147,7 @@ const ENTRY_AND_TOOLING_RULES = [
 export default defineConfig([
   globalIgnores([
     'dist',
+    'packages/*/dist',
     '.wrangler',
     'coverage',
     'playwright-report',
@@ -954,13 +1184,15 @@ export default defineConfig([
     languageOptions: { globals: globals.node },
   },
   {
-    files: ['src/ui/**/*.{ts,tsx}'],
+    files: [`${FRONTEND_SRC}/ui/**/*.{ts,tsx}`],
     plugins: { 'react-hooks': reactHooks },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
     },
   },
+  ...SHARED_RULES,
+  ...BACKEND_RULES,
   ...SLICE_RULES,
   ...UI_RULES,
   ...ENTRY_AND_TOOLING_RULES,

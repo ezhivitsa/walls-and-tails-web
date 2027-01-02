@@ -45,6 +45,9 @@ jobs:
       - name: Verify production bundle (E2E hooks stripped, PWA assets valid)
         run: bun run verify:prod-bundle
 
+      - name: Verify Cloudflare Worker bundle and routing
+        run: bun run verify:worker
+
       - name: Upload resolved Bun lockfile for downstream jobs
         uses: actions/upload-artifact@v4
         with:
@@ -57,7 +60,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: prod-dist
-          path: dist/
+          path: packages/frontend/dist/
           include-hidden-files: true
           retention-days: 1
 
@@ -66,7 +69,7 @@ jobs:
           VITE_SITE_URL: https://wallsandtails.example/play
         run: |
           read_cache_name() {
-            bun -e "import { readFileSync } from 'node:fs'; import { parseGeneratedSw } from './scripts/pwaPrecachePlugin.ts'; console.log(parseGeneratedSw(readFileSync('dist/sw.js', 'utf8')).cacheName);"
+            bun -e "import { readFileSync } from 'node:fs'; import { parseGeneratedSw } from './packages/frontend/scripts/pwaPrecachePlugin.ts'; console.log(parseGeneratedSw(readFileSync('packages/frontend/dist/sw.js', 'utf8')).cacheName);"
           }
           default_cache=$(read_cache_name)
           bun run build:bundle
@@ -96,8 +99,8 @@ jobs:
 
       - name: Verify UTC date formatting under non-UTC timezones
         run: |
-          TZ=America/Los_Angeles bun test src/ui/utils/formatDate.test.ts
-          TZ=Asia/Tokyo bun test src/ui/utils/formatDate.test.ts
+          TZ=America/Los_Angeles bun --cwd packages/frontend test src/ui/utils/formatDate.test.ts
+          TZ=Asia/Tokyo bun --cwd packages/frontend test src/ui/utils/formatDate.test.ts
 
   screenshot-tests:
     runs-on: ubuntu-latest

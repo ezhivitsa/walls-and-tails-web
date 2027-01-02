@@ -1,0 +1,20 @@
+{
+  "name": "@walls-and-tails/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "exports": {
+    "./api": "./src/api/index.ts",
+    "./game": "./src/game/index.ts",
+    "./hosting": "./src/hosting/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "bun test src"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "^6.0.3"
+  }
+}
