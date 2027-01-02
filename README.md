@@ -91,11 +91,11 @@ target (`3+`).
 
 ## Controls
 
-| Action                 | Keyboard             | Touch / Mouse                     |
-| :--------------------- | :------------------- | :-------------------------------- |
-| Move one square        | Arrow keys or `WASD` | Swipe (touch, pen, or mouse drag) |
-| Go back / close dialog | `Escape`             | Tap **Back** / **Close**          |
-| Toggle sound effects   | `M`                  | Open **Settings** (gear button)   |
+| Action                 | Keyboard             | Touch / Mouse                                                     |
+| :--------------------- | :------------------- | :---------------------------------------------------------------- |
+| Move one square        | Arrow keys or `WASD` | Swipe (touch, pen, or mouse drag) or tap/click an adjacent square |
+| Go back / close dialog | `Escape`             | Tap **Back** / **Close**                                          |
+| Toggle sound effects   | `M`                  | Open **Settings** (gear button)                                   |
 
 ## Screenshots
 

@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, mock } from 'bun:test';
 
 import { Direction } from '../game';
+import { DEFAULT_SWIPE_CONFIG } from './swipe';
 import {
   CARDINAL_SWIPE_CASES,
+  EXACT_DIAGONAL_DELTAS,
   MOVEMENT_KEY_CASES,
   SAFE_SWIPE_ORIGIN,
 } from './testing/testData';
@@ -11,6 +13,7 @@ import {
   createInputTestHarness,
   createKeyboardEvent,
   createPointerEvent,
+  createTouchEvent,
   type InputTestHarness,
 } from './testing/testUtils';
 import { InputEventType, MoveInputSource } from './types';
@@ -99,7 +102,10 @@ describe('createInputController', () => {
 
     harness.controller.attach();
     harness.controller.attach();
-    expect(harness.stage.listenerCount()).toBe(1);
+    expect(harness.stage.listenerCount()).toBe(2);
+    expect(harness.stage.listenerCount(InputEventType.POINTER_DOWN)).toBe(1);
+    expect(harness.stage.listenerCount(InputEventType.TOUCH_END)).toBe(1);
+    expect(harness.stage.getTouchEndOptions()).toEqual([{ passive: false }]);
     expect(harness.windowTarget.listenerCount(InputEventType.POINTER_UP)).toBe(
       1,
     );
@@ -259,7 +265,7 @@ describe('createInputController', () => {
       createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
     );
     harness.controller.reset();
-    expect(harness.stage.listenerCount()).toBe(1);
+    expect(harness.stage.listenerCount()).toBe(2);
     expect(harness.windowTarget.listenerCount()).toBe(4);
     harness.windowTarget.dispatch(
       InputEventType.POINTER_UP,
@@ -796,4 +802,328 @@ describe('createInputController', () => {
       ]);
     });
   }
+
+  it('emits onTap for taps within deadzonePx while preserving MoveInputSource', () => {
+    const harness = createInputTestHarness();
+    const deadzone = DEFAULT_SWIPE_CONFIG.deadzonePx;
+
+    // Touch zero-travel tap and pen exact-deadzone tap both map to TOUCH.
+    harness.swipe(
+      createPointerEvent({
+        pointerId: 1,
+        clientX: 200,
+        clientY: 400,
+        pointerType: 'touch',
+      }),
+      createPointerEvent({
+        pointerId: 1,
+        clientX: 200,
+        clientY: 400,
+        pointerType: 'touch',
+      }),
+    );
+    harness.swipe(
+      createPointerEvent({
+        pointerId: 2,
+        clientX: 200,
+        clientY: 400,
+        pointerType: 'pen',
+      }),
+      createPointerEvent({
+        pointerId: 2,
+        clientX: 200 + deadzone,
+        clientY: 400,
+        pointerType: 'pen',
+      }),
+    );
+    // Mouse tap and omitted pointerType map to KEYBOARD_OR_MOUSE.
+    harness.swipe(
+      createPointerEvent({
+        pointerId: 3,
+        clientX: 240,
+        clientY: 360,
+        pointerType: 'mouse',
+      }),
+      createPointerEvent({
+        pointerId: 3,
+        clientX: 246,
+        clientY: 368,
+        pointerType: 'mouse',
+      }),
+    );
+    harness.swipe(
+      createPointerEvent({ pointerId: 4, clientX: 180, clientY: 320 }),
+      createPointerEvent({ pointerId: 4, clientX: 180, clientY: 320 }),
+    );
+
+    expect(harness.moves).toEqual([]);
+    expect(harness.tapEvents).toEqual([
+      {
+        start: { x: 200, y: 400 },
+        end: { x: 200, y: 400 },
+        source: MoveInputSource.TOUCH,
+      },
+      {
+        start: { x: 200, y: 400 },
+        end: { x: 200 + deadzone, y: 400 },
+        source: MoveInputSource.TOUCH,
+      },
+      {
+        start: { x: 240, y: 360 },
+        end: { x: 246, y: 368 },
+        source: MoveInputSource.KEYBOARD_OR_MOUSE,
+      },
+      {
+        start: { x: 180, y: 320 },
+        end: { x: 180, y: 320 },
+        source: MoveInputSource.KEYBOARD_OR_MOUSE,
+      },
+    ]);
+  });
+
+  for (const { dx, dy } of EXACT_DIAGONAL_DELTAS) {
+    it(`rejects exact diagonal drag (${dx}, ${dy}) without emitting a move or tap`, () => {
+      const harness = createInputTestHarness();
+
+      harness.swipe(
+        createPointerEvent({
+          pointerId: 1,
+          clientX: SAFE_SWIPE_ORIGIN.x,
+          clientY: SAFE_SWIPE_ORIGIN.y,
+        }),
+        createPointerEvent({
+          pointerId: 1,
+          clientX: SAFE_SWIPE_ORIGIN.x + dx,
+          clientY: SAFE_SWIPE_ORIGIN.y + dy,
+        }),
+      );
+
+      expect(harness.moves).toEqual([]);
+      expect(harness.tapEvents).toEqual([]);
+    });
+  }
+
+  it('rejects oblique > deadzonePx drags, non-finite ends, and OS edge-guard taps', () => {
+    const harness = createInputTestHarness();
+
+    // Diagonal where max(|dx|, |dy|) <= 28 but hypot(20, 20) > 28 is rejected.
+    harness.swipe(
+      createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
+      createPointerEvent({ pointerId: 2, clientX: 220, clientY: 420 }),
+    );
+
+    // Non-finite pointerup coordinates emit nothing and still clear pointer state.
+    harness.swipe(
+      createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
+      createPointerEvent({ pointerId: 3, clientX: Number.NaN, clientY: 400 }),
+    );
+    harness.swipe(
+      createPointerEvent({ pointerId: 4, clientX: 200, clientY: 400 }),
+      createPointerEvent({
+        pointerId: 4,
+        clientX: 200,
+        clientY: Number.POSITIVE_INFINITY,
+      }),
+    );
+
+    // OS top/bottom edge-guard taps are ignored.
+    harness.swipe(
+      createPointerEvent({ pointerId: 5, clientX: 200, clientY: 10 }),
+      createPointerEvent({ pointerId: 5, clientX: 200, clientY: 10 }),
+    );
+    harness.swipe(
+      createPointerEvent({ pointerId: 6, clientX: 200, clientY: 790 }),
+      createPointerEvent({ pointerId: 6, clientX: 200, clientY: 790 }),
+    );
+
+    expect(harness.moves).toEqual([]);
+    expect(harness.tapEvents).toEqual([]);
+
+    // Subsequent valid tap succeeds after rejected/non-finite releases.
+    harness.swipe(
+      createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
+      createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
+    );
+    expect(harness.tapEvents).toHaveLength(1);
+  });
+
+  it('discards pending taps on cancel, blur, reset(), Escape, detach(), and move disable', () => {
+    const harness = createInputTestHarness();
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_CANCEL,
+      createPointerEvent({ pointerId: 1 }),
+    );
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
+    );
+    harness.windowTarget.dispatch(InputEventType.BLUR);
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
+    );
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
+    );
+    harness.controller.reset();
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
+    );
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 4, clientX: 200, clientY: 400 }),
+    );
+    harness.pressKey(createKeyboardEvent({ code: 'Escape' }));
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 4, clientX: 200, clientY: 400 }),
+    );
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 5, clientX: 200, clientY: 400 }),
+    );
+    harness.setMoveEnabled(false);
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 5, clientX: 200, clientY: 400 }),
+    );
+    harness.setMoveEnabled(true);
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 6, clientX: 200, clientY: 400 }),
+    );
+    harness.controller.detach();
+    harness.controller.attach();
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 6, clientX: 200, clientY: 400 }),
+    );
+
+    expect(harness.moves).toEqual([]);
+    expect(harness.tapEvents).toEqual([]);
+  });
+
+  it('discards a pending tap when a keyboard move occurs before pointerup', () => {
+    const harness = createInputTestHarness();
+
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+    harness.pressKey(createKeyboardEvent({ code: 'ArrowRight' }));
+    harness.windowTarget.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+
+    expect(harness.moves).toEqual([Direction.RIGHT]);
+    expect(harness.tapEvents).toEqual([]);
+  });
+
+  it('notifies onPointerStart only for eligible tracked primary presses', () => {
+    const harness = createInputTestHarness({ initialMoveEnabled: false });
+
+    // Disabled movement ignores press.
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+    harness.setMoveEnabled(true);
+
+    // Non-primary, right-button, and edge-guard presses are ignored.
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({
+        pointerId: 2,
+        clientX: 200,
+        clientY: 400,
+        isPrimary: false,
+      }),
+    );
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({
+        pointerId: 3,
+        clientX: 200,
+        clientY: 400,
+        button: 2,
+      }),
+    );
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 4, clientX: 200, clientY: 10 }),
+    );
+    expect(harness.pointerStarts).toEqual([]);
+
+    // Eligible primary press notifies onPointerStart; second finger while
+    // active does not overwrite it.
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 5, clientX: 210, clientY: 390 }),
+    );
+    harness.stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({ pointerId: 6, clientX: 250, clientY: 350 }),
+    );
+    expect(harness.pointerStarts).toEqual([{ x: 210, y: 390 }]);
+  });
+
+  it('prevents cancelable stage touchend follow-ups even after movement disables', () => {
+    const harness = createInputTestHarness();
+
+    const cancelableDuringPlay = createTouchEvent();
+    harness.stage.dispatch(InputEventType.TOUCH_END, cancelableDuringPlay);
+    expect(cancelableDuringPlay.defaultPrevented).toBe(true);
+
+    // Simulates lethal tap disabling movement on pointerup right before touchend.
+    harness.setMoveEnabled(false);
+    const cancelableAfterModal = createTouchEvent();
+    harness.stage.dispatch(InputEventType.TOUCH_END, cancelableAfterModal);
+    expect(cancelableAfterModal.defaultPrevented).toBe(true);
+
+    // Non-cancelable touchend (e.g. scroll handoff) must not invoke preventDefault.
+    const preventDefault = mock(() => undefined);
+    harness.stage.dispatch(InputEventType.TOUCH_END, {
+      cancelable: false,
+      preventDefault,
+    });
+    expect(preventDefault).not.toHaveBeenCalled();
+
+    // Detached controller stops intercepting touchend.
+    harness.controller.detach();
+    const afterDetach = createTouchEvent();
+    harness.stage.dispatch(InputEventType.TOUCH_END, afterDetach);
+    expect(afterDetach.defaultPrevented).toBe(false);
+  });
+
+  it('safely ignores taps when optional onTap callback is omitted', () => {
+    const harness = createInputTestHarness({
+      includeOnPointerStart: false,
+      includeOnTap: false,
+    });
+
+    harness.swipe(
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+      createPointerEvent({ pointerId: 1, clientX: 200, clientY: 400 }),
+    );
+
+    expect(harness.moves).toEqual([]);
+    expect(harness.tapEvents).toEqual([]);
+  });
 });

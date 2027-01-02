@@ -119,13 +119,14 @@ function createRecordingPlayer(initialEnabled = true) {
 }
 
 describe('bindSoundGestureUnlock', () => {
-  it('attaches passive capture listeners for pointerdown, keydown, and click and unlocks synchronously', () => {
+  it('attaches passive capture listeners for pointerdown, pointerup, keydown, and click and unlocks synchronously', () => {
     const mockTarget = createMockUnlockTarget();
     const recording = createRecordingPlayer();
     const wrapped = bindSoundGestureUnlock(recording.player, mockTarget.target);
 
     expect(mockTarget.added.map((entry) => entry.type)).toEqual([
       'pointerdown',
+      'pointerup',
       'keydown',
       'click',
     ]);
@@ -134,9 +135,10 @@ describe('bindSoundGestureUnlock', () => {
     }
 
     mockTarget.dispatch('pointerdown');
+    mockTarget.dispatch('pointerup');
     mockTarget.dispatch('keydown');
     mockTarget.dispatch('click');
-    expect(recording.getUnlockCalls()).toBe(3);
+    expect(recording.getUnlockCalls()).toBe(4);
 
     wrapped.setEnabled(false);
     expect(wrapped.isEnabled()).toBe(false);
@@ -148,7 +150,7 @@ describe('bindSoundGestureUnlock', () => {
     ]);
 
     void wrapped.unlock();
-    expect(recording.getUnlockCalls()).toBe(4);
+    expect(recording.getUnlockCalls()).toBe(5);
   });
 
   it('detaches all capture listeners once and forwards destroy() cleanly', () => {
@@ -160,6 +162,7 @@ describe('bindSoundGestureUnlock', () => {
     expect(mockTarget.active).toHaveLength(0);
     expect(mockTarget.removed.map((entry) => entry.type)).toEqual([
       'pointerdown',
+      'pointerup',
       'keydown',
       'click',
     ]);
@@ -170,12 +173,13 @@ describe('bindSoundGestureUnlock', () => {
 
     // Gestures after destroy never call unlock(); second destroy is safe.
     mockTarget.dispatch('pointerdown');
+    mockTarget.dispatch('pointerup');
     mockTarget.dispatch('keydown');
     mockTarget.dispatch('click');
     expect(recording.getUnlockCalls()).toBe(0);
 
     wrapped.destroy();
-    expect(mockTarget.removed).toHaveLength(3);
+    expect(mockTarget.removed).toHaveLength(4);
     expect(recording.getDestroyCalls()).toBe(2);
   });
 
@@ -190,6 +194,7 @@ describe('bindSoundGestureUnlock', () => {
     expect(mockTarget.active).toHaveLength(0);
     expect(mockTarget.removed.map((entry) => entry.type)).toEqual([
       'pointerdown',
+      'pointerup',
       'keydown',
     ]);
   });

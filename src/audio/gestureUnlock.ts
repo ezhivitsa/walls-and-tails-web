@@ -2,10 +2,10 @@
  * Pure synchronous capture-phase gesture unlock wrapper for `SoundPlayer`
  * (`src/audio/gestureUnlock.ts`).
  *
- * Registers passive capture-phase `pointerdown`, `keydown`, and `click`
- * listeners on an injectable `GestureUnlockTarget` (such as `window`) so iOS
- * Safari unlocks or resumes `AudioContext` synchronously before any async
- * transition handler runs, and detaches every listener on `destroy()`.
+ * Registers passive capture-phase `pointerdown`, `pointerup`, `keydown`, and
+ * `click` listeners on an injectable `GestureUnlockTarget` (such as `window`)
+ * so iOS Safari unlocks or resumes `AudioContext` synchronously before any
+ * async transition handler runs, and detaches every listener on `destroy()`.
  */
 import type {
   GestureUnlockEventType,
@@ -15,6 +15,7 @@ import type {
 
 const GESTURE_UNLOCK_EVENTS: readonly GestureUnlockEventType[] = [
   'pointerdown',
+  'pointerup',
   'keydown',
   'click',
 ];

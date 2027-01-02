@@ -13,7 +13,13 @@ import type { ActiveModal, BaseScreen, GameUi, GameUiCallbacks } from '../ui';
 /** Input capability predicates and callbacks wired into `InputController`. */
 export type AppInputCallbacks = Pick<
   InputControllerOptions,
-  'isMoveEnabled' | 'isEscapeEnabled' | 'onMove' | 'onEscape' | 'onToggleSound'
+  | 'isMoveEnabled'
+  | 'isEscapeEnabled'
+  | 'onMove'
+  | 'onPointerStart'
+  | 'onTap'
+  | 'onEscape'
+  | 'onToggleSound'
 >;
 
 /** Monotonic millisecond clock injected into `GameApp` for round par timing. */
