@@ -16,6 +16,7 @@ import {
   CACHE_NAME_PREFIX,
   type ServiceWorkerSourceOptions,
 } from '../src/pwa';
+import { OG_IMAGE_FILE, ROBOTS_FILE, SITEMAP_FILE } from './seoConfig';
 
 /** Emitted Service Worker filename at the build output root. */
 export const SERVICE_WORKER_FILE = 'sw.js';
@@ -23,6 +24,11 @@ export const SERVICE_WORKER_FILE = 'sw.js';
 const INDEX_HTML_FILE = 'index.html';
 const CACHE_HASH_LENGTH = 16;
 const SW_TEMPLATE_HASH_KEY = '__sw_template__';
+const EXCLUDED_SEO_FILES: ReadonlySet<string> = new Set([
+  OG_IMAGE_FILE.toLowerCase(),
+  SITEMAP_FILE.toLowerCase(),
+  ROBOTS_FILE.toLowerCase(),
+]);
 
 /** Structural projection of a Rollup/Rolldown JS chunk in `generateBundle`. */
 export interface EmittedChunkLike {
@@ -85,10 +91,14 @@ function isExcludedSegment(segment: string): boolean {
   return segment.startsWith('.') || segment.toLowerCase() === 'thumbs.db';
 }
 
-/** Excludes `sw.js`, sourcemaps, dotfiles, and `Thumbs.db` from precaching. */
+/** Excludes `sw.js`, SEO assets, sourcemaps, dotfiles, and `Thumbs.db`. */
 function shouldExcludePrecachePath(posixPath: string): boolean {
   const lowerPath = posixPath.toLowerCase();
-  if (lowerPath === SERVICE_WORKER_FILE || lowerPath.endsWith('.map')) {
+  if (
+    lowerPath === SERVICE_WORKER_FILE ||
+    EXCLUDED_SEO_FILES.has(lowerPath) ||
+    lowerPath.endsWith('.map')
+  ) {
     return true;
   }
   return posixPath.split('/').some(isExcludedSegment);

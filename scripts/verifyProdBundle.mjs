@@ -13,10 +13,27 @@ import { APP_LOADER_ELEMENT_ID, APP_ROOT_ELEMENT_ID } from '../src/domIds';
 import {
   isPreloadStyleLink,
   isStylesheetLink,
+  parseRelTokens,
   parseTagAttributes,
   tokenizeHtml,
 } from './htmlTokens';
 import { parseGeneratedSw, SERVICE_WORKER_FILE } from './pwaPrecachePlugin';
+import {
+  DEFAULT_SITE_URL,
+  normalizeSiteUrl,
+  OG_IMAGE_ALT,
+  OG_IMAGE_FILE,
+  OG_IMAGE_HEIGHT,
+  OG_IMAGE_MAX_BYTES,
+  OG_IMAGE_WIDTH,
+  ROBOTS_FILE,
+  SEO_ALTERNATE_NAME,
+  SEO_DESCRIPTION,
+  SEO_GENRES,
+  SEO_SITE_NAME,
+  SEO_TITLE,
+  SITEMAP_FILE,
+} from './seoConfig';
 
 const DIST_DIR = 'dist';
 const INDEX_HTML_FILE = 'index.html';
@@ -47,12 +64,17 @@ const PNG_IHDR_COLOR_TYPE_OFFSET = 9;
 const FORBIDDEN_PNG_CHUNKS = new Set(['tIME', 'tEXt', 'iTXt', 'zTXt', 'eXIf']);
 
 const PAPER_HEX = '#faf9f5';
-const APP_NAME = 'Walls and Tails';
+const APP_NAME = SEO_SITE_NAME;
 const APP_SHORT_NAME = 'Walls & Tails';
 const APP_MANIFEST_ID = '/walls-and-tails-web/';
-const APP_DESCRIPTION =
-  'Hand-drawn 6x6 torus puzzle game where every step leaves a blocking tail ' +
-  'and walls reshape the board.';
+const APP_DESCRIPTION = SEO_DESCRIPTION;
+const APP_NOSCRIPT_CLASS = 'app-noscript';
+const APP_NOSCRIPT_CONTENT_CLASS = 'app-noscript__content';
+const EXCLUDED_SEO_PRECACHE_PATHS = new Set([
+  OG_IMAGE_FILE.toLowerCase(),
+  SITEMAP_FILE.toLowerCase(),
+  ROBOTS_FILE.toLowerCase(),
+]);
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const ALLOWED_SVG_TAGS = new Set(['svg', 'rect', 'path', 'circle']);
 const FORBIDDEN_SVG_REF_ATTRS = new Set(['src', 'href', 'xlink:href']);
@@ -892,7 +914,7 @@ function decodePrecacheDistPath(swPath, entry) {
     .join('/');
 }
 
-/** Verifies `dist/sw.js` `PRECACHE_PATHS` contains `index.html`, no `.css`, and real files. */
+/** Verifies `dist/sw.js` `PRECACHE_PATHS` contains `index.html`, no `.css`/SEO, and real files. */
 function verifyServiceWorkerPrecache(distDir, swPath) {
   const { precachePaths } = parseGeneratedSw(readFileSync(swPath, 'utf8'));
   if (!precachePaths.includes(INDEX_HTML_FILE)) {
@@ -900,14 +922,255 @@ function verifyServiceWorkerPrecache(distDir, swPath) {
   }
   for (const entry of precachePaths) {
     const decodedPath = decodePrecacheDistPath(swPath, entry);
-    if (decodedPath.toLowerCase().endsWith('.css')) {
+    const lowerPath = decodedPath.toLowerCase();
+    if (lowerPath.endsWith('.css')) {
       fail(`${swPath} must not precache external .css file "${entry}"`);
+    }
+    if (EXCLUDED_SEO_PRECACHE_PATHS.has(lowerPath)) {
+      fail(`${swPath} must not precache SEO asset "${entry}"`);
     }
     assertExistingDistFile(distDir, decodedPath, entry, {
       escapePrefix: `${swPath} precache path escapes or normalizes outside dist`,
       missingPrefix: `${swPath} references missing precache file`,
     });
   }
+}
+
+/** Reports whether an element's whitespace-delimited `class` includes `name`. */
+function hasCssClass(attrs, className) {
+  return (attrs.get('class') ?? '').trim().split(/\s+/).includes(className);
+}
+
+/** Verifies `dist/index.html` contains exactly one `<title>` matching `SEO_TITLE`. */
+function assertUniqueTitle(htmlPath, tokens) {
+  const titles = tokens.filter(
+    (token) => token.kind === 'rawElement' && token.tagName === 'title',
+  );
+  if (titles.length !== 1) {
+    fail(`${htmlPath} must contain exactly one <title> element`);
+  }
+  if (titles[0].innerHtml.trim() !== SEO_TITLE) {
+    fail(`${htmlPath} <title> must equal "${SEO_TITLE}"`);
+  }
+}
+
+/** Verifies `dist/index.html` declares exactly one canonical link for `siteUrl`. */
+function assertUniqueCanonicalLink(htmlPath, links, siteUrl) {
+  const canonicals = links.filter((attrs) =>
+    parseRelTokens(attrs).includes('canonical'),
+  );
+  if (canonicals.length !== 1) {
+    fail(`${htmlPath} must contain exactly one <link rel="canonical"> tag`);
+  }
+  if (canonicals[0].get('href') !== siteUrl) {
+    fail(`${htmlPath} <link rel="canonical"> href must equal "${siteUrl}"`);
+  }
+}
+
+/** Asserts every `(key, value)` meta tag exists once with an exact value. */
+function assertUniqueMetaEntries(htmlPath, metas, attrName, expectedEntries) {
+  for (const [key, expectedValue] of expectedEntries) {
+    const matches = metas.filter(
+      (attrs) => (attrs.get(attrName) ?? '').toLowerCase() === key,
+    );
+    if (matches.length !== 1) {
+      fail(
+        `${htmlPath} must contain exactly one <meta ${attrName}="${key}"> tag`,
+      );
+    }
+    if (matches[0].get('content') !== expectedValue) {
+      fail(
+        `${htmlPath} <meta ${attrName}="${key}"> content must equal ` +
+          `"${expectedValue}"`,
+      );
+    }
+  }
+}
+
+/** Parses the unique `<script type="application/ld+json">` payload object. */
+function parseUniqueJsonLdScript(htmlPath, tokens) {
+  const jsonLdScripts = tokens.filter((token) => {
+    if (token.kind !== 'rawElement' || token.tagName !== 'script') {
+      return false;
+    }
+    const typeAttr = (parseTagAttributes(token.attrSource).get('type') ?? '')
+      .trim()
+      .toLowerCase();
+    return typeAttr === 'application/ld+json';
+  });
+  if (jsonLdScripts.length !== 1) {
+    fail(
+      `${htmlPath} must contain exactly one <script type="application/ld+json"> tag`,
+    );
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonLdScripts[0].innerHtml);
+  } catch {
+    fail(`${htmlPath} JSON-LD script is not valid JSON`);
+  }
+  if (!isPlainObject(parsed)) {
+    fail(`${htmlPath} JSON-LD script must contain a JSON object`);
+  }
+  return parsed;
+}
+
+/** Validates the nested Schema.org `Offer` object inside `VideoGame` JSON-LD. */
+function assertJsonLdOffers(htmlPath, offers) {
+  if (!isPlainObject(offers)) {
+    fail(`${htmlPath} JSON-LD offers must be a JSON object`);
+  }
+  const expectedOffers = {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  };
+  for (const [key, expected] of Object.entries(expectedOffers)) {
+    if (offers[key] !== expected) {
+      fail(`${htmlPath} JSON-LD offers.${key} must equal "${expected}"`);
+    }
+  }
+}
+
+/** Verifies the `VideoGame` + `Offer` Schema.org JSON-LD fields in `index.html`. */
+function assertVideoGameJsonLd(htmlPath, tokens, siteUrl) {
+  const data = parseUniqueJsonLdScript(htmlPath, tokens);
+  const expectedFields = {
+    '@context': 'https://schema.org',
+    '@type': 'VideoGame',
+    name: SEO_SITE_NAME,
+    alternateName: SEO_ALTERNATE_NAME,
+    description: SEO_DESCRIPTION,
+    url: siteUrl,
+    image: `${siteUrl}${OG_IMAGE_FILE}`,
+    playMode: 'SinglePlayer',
+    gamePlatform: 'Web browser',
+    applicationCategory: 'GameApplication',
+    operatingSystem: 'Any',
+    isAccessibleForFree: true,
+    inLanguage: 'en',
+  };
+  for (const [key, expected] of Object.entries(expectedFields)) {
+    if (data[key] !== expected) {
+      fail(`${htmlPath} JSON-LD ${key} must equal ${JSON.stringify(expected)}`);
+    }
+  }
+  const hasExpectedGenres =
+    Array.isArray(data.genre) &&
+    data.genre.length === SEO_GENRES.length &&
+    SEO_GENRES.every((genre, index) => data.genre[index] === genre);
+  if (!hasExpectedGenres) {
+    fail(`${htmlPath} JSON-LD genre must equal ${JSON.stringify(SEO_GENRES)}`);
+  }
+  assertJsonLdOffers(htmlPath, data.offers);
+}
+
+/** Verifies `<noscript class="app-noscript">` lives inside `#app-root`. */
+function assertAppNoscriptFallback(htmlPath, bodyHtml) {
+  const appRoot = extractDivById(htmlPath, bodyHtml, APP_ROOT_ELEMENT_ID);
+  const noscripts = tokenizeHtml(appRoot.innerHtml).filter(
+    (token) =>
+      token.kind === 'rawElement' &&
+      token.tagName === 'noscript' &&
+      hasCssClass(parseTagAttributes(token.attrSource), APP_NOSCRIPT_CLASS),
+  );
+  if (noscripts.length !== 1) {
+    fail(
+      `${htmlPath} #${APP_ROOT_ELEMENT_ID} must contain exactly one ` +
+        `<noscript class="${APP_NOSCRIPT_CLASS}"> fallback`,
+    );
+  }
+  const innerMains = collectTagAttributes(
+    tokenizeHtml(noscripts[0].innerHtml, { noscriptAsRawText: false }),
+    'main',
+  );
+  const hasContentMain = innerMains.some((attrs) =>
+    hasCssClass(attrs, APP_NOSCRIPT_CONTENT_CLASS),
+  );
+  if (!hasContentMain) {
+    fail(
+      `${htmlPath} <noscript class="${APP_NOSCRIPT_CLASS}"> must wrap ` +
+        `<main class="${APP_NOSCRIPT_CONTENT_CLASS}">`,
+    );
+  }
+}
+
+/** Validates decoded PNG24 dimensions, opacity, and chunks for `og-image.png`. */
+function assertOgPngFormat(ogPath, meta) {
+  if (meta.width !== OG_IMAGE_WIDTH || meta.height !== OG_IMAGE_HEIGHT) {
+    fail(
+      `${ogPath} dimensions ${meta.width}x${meta.height} do not match ` +
+        `expected ${OG_IMAGE_WIDTH}x${OG_IMAGE_HEIGHT}`,
+    );
+  }
+  if (meta.colorType !== 2 || meta.chunks.includes('tRNS')) {
+    fail(`${ogPath} must use opaque PNG24 encoding (colorType=2, no tRNS)`);
+  }
+  const metadataChunk = meta.chunks.find((chunk) =>
+    FORBIDDEN_PNG_CHUNKS.has(chunk),
+  );
+  if (metadataChunk) {
+    fail(`${ogPath} contains non-deterministic PNG chunk ${metadataChunk}`);
+  }
+}
+
+/** Verifies `dist/og-image.png` exists, is <= 200 KiB, and is 1200x630 PNG24. */
+function verifyOgImagePng(distDir) {
+  const ogPath = join(distDir, OG_IMAGE_FILE);
+  if (!existsSync(ogPath) || !statSync(ogPath).isFile()) {
+    fail(`missing required Open Graph image ${ogPath}`);
+  }
+  const sizeBytes = statSync(ogPath).size;
+  if (sizeBytes > OG_IMAGE_MAX_BYTES) {
+    fail(
+      `${ogPath} size ${sizeBytes} bytes exceeds maximum ` +
+        `${OG_IMAGE_MAX_BYTES} bytes`,
+    );
+  }
+  assertOgPngFormat(ogPath, parsePngMetadata(ogPath));
+}
+
+/** Verifies SEO HTML metadata, VideoGame JSON-LD, noscript, and OG PNG24. */
+export function verifySeoAssets(
+  distDir = DIST_DIR,
+  siteUrl = DEFAULT_SITE_URL,
+) {
+  const resolvedSiteUrl = normalizeSiteUrl(siteUrl);
+  const htmlPath = join(distDir, INDEX_HTML_FILE);
+  if (!existsSync(htmlPath)) {
+    fail(`missing ${htmlPath}`);
+  }
+  const html = readFileSync(htmlPath, 'utf8');
+  const tokens = tokenizeHtml(html);
+  const metas = collectTagAttributes(tokens, 'meta');
+  const links = collectTagAttributes(tokens, 'link');
+  const ogImageUrl = `${resolvedSiteUrl}${OG_IMAGE_FILE}`;
+
+  assertUniqueTitle(htmlPath, tokens);
+  assertUniqueCanonicalLink(htmlPath, links, resolvedSiteUrl);
+  assertUniqueMetaEntries(htmlPath, metas, 'property', [
+    ['og:type', 'website'],
+    ['og:site_name', SEO_SITE_NAME],
+    ['og:title', SEO_TITLE],
+    ['og:description', SEO_DESCRIPTION],
+    ['og:url', resolvedSiteUrl],
+    ['og:image', ogImageUrl],
+    ['og:image:width', String(OG_IMAGE_WIDTH)],
+    ['og:image:height', String(OG_IMAGE_HEIGHT)],
+    ['og:image:alt', OG_IMAGE_ALT],
+  ]);
+  assertUniqueMetaEntries(htmlPath, metas, 'name', [
+    ['description', SEO_DESCRIPTION],
+    ['twitter:card', 'summary_large_image'],
+    ['twitter:title', SEO_TITLE],
+    ['twitter:description', SEO_DESCRIPTION],
+    ['twitter:image', ogImageUrl],
+    ['twitter:image:alt', OG_IMAGE_ALT],
+  ]);
+  assertVideoGameJsonLd(htmlPath, tokens, resolvedSiteUrl);
+  const bodyHtml = extractUniqueSection(htmlPath, tokens, html, 'body');
+  assertAppNoscriptFallback(htmlPath, bodyHtml);
+  verifyOgImagePng(distDir);
 }
 
 /** Verifies all static PWA assets and HTML installability links in `distDir`. */
@@ -920,11 +1183,10 @@ export function verifyPwaAssets(distDir = DIST_DIR) {
   }
 }
 
-/** Verifies E2E marker hygiene, SW precache, and PWA assets for `distDir`. */
-export function verifyProdBundle(
-  distDir = DIST_DIR,
-  options = { expectPresent: false },
-) {
+/** Verifies E2E marker hygiene, SW precache, PWA assets, and SEO for `distDir`. */
+export function verifyProdBundle(distDir = DIST_DIR, options = {}) {
+  const expectPresent = Boolean(options.expectPresent);
+  const resolvedSiteUrl = normalizeSiteUrl(options.siteUrl);
   if (!existsSync(distDir)) {
     fail(`missing build directory ${distDir}/`);
   }
@@ -954,13 +1216,14 @@ export function verifyProdBundle(
     filePath,
     content: readFileSync(filePath, 'utf8'),
   }));
-  if (options.expectPresent) {
+  if (expectPresent) {
     assertMarkersPresent(fileContents, distDir);
   } else {
     assertMarkersAbsent(fileContents);
   }
   verifyServiceWorkerPrecache(distDir, swPath);
   verifyPwaAssets(distDir);
+  verifySeoAssets(distDir, resolvedSiteUrl);
 }
 
 /** Runs CLI verification and exits non-zero on failure. */
@@ -968,6 +1231,7 @@ function runCli() {
   try {
     verifyProdBundle(DIST_DIR, {
       expectPresent: process.argv.includes(EXPECT_PRESENT_FLAG),
+      siteUrl: process.env.VITE_SITE_URL,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

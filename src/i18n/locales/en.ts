@@ -437,7 +437,7 @@ function formatLockedTargetFeedback(
 /** Static compile-time-verified English (`en`) message catalog. */
 export const EN_MESSAGES: MessageCatalog = {
   document: {
-    title: 'Walls and Tails',
+    title: 'Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game',
   },
   canvas: {
     ariaLabel: 'Walls and Tails game field',

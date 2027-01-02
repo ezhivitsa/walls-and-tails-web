@@ -412,7 +412,9 @@ test('switches EN -> RU live without page reload across all screens and persists
   await stampNoReloadSentinel(page);
 
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page).toHaveTitle('Walls and Tails');
+  await expect(page).toHaveTitle(
+    'Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game',
+  );
 
   // Switch EN -> RU live via SettingsScreen dropdown without any Save button.
   await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
@@ -746,7 +748,9 @@ test.describe('Russian browser locale auto-detection', () => {
     // Explicit switch to EN via Settings persists and overrides ru-RU locale.
     await switchLocaleFromMenu(page, Locale.EN);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page).toHaveTitle('Walls and Tails');
+    await expect(page).toHaveTitle(
+      'Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game',
+    );
     await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toHaveText(
       'New Game',
     );

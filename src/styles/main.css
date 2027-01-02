@@ -76,3 +76,50 @@ body {
   /* Prevent mobile pull-to-refresh and rubber-band overscroll during play. */
   overscroll-behavior: none;
 }
+
+.app-noscript {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.app-noscript__content {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: calc(1.5rem + var(--safe-y)) calc(1.25rem + var(--safe-x))
+    calc(2rem + var(--safe-y));
+  line-height: 1.55;
+}
+
+.app-noscript__title {
+  margin: 0 0 0.75rem;
+  color: var(--color-ink-strong);
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+.app-noscript__lead {
+  margin: 0 0 1.25rem;
+}
+
+.app-noscript__heading {
+  margin: 1.25rem 0 0.5rem;
+  color: var(--color-ui-ink-deep);
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+
+.app-noscript__list {
+  margin: 0 0 1rem;
+  padding-left: 1.25rem;
+}
+
+.app-noscript__note {
+  margin: 1.25rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-rule);
+  color: var(--color-ui-ink-deep);
+  font-weight: 600;
+}

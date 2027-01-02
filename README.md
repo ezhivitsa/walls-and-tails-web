@@ -1,5 +1,7 @@
 # Walls and Tails
 
+Play online: https://ezhivitsa.github.io/walls-and-tails-web/
+
 Hand-drawn 6x6 torus puzzle game in TypeScript, Vite, Bun, HTML5 Canvas, React,
 and Redux Toolkit (for non-game UI screens).
 
@@ -184,11 +186,13 @@ visible from either side.
 | `src/domIds.ts`                       | Shared DOM element IDs and `data-testid` constants across UI and E2E.   |
 | `src/main.ts`                         | Browser bootstrap mounting `createGameApp` (or bare board E2E mode).    |
 | `tests/`                              | Bun test preloads registering Happy DOM and Testing Library cleanup.    |
-| `public/`                             | Static PWA manifest, SVG favicon, and deterministic PNG icons.          |
+| `public/`                             | Static PWA manifest, SVG favicon, PWA icons, and 1200x630 OG card.      |
+| `scripts/generateOgImage.sh`          | Offline generator for the 1200x630 PNG24 card at `public/og-image.png`. |
 | `scripts/generatePwaIcons.sh`         | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
 | `scripts/inlineCssPlugin.ts`          | Vite build-time plugin inlining emitted CSS into `dist/index.html`.     |
 | `scripts/pwaPrecachePlugin.ts`        | Vite build-time plugin hashing assets & emitting versioned `sw.js`.     |
-| `scripts/verifyProdBundle.mjs`        | Verifies `dist/sw.js`, E2E markers, boot loader, inlined CSS, & PWA.    |
+| `scripts/seoConfig.ts`                | Shared SEO constants and strict `VITE_SITE_URL` normalizer.             |
+| `scripts/verifyProdBundle.mjs`        | Verifies `dist/sw.js`, E2E markers, boot loader, CSS, PWA, & SEO.       |
 | `e2e/`                                | Playwright visual, UI, boot-loader, animation, & offline PWA E2E tests. |
 
 ## Localization (`src/i18n/`)
@@ -388,6 +392,7 @@ bun run format:check           # Check Prettier formatting
 bun run build                  # Typecheck + production Vite bundle
 bun run build:bundle           # Production Vite bundle without typechecking
 bun run verify:prod-bundle     # Verify E2E hooks stripped & PWA assets valid
+./scripts/generateOgImage.sh   # Regenerate 1200x630 public/og-image.png
 ./scripts/generatePwaIcons.sh  # Regenerate public/icons/*.png from favicon.svg
 bun run preview                # Preview production build locally
 bun run test:screenshots       # Run Playwright screenshot & E2E tests
