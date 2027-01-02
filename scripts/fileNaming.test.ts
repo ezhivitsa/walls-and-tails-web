@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'bun:test';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const GOVERNED_ROOTS = ['src', 'e2e', 'scripts', 'tests'] as const;
+const GOVERNED_ROOTS = ['src', 'e2e', 'scripts', 'tests', 'worker'] as const;
 const EXCLUDED_DIRECTORIES = new Set(['e2e/__snapshots__']);
 const IGNORED_FILENAMES = new Set(['.DS_Store']);
 const GENERATED_FILE_SUFFIXES = [

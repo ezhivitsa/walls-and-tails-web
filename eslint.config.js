@@ -875,6 +875,38 @@ const ENTRY_AND_TOOLING_RULES = [
     patterns: [DEEP_RELATIVE, rootDeepSlice('pwa')],
   }),
   rule({
+    files: ['worker/**/*.ts'],
+    ignores: [TEST_GLOB],
+    patterns: [
+      DEEP_RELATIVE,
+      NO_REACT,
+      NO_TESTING,
+      {
+        regex: '^(?!\\./|\\.\\./scripts/hostingConfig(?:\\.[cm]?[jt]s)?$)',
+        message:
+          'worker/ production code may only import local worker modules and ' +
+          '../scripts/hostingConfig.',
+      },
+    ],
+    globalsRule: PURE_GLOBALS,
+  }),
+  rule({
+    files: ['worker/**/*.test.ts'],
+    patterns: [
+      DEEP_RELATIVE,
+      NO_REACT,
+      NO_EXTERNAL_TESTING,
+      {
+        regex:
+          '^(?!\\./|\\.\\./scripts/hostingConfig(?:\\.[cm]?[jt]s)?$|bun:test$)',
+        message:
+          'worker/ tests may only import bun:test, local worker modules, and ' +
+          '../scripts/hostingConfig.',
+      },
+    ],
+    globalsRule: PURE_GLOBALS,
+  }),
+  rule({
     files: ['src/**/*.{ts,tsx}'],
     ignores: [
       ...ALL_SLICE_GLOBS,

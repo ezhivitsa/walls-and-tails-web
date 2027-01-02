@@ -23,6 +23,7 @@ import {
   CLOUDFLARE_HEADERS_MAX_RULES,
   CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
   CLOUDFLARE_WORKER_FILE,
+  REQUIRED_CLOUDFLARE_HEADER_RULES,
 } from './hostingConfig';
 import {
   isPreloadStyleLink,
@@ -83,6 +84,12 @@ const PNG_IHDR_HEIGHT_OFFSET = 4;
 const PNG_IHDR_BIT_DEPTH_OFFSET = 8;
 const PNG_IHDR_COLOR_TYPE_OFFSET = 9;
 const FORBIDDEN_PNG_CHUNKS = new Set(['tIME', 'tEXt', 'iTXt', 'zTXt', 'eXIf']);
+const FAVICON_ICO_FILE = 'favicon.ico';
+const EXPECTED_FAVICON_ICO_SIZES = [16, 32, 48];
+const ICO_HEADER_LENGTH = 6;
+const ICO_ENTRY_LENGTH = 16;
+const ICO_TYPE_ICON = 1;
+const ICO_DIB_HEADER_SIZE = 40;
 
 const PAPER_HEX = '#faf9f5';
 const APP_NAME = SEO_SITE_NAME;
@@ -182,36 +189,9 @@ const REQUIRED_META_EXACT = [
   ['apple-mobile-web-app-title', APP_SHORT_NAME],
 ];
 
-const REQUIRED_CLOUDFLARE_HEADER_RULES = [
-  {
-    path: '/*',
-    exact: [
-      ['x-content-type-options', 'nosniff'],
-      ['x-frame-options', 'DENY'],
-      ['referrer-policy', 'strict-origin-when-cross-origin'],
-      ['permissions-policy', 'camera=(), microphone=(), geolocation=()'],
-    ],
-    forbidden: ['cache-control'],
-  },
-  {
-    path: '/sw.js',
-    exact: [['cache-control', 'no-cache']],
-    forbidden: [],
-  },
-  {
-    path: '/assets/*',
-    exact: [['cache-control', 'public, max-age=31536000, immutable']],
-    forbidden: [],
-  },
-  {
-    path: '/manifest.webmanifest',
-    exact: [['cache-control', 'public, max-age=0, must-revalidate']],
-    forbidden: [],
-  },
-];
-
 const REQUIRED_LINK_SPECS = [
   { rel: 'manifest', href: './manifest.webmanifest' },
+  { rel: 'icon', sizes: '48x48', href: './favicon.ico' },
   { rel: 'icon', type: 'image/svg+xml', href: './favicon.svg' },
   {
     rel: 'apple-touch-icon',
@@ -584,6 +564,104 @@ function verifyFaviconSvg(distDir) {
     fail(`missing ${svgPath}`);
   }
   verifyStandaloneSvg(svgPath, readFileSync(svgPath, 'utf8'));
+}
+
+/** Validates one ICO directory entry's DIB or PNG payload bytes and bounds. */
+function verifyIcoEntryPayload(bytes, entry, dataStart, icoPath) {
+  const { width, height, size, offset } = entry;
+  if (size <= 0 || offset < dataStart || offset + size > bytes.length) {
+    fail(`${icoPath} has out-of-bounds icon entry payload (${width}x${height})`);
+  }
+  const payload = bytes.subarray(offset, offset + size);
+  if (
+    payload.length >= PNG_HEADER_LENGTH &&
+    payload.subarray(0, PNG_HEADER_LENGTH).equals(PNG_SIGNATURE)
+  ) {
+    return;
+  }
+  if (payload.length < ICO_DIB_HEADER_SIZE) {
+    fail(`${icoPath} has truncated DIB header for ${width}x${height} icon`);
+  }
+  const dibHeaderSize = payload.readUInt32LE(0);
+  const dibWidth = payload.readInt32LE(4);
+  const dibHeight = payload.readInt32LE(8);
+  if (
+    dibHeaderSize !== ICO_DIB_HEADER_SIZE ||
+    dibWidth !== width ||
+    dibHeight !== height * 2
+  ) {
+    fail(
+      `${icoPath} has invalid DIB header for ${width}x${height} icon ` +
+        `(header=${dibHeaderSize}, ${dibWidth}x${dibHeight})`,
+    );
+  }
+}
+
+/** Parses one 16-byte ICO directory entry at `index` and checks squareness. */
+function parseIcoEntry(bytes, index, icoPath) {
+  const base = ICO_HEADER_LENGTH + index * ICO_ENTRY_LENGTH;
+  const rawWidth = bytes.readUInt8(base);
+  const rawHeight = bytes.readUInt8(base + 1);
+  const width = rawWidth === 0 ? 256 : rawWidth;
+  const height = rawHeight === 0 ? 256 : rawHeight;
+  if (width !== height) {
+    fail(`${icoPath} icon entry ${index} must be square (${width}x${height})`);
+  }
+  return {
+    width,
+    height,
+    size: bytes.readUInt32LE(base + 8),
+    offset: bytes.readUInt32LE(base + 12),
+  };
+}
+
+/** Parses and validates the 6-byte ICO `ICONDIR` header and entry count. */
+function parseIcoHeader(bytes, icoPath) {
+  if (bytes.length < ICO_HEADER_LENGTH) {
+    fail(`${icoPath} is not a valid ICO file`);
+  }
+  const reserved = bytes.readUInt16LE(0);
+  const type = bytes.readUInt16LE(2);
+  const count = bytes.readUInt16LE(4);
+  if (reserved !== 0 || type !== ICO_TYPE_ICON) {
+    fail(
+      `${icoPath} has invalid ICO header (reserved=${reserved}, type=${type})`,
+    );
+  }
+  const dataStart = ICO_HEADER_LENGTH + count * ICO_ENTRY_LENGTH;
+  if (count !== EXPECTED_FAVICON_ICO_SIZES.length || bytes.length < dataStart) {
+    fail(
+      `${icoPath} must contain ${EXPECTED_FAVICON_ICO_SIZES.length} icon ` +
+        `sizes (${EXPECTED_FAVICON_ICO_SIZES.join(', ')})`,
+    );
+  }
+  return { count, dataStart };
+}
+
+/** Verifies `dist/favicon.ico` is a valid multi-size (16, 32, 48) ICO file. */
+function verifyFaviconIco(distDir) {
+  const icoPath = join(distDir, FAVICON_ICO_FILE);
+  if (!existsSync(icoPath) || !statSync(icoPath).isFile()) {
+    fail(`missing ${icoPath}`);
+  }
+  const bytes = readFileSync(icoPath);
+  const { count, dataStart } = parseIcoHeader(bytes, icoPath);
+  const sizes = [];
+  for (let index = 0; index < count; index += 1) {
+    const entry = parseIcoEntry(bytes, index, icoPath);
+    verifyIcoEntryPayload(bytes, entry, dataStart, icoPath);
+    sizes.push(entry.width);
+  }
+  sizes.sort((a, b) => a - b);
+  const matchesExpected = EXPECTED_FAVICON_ICO_SIZES.every(
+    (expected, index) => sizes[index] === expected,
+  );
+  if (!matchesExpected) {
+    fail(
+      `${icoPath} sizes [${sizes.join(', ')}] do not match expected ` +
+        `[${EXPECTED_FAVICON_ICO_SIZES.join(', ')}]`,
+    );
+  }
 }
 
 /** Verifies `viewport` (`viewport-fit=cover`) and unique `theme-color` metas. */
@@ -1552,6 +1630,7 @@ export function verifyCloudflareHeaders(distDir = DIST_DIR) {
 export function verifyPwaAssets(distDir = DIST_DIR) {
   verifyManifest(distDir);
   verifyFaviconSvg(distDir);
+  verifyFaviconIco(distDir);
   verifyIndexHtml(distDir);
   for (const spec of EXPECTED_PNG_ICONS) {
     verifyPngIcon(distDir, spec);

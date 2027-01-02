@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Offline generator for the four static PWA PNG icons under public/icons/.
+# Offline generator for the static PWA PNG icons under public/icons/ and the
+# multi-size public/favicon.ico fallback.
 #
-# Derives all four icons from public/favicon.svg (kept as the single vector
+# Derives all raster icons from public/favicon.svg (kept as the single vector
 # source of truth outside dist-polluting helpers):
 #   - public/icons/icon-192.png          (192x192 RGBA, rounded card)
 #   - public/icons/icon-512.png          (512x512 RGBA, rounded card)
@@ -9,6 +10,7 @@
 #                                         scale(0.86) inside W3C safe circle)
 #   - public/icons/apple-touch-icon.png  (180x180 opaque PNG24, borderless,
 #                                         scale(0.94) on solid #faf9f5 paper)
+#   - public/favicon.ico                 (16x16, 32x32, 48x48 multi-size ICO)
 #
 # Uses scripts/svgRasterizer.sh (rsvg-convert -> resvg -> headless Chrome Skia;
 # bare ImageMagick MSVG is never used).
@@ -18,7 +20,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 readonly SCRIPT_DIR REPO_ROOT
 readonly FAVICON_SVG="${REPO_ROOT}/public/favicon.svg"
+readonly FAVICON_ICO="${REPO_ROOT}/public/favicon.ico"
 readonly ICONS_DIR="${REPO_ROOT}/public/icons"
+readonly FAVICON_ICO_SIZES=(16 32 48)
 readonly PAPER_HEX="#faf9f5"
 readonly MASKABLE_SCALE="0.86"
 readonly APPLE_SCALE="0.94"
@@ -113,7 +117,19 @@ main() {
   finalize_png "${TMP_DIR}/apple-touch-icon-raw.png" \
     "${ICONS_DIR}/apple-touch-icon.png" true "${PAPER_HEX}"
 
-  echo "Generated 4 metadata-stripped PNG icons in ${ICONS_DIR}."
+  local ico_pngs=()
+  local size
+  for size in "${FAVICON_ICO_SIZES[@]}"; do
+    local raw_ico_png="${TMP_DIR}/favicon-${size}-raw.png"
+    local final_ico_png="${TMP_DIR}/favicon-${size}.png"
+    rasterize_svg_wh "${FAVICON_SVG}" "${size}" "${size}" "${raw_ico_png}" \
+      "${rasterizer}" "transparent" "00000000" "${TMP_DIR}"
+    finalize_png "${raw_ico_png}" "${final_ico_png}" false "${PAPER_HEX}"
+    ico_pngs+=("${final_ico_png}")
+  done
+  magick "${ico_pngs[@]}" "${FAVICON_ICO}"
+
+  echo "Generated 4 metadata-stripped PNG icons in ${ICONS_DIR} and ${FAVICON_ICO}."
 }
 
 main "$@"

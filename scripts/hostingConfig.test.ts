@@ -10,10 +10,15 @@ import {
   CLOUDFLARE_HEADERS_FILE,
   CLOUDFLARE_HEADERS_MAX_LINE_LENGTH,
   CLOUDFLARE_HEADERS_MAX_RULES,
+  CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL,
+  CLOUDFLARE_MANIFEST_CACHE_CONTROL,
   CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
   CLOUDFLARE_REDIRECTS_FILE,
   CLOUDFLARE_ROUTES_FILE,
+  CLOUDFLARE_SECURITY_HEADERS,
+  CLOUDFLARE_SW_CACHE_CONTROL,
   CLOUDFLARE_WORKER_FILE,
+  REQUIRED_CLOUDFLARE_HEADER_RULES,
 } from './hostingConfig';
 
 describe('hostingConfig constants', () => {
@@ -38,5 +43,24 @@ describe('hostingConfig constants', () => {
     ]);
     expect(CLOUDFLARE_HEADERS_MAX_RULES).toBe(100);
     expect(CLOUDFLARE_HEADERS_MAX_LINE_LENGTH).toBe(2000);
+    expect(CLOUDFLARE_SECURITY_HEADERS).toEqual([
+      ['x-content-type-options', 'nosniff'],
+      ['x-frame-options', 'DENY'],
+      ['referrer-policy', 'strict-origin-when-cross-origin'],
+      ['permissions-policy', 'camera=(), microphone=(), geolocation=()'],
+    ]);
+    expect(CLOUDFLARE_SW_CACHE_CONTROL).toBe('no-cache');
+    expect(CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL).toBe(
+      'public, max-age=31536000, immutable',
+    );
+    expect(CLOUDFLARE_MANIFEST_CACHE_CONTROL).toBe(
+      'public, max-age=0, must-revalidate',
+    );
+    expect(REQUIRED_CLOUDFLARE_HEADER_RULES.map((rule) => rule.path)).toEqual([
+      '/*',
+      '/sw.js',
+      '/assets/*',
+      '/manifest.webmanifest',
+    ]);
   });
 });

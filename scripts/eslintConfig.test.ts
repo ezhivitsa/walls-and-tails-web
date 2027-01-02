@@ -1268,6 +1268,22 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
       'browser bootstrap src/main',
     );
+    await expectRuleClean(
+      'worker/index.ts',
+      "import { CLOUDFLARE_SECURITY_HEADERS } from '../scripts/hostingConfig';\nexport const h = CLOUDFLARE_SECURITY_HEADERS;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      'worker/index.ts',
+      "import { Direction } from 'src/game';\nexport const d = Direction;\n",
+      'no-restricted-imports',
+      'worker/ production code',
+    );
+    await expectRuleError(
+      'worker/index.ts',
+      'export const w = window;\n',
+      'no-restricted-globals',
+    );
   });
 
   it('preserves DEEP_RELATIVE, simple-import-sort, react-hooks, complexity, and max-depth', async () => {

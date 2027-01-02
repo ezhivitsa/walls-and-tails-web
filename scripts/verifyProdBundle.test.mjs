@@ -982,12 +982,128 @@ describe('verifyProdBundle', () => {
     }
   });
 
+  it('rejects missing, malformed, wrong-size, or corrupted favicon.ico files', () => {
+    const buildIco = (entries) => {
+      const header = Buffer.alloc(6);
+      header.writeUInt16LE(0, 0);
+      header.writeUInt16LE(1, 2);
+      header.writeUInt16LE(entries.length, 4);
+      const dir = Buffer.alloc(entries.length * 16);
+      let offset = 6 + dir.length;
+      const payloads = [];
+      for (let i = 0; i < entries.length; i += 1) {
+        const entry = entries[i];
+        const payload = entry.payload;
+        dir.writeUInt8(entry.w === 256 ? 0 : entry.w, i * 16);
+        dir.writeUInt8(entry.h === 256 ? 0 : entry.h, i * 16 + 1);
+        dir.writeUInt32LE(entry.size ?? payload.length, i * 16 + 8);
+        dir.writeUInt32LE(entry.offset ?? offset, i * 16 + 12);
+        offset += payload.length;
+        payloads.push(payload);
+      }
+      return Buffer.concat([header, dir, ...payloads]);
+    };
+    const makeDib = (w, h, hdrSize = 40) => {
+      const buf = Buffer.alloc(40);
+      buf.writeUInt32LE(hdrSize, 0);
+      buf.writeInt32LE(w, 4);
+      buf.writeInt32LE(h * 2, 8);
+      return buf;
+    };
+
+    const missing = createFixture();
+    rmSync(join(missing.distDir, 'favicon.ico'));
+    expect(() => verifyPwaAssets(missing.distDir)).toThrow(/missing.*favicon/);
+
+    const pngEncoded = createFixture();
+    writeFileSync(
+      join(pngEncoded.distDir, 'favicon.ico'),
+      buildIco(
+        [16, 32, 48].map((sz) => ({
+          w: sz,
+          h: sz,
+          payload: Buffer.concat([PNG_SIGNATURE, Buffer.alloc(8)]),
+        })),
+      ),
+    );
+    expect(() => verifyPwaAssets(pngEncoded.distDir)).not.toThrow();
+
+    const invalidCases = [
+      {
+        bytes: Buffer.from([0, 0, 1]),
+        pattern: /not a valid ICO file/,
+      },
+      {
+        bytes: Buffer.from([0, 0, 2, 0, 3, 0]),
+        pattern: /invalid ICO header/,
+      },
+      {
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(16, 16) },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+        ]),
+        pattern: /must contain 3 icon sizes/,
+      },
+      {
+        bytes: buildIco([
+          { w: 16, h: 32, payload: makeDib(16, 32) },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /must be square/,
+      },
+      {
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(16, 16) },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 64, h: 64, payload: makeDib(64, 64) },
+        ]),
+        pattern: /do not match expected \[16, 32, 48\]/,
+      },
+      {
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(16, 16), offset: 9999 },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /out-of-bounds icon entry payload/,
+      },
+      {
+        bytes: buildIco([
+          { w: 16, h: 16, payload: Buffer.alloc(12) },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /truncated DIB header/,
+      },
+      {
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeDib(32, 32) },
+          { w: 32, h: 32, payload: makeDib(32, 32) },
+          { w: 48, h: 48, payload: makeDib(48, 48) },
+        ]),
+        pattern: /invalid DIB header/,
+      },
+    ];
+
+    for (const { bytes, pattern } of invalidCases) {
+      const { distDir } = createFixture();
+      writeFileSync(join(distDir, 'favicon.ico'), bytes);
+      expect(() => verifyPwaAssets(distDir)).toThrow(pattern);
+    }
+  });
+
   describe('rejects unpaired, commented-out, or mutated HTML PWA tags', () => {
     const htmlCases = [
       {
         label: 'rel="manifest" replaced with alternate',
         replace: ['rel="manifest"', 'rel="alternate"'],
         pattern: /missing required <link rel="manifest">/,
+      },
+      {
+        label: 'favicon.ico wrong sizes',
+        replace: ['sizes="48x48"', 'sizes="32x32"'],
+        pattern: /missing required <link rel="icon">/,
       },
       {
         label: 'apple-touch-icon wrong sizes',

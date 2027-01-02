@@ -24,6 +24,7 @@
     "src",
     "tests",
     "e2e",
+    "worker",
     "scripts/**/*.ts",
     "vite.config.ts",
     "playwright.config.ts"

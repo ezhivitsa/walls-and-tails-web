@@ -54,3 +54,61 @@ export const CLOUDFLARE_HEADERS_MAX_RULES = 100;
 
 /** Cloudflare Static Assets hard maximum character count per line in `_headers`. */
 export const CLOUDFLARE_HEADERS_MAX_LINE_LENGTH = 2000;
+
+/** Single HTTP response header `(name, value)` pair (lowercase header name). */
+export type ResponseHeaderEntry = readonly [name: string, value: string];
+
+/** Security headers applied to every Cloudflare response (`/*`). */
+export const CLOUDFLARE_SECURITY_HEADERS: readonly ResponseHeaderEntry[] = [
+  ['x-content-type-options', 'nosniff'],
+  ['x-frame-options', 'DENY'],
+  ['referrer-policy', 'strict-origin-when-cross-origin'],
+  ['permissions-policy', 'camera=(), microphone=(), geolocation=()'],
+];
+
+/** Exact `Cache-Control` directive for `/sw.js`. */
+export const CLOUDFLARE_SW_CACHE_CONTROL = 'no-cache';
+
+/** Exact `Cache-Control` directive for immutable Vite `/assets/*` bundles. */
+export const CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL =
+  'public, max-age=31536000, immutable';
+
+/** Exact `Cache-Control` directive for `/manifest.webmanifest`. */
+export const CLOUDFLARE_MANIFEST_CACHE_CONTROL =
+  'public, max-age=0, must-revalidate';
+
+/** Required `_headers` rule block verified in `dist/_headers`. */
+export interface CloudflareHeaderRuleSpec {
+  readonly path: string;
+  readonly exact: readonly ResponseHeaderEntry[];
+  readonly forbidden: readonly string[];
+}
+
+/**
+ * Required Cloudflare Static Assets `_headers` rules shared between
+ * `scripts/verifyProdBundle.mjs` and the `worker/index.ts` response-header
+ * helper so asset-first and Worker-first responses stay identical.
+ */
+export const REQUIRED_CLOUDFLARE_HEADER_RULES: readonly CloudflareHeaderRuleSpec[] =
+  [
+    {
+      path: '/*',
+      exact: CLOUDFLARE_SECURITY_HEADERS,
+      forbidden: ['cache-control'],
+    },
+    {
+      path: '/sw.js',
+      exact: [['cache-control', CLOUDFLARE_SW_CACHE_CONTROL]],
+      forbidden: [],
+    },
+    {
+      path: '/assets/*',
+      exact: [['cache-control', CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL]],
+      forbidden: [],
+    },
+    {
+      path: '/manifest.webmanifest',
+      exact: [['cache-control', CLOUDFLARE_MANIFEST_CACHE_CONTROL]],
+      forbidden: [],
+    },
+  ];

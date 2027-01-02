@@ -52,6 +52,7 @@ const DIRECTIONAL_KEYS = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
 const REQUIRED_PRECACHED_FILES = [
   'index.html',
   'manifest.webmanifest',
+  'favicon.ico',
   'favicon.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -140,6 +141,7 @@ async function verifyManifestAndIcons(page: Page): Promise<void> {
 
   const assetUrls = [
     ...manifest.icons.map((icon) => new URL(icon.src, manifestUrl).href),
+    new URL('./favicon.ico', page.url()).href,
     new URL('./favicon.svg', page.url()).href,
     new URL('./icons/apple-touch-icon.png', page.url()).href,
   ];
