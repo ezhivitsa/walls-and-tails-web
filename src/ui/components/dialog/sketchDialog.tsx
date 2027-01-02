@@ -13,6 +13,8 @@ import {
   useRef,
 } from 'react';
 
+import visuallyHiddenStyles from 'src/ui/styles/visuallyHidden.module.css';
+
 import styles from './sketchDialog.module.css';
 
 const CANCEL_EVENT = 'cancel';
@@ -443,7 +445,7 @@ function buildCardClassName(cardClassName?: string): string {
 function DialogStatusRegion({ message }: { readonly message: string }) {
   return (
     <p
-      className={styles['sketch-dialog__sr-only']}
+      className={visuallyHiddenStyles['sr-only']}
       role="status"
       aria-live="polite"
       aria-atomic="true"

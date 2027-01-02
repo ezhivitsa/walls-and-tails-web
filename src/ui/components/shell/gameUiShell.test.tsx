@@ -2,7 +2,7 @@
  * Unit tests for the root `GameUiShell` React component
  * (`src/ui/components/shell/gameUiShell.tsx`).
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { act, fireEvent } from '@testing-library/react';
 import { createRef } from 'react';
 
@@ -508,18 +508,31 @@ describe('GameUiShell', () => {
       HUD_SETTINGS_BUTTON_ID,
     );
 
-    // Defers stage focus while busy and applies once busy clears on PLAYING.
-    act(() => {
-      ui.setBusy(true);
-      ui.setView(BaseScreen.PLAYING);
-      ui.stage.focus();
-    });
-    expect(document.activeElement).not.toBe(stageRef.current);
+    // Defers stage focus while busy (with stage DOM inert) and applies once idle.
+    const stage = stageRef.current;
+    expect(stage).not.toBeNull();
+    if (!stage) {
+      return;
+    }
+    const focusSpy = spyOn(stage, 'focus');
+    try {
+      act(() => {
+        ui.setBusy(true);
+        ui.setView(BaseScreen.PLAYING);
+        ui.stage.focus();
+      });
+      expect(stage.inert).toBe(true);
+      expect(document.activeElement).not.toBe(stage);
 
-    act(() => {
-      ui.setBusy(false);
-    });
-    expect(document.activeElement).toBe(stageRef.current);
+      act(() => {
+        ui.setBusy(false);
+      });
+      expect(stage.inert).toBe(false);
+      expect(document.activeElement).toBe(stage);
+      expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      focusSpy.mockRestore();
+    }
 
     // Opening and closing Board Guide keeps return focus on #hud-hint.
     act(() => {
@@ -550,7 +563,8 @@ describe('GameUiShell', () => {
     });
     expect(document.activeElement).toBe(stageRef.current);
 
-    // Entering TUTORIAL focuses the lesson heading even if stage focus is requested.
+    // Entering TUTORIAL focuses the lesson heading and discards any off-screen
+    // stage focus request so a later modal close still restores #hud-hint.
     act(() => {
       ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
       ui.setView(BaseScreen.TUTORIAL);
@@ -559,5 +573,14 @@ describe('GameUiShell', () => {
     expect(document.activeElement).toBe(
       getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID),
     );
+
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(hintBtn);
   });
 });

@@ -16,6 +16,7 @@ import {
   HUD_STREAK_ELEMENT_ID,
 } from 'src/domIds';
 import { Locale } from 'src/i18n';
+import visuallyHiddenStyles from 'src/ui/styles/visuallyHidden.module.css';
 import { UI_CAPTURE_NOTICE_STREAK_FAST } from 'src/ui/testing/testData';
 import {
   getRequiredElement,
@@ -289,7 +290,9 @@ describe('GameHud', () => {
       level: 1,
       name: 'Walls and Tails',
     });
-    expect(heading.classList.contains(styles['hud__sr-only'])).toBe(true);
+    expect(heading.classList.contains(visuallyHiddenStyles['sr-only'])).toBe(
+      true,
+    );
     expect(
       getRequiredElement(container, HUD_ELEMENT_ID).contains(heading),
     ).toBe(true);

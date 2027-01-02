@@ -14,8 +14,24 @@ const WCAG_AA_NON_TEXT_RATIO = 3.0;
 const HEX_COLOR_RE = /^#([0-9a-f]{6})$/i;
 const RGB_SPACE_COLOR_RE =
   /^rgb\(\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?)%)?\s*\)$/i;
-const ROOT_BLOCK_RE = /^:root\s*\{([^}]*)\}/m;
+const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g;
 const CSS_TOKEN_RE = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
+
+const PRIMARY_UI_TEXT_TOKENS = [
+  '--color-ink',
+  '--color-ink-strong',
+  '--color-ui-ink-deep',
+  '--color-wall-ink',
+] as const;
+
+const INTERACTIVE_BOARD_INK_TOKENS = [
+  ['wallInk', BOARD_THEME.wallInk],
+  ['tailInk', BOARD_THEME.tailInk],
+  ['headInk', BOARD_THEME.headInk],
+  ['targetInk', BOARD_THEME.targetInk],
+  ['overlayArrowInk', BOARD_THEME.overlayArrowInk],
+  ['overlayWallAccentInk', BOARD_THEME.overlayWallAccentInk],
+] as const;
 
 interface RgbaColor {
   readonly r: number;
@@ -29,7 +45,7 @@ function parseCssColor(raw: string): RgbaColor {
   const trimmed = raw.trim();
   const hexMatch = HEX_COLOR_RE.exec(trimmed);
   if (hexMatch?.[1] !== undefined) {
-    const value = Number.parseInt(hexMatch[1], /* radix= */ 16);
+    const value = Number(`0x${hexMatch[1]}`);
     return {
       r: (value >> 16) & 0xff,
       g: (value >> 8) & 0xff,
@@ -43,12 +59,11 @@ function parseCssColor(raw: string): RgbaColor {
     rgbMatch[2] !== undefined &&
     rgbMatch[3] !== undefined
   ) {
-    const alphaPct =
-      rgbMatch[4] !== undefined ? Number.parseFloat(rgbMatch[4]) : 100;
+    const alphaPct = rgbMatch[4] !== undefined ? Number(rgbMatch[4]) : 100;
     return {
-      r: Number.parseFloat(rgbMatch[1]),
-      g: Number.parseFloat(rgbMatch[2]),
-      b: Number.parseFloat(rgbMatch[3]),
+      r: Number(rgbMatch[1]),
+      g: Number(rgbMatch[2]),
+      b: Number(rgbMatch[3]),
       a: alphaPct / 100,
     };
   }
@@ -64,6 +79,11 @@ function compositeOver(fg: RgbaColor, bg: RgbaColor): RgbaColor {
     b: fg.b * fg.a + bg.b * invAlpha,
     a: 1,
   };
+}
+
+/** Formats an opaque `RgbaColor` into CSS Color 4 `rgb(r g b)` syntax. */
+function formatOpaqueRgb(color: RgbaColor): string {
+  return `rgb(${color.r} ${color.g} ${color.b})`;
 }
 
 /** Converts one 8-bit sRGB channel into linearized WCAG luminance space. */
@@ -111,20 +131,65 @@ function hslSaturation(color: RgbaColor): number {
   return lightness > 0.5 ? delta / (2 - max - min) : delta / (max + min);
 }
 
-/** Reads the default top-level `:root` custom properties from `main.css`. */
+/** Reports whether a top-level selector span targets `:root`. */
+function isTopLevelRoot(
+  depth: number,
+  css: string,
+  start: number,
+  end: number,
+): boolean {
+  return depth === 0 && css.slice(start, end).trim() === ':root';
+}
+
+/** Extracts top-level `:root { ... }` bodies, skipping comments and `@media`. */
+function extractTopLevelRootBodies(cssText: string): readonly string[] {
+  const stripped = cssText.replace(CSS_COMMENT_RE, '');
+  const bodies: string[] = [];
+  let depth = 0;
+  let selectorStart = 0;
+  let rootBodyStart = -1;
+
+  for (let i = 0; i < stripped.length; i += 1) {
+    const ch = stripped[i];
+    if (ch !== '{' && ch !== '}') {
+      continue;
+    }
+    if (ch === '{') {
+      if (isTopLevelRoot(depth, stripped, selectorStart, i)) {
+        rootBodyStart = i + 1;
+      }
+      depth += 1;
+      continue;
+    }
+    depth -= 1;
+    if (depth !== 0) {
+      continue;
+    }
+    if (rootBodyStart >= 0) {
+      bodies.push(stripped.slice(rootBodyStart, i));
+      rootBodyStart = -1;
+    }
+    selectorStart = i + 1;
+  }
+  return bodies;
+}
+
+/** Reads default top-level `:root` custom properties in document order. */
 function readDefaultRootTokens(): ReadonlyMap<string, string> {
   const cssPath = fileURLToPath(new URL('../styles/main.css', import.meta.url));
   const cssText = readFileSync(cssPath, 'utf8');
-  const rootMatch = ROOT_BLOCK_RE.exec(cssText);
-  if (rootMatch?.[1] === undefined) {
+  const bodies = extractTopLevelRootBodies(cssText);
+  if (bodies.length === 0) {
     throw new Error('Expected top-level :root block in src/styles/main.css');
   }
   const tokens = new Map<string, string>();
-  for (const match of rootMatch[1].matchAll(CSS_TOKEN_RE)) {
-    const name = match[1];
-    const value = match[2];
-    if (name !== undefined && value !== undefined) {
-      tokens.set(name, value.trim());
+  for (const body of bodies) {
+    for (const match of body.matchAll(CSS_TOKEN_RE)) {
+      const name = match[1];
+      const value = match[2];
+      if (name !== undefined && value !== undefined) {
+        tokens.set(name, value.trim());
+      }
     }
   }
   return tokens;
@@ -145,9 +210,16 @@ function requireToken(
 describe('WCAG 2.1 contrast invariants', () => {
   const rootTokens = readDefaultRootTokens();
   const paperColor = requireToken(rootTokens, '--color-paper');
+  const paperCardColor = requireToken(rootTokens, '--color-paper-card');
+  const paperVeilColor = requireToken(rootTokens, '--color-paper-veil');
   const overlayEdgeColor = requireToken(rootTokens, '--color-overlay-edge');
+  const edgeVignetteColor = requireToken(rootTokens, '--color-edge');
+  const inkStrongColor = requireToken(rootTokens, '--color-ink-strong');
+  const uiInkDeepColor = requireToken(rootTokens, '--color-ui-ink-deep');
+  const paperRgba = parseCssColor(paperColor);
+  const primaryAlpha = DEFAULT_INK_RECIPE.primaryAlpha;
 
-  it('meets WCAG AA >= 4.5:1 for --color-ink-muted and primary UI text tokens on paper', () => {
+  it('meets WCAG AA >= 4.5:1 for --color-ink-muted on paper and card surfaces while staying lighter than --color-ui-ink-deep', () => {
     expect(paperColor.toLowerCase()).toBe('#faf9f5');
 
     const mutedInk = requireToken(rootTokens, '--color-ink-muted');
@@ -155,31 +227,46 @@ describe('WCAG 2.1 contrast invariants', () => {
       WCAG_AA_NORMAL_TEXT_RATIO,
     );
 
-    const compositedEdge = compositeOver(
+    const compositedOverlayEdge = compositeOver(
       parseCssColor(overlayEdgeColor),
-      parseCssColor(paperColor),
+      paperRgba,
     );
-    const edgeRgb = `rgb(${compositedEdge.r} ${compositedEdge.g} ${compositedEdge.b})`;
-    expect(contrastRatio(mutedInk, edgeRgb)).toBeGreaterThanOrEqual(
-      WCAG_AA_NORMAL_TEXT_RATIO,
+    const cardOverOverlayEdge = compositeOver(
+      parseCssColor(paperCardColor),
+      compositedOverlayEdge,
     );
+    expect(
+      contrastRatio(mutedInk, formatOpaqueRgb(cardOverOverlayEdge)),
+    ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT_RATIO);
 
-    for (const tokenName of [
-      '--color-ink',
-      '--color-ink-strong',
-      '--color-ui-ink-deep',
-      '--color-wall-ink',
-    ]) {
-      const value = requireToken(rootTokens, tokenName);
-      expect(
-        contrastRatio(value, paperColor),
-        `${tokenName} on paper`,
-      ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT_RATIO);
-    }
+    const veilOverHead = compositeOver(
+      parseCssColor(paperVeilColor),
+      parseCssColor(inkStrongColor),
+    );
+    const cardOverVeilHead = compositeOver(
+      parseCssColor(paperCardColor),
+      veilOverHead,
+    );
+    expect(
+      contrastRatio(mutedInk, formatOpaqueRgb(cardOverVeilHead)),
+    ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT_RATIO);
+
+    // Keep muted empty-row text visually subordinate to populated rank ink.
+    expect(relativeLuminance(parseCssColor(mutedInk))).toBeGreaterThan(
+      relativeLuminance(parseCssColor(uiInkDeepColor)),
+    );
   });
 
-  it('meets WCAG 1.4.11 >= 3.0:1 for BOARD_THEME.targetPassiveInk even at SketchPen primaryAlpha while staying softer than targetInk', () => {
-    const primaryAlpha = DEFAULT_INK_RECIPE.primaryAlpha;
+  for (const tokenName of PRIMARY_UI_TEXT_TOKENS) {
+    it(`meets WCAG AA >= 4.5:1 for ${tokenName} on paper`, () => {
+      const value = requireToken(rootTokens, tokenName);
+      expect(contrastRatio(value, paperColor)).toBeGreaterThanOrEqual(
+        WCAG_AA_NORMAL_TEXT_RATIO,
+      );
+    });
+  }
+
+  it('meets WCAG 1.4.11 >= 3.0:1 for BOARD_THEME.targetPassiveInk at primaryAlpha over paper, vignette, and grain while staying less saturated than targetInk', () => {
     const passiveNominal = contrastRatio(
       BOARD_THEME.targetPassiveInk,
       paperColor,
@@ -197,33 +284,55 @@ describe('WCAG 2.1 contrast invariants', () => {
       hslSaturation(parseCssColor(BOARD_THEME.targetPassiveInk)),
     ).toBeLessThan(hslSaturation(parseCssColor(BOARD_THEME.targetInk)));
 
-    const grainBackground = compositeOver(
+    const grainOnPaper = compositeOver(
       parseCssColor(BOARD_THEME.paperGrain),
-      parseCssColor(paperColor),
+      paperRgba,
     );
-    const grainRgb = `rgb(${grainBackground.r} ${grainBackground.g} ${grainBackground.b})`;
     expect(
-      contrastRatio(BOARD_THEME.targetPassiveInk, grainRgb, primaryAlpha),
+      contrastRatio(
+        BOARD_THEME.targetPassiveInk,
+        formatOpaqueRgb(grainOnPaper),
+        primaryAlpha,
+      ),
+    ).toBeGreaterThanOrEqual(WCAG_AA_NON_TEXT_RATIO);
+
+    // Conservative outer-vignette bound: full --color-edge plus paperGrain.
+    const edgeOnPaper = compositeOver(
+      parseCssColor(edgeVignetteColor),
+      paperRgba,
+    );
+    const edgeAndGrain = compositeOver(
+      parseCssColor(BOARD_THEME.paperGrain),
+      edgeOnPaper,
+    );
+    expect(
+      contrastRatio(
+        BOARD_THEME.targetPassiveInk,
+        formatOpaqueRgb(edgeAndGrain),
+        primaryAlpha,
+      ),
     ).toBeGreaterThanOrEqual(WCAG_AA_NON_TEXT_RATIO);
   });
 
-  it('meets WCAG 1.4.11 >= 3.0:1 for core interactive Canvas2D board ink tokens on paper', () => {
-    const primaryAlpha = DEFAULT_INK_RECIPE.primaryAlpha;
-    for (const [name, color] of [
-      ['wallInk', BOARD_THEME.wallInk],
-      ['tailInk', BOARD_THEME.tailInk],
-      ['headInk', BOARD_THEME.headInk],
-      ['targetInk', BOARD_THEME.targetInk],
-      ['overlayArrowInk', BOARD_THEME.overlayArrowInk],
-    ] as const) {
+  for (const [name, color] of INTERACTIVE_BOARD_INK_TOKENS) {
+    it(`meets WCAG 1.4.11 >= 3.0:1 for BOARD_THEME.${name} painted at primaryAlpha on paper`, () => {
       expect(
         contrastRatio(color, paperColor, primaryAlpha),
-        `BOARD_THEME.${name} painted at primaryAlpha on paper`,
       ).toBeGreaterThanOrEqual(WCAG_AA_NON_TEXT_RATIO);
-    }
+    });
+  }
+
+  it('meets WCAG 1.4.11 >= 3.0:1 for BOARD_THEME.overlayWallAccentInk at primaryAlpha over overlayWallHalo', () => {
+    const haloOnPaper = compositeOver(
+      parseCssColor(BOARD_THEME.overlayWallHalo),
+      paperRgba,
+    );
     expect(
-      contrastRatio(BOARD_THEME.overlayWallAccentInk, paperColor),
-      'BOARD_THEME.overlayWallAccentInk nominal on paper',
+      contrastRatio(
+        BOARD_THEME.overlayWallAccentInk,
+        formatOpaqueRgb(haloOnPaper),
+        primaryAlpha,
+      ),
     ).toBeGreaterThanOrEqual(WCAG_AA_NON_TEXT_RATIO);
   });
 });

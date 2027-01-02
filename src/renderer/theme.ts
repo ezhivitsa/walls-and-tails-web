@@ -16,13 +16,15 @@ export const BOARD_THEME = {
   headTint: 'rgb(47 50 59 / 9%)',
   targetInk: '#2d8a56',
   /*
-   * Desaturated sage green: 4.26:1 nominal and 3.22:1 at SketchPen
-   * primaryAlpha (0.84) on #faf9f5 (WCAG 1.4.11 >= 3:1).
+   * Desaturated sage green: 4.55:1 nominal, 3.38:1 at SketchPen primaryAlpha
+   * (0.84) on #faf9f5, and 3.01:1 even over full --color-edge + paperGrain
+   * (WCAG 1.4.11 >= 3:1).
    */
-  targetPassiveInk: '#558068',
+  targetPassiveInk: '#577a67',
   overlayArrowInk: '#a85506',
   overlayFocusInk: 'rgb(194 110 12 / 72%)',
-  overlayWallAccentInk: '#c26e0c',
+  /* 4.59:1 nominal, 3.50:1 at primaryAlpha on #faf9f5, 3.08:1 on halo. */
+  overlayWallAccentInk: '#ad5d08',
   overlayWallHalo: 'rgb(250 198 58 / 36%)',
   overlayCellTint: 'rgb(245 188 52 / 14%)',
   blockerHalo: 'rgb(250 220 130 / 62%)',

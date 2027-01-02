@@ -383,25 +383,9 @@
 }
 
 @media (forced-colors: active) {
-  .tutorial {
-    border-color: canvastext;
-  }
-
-  .tutorial__progress {
-    border-color: canvastext;
-    background-color: canvas;
-    color: canvastext;
-  }
-
-  .tutorial__feedback {
-    border-color: canvastext;
-    background-color: canvas;
-    color: canvastext;
-  }
-
-  .tutorial__feedback--blocked,
   .tutorial__feedback--hint {
     border-left-color: highlight;
+    border-left-style: dashed;
   }
 
   .tutorial__title:focus-visible {

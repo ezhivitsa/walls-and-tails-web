@@ -525,7 +525,6 @@ export const RU_MESSAGES: MessageCatalog = {
     settings: 'Настройки',
   },
   hud: {
-    title: 'Walls and Tails',
     scoreLabel: 'Счёт:',
     openSettingsLabel: 'Открыть настройки',
     settingsTitle: 'Настройки',

@@ -15,6 +15,7 @@ import {
   LEADERBOARD_SCORE_TEST_ID,
 } from 'src/domIds';
 import { Locale } from 'src/i18n';
+import visuallyHiddenStyles from 'src/ui/styles/visuallyHidden.module.css';
 import {
   UI_INVALID_DATE_LEADERBOARD_ENTRY,
   UI_LEADERBOARD_ENTRIES,
@@ -66,7 +67,7 @@ function readRowAria(rows: NodeListOf<Element>, index: number) {
   const dateEl = row.querySelector(
     `[data-testid="${LEADERBOARD_DATE_TEST_ID}"]`,
   );
-  const srOnlyEl = row.querySelector(`.${styles['leaderboard__sr-only']}`);
+  const srOnlyEl = row.querySelector(`.${visuallyHiddenStyles['sr-only']}`);
   return {
     scoreAriaHidden: scoreEl?.getAttribute('aria-hidden') ?? null,
     dateAriaHidden: dateEl?.getAttribute('aria-hidden') ?? null,
@@ -330,13 +331,16 @@ describe('LeaderboardScreen', () => {
       `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
     );
     // Populated rows (including invalid-date rows) remain exposed without sr-only.
-    for (const index of [0, 3]) {
-      expect(readRowAria(rows, index)).toEqual({
-        scoreAriaHidden: null,
-        dateAriaHidden: null,
-        srOnlyText: null,
-      });
-    }
+    expect(readRowAria(rows, /* index= */ 0)).toEqual({
+      scoreAriaHidden: null,
+      dateAriaHidden: null,
+      srOnlyText: null,
+    });
+    expect(readRowAria(rows, /* index= */ 3)).toEqual({
+      scoreAriaHidden: null,
+      dateAriaHidden: null,
+      srOnlyText: null,
+    });
 
     // Empty rows hide raw punctuation placeholders and expose localized Empty label.
     expect(readRowAria(rows, /* index= */ 4)).toEqual({

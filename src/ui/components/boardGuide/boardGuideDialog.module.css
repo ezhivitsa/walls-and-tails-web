@@ -365,30 +365,8 @@
 }
 
 @media (forced-colors: active) {
-  .board-guide__header {
-    border-bottom-color: canvastext;
-  }
-
-  .board-guide__body {
-    border-top-color: canvastext;
-  }
-
-  .board-guide__section,
-  .board-guide__legend {
-    border-color: canvastext;
-    background-color: canvas;
-  }
-
-  .board-guide__section--capture,
-  .board-guide__section--target,
   .board-guide__section--wrap-highlight {
-    border-left-color: highlight;
-  }
-
-  .board-guide__chip {
-    border-color: canvastext;
-    background-color: canvas;
-    color: canvastext;
+    border-left-style: dashed;
   }
 
   .board-guide__body:focus-visible {

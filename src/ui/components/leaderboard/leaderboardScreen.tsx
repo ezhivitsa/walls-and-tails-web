@@ -26,6 +26,7 @@ import {
   selectLeaderboardVisible,
   selectLocale,
 } from 'src/ui/state';
+import visuallyHiddenStyles from 'src/ui/styles/visuallyHidden.module.css';
 import {
   type LeaderboardRowViewModel,
   projectLeaderboardRows,
@@ -86,7 +87,7 @@ function LeaderboardRow({
         {row.dateText}
       </span>
       {row.isEmpty && (
-        <span className={styles['leaderboard__sr-only']}>{emptyRowLabel}</span>
+        <span className={visuallyHiddenStyles['sr-only']}>{emptyRowLabel}</span>
       )}
     </li>
   );

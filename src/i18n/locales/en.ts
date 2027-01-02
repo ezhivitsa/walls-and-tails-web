@@ -458,7 +458,6 @@ export const EN_MESSAGES: MessageCatalog = {
     settings: 'Settings',
   },
   hud: {
-    title: 'Walls and Tails',
     scoreLabel: 'Score:',
     openSettingsLabel: 'Open settings',
     settingsTitle: 'Settings',

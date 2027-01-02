@@ -15,6 +15,7 @@ import {
   selectLocale,
   selectScoreNoticeVisible,
 } from 'src/ui/state';
+import visuallyHiddenStyles from 'src/ui/styles/visuallyHidden.module.css';
 import {
   formatCaptureNoticeAnnouncement,
   formatCaptureNoticeText,
@@ -53,7 +54,7 @@ export function ScoreNotice(): ReactElement {
       </div>
       <p
         id={SCORE_NOTICE_STATUS_ELEMENT_ID}
-        className={styles['score-notice__sr-only']}
+        className={visuallyHiddenStyles['sr-only']}
         role="status"
         aria-live="polite"
         aria-atomic="true"

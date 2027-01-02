@@ -25,6 +25,7 @@ import {
   selectHudVisible,
   selectLocale,
 } from 'src/ui/state';
+import visuallyHiddenStyles from 'src/ui/styles/visuallyHidden.module.css';
 import { formatHudStreak } from 'src/ui/utils';
 
 import { SketchButton, SketchButtonVariant } from '../button';
@@ -173,7 +174,7 @@ export function GameHud({
   const inert = useSelector(selectHudInert);
   const covered = useSelector(selectHudCovered);
   const locale = useSelector(selectLocale);
-  const { hud } = getMessages(locale);
+  const { hud, menu } = getMessages(locale);
   const hudClass = visible
     ? styles.hud
     : `${styles.hud} ${styles['hud--hidden']}`;
@@ -186,7 +187,7 @@ export function GameHud({
       inert={inert}
       aria-hidden={covered || undefined}
     >
-      <h1 className={styles['hud__sr-only']}>{hud.title}</h1>
+      <h1 className={visuallyHiddenStyles['sr-only']}>{menu.brandTitle}</h1>
       <HudReadout messages={hud} />
       <HudActions
         settingsButtonRef={settingsButtonRef}

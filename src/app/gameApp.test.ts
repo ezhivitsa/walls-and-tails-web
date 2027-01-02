@@ -1307,6 +1307,7 @@ describe('createGameApp', () => {
     tabB.getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(tabB.app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(tabB.getUi().state.stageFocusCount).toBe(1);
     expect(tabB.board.renders).toHaveLength(tabBRendersBeforeSkip + 1);
     expect(tabB.board.renders[tabB.board.renders.length - 1]?.overlays).toBe(
       undefined,
@@ -1325,6 +1326,7 @@ describe('createGameApp', () => {
     expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabA.getUi().state.canContinue).toBe(true);
     expect(tabA.getUi().state.menuFocusCount).toBe(focusBeforeA + 1);
+    expect(tabA.getUi().state.stageFocusCount).toBe(0);
     expectSettledLastAnimatedBoard(tabA.board, tabARendersBeforeSkip);
     expect(errorsA).toEqual([]);
 
@@ -1337,6 +1339,7 @@ describe('createGameApp', () => {
     expect(tabC.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabC.getUi().state.canContinue).toBe(true);
     expect(tabC.getUi().state.menuFocusCount).toBe(focusBeforeC + 1);
+    expect(tabC.getUi().state.stageFocusCount).toBe(0);
     expectSettledLastAnimatedBoard(tabC.board, tabCRendersBeforeProceed);
     expect(errorsC).toEqual([]);
 
@@ -2914,6 +2917,15 @@ describe('createGameApp', () => {
     expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(getUi().state.stageFocusCount).toBe(5);
     expect(getUi().state.menuFocusCount).toBe(menuFocusBefore + 1);
+
+    // Replay How to Play -> Skip returns to Main Menu without requesting stage focus.
+    getUi().callbacks.onOpenTutorial();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+    getUi().callbacks.onTutorialSkip();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(getUi().state.stageFocusCount).toBe(5);
 
     app.destroy();
   });

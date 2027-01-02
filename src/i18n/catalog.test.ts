@@ -286,7 +286,6 @@ describe('English catalog parity with baseline UI copy', () => {
     });
     expect(en.menu.subtitle).toBe('6×6 Torus Puzzle');
     expect(en.menu.settings).toBe('Settings');
-    expect(en.hud.title).toBe('Walls and Tails');
     expect(en.hud.scoreLabel).toBe('Score:');
     expect(en.hud.openSettingsLabel).toBe('Open settings');
     expect(en.hud.settingsTitle).toBe('Settings');
@@ -998,7 +997,6 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
   });
 
   it('uses DD.MM.YYYY placeholder, Russian settings copy, and Game Over button labels', () => {
-    expect(ru.hud.title).toBe('Walls and Tails');
     expect(ru.leaderboard.emptyRowLabel).toBe('Пусто');
     expect(ru.leaderboard.datePlaceholder).toBe('--.--.----');
     expect(ru.menu.settings).toBe('Настройки');

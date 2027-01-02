@@ -15,7 +15,7 @@
   --color-subtle-border: rgb(107 119 176 / 42%);
   --color-ink: #2f323b;
   --color-ink-strong: #232730;
-  --color-ink-muted: #5d6473;
+  --color-ink-muted: #646b78;
   --color-ui-ink: #6b77b0;
   --color-ui-ink-deep: #556199;
   --color-grid-ink: #7d88be;
@@ -128,7 +128,7 @@ body {
   :root {
     --color-paper: canvas;
     --color-paper-card: canvas;
-    --color-paper-veil: canvas;
+    --color-paper-veil: transparent;
     --color-overlay-center: canvas;
     --color-overlay-edge: canvas;
     --color-edge: canvas;
