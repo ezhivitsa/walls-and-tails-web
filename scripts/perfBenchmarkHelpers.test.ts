@@ -745,6 +745,28 @@ describe('perfBenchmarkHelpers', () => {
       ).rejects.toThrow(/finite and > 0/);
     });
 
+    it('rejects negative or non-finite samples alongside 0 ms in sub-resolution baseline mode', async () => {
+      for (const [badSample, expectedError] of [
+        [-1, /finite and >= 0 ms, got -1/],
+        [Number.NaN, /finite and >= 0 ms, got NaN/],
+      ] as const) {
+        const sampler = createScriptedSampler([
+          { elapsedMs: 0, checksum: 7 },
+          { elapsedMs: badSample, checksum: 7 },
+          { elapsedMs: 5, checksum: 7 },
+        ]);
+        await expect(
+          sampleFixedWorkMedian({
+            runSample: sampler.runSample,
+            iterations: 10_000,
+            expectedChecksum: 7,
+            labelPrefix: 'mobile-throttled baseline',
+            allowSubResolutionBaseline: true,
+          }),
+        ).rejects.toThrow(expectedError);
+      }
+    });
+
     it('rejects independently at the iteration cap, 10-attempt cap, and non-positive start', async () => {
       const atIterationCap = createScriptedSampler([
         { elapsedMs: 5, checksum: 1 },
