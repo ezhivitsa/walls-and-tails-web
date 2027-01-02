@@ -160,16 +160,6 @@ class FakeResponse {
     this.headers = new FakeHeaders(init.headers);
   }
 
-  clone(): FakeResponse {
-    return new FakeResponse(this.body, {
-      status: this.status,
-      statusText: this.statusText,
-      headers: this.headers,
-      redirected: this.redirected,
-      url: this.url,
-    });
-  }
-
   async arrayBuffer(): Promise<ArrayBuffer> {
     if (this.body === null) {
       return new ArrayBuffer(0);
@@ -198,6 +188,7 @@ type FakeFetch = (request: FakeRequest) => Promise<FakeResponse>;
 class FakeCache {
   readonly entries = new Map<string, FakeResponse>();
   readonly putUrls: string[] = [];
+  readonly mutationLog: string[] = [];
   readonly matchCalls: CacheMatchRecord[] = [];
   failPutForUrl?: string;
 
@@ -225,12 +216,14 @@ class FakeCache {
       throw new Error(`Cache put failed for ${url}`);
     }
     this.putUrls.push(url);
+    this.mutationLog.push(`put:${url}`);
     this.entries.set(url, response);
     return undefined;
   }
 
   async delete(key: string | FakeRequest): Promise<boolean> {
     const url = typeof key === 'string' ? key : key.url;
+    this.mutationLog.push(`delete:${url}`);
     return this.entries.delete(url);
   }
 
@@ -635,12 +628,12 @@ describe('buildServiceWorkerSource', () => {
       });
     }
 
-    const INVALID_REDIRECT_CASES: readonly {
+    const invalidRedirectCases: ReadonlyArray<{
       readonly label: string;
       readonly requestUrl: string;
       readonly responseUrl: string;
       readonly errorPattern: RegExp;
-    }[] = [
+    }> = [
       {
         label: 'cross-origin redirect',
         requestUrl: CF_WORKERS_SCOPE,
@@ -673,7 +666,7 @@ describe('buildServiceWorkerSource', () => {
       },
     ];
 
-    for (const redirectCase of INVALID_REDIRECT_CASES) {
+    for (const redirectCase of invalidRedirectCases) {
       it(`rejects ${redirectCase.label} before any cache.put`, async () => {
         const sw = mountServiceWorker({
           scope: CF_WORKERS_SCOPE,
@@ -787,6 +780,16 @@ describe('buildServiceWorkerSource', () => {
       expect(sw.caches.deleteCalls).toEqual([]);
       expect(Array.from(cache?.entries.keys() ?? [])).toEqual([indexUrl]);
       expect(cache?.entries.get(indexUrl)?.body).toBe('working-index');
+      // Rollback deletes all newly written entries before restoring prior ones
+      // and skips the rejected write URL.
+      const log = cache?.mutationLog ?? [];
+      expect(log).not.toContain(`delete:${failingPutUrl}`);
+      const lastDeleteIdx = log
+        .map((op) => op.startsWith('delete:'))
+        .lastIndexOf(true);
+      const restorePutIdx = log.lastIndexOf(`put:${indexUrl}`);
+      expect(lastDeleteIdx).toBeGreaterThan(-1);
+      expect(restorePutIdx).toBeGreaterThan(lastDeleteIdx);
       expect(sw.getSkipWaitingCalls()).toBe(0);
     });
   });

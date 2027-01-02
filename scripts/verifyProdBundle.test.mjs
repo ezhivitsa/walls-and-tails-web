@@ -473,7 +473,7 @@ describe('verifyProdBundle', () => {
         const { distDir } = createFixture();
         writeFileSync(join(distDir, fileName), '{}', 'utf8');
         expect(() => verifyProdBundle(distDir)).toThrow(
-          new RegExp(`unexpected deployment artifact\\(s\\).*${fileName}`),
+          `unexpected deployment artifact(s) in ${distDir}/: ${fileName}`,
         );
       });
     }

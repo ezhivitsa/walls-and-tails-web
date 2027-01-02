@@ -127,18 +127,18 @@ async function snapshotCacheEntries(cache, urls) {
 }
 
 async function restoreCacheSnapshot(cache, writtenUrls, snapshot) {
-  const ops = [];
+  const deletes = [];
+  const restores = [];
   for (const url of writtenUrls) {
     const previous = snapshot.get(url);
     if (previous === undefined) {
-      ops.push(cache.delete(url));
+      deletes.push(cache.delete(url));
     } else {
-      const copy =
-        typeof previous.clone === 'function' ? previous.clone() : previous;
-      ops.push(cache.put(url, copy));
+      restores.push(cache.put(url, previous));
     }
   }
-  await Promise.allSettled(ops);
+  await Promise.allSettled(deletes);
+  await Promise.allSettled(restores);
 }
 
 async function precacheEntries() {
@@ -146,6 +146,7 @@ async function precacheEntries() {
   const cache = await caches.open(CACHE_NAME);
   const hadEntries = (await cache.keys()).length > 0;
   let fetched = [];
+  let fulfilledUrls = [];
   let snapshot = null;
   try {
     // Fetch and validate every response before writing. Non-redirected bodies
@@ -163,6 +164,9 @@ async function precacheEntries() {
     const writeResults = await Promise.allSettled(
       fetched.map(({ cacheUrl, response }) => cache.put(cacheUrl, response)),
     );
+    fulfilledUrls = fetched
+      .filter((_, index) => writeResults[index].status === 'fulfilled')
+      .map(({ cacheUrl }) => cacheUrl);
     const failedWrite = writeResults.find(
       (result) => result.status === 'rejected',
     );
@@ -173,12 +177,8 @@ async function precacheEntries() {
     try {
       if (!hadEntries) {
         await caches.delete(CACHE_NAME);
-      } else if (snapshot !== null) {
-        await restoreCacheSnapshot(
-          cache,
-          fetched.map(({ cacheUrl }) => cacheUrl),
-          snapshot,
-        );
+      } else if (snapshot !== null && fulfilledUrls.length > 0) {
+        await restoreCacheSnapshot(cache, fulfilledUrls, snapshot);
       }
     } catch {
       // Preserve original precache error if cache cleanup also fails.

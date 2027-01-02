@@ -76,6 +76,7 @@ interface CacheSnapshot {
   readonly cachedUrls: readonly string[];
   readonly cachedPaths: readonly string[];
   readonly redirectedUrls: readonly string[];
+  readonly missingUrls: readonly string[];
   readonly activeScriptUrls: readonly string[];
   readonly activeStylesheetUrls: readonly string[];
 }
@@ -204,6 +205,7 @@ async function readCacheSnapshot(page: Page): Promise<CacheSnapshot> {
         cachedUrls: [],
         cachedPaths: [],
         redirectedUrls: [],
+        missingUrls: [],
         activeScriptUrls,
         activeStylesheetUrls,
       };
@@ -213,9 +215,12 @@ async function readCacheSnapshot(page: Page): Promise<CacheSnapshot> {
     const cachedUrls = requests.map((request) => request.url).sort();
     const cachedPaths = cachedUrls.map((url) => new URL(url).pathname).sort();
     const redirectedUrls: string[] = [];
+    const missingUrls: string[] = [];
     for (const request of requests) {
       const cached = await cache.match(request, { ignoreVary: true });
-      if (cached === undefined || cached.redirected) {
+      if (cached === undefined) {
+        missingUrls.push(request.url);
+      } else if (cached.redirected) {
         redirectedUrls.push(request.url);
       }
     }
@@ -224,6 +229,7 @@ async function readCacheSnapshot(page: Page): Promise<CacheSnapshot> {
       cachedUrls,
       cachedPaths,
       redirectedUrls: redirectedUrls.sort(),
+      missingUrls: missingUrls.sort(),
       activeScriptUrls,
       activeStylesheetUrls,
     };
@@ -255,6 +261,7 @@ async function verifyPrecacheStorage(page: Page): Promise<void> {
     CACHE_NAME_PREFIX.length,
   );
   expect(snapshot.redirectedUrls).toEqual([]);
+  expect(snapshot.missingUrls).toEqual([]);
   expect(snapshot.activeScriptUrls.length).toBeGreaterThan(0);
   expect(snapshot.activeStylesheetUrls).toEqual([]);
 
@@ -436,7 +443,7 @@ test.describe('PWA installability and offline support', () => {
       });
     };
 
-    await page.route(indexUrl, redirectHandler);
+    await context.route(indexUrl, redirectHandler);
     try {
       await page.goto(INDEX_HTML_URL, { waitUntil: 'load' });
       expect(page.url()).toBe(scopeUrl);
@@ -444,7 +451,7 @@ test.describe('PWA installability and offline support', () => {
       await waitForControlledServiceWorker(page);
       await verifyPrecacheStorage(page);
     } finally {
-      await page.unroute(indexUrl, redirectHandler);
+      await context.unroute(indexUrl, redirectHandler);
     }
 
     await context.setOffline(true);
