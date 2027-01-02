@@ -160,6 +160,7 @@ export interface MenuMessages {
 
 /** Localized Game HUD labels, icon button tooltips, and streak ARIA. */
 export interface HudMessages {
+  readonly title: string;
   readonly scoreLabel: string;
   readonly openSettingsLabel: string;
   readonly settingsTitle: string;
@@ -203,6 +204,7 @@ export interface LeaderboardMessages {
   readonly title: string;
   readonly subtitle: string;
   readonly listAriaLabel: string;
+  readonly emptyRowLabel: string;
   readonly backToMenu: string;
   readonly datePlaceholder: string;
 }

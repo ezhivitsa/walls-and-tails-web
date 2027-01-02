@@ -160,7 +160,7 @@ function TutorialHeader({
       >
         {progressText}
       </span>
-      <h2
+      <h1
         id={TUTORIAL_TITLE_ELEMENT_ID}
         ref={headingRef}
         className={styles.tutorial__title}
@@ -168,7 +168,7 @@ function TutorialHeader({
         tabIndex={-1}
       >
         {title}
-      </h2>
+      </h1>
     </div>
   );
 }

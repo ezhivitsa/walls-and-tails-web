@@ -63,6 +63,8 @@ describe('GameUiShell', () => {
     const hud = getRequiredElement(container, HUD_ELEMENT_ID);
     const initialCanvas = canvasRef.current;
     expect(initialCanvas).not.toBeNull();
+    expect(initialCanvas?.getAttribute('role')).toBe('img');
+    expect(stageRef.current?.tabIndex).toBe(-1);
     expect(root.classList.contains(styles.game)).toBe(true);
     expect(root.classList.contains(styles['game--playing'])).toBe(false);
     expect(stageRef.current?.inert).toBe(true);
@@ -488,5 +490,74 @@ describe('GameUiShell', () => {
     });
     expect(settingsScreen.hidden).toBe(false);
     expect(document.activeElement).toBe(screenSoundToggle);
+  });
+
+  it('focuses #stage on explicit ui.stage.focus() when playing is idle without stealing modal return focus or tutorial focus', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const hintBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      HUD_HINT_BUTTON_ID,
+    );
+    const settingsBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      HUD_SETTINGS_BUTTON_ID,
+    );
+
+    // Defers stage focus while busy and applies once busy clears on PLAYING.
+    act(() => {
+      ui.setBusy(true);
+      ui.setView(BaseScreen.PLAYING);
+      ui.stage.focus();
+    });
+    expect(document.activeElement).not.toBe(stageRef.current);
+
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(document.activeElement).toBe(stageRef.current);
+
+    // Opening and closing Board Guide keeps return focus on #hud-hint.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(hintBtn);
+
+    // Opening and closing SettingsDialog keeps return focus on #hud-settings.
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.SETTINGS);
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(settingsBtn);
+
+    // Try Again (GAME_OVER -> PLAYING + ui.stage.focus()) returns focus to #stage.
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+      ui.stage.focus();
+    });
+    expect(document.activeElement).toBe(stageRef.current);
+
+    // Entering TUTORIAL focuses the lesson heading even if stage focus is requested.
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.setView(BaseScreen.TUTORIAL);
+      ui.stage.focus();
+    });
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID),
+    );
   });
 });

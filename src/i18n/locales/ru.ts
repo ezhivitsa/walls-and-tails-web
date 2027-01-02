@@ -525,6 +525,7 @@ export const RU_MESSAGES: MessageCatalog = {
     settings: 'Настройки',
   },
   hud: {
+    title: 'Walls and Tails',
     scoreLabel: 'Счёт:',
     openSettingsLabel: 'Открыть настройки',
     settingsTitle: 'Настройки',
@@ -550,6 +551,7 @@ export const RU_MESSAGES: MessageCatalog = {
     title: 'Рекорды',
     subtitle: 'Топ-10 результатов',
     listAriaLabel: 'Топ-10 результатов',
+    emptyRowLabel: 'Пусто',
     backToMenu: 'Главное меню',
     datePlaceholder: '--.--.----',
   },

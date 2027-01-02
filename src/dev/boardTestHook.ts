@@ -218,7 +218,7 @@ export function mountBoardOnlyStage(appRoot: HTMLElement): BoardOnlyStageNodes {
   canvas.style.width = '100%';
   canvas.style.height = '100%';
   canvas.style.touchAction = 'none';
-  canvas.setAttribute('role', 'application');
+  canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'Walls and Tails game field');
 
   stage.append(canvas);

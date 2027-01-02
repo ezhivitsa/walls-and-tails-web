@@ -14,12 +14,16 @@ import {
   STAGE_ELEMENT_ID,
 } from 'src/domIds';
 import { getMessages } from 'src/i18n';
+import { useScreenFocus } from 'src/ui/hooks';
 import {
   selectBusy,
+  selectHudVisible,
   selectLocale,
   selectPlayingLayout,
   selectShellSoundAnnouncement,
   selectStageCovered,
+  selectStageFocusToken,
+  selectStageInert,
 } from 'src/ui/state';
 import { formatSoundAnnouncement } from 'src/ui/utils';
 
@@ -58,6 +62,7 @@ const GameCanvasStage = memo(function GameCanvasStage({
       id={STAGE_ELEMENT_ID}
       ref={stageRef}
       className={styles.game__stage}
+      tabIndex={-1}
       inert={stageCovered}
       aria-hidden={stageCovered || undefined}
     >
@@ -65,7 +70,7 @@ const GameCanvasStage = memo(function GameCanvasStage({
         id={GAME_CANVAS_ELEMENT_ID}
         ref={canvasRef}
         className={styles.game__canvas}
-        role="application"
+        role="img"
         aria-label={canvasAriaLabel}
       />
     </div>
@@ -95,8 +100,11 @@ function ShellSoundStatus() {
 /** Reads layout state from Redux and renders all screens around canvas. */
 export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
   const playingLayout = useSelector(selectPlayingLayout);
+  const hudVisible = useSelector(selectHudVisible);
   const busy = useSelector(selectBusy);
   const stageCovered = useSelector(selectStageCovered);
+  const stageInert = useSelector(selectStageInert);
+  const stageFocusToken = useSelector(selectStageFocusToken);
   const locale = useSelector(selectLocale);
   const { canvas } = getMessages(locale);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -104,6 +112,13 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
   const rootClass = playingLayout
     ? `${styles.game} ${styles['game--playing']}`
     : styles.game;
+
+  useScreenFocus({
+    visible: hudVisible,
+    inert: stageInert,
+    focusToken: stageFocusToken,
+    targetRef: stageRef,
+  });
 
   return (
     <main

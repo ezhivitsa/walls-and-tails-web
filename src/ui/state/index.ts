@@ -42,6 +42,8 @@ export {
   selectShellSoundAnnouncement,
   selectSoundEnabled,
   selectStageCovered,
+  selectStageFocusToken,
+  selectStageInert,
   selectTutorialCovered,
   selectTutorialFocusToken,
   selectTutorialInert,

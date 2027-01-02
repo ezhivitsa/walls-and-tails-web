@@ -1,6 +1,7 @@
 /**
  * Reusable one-shot screen focus hook shared by full-viewport overlay screens
- * (`LeaderboardScreen`, `SettingsScreen`) (`src/ui/hooks/`).
+ * (`LeaderboardScreen`, `SettingsScreen`) and `GameUiShell`'s `#stage`
+ * (`src/ui/hooks/`).
  */
 import { type RefObject, useEffect, useRef } from 'react';
 

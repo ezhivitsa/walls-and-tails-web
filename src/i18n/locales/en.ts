@@ -458,6 +458,7 @@ export const EN_MESSAGES: MessageCatalog = {
     settings: 'Settings',
   },
   hud: {
+    title: 'Walls and Tails',
     scoreLabel: 'Score:',
     openSettingsLabel: 'Open settings',
     settingsTitle: 'Settings',
@@ -483,6 +484,7 @@ export const EN_MESSAGES: MessageCatalog = {
     title: 'Leaderboard',
     subtitle: 'Top 10 Scores',
     listAriaLabel: 'Top 10 scores',
+    emptyRowLabel: 'Empty',
     backToMenu: 'Main Menu',
     datePlaceholder: '--/--/----',
   },

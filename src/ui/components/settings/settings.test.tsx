@@ -51,6 +51,11 @@ describe('SettingsScreen', () => {
     act(() => {
       ui.setView(BaseScreen.SETTINGS);
     });
+    const heading = getRequiredElement(container, SETTINGS_SCREEN_HEADING_ID);
+    expect(heading.tagName).toBe('H1');
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBe(
+      heading,
+    );
     expect(section.hidden).toBe(false);
     expect(section.classList.contains(styles['settings--hidden'])).toBe(false);
     expect(section.inert).toBe(false);
@@ -203,6 +208,9 @@ describe('SettingsDialog', () => {
     const focusSpy = spyOn(soundToggle, 'focus');
 
     expect(dialog.open).toBe(false);
+    expect(
+      getRequiredElement(container, SETTINGS_DIALOG_HEADING_ID).tagName,
+    ).toBe('H2');
     expect(dialog.getAttribute('aria-labelledby')).toBe(
       SETTINGS_DIALOG_HEADING_ID,
     );

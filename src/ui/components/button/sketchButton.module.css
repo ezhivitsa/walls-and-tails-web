@@ -83,3 +83,55 @@
     transform: none;
   }
 }
+
+@media (forced-colors: active) {
+  .sketch-button {
+    border-color: buttonborder;
+    background-color: buttonface;
+    color: buttontext;
+    box-shadow: none;
+  }
+
+  .sketch-button--icon {
+    background-color: buttonface;
+  }
+
+  .sketch-button--primary {
+    border-color: highlight;
+    background-color: buttonface;
+    color: buttontext;
+  }
+
+  .sketch-button--subtle {
+    border-color: buttonborder;
+    background-color: buttonface;
+    color: buttontext;
+  }
+
+  .sketch-button:focus-visible {
+    outline: 2px solid highlight;
+    outline-offset: 3px;
+  }
+
+  .sketch-button:disabled {
+    border-color: graytext;
+    background-color: buttonface;
+    color: graytext;
+    opacity: 1;
+  }
+
+  .sketch-button:hover:not(:disabled) {
+    border-color: highlight;
+    background-color: buttonface;
+    color: highlight;
+    box-shadow: none;
+  }
+
+  .sketch-button--primary:hover:not(:disabled),
+  .sketch-button--subtle:hover:not(:disabled) {
+    border-color: highlight;
+    background-color: buttonface;
+    color: highlight;
+    box-shadow: none;
+  }
+}

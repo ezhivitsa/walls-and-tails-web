@@ -9,6 +9,7 @@ import {
   LEADERBOARD_BACK_BUTTON_ID,
   LEADERBOARD_DATE_TEST_ID,
   LEADERBOARD_ELEMENT_ID,
+  LEADERBOARD_HEADING_ID,
   LEADERBOARD_LIST_ELEMENT_ID,
   LEADERBOARD_RANK_TEST_ID,
   LEADERBOARD_SCORE_TEST_ID,
@@ -50,6 +51,26 @@ function readRow(rows: NodeListOf<Element>, index: number) {
       ?.getAttribute('title'),
     date: row.querySelector(`[data-testid="${LEADERBOARD_DATE_TEST_ID}"]`)
       ?.textContent,
+  };
+}
+
+/** Extracts score/date `aria-hidden` and sr-only empty text for a row. */
+function readRowAria(rows: NodeListOf<Element>, index: number) {
+  const row = rows[index];
+  if (!row) {
+    throw new Error(`Expected leaderboard row at index ${index}`);
+  }
+  const scoreEl = row.querySelector(
+    `[data-testid="${LEADERBOARD_SCORE_TEST_ID}"]`,
+  );
+  const dateEl = row.querySelector(
+    `[data-testid="${LEADERBOARD_DATE_TEST_ID}"]`,
+  );
+  const srOnlyEl = row.querySelector(`.${styles['leaderboard__sr-only']}`);
+  return {
+    scoreAriaHidden: scoreEl?.getAttribute('aria-hidden') ?? null,
+    dateAriaHidden: dateEl?.getAttribute('aria-hidden') ?? null,
+    srOnlyText: srOnlyEl?.textContent ?? null,
   };
 }
 
@@ -287,5 +308,46 @@ describe('LeaderboardScreen', () => {
     );
     expect(readRow(updatedRows, /* index= */ 0).score).toBe('42');
     expect(readRow(updatedRows, /* index= */ 1).isEmpty).toBe(true);
+  });
+
+  it('exposes an h1 heading and silences empty-row placeholders with localized screen-reader labels', () => {
+    const { container, ui } = renderWithUiStore(<LeaderboardScreen />);
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD);
+      ui.leaderboard.setEntries([
+        ...UI_LEADERBOARD_ENTRIES,
+        UI_INVALID_DATE_LEADERBOARD_ENTRY,
+      ]);
+    });
+
+    const heading = getRequiredElement(container, LEADERBOARD_HEADING_ID);
+    expect(heading.tagName).toBe('H1');
+    expect(screen.getByRole('heading', { level: 1, name: 'Leaderboard' })).toBe(
+      heading,
+    );
+
+    const rows = container.querySelectorAll(
+      `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
+    );
+    // Populated rows (including invalid-date rows) remain exposed without sr-only.
+    for (const index of [0, 3]) {
+      expect(readRowAria(rows, index)).toEqual({
+        scoreAriaHidden: null,
+        dateAriaHidden: null,
+        srOnlyText: null,
+      });
+    }
+
+    // Empty rows hide raw punctuation placeholders and expose localized Empty label.
+    expect(readRowAria(rows, /* index= */ 4)).toEqual({
+      scoreAriaHidden: 'true',
+      dateAriaHidden: 'true',
+      srOnlyText: 'Empty',
+    });
+
+    act(() => {
+      ui.setLocale(Locale.RU);
+    });
+    expect(readRowAria(rows, /* index= */ 4).srOnlyText).toBe('Пусто');
   });
 });

@@ -14,6 +14,7 @@ import type {
   LeaderboardView,
   MainMenuView,
   SettingsView,
+  StageView,
   TutorialView,
 } from '../types';
 import { INITIAL_GAME_UI_STATE, uiActions, uiReducer } from './uiSlice';
@@ -53,6 +54,7 @@ export type UiDispatch = GameUiStore['dispatch'];
 
 interface PrimaryControllers {
   readonly hud: GameHudView;
+  readonly stage: StageView;
   readonly menu: MainMenuView;
 }
 
@@ -97,6 +99,11 @@ function createPrimaryControllers(store: GameUiStore): PrimaryControllers {
       },
       focusPrimary: () => {
         dispatch(uiActions.requestMenuFocus());
+      },
+    },
+    stage: {
+      focus: () => {
+        dispatch(uiActions.requestStageFocus());
       },
     },
   };

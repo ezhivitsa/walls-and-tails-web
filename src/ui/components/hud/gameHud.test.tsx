@@ -277,4 +277,26 @@ describe('GameHud', () => {
     expect(reloadBtn.getAttribute('aria-label')).toBe('Начать заново');
     expect(reloadBtn.getAttribute('title')).toBe('Начать заново');
   });
+
+  it('exposes a visually-hidden h1 during PLAYING and hides it on non-playing screens', () => {
+    const { container, ui } = renderWithUiStore(<GameHud />);
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    const heading = screen.getByRole('heading', {
+      level: 1,
+      name: 'Walls and Tails',
+    });
+    expect(heading.classList.contains(styles['hud__sr-only'])).toBe(true);
+    expect(
+      getRequiredElement(container, HUD_ELEMENT_ID).contains(heading),
+    ).toBe(true);
+
+    act(() => {
+      ui.setView(BaseScreen.TUTORIAL);
+    });
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
 });

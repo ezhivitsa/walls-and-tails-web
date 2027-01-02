@@ -33,6 +33,10 @@
   user-select: none;
 }
 
+.game__stage:focus {
+  outline: none;
+}
+
 .game__canvas {
   display: block;
   width: 100%;
@@ -66,5 +70,11 @@
     /* Let ScoreNotice position against .game inside the reserved HUD sidebar. */
     position: static;
     height: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .game {
+    background: canvas;
   }
 }

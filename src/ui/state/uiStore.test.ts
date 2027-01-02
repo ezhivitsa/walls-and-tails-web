@@ -57,6 +57,8 @@ import {
   selectShellSoundAnnouncement,
   selectSoundEnabled,
   selectStageCovered,
+  selectStageFocusToken,
+  selectStageInert,
   selectTutorialCovered,
   selectTutorialFocusToken,
   selectTutorialInert,
@@ -572,6 +574,7 @@ describe('Redux Toolkit UI store', () => {
       expect(selectHudCovered(idleState)).toBe(expected.hudCovered);
       expect(selectHudInert(idleState)).toBe(expected.hudInertWhenIdle);
       expect(selectStageCovered(idleState)).toBe(expected.stageCovered);
+      expect(selectStageInert(idleState)).toBe(expected.stageCovered);
       expect(selectMenuVisible(idleState)).toBe(expected.menuVisible);
       expect(selectMenuCovered(idleState)).toBe(expected.menuCovered);
       expect(selectMenuInert(idleState)).toBe(expected.menuCovered);
@@ -620,6 +623,8 @@ describe('Redux Toolkit UI store', () => {
       expect(selectBusy(busyState)).toBe(true);
       expect(selectHudInert(busyState)).toBe(true);
       expect(selectHudCovered(busyState)).toBe(expected.hudCovered);
+      expect(selectStageInert(busyState)).toBe(true);
+      expect(selectStageCovered(busyState)).toBe(expected.stageCovered);
       expect(selectMenuInert(busyState)).toBe(true);
       expect(selectMenuCovered(busyState)).toBe(expected.menuCovered);
       expect(selectLeaderboardInert(busyState)).toBe(true);
@@ -644,6 +649,7 @@ describe('Redux Toolkit UI store', () => {
     ui.setView('unknown' as BaseScreen);
     expect(() => selectPlayingLayout(store.getState())).toThrow(RangeError);
     expect(() => selectStageCovered(store.getState())).toThrow(RangeError);
+    expect(() => selectStageInert(store.getState())).toThrow(RangeError);
     expect(() => selectHudVisible(store.getState())).toThrow(RangeError);
     expect(() => selectHudCovered(store.getState())).toThrow(RangeError);
     expect(() => selectHudInert(store.getState())).toThrow(RangeError);
@@ -654,6 +660,7 @@ describe('Redux Toolkit UI store', () => {
     ui.setView(BaseScreen.PLAYING, 'unknown' as ActiveModal);
     expect(() => selectHasActiveModal(store.getState())).toThrow(RangeError);
     expect(() => selectStageCovered(store.getState())).toThrow(RangeError);
+    expect(() => selectStageInert(store.getState())).toThrow(RangeError);
     expect(() => selectHudCovered(store.getState())).toThrow(RangeError);
     expect(() => selectHudInert(store.getState())).toThrow(RangeError);
     expect(() => selectScoreNoticeVisible(store.getState())).toThrow(
@@ -701,6 +708,7 @@ describe('Redux Toolkit UI store', () => {
     ui.leaderboard.setEntries(UI_LEADERBOARD_ENTRIES);
     ui.leaderboard.focusBack();
     ui.settings.focusPrimary();
+    ui.stage.focus();
 
     const state = store.getState();
     expect(selectBusy(state)).toBe(true);
@@ -714,6 +722,7 @@ describe('Redux Toolkit UI store', () => {
     expect(selectLeaderboardEntries(state)).not.toBe(UI_LEADERBOARD_ENTRIES);
     expect(selectLeaderboardFocusToken(state)).toBe(1);
     expect(selectSettingsFocusToken(state)).toBe(1);
+    expect(selectStageFocusToken(state)).toBe(1);
 
     // Leaving BOARD_GUIDE clears stale hintContext automatically.
     ui.setView(BaseScreen.PLAYING);

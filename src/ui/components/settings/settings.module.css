@@ -139,3 +139,19 @@
     padding-bottom: 0.35rem;
   }
 }
+
+@media (forced-colors: active) {
+  .settings {
+    background: canvas;
+  }
+
+  .settings__panel {
+    border-color: canvastext;
+    background-color: canvas;
+    box-shadow: none;
+  }
+
+  .settings-dialog__header {
+    border-bottom-color: canvastext;
+  }
+}

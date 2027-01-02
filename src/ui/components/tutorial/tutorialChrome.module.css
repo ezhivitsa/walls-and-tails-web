@@ -381,3 +381,36 @@
 .tutorial--hidden {
   display: none;
 }
+
+@media (forced-colors: active) {
+  .tutorial {
+    border-color: canvastext;
+  }
+
+  .tutorial__progress {
+    border-color: canvastext;
+    background-color: canvas;
+    color: canvastext;
+  }
+
+  .tutorial__feedback {
+    border-color: canvastext;
+    background-color: canvas;
+    color: canvastext;
+  }
+
+  .tutorial__feedback--blocked,
+  .tutorial__feedback--hint {
+    border-left-color: highlight;
+  }
+
+  .tutorial__title:focus-visible {
+    outline: 2px solid highlight;
+    outline-offset: 2px;
+  }
+
+  .tutorial__copy:focus-visible {
+    outline: 2px solid highlight;
+    outline-offset: -2px;
+  }
+}

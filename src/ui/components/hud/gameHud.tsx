@@ -186,6 +186,7 @@ export function GameHud({
       inert={inert}
       aria-hidden={covered || undefined}
     >
+      <h1 className={styles['hud__sr-only']}>{hud.title}</h1>
       <HudReadout messages={hud} />
       <HudActions
         settingsButtonRef={settingsButtonRef}

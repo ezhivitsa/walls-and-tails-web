@@ -70,3 +70,12 @@
     font-size: 0.7rem;
   }
 }
+
+@media (forced-colors: active) {
+  .score-notice__pill {
+    border-color: highlight;
+    background-color: canvas;
+    color: canvastext;
+    box-shadow: none;
+  }
+}

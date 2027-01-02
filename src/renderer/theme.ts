@@ -15,7 +15,11 @@ export const BOARD_THEME = {
   headInk: '#232730',
   headTint: 'rgb(47 50 59 / 9%)',
   targetInk: '#2d8a56',
-  targetPassiveInk: 'rgb(45 138 86 / 46%)',
+  /*
+   * Desaturated sage green: 4.26:1 nominal and 3.22:1 at SketchPen
+   * primaryAlpha (0.84) on #faf9f5 (WCAG 1.4.11 >= 3:1).
+   */
+  targetPassiveInk: '#558068',
   overlayArrowInk: '#a85506',
   overlayFocusInk: 'rgb(194 110 12 / 72%)',
   overlayWallAccentInk: '#c26e0c',

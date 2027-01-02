@@ -238,7 +238,7 @@ describe('isRecord', () => {
 });
 
 describe('mountBoardOnlyStage', () => {
-  it('marks the bare board root with BOARD_ONLY_STAGE_MARKER', () => {
+  it('marks the bare board root with BOARD_ONLY_STAGE_MARKER and exposes canvas role="img"', () => {
     const appRoot = document.createElement('div');
     const { stage, canvas } = mountBoardOnlyStage(appRoot);
 
@@ -246,5 +246,9 @@ describe('mountBoardOnlyStage', () => {
       BOARD_ONLY_STAGE_MARKER,
     );
     expect(stage.contains(canvas)).toBe(true);
+    expect(canvas.getAttribute('role')).toBe('img');
+    expect(canvas.getAttribute('aria-label')).toBe(
+      'Walls and Tails game field',
+    );
   });
 });

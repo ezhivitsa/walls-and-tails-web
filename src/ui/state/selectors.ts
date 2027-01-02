@@ -108,6 +108,16 @@ export function selectStageCovered(state: UiRootState): boolean {
   );
 }
 
+/** Selects whether the Canvas2D stage is inert (busy or covered by overlay/modal). */
+export function selectStageInert(state: UiRootState): boolean {
+  return state.ui.busy || selectStageCovered(state);
+}
+
+/** Selects the monotonic focus-request counter for the live play stage. */
+export function selectStageFocusToken(state: UiRootState): number {
+  return state.ui.stageFocusToken;
+}
+
 /** Selects whether an async screen transition holds the UI busy/inert. */
 export function selectBusy(state: UiRootState): boolean {
   return state.ui.busy;

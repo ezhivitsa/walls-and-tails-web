@@ -83,6 +83,7 @@
 }
 
 .leaderboard__row {
+  position: relative;
   display: grid;
   grid-template-columns: 2.25rem 1fr auto;
   align-items: center;
@@ -123,6 +124,20 @@
   font-size: 0.88rem;
   letter-spacing: 0.03em;
   white-space: nowrap;
+}
+
+.leaderboard__sr-only {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .leaderboard__back {
@@ -201,5 +216,27 @@
   .leaderboard__date {
     font-size: 0.8rem;
     letter-spacing: 0.01em;
+  }
+}
+
+@media (forced-colors: active) {
+  .leaderboard {
+    background: canvas;
+  }
+
+  .leaderboard__panel {
+    border-color: canvastext;
+    background-color: canvas;
+    box-shadow: none;
+  }
+
+  .leaderboard__row {
+    border-bottom-color: canvastext;
+    color: canvastext;
+  }
+
+  .leaderboard__list:focus-visible {
+    outline: 2px solid highlight;
+    outline-offset: -2px;
   }
 }
