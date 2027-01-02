@@ -1,6 +1,7 @@
 /**
- * Exhaustive unit tests for locale metadata and static `en` + `ru` typed
- * message catalogs (`src/i18n/catalog.ts`, `localeMetadata.ts`, `locales/`).
+ * Exhaustive unit tests for locale metadata and static typed message catalogs
+ * (`en`, `ru`, `es`, `pt`, `de`, `fr`) (`src/i18n/catalog.ts`,
+ * `localeMetadata.ts`, `locales/`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -179,16 +180,31 @@ function collectTutorialDynamicSamples(locale: Locale): string[] {
 describe('localeMetadata and catalog registry', () => {
   it('defines exhaustive unique metadata for every Locale enum member', () => {
     expect(DEFAULT_LOCALE).toBe(Locale.EN);
-    expect(SUPPORTED_LOCALES).toEqual([Locale.EN, Locale.RU]);
+    expect(SUPPORTED_LOCALES).toEqual([
+      Locale.EN,
+      Locale.RU,
+      Locale.ES,
+      Locale.PT,
+      Locale.DE,
+      Locale.FR,
+    ]);
     expect(new Set(SUPPORTED_LOCALES)).toEqual(new Set(ALL_ENUM_LOCALES));
     expect(new Set(SUPPORTED_LOCALES).size).toBe(SUPPORTED_LOCALES.length);
     expect(LOCALE_INTL_TAGS).toEqual({
       [Locale.EN]: 'en-US',
       [Locale.RU]: 'ru-RU',
+      [Locale.ES]: 'es-ES',
+      [Locale.PT]: 'pt-BR',
+      [Locale.DE]: 'de-DE',
+      [Locale.FR]: 'fr-FR',
     });
     expect(LOCALE_AUTONYMS).toEqual({
       [Locale.EN]: 'English',
       [Locale.RU]: 'Русский',
+      [Locale.ES]: 'Español',
+      [Locale.PT]: 'Português',
+      [Locale.DE]: 'Deutsch',
+      [Locale.FR]: 'Français',
     });
   });
 
@@ -252,8 +268,16 @@ describe('localeMetadata and catalog registry', () => {
   for (const invalid of [
     'EN',
     'RU',
+    'ES',
+    'PT',
+    'DE',
+    'FR',
     'en-US',
     'ru-RU',
+    'es-ES',
+    'pt-BR',
+    'de-DE',
+    'fr-FR',
     'ja',
     '',
     null,
@@ -1018,6 +1042,393 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
         totalBoards: 3,
       }),
     ).toBe('Поле 2 из 3');
+  });
+});
+
+describe('Spanish, Portuguese, German, and French catalog grammar and pluralization', () => {
+  it('formats neutral Spanish copy, 2-form plurals, and DD/MM/YYYY placeholder', () => {
+    const es = getMessages(Locale.ES);
+    expect(es.document.title).toBe('Walls and Tails — Puzle 6×6');
+    expect(es.menu.subtitle).toBe('Puzle toroidal 6×6');
+    expect(es.menu.newGame).toBe('Nueva partida');
+    expect(es.hud.scoreLabel).toBe('Puntos:');
+    expect(es.scoreNotice.fastLabel).toBe('Rápido');
+    expect(es.leaderboard.datePlaceholder).toBe('--/--/----');
+    expect(es.hud.formatStreakAriaLabel(/* streak= */ 1)).toBe(
+      'Racha de 1 objetivo',
+    );
+    expect(es.hud.formatStreakAriaLabel(/* streak= */ 3)).toBe(
+      'Racha de 3 objetivos',
+    );
+    expect(
+      es.scoreNotice.formatCaptureAnnouncement({
+        total: 0,
+        streak: null,
+        hasTimeBonus: false,
+      }),
+    ).toBe('Más 0 puntos');
+    expect(
+      es.scoreNotice.formatCaptureAnnouncement({
+        total: 1,
+        streak: null,
+        hasTimeBonus: false,
+      }),
+    ).toBe('Más 1 punto');
+    expect(
+      es.scoreNotice.formatCaptureAnnouncement({
+        total: 15,
+        streak: 4,
+        hasTimeBonus: true,
+      }),
+    ).toBe('Más 15 puntos, racha 4, bono rápido');
+    expect(
+      es.boardGuide.formatNominalTargetSummary(
+        getTargetEffect(TargetType.ADD_TAIL_REMOVE_TWO_WALL),
+      ),
+    ).toBe('+1 inicio, -2 paredes');
+    expect(
+      es.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+      }),
+    ).toBe('0 paredes quitadas');
+    expect(
+      es.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 1,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('(1 activa ahora)');
+    expect(
+      es.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 2,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('(2 activas ahora)');
+    expect(
+      es.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: true,
+      }).description,
+    ).toContain('la guía anula el bono de velocidad');
+    expect(
+      es.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: false,
+      }).description,
+    ).toContain('la guía anula el bono de velocidad');
+    expect(
+      es.tutorial.chrome.formatProgressAriaLabel({
+        boardNumber: 2,
+        totalBoards: 3,
+      }),
+    ).toBe('Tablero 2 de 3');
+  });
+
+  it('uses plural Portuguese nouns for zero (0 pontos, 0 paredes) and singular only for 1', () => {
+    const pt = getMessages(Locale.PT);
+    expect(pt.document.title).toBe('Walls and Tails — Quebra-cabeça 6×6');
+    expect(pt.menu.newGame).toBe('Novo jogo');
+    expect(pt.hud.scoreLabel).toBe('Pontos:');
+    expect(pt.scoreNotice.fastLabel).toBe('Rápido');
+    expect(pt.leaderboard.datePlaceholder).toBe('--/--/----');
+    expect(pt.hud.formatStreakAriaLabel(/* streak= */ 1)).toBe(
+      'Sequência de 1 alvo',
+    );
+    expect(pt.hud.formatStreakAriaLabel(/* streak= */ 2)).toBe(
+      'Sequência de 2 alvos',
+    );
+    expect(
+      pt.scoreNotice.formatCaptureAnnouncement({
+        total: 0,
+        streak: null,
+        hasTimeBonus: false,
+      }),
+    ).toBe('Mais 0 pontos');
+    expect(
+      pt.scoreNotice.formatCaptureAnnouncement({
+        total: 1,
+        streak: null,
+        hasTimeBonus: false,
+      }),
+    ).toBe('Mais 1 ponto');
+    expect(
+      pt.scoreNotice.formatCaptureAnnouncement({
+        total: 15,
+        streak: 4,
+        hasTimeBonus: true,
+      }),
+    ).toBe('Mais 15 pontos, sequência 4, bônus rápido');
+    expect(
+      pt.boardGuide.formatNominalTargetSummary(
+        getTargetEffect(TargetType.ADD_WALL),
+      ),
+    ).toBe('+1 parede');
+    expect(
+      pt.boardGuide.formatNominalTargetSummary(
+        getTargetEffect(TargetType.ADD_TAIL_REMOVE_TWO_WALL),
+      ),
+    ).toBe('+1 início, -2 paredes');
+    expect(
+      pt.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+      }),
+    ).toBe('0 paredes removidas');
+    expect(
+      pt.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 1,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('(1 ativa agora)');
+    expect(
+      pt.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 2,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('(2 ativas agora)');
+    expect(
+      pt.boardGuide.formatActiveTargetDescription({
+        wallDelta: -2,
+        startStepsDelta: 1,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 4,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('2 paredes vermelhas quando houver');
+    expect(
+      pt.tutorial.chrome.formatProgressAriaLabel({
+        boardNumber: 1,
+        totalBoards: 3,
+      }),
+    ).toBe('Tabuleiro 1 de 3');
+  });
+
+  it('formats concise German copy, 2-form plurals, and DD.MM.YYYY placeholder', () => {
+    const de = getMessages(Locale.DE);
+    expect(de.document.title).toBe('Walls and Tails — 6×6-Rätsel');
+    expect(de.menu.newGame).toBe('Neues Spiel');
+    expect(de.hud.scoreLabel).toBe('Punkte:');
+    expect(de.scoreNotice.fastLabel).toBe('Schnell');
+    expect(de.leaderboard.datePlaceholder).toBe('--.--.----');
+    expect(de.hud.formatStreakAriaLabel(/* streak= */ 1)).toBe('Serie: 1 Ziel');
+    expect(de.hud.formatStreakAriaLabel(/* streak= */ 4)).toBe(
+      'Serie: 4 Ziele',
+    );
+    expect(
+      de.scoreNotice.formatCaptureAnnouncement({
+        total: 0,
+        streak: null,
+        hasTimeBonus: false,
+      }),
+    ).toBe('Plus 0 Punkte');
+    expect(
+      de.scoreNotice.formatCaptureAnnouncement({
+        total: 1,
+        streak: null,
+        hasTimeBonus: false,
+      }),
+    ).toBe('Plus 1 Punkt');
+    expect(
+      de.scoreNotice.formatCaptureAnnouncement({
+        total: 15,
+        streak: 4,
+        hasTimeBonus: true,
+      }),
+    ).toBe('Plus 15 Punkte, Serie 4, Tempobonus');
+    expect(
+      de.boardGuide.formatNominalTargetSummary(
+        getTargetEffect(TargetType.ADD_TAIL_REMOVE_TWO_WALL),
+      ),
+    ).toBe('+1 Start, -2 Wände');
+    expect(
+      de.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+      }),
+    ).toBe('0 Wände entfernt');
+    const deCaptureWithTarget = de.boardGuide.formatStepPhase({
+      phase: StepPhase.CAPTURE,
+      headNumber: 1,
+      basePoints: CAPTURE_SCORE_DELTA,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+      hasTarget: true,
+    }).description;
+    expect(deCaptureWithTarget).toContain('plus möglichem Serienbonus');
+    expect(deCaptureWithTarget).toContain('streicht den Tempobonus');
+    const deCaptureWithoutTarget = de.boardGuide.formatStepPhase({
+      phase: StepPhase.CAPTURE,
+      headNumber: 1,
+      basePoints: CAPTURE_SCORE_DELTA,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+      hasTarget: false,
+    }).description;
+    expect(deCaptureWithoutTarget).toContain('plus möglichem Serienbonus');
+    expect(deCaptureWithoutTarget).toContain('streicht den Tempobonus');
+    expect(
+      de.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('falls vorhanden');
+    expect(
+      de.tutorial.chrome.formatProgressAriaLabel({
+        boardNumber: 3,
+        totalBoards: 3,
+      }),
+    ).toBe('Spielfeld 3 von 3');
+  });
+
+  it('formats standard French copy with CLDR 0/1 singular and 2+ plural nouns', () => {
+    const fr = getMessages(Locale.FR);
+    expect(fr.document.title).toBe('Walls and Tails — Casse-tête 6×6');
+    expect(fr.menu.newGame).toBe('Nouvelle partie');
+    expect(fr.hud.scoreLabel).toBe('Score\u00A0:');
+    expect(fr.scoreNotice.fastLabel).toBe('Rapide');
+    expect(fr.leaderboard.datePlaceholder).toBe('--/--/----');
+    expect(fr.hud.formatStreakAriaLabel(/* streak= */ 1)).toBe(
+      'Série\u00A0: 1 cible',
+    );
+    expect(fr.hud.formatStreakAriaLabel(/* streak= */ 2)).toBe(
+      'Série\u00A0: 2 cibles',
+    );
+    expect(
+      fr.scoreNotice.formatCaptureAnnouncement({
+        total: 0,
+        streak: null,
+        hasTimeBonus: false,
+      }),
+    ).toBe('Plus 0 point');
+    expect(
+      fr.scoreNotice.formatCaptureAnnouncement({
+        total: 1,
+        streak: null,
+        hasTimeBonus: false,
+      }),
+    ).toBe('Plus 1 point');
+    expect(
+      fr.scoreNotice.formatCaptureAnnouncement({
+        total: 15,
+        streak: 4,
+        hasTimeBonus: true,
+      }),
+    ).toBe('Plus 15 points, série 4, bonus rapide');
+    expect(
+      fr.boardGuide.formatNominalTargetSummary(
+        getTargetEffect(TargetType.ADD_TAIL_REMOVE_TWO_WALL),
+      ),
+    ).toBe('+1 départ, -2 murs');
+    expect(
+      fr.boardGuide.formatEffectiveTargetSummary({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+      }),
+    ).toBe('0 mur retiré');
+    expect(
+      fr.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 1,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('(1 actif actuellement)');
+    expect(
+      fr.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 2,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('(2 actifs actuellement)');
+    expect(
+      fr.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: true,
+      }).description,
+    ).toContain('le guide annule le bonus de vitesse');
+    expect(
+      fr.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: false,
+      }).description,
+    ).toContain('le guide annule le bonus de vitesse');
+    expect(
+      fr.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain("s'il y en a");
+    expect(
+      fr.tutorial.chrome.formatProgressAriaLabel({
+        boardNumber: 2,
+        totalBoards: 3,
+      }),
+    ).toBe('Plateau 2 sur 3');
   });
 });
 

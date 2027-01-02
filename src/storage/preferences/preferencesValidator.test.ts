@@ -81,33 +81,22 @@ const INVALID_SOUND_INPUTS: readonly unknown[] = [
 
 describe('preferencesValidator', () => {
   describe('locale preference validation', () => {
-    it('accepts valid v1 canonical locale records', () => {
-      expect(
-        validateSavedLocale({
+    for (const locale of Object.values(Locale)) {
+      it(`builds and accepts a valid v1 canonical locale record for ${locale}`, () => {
+        const record = createLocalePreferenceRecord(locale);
+        expect(record).toEqual({
           version: LOCALE_PREFERENCE_RECORD_VERSION,
-          locale: Locale.EN,
-        }),
-      ).toBe(Locale.EN);
-      expect(
-        validateSavedLocale({
-          version: LOCALE_PREFERENCE_RECORD_VERSION,
-          locale: Locale.RU,
-        }),
-      ).toBe(Locale.RU);
-    });
+          locale,
+        });
+        expect(validateSavedLocale(record)).toBe(locale);
+      });
+    }
 
     for (const raw of MALFORMED_LOCALE_RECORDS) {
       it(`returns null for malformed locale record ${formatValueLabel(raw)}`, () => {
         expect(validateSavedLocale(raw)).toBeNull();
       });
     }
-
-    it('builds validated v1 locale records', () => {
-      expect(createLocalePreferenceRecord(Locale.RU)).toEqual({
-        version: LOCALE_PREFERENCE_RECORD_VERSION,
-        locale: Locale.RU,
-      });
-    });
 
     for (const invalid of INVALID_LOCALE_INPUTS) {
       it(`rejects invalid locale input ${formatValueLabel(invalid)}`, () => {

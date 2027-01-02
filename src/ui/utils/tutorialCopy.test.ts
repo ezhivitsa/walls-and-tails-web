@@ -1,6 +1,6 @@
 /**
- * Unit tests for localized tutorial copy projection and formatting across
- * `Locale.EN` and `Locale.RU` (`src/ui/utils/tutorialCopy.ts`).
+ * Unit tests for localized tutorial copy projection and formatting across all
+ * supported locales (`src/ui/utils/tutorialCopy.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -86,6 +86,10 @@ const FORBIDDEN_COPY_PATTERNS: readonly RegExp[] = [
   ...UI_FORBIDDEN_COPY_JARGON,
   /\bswipe\b/i,
   /свайп/iu,
+  /desliz/iu,
+  /(?<!z|\ber|\bver)wisch/iu,
+  /gliss/iu,
+  /balay/iu,
 ];
 
 const RU_CAPTURE_PLURAL_CASES: readonly {
@@ -687,6 +691,35 @@ describe('tutorialCopy', () => {
         pattern.test(combined),
       );
       expect(matched).toEqual([]);
+    });
+  }
+
+  for (const badSample of [
+    'Wischen zum Bewegen',
+    'gewischt',
+    'hochwischen',
+    'weiterwischen',
+    'toroidal',
+    'toroides',
+    'toriques',
+    'torisch',
+  ]) {
+    it(`rejects localized swipe/torus inflection ${JSON.stringify(badSample)}`, () => {
+      expect(
+        FORBIDDEN_COPY_PATTERNS.some((pattern) => pattern.test(badSample)),
+      ).toBe(true);
+    });
+  }
+
+  for (const allowedSample of [
+    'zwischen zwei Feldern',
+    'Ziel erwischen',
+    'Kanten verwischen',
+  ]) {
+    it(`allows unrelated German phrase ${JSON.stringify(allowedSample)}`, () => {
+      expect(
+        FORBIDDEN_COPY_PATTERNS.some((pattern) => pattern.test(allowedSample)),
+      ).toBe(false);
     });
   }
 

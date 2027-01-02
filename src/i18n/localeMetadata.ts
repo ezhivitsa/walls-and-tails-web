@@ -4,7 +4,14 @@
  */
 import { Locale } from './types';
 
-const ORDERED_LOCALES = [Locale.EN, Locale.RU] as const;
+const ORDERED_LOCALES = [
+  Locale.EN,
+  Locale.RU,
+  Locale.ES,
+  Locale.PT,
+  Locale.DE,
+  Locale.FR,
+] as const;
 type MissingLocale = Exclude<Locale, (typeof ORDERED_LOCALES)[number]>;
 type ExhaustiveLocaleList = [MissingLocale] extends [never]
   ? readonly Locale[]
@@ -29,17 +36,26 @@ export const DEFAULT_LOCALE: Locale = Locale.EN;
 export const LOCALE_INTL_TAGS: Readonly<Record<Locale, string>> = {
   [Locale.EN]: 'en-US',
   [Locale.RU]: 'ru-RU',
+  [Locale.ES]: 'es-ES',
+  [Locale.PT]: 'pt-BR',
+  [Locale.DE]: 'de-DE',
+  [Locale.FR]: 'fr-FR',
 };
 
 /** Native language autonyms rendered as `<option>` labels in Settings. */
 export const LOCALE_AUTONYMS: Readonly<Record<Locale, string>> = {
   [Locale.EN]: 'English',
   [Locale.RU]: 'Русский',
+  [Locale.ES]: 'Español',
+  [Locale.PT]: 'Português',
+  [Locale.DE]: 'Deutsch',
+  [Locale.FR]: 'Français',
 };
 
 /**
- * Parses an exact canonical lowercase locale code (`'en'`, `'ru'`), returning
- * `null` for unsupported, uppercase, regional, or non-string values.
+ * Parses an exact canonical lowercase locale code (`'en'`, `'ru'`, `'es'`,
+ * `'pt'`, `'de'`, `'fr'`), returning `null` for unsupported, uppercase,
+ * regional, or non-string values.
  */
 export function parseLocale(value: unknown): Locale | null {
   return SUPPORTED_LOCALES.find((locale) => locale === value) ?? null;

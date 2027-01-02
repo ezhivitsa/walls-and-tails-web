@@ -104,8 +104,8 @@ visible from either side.
 | `src/game/scoring/`                   | Pure `+10` base, streak (`+0..+3`), and affine step-scaled par scoring. |
 | `src/game/engine/`                    | Pure move primitives, `canContinueSavedGame`, `resolveMove`, & `move`.  |
 | `src/tutorial/`                       | 3 curated V4-legal tutorial boards, step machine, & static annotations. |
-| `src/i18n/index.ts`                   | Public barrel for typed `en`/`ru` catalogs, plurals, & locale matching. |
-| `src/i18n/locales/`                   | Static compile-time-checked English (`en`) and Russian (`ru`) catalogs. |
+| `src/i18n/index.ts`                   | Public barrel for typed 6-locale catalogs, plurals, & locale matching.  |
+| `src/i18n/locales/`                   | Static typed `en`, `ru`, `es`, `pt`, `de`, and `fr` message catalogs.   |
 | `src/renderer/index.ts`               | Public `createBoardCanvas(canvas, stage)` facade, animations, & layout. |
 | `src/renderer/animation/`             | Keyed animation timeline, generic track pools, and easing curves.       |
 | `src/renderer/animationDriver.ts`     | On-demand `rAF`, `prefers-reduced-motion`, and visibility clock driver. |
@@ -204,9 +204,10 @@ Walls and Tails supports **zero-reload, on-the-fly locale switching** across all
 screens without unmounting Canvas2D or losing an active run:
 
 - **Typed catalogs & locale resolution (`src/i18n/`):** Compile-time-verified
-  `MessageCatalog` modules (`src/i18n/locales/en.ts`, `src/i18n/locales/ru.ts`)
-  use native `Intl.PluralRules` and `Intl.DateTimeFormat` for grammar-accurate
-  pluralization and dates. At startup, `src/main.ts` reads `savedLocale`
+  `MessageCatalog` modules (`src/i18n/locales/en.ts`, `ru.ts`, `es.ts`,
+  `pt.ts`, `de.ts`, `fr.ts`) use native `Intl.PluralRules` and
+  `Intl.DateTimeFormat` for grammar-accurate pluralization and dates. At
+  startup, `src/main.ts` reads `savedLocale`
   alongside `soundEnabled` and `savedGame` in one `QueryType.GET_STARTUP_STATE`
   transaction, resolves `initialLocale` via `resolveInitialLocale` (explicit
   saved preference > browser `navigator.languages` > `Locale.EN`), syncs
@@ -231,11 +232,13 @@ screens without unmounting Canvas2D or losing an active run:
 2. Create `src/i18n/locales/<code>.ts` exporting a `MessageCatalog` object
    (TypeScript enforces exhaustive coverage of every key and formatter) and
    register it in `src/i18n/catalog.ts`.
-3. Add catalog and pluralization assertions in `src/i18n/catalog.test.ts` and
-   `src/i18n/localeResolution.test.ts`, and verify text-expansion layout safety
-   across `mobile-portrait`, `mobile-landscape`, and `laptop` in
-   `e2e/i18n.spec.ts` (scoping any language-specific CSS overrides to
-   `:lang(<code>)` so English golden snapshots stay unchanged).
+3. Add catalog, pluralization, date, and resolution assertions in
+   `src/i18n/catalog.test.ts`, `src/i18n/plural.test.ts`,
+   `src/i18n/localeResolution.test.ts`, and `src/ui/utils/formatDate.test.ts`,
+   and verify text-expansion layout safety across `mobile-portrait`,
+   `mobile-landscape`, and `laptop` in `e2e/i18n.spec.ts` (scoping any
+   language-specific CSS overrides to `:lang(<code>)` so English golden
+   snapshots stay unchanged).
 
 ## Animations & Synthesized SFX
 

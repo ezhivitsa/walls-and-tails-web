@@ -155,11 +155,12 @@ export const UI_GAME_OVER_STATS: GameOverStats = {
 
 /**
  * Internal engine and math jargon patterns forbidden across localized Board
- * Guide and Interactive Tutorial player-facing copy (`Locale.EN` and
- * `Locale.RU`).
+ * Guide and Interactive Tutorial player-facing copy across all supported
+ * locales.
  */
 export const UI_FORBIDDEN_COPY_JARGON: readonly RegExp[] = [
   /\btorus\b/i,
+  /(?:^|[^\p{L}])tor(?:os?|es?|iques?|isch\p{L}*|o[iï]d\p{L}*|us\p{L}*)(?=$|[^\p{L}])/iu,
   /(?:^|[^\p{L}])тор(?:е|а|у|ом|ус\p{L}*|оид\p{L}*)?(?=$|[^\p{L}])/iu,
   /\bAddTail/i,
   /\bRemoveTail/i,

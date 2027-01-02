@@ -35,6 +35,10 @@ describe('getDatePlaceholder', () => {
     expect(getDatePlaceholder()).toBe('--/--/----');
     expect(getDatePlaceholder(Locale.EN)).toBe(DATE_PLACEHOLDER);
     expect(getDatePlaceholder(Locale.RU)).toBe('--.--.----');
+    expect(getDatePlaceholder(Locale.ES)).toBe('--/--/----');
+    expect(getDatePlaceholder(Locale.PT)).toBe('--/--/----');
+    expect(getDatePlaceholder(Locale.DE)).toBe('--.--.----');
+    expect(getDatePlaceholder(Locale.FR)).toBe('--/--/----');
   });
 
   for (const locale of SUPPORTED_LOCALES) {
@@ -83,19 +87,41 @@ describe('formatIsoDate', () => {
     );
   });
 
-  it('keeps fixed 10-character width across sub-1000, 0000, and 4-digit year boundaries', () => {
-    expect(formatIsoDate('0042-01-05T00:00:00.000Z', Locale.EN)).toBe(
-      '01/05/0042',
-    );
-    expect(formatIsoDate('0042-01-05T00:00:00.000Z', Locale.RU)).toBe(
-      '05.01.0042',
-    );
-    expect(formatIsoDate('0000-01-01T00:00:00.000Z', Locale.EN)).toBe(
-      '01/01/0000',
-    );
-    expect(formatIsoDate('0000-01-01T00:00:00.000Z', Locale.RU)).toBe(
-      '01.01.0000',
-    );
+  for (const [locale, formatLabel, jan, dec, leap] of [
+    [Locale.ES, 'DD/MM/YYYY', '05/01/2026', '20/12/2026', '29/02/2024'],
+    [Locale.PT, 'DD/MM/YYYY', '05/01/2026', '20/12/2026', '29/02/2024'],
+    [Locale.FR, 'DD/MM/YYYY', '05/01/2026', '20/12/2026', '29/02/2024'],
+    [Locale.DE, 'DD.MM.YYYY', '05.01.2026', '20.12.2026', '29.02.2024'],
+  ] as const) {
+    it(`formats ISO UTC timestamps as compact numeric ${formatLabel} for ${locale}`, () => {
+      expect(formatIsoDate('2026-01-05T08:30:00.000Z', locale)).toBe(jan);
+      expect(formatIsoDate('2026-12-20T23:59:59Z', locale)).toBe(dec);
+      expect(formatIsoDate('2024-02-29T12:00:00.000Z', locale)).toBe(leap);
+    });
+  }
+
+  for (const [locale, expected0042, expected0000, expected9999] of [
+    [Locale.EN, '01/05/0042', '01/01/0000', '12/31/9999'],
+    [Locale.RU, '05.01.0042', '01.01.0000', '31.12.9999'],
+    [Locale.ES, '05/01/0042', '01/01/0000', '31/12/9999'],
+    [Locale.PT, '05/01/0042', '01/01/0000', '31/12/9999'],
+    [Locale.DE, '05.01.0042', '01.01.0000', '31.12.9999'],
+    [Locale.FR, '05/01/0042', '01/01/0000', '31/12/9999'],
+  ] as const) {
+    it(`keeps fixed 10-character width across year boundaries for ${locale}`, () => {
+      expect(formatIsoDate('0042-01-05T00:00:00.000Z', locale)).toBe(
+        expected0042,
+      );
+      expect(formatIsoDate('0000-01-01T00:00:00.000Z', locale)).toBe(
+        expected0000,
+      );
+      expect(formatIsoDate('9999-12-31T23:59:59.999Z', locale)).toBe(
+        expected9999,
+      );
+    });
+  }
+
+  it('keeps fixed 10-character width across leap-year and century boundaries for EN and RU', () => {
     expect(formatIsoDate('0000-02-29T00:00:00.000Z', Locale.EN)).toBe(
       '02/29/0000',
     );
@@ -114,20 +140,20 @@ describe('formatIsoDate', () => {
     expect(formatIsoDate('1000-01-01T00:00:00.01Z', Locale.RU)).toBe(
       '01.01.1000',
     );
-    expect(formatIsoDate('9999-12-31T23:59:59.999Z', Locale.EN)).toBe(
-      '12/31/9999',
-    );
-    expect(formatIsoDate('9999-12-31T23:59:59.999Z', Locale.RU)).toBe(
-      '31.12.9999',
-    );
   });
 
   for (const invalidTimestamp of INVALID_ISO_TIMESTAMPS) {
-    it(`falls back to the localized date placeholder for ${JSON.stringify(invalidTimestamp)}`, () => {
+    it(`falls back to --/--/---- for default locale on ${JSON.stringify(invalidTimestamp)}`, () => {
       expect(formatIsoDate(invalidTimestamp)).toBe('--/--/----');
-      expect(formatIsoDate(invalidTimestamp, Locale.EN)).toBe('--/--/----');
-      expect(formatIsoDate(invalidTimestamp, Locale.RU)).toBe('--.--.----');
     });
+
+    for (const locale of SUPPORTED_LOCALES) {
+      it(`falls back to localized date placeholder for ${locale} on ${JSON.stringify(invalidTimestamp)}`, () => {
+        expect(formatIsoDate(invalidTimestamp, locale)).toBe(
+          getDatePlaceholder(locale),
+        );
+      });
+    }
   }
 
   it('rejects unsupported locales with RangeError for valid and invalid dates', () => {
