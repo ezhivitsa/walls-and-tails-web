@@ -1812,6 +1812,17 @@ describe('BoardCanvas.hitTestCell', () => {
     expect(squareBoard.hitTestCell(40 + 300, 20 + 18)).toBeNull();
     squareBoard.destroy();
 
+    // On a < 6 px canvas, the minimum 6x6 field extends beyond the canvas rect,
+    // exercising the explicit bounding-rect guard for out-of-canvas coordinates.
+    const tiny = createDomDoubles(createMockCanvasContext().ctx);
+    tiny.setStageSize(/* width= */ 4, /* height= */ 4);
+    const tinyBoard = createBoardCanvas(tiny.canvas, tiny.stage);
+    tiny.setCanvasRect({ left: 0, top: 0, width: 4, height: 4 });
+    expect(tinyBoard.hitTestCell(2, 2)).toEqual({ row: 3, col: 3 });
+    expect(tinyBoard.hitTestCell(4, 2)).toBeNull();
+    expect(tinyBoard.hitTestCell(2, -1)).toBeNull();
+    tinyBoard.destroy();
+
     // 600x430: fieldX=111, fieldSize=378, cellSize=63 -> exclusive right edge x=489.
     const wide = createDomDoubles(createMockCanvasContext().ctx);
     wide.setStageSize(/* width= */ 600, /* height= */ 430);

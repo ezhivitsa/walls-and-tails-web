@@ -146,10 +146,12 @@ export interface InputWindowTarget {
 /** Configuration passed to createInputController. */
 export interface InputControllerOptions {
   /**
-   * Stage element where primary pointerdown swipes begin (touch, pen, and left
-   * mouse `button === 0`; typically `#stage`). Interactive controls mounted
-   * inside while movement is enabled must stop pointerdown propagation or live
-   * outside.
+   * Stage element where primary pointerdown swipes and taps begin (touch, pen,
+   * and left mouse `button === 0`; typically `#stage`). While attached, the
+   * controller unconditionally default-prevents cancelable `touchend` events
+   * reaching `stage` (even when movement is disabled), so interactive controls
+   * should live outside `stage` or stop both `pointerdown` and `touchend`
+   * propagation so touch activation still produces a click.
    */
   readonly stage: InputStageTarget;
   /** Global event target for pointerup/cancel, blur, and keydown. */

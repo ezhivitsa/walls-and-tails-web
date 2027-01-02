@@ -43,6 +43,11 @@ type StageDispatchArgs =
 
 type StageEventType = InputEventType.POINTER_DOWN | InputEventType.TOUCH_END;
 
+/** Throws at runtime and enforces compile-time exhaustiveness on stage switches. */
+function unexpectedStageEvent(value: never): never {
+  throw new RangeError(`Unexpected stage event: ${String(value)}`);
+}
+
 type WindowListenerArgs =
   | [
       type: InputEventType.POINTER_UP | InputEventType.POINTER_CANCEL,
@@ -84,6 +89,8 @@ export class FakeStageTarget implements InputStageTarget {
           this.touchEndListeners.set(args[1], args[2]);
         }
         return;
+      default:
+        return unexpectedStageEvent(args);
     }
   }
 
@@ -96,6 +103,8 @@ export class FakeStageTarget implements InputStageTarget {
       case InputEventType.TOUCH_END:
         this.touchEndListeners.delete(args[1]);
         return;
+      default:
+        return unexpectedStageEvent(args);
     }
   }
 
@@ -112,6 +121,8 @@ export class FakeStageTarget implements InputStageTarget {
           listener(args[1]);
         }
         return;
+      default:
+        return unexpectedStageEvent(args);
     }
   }
 
@@ -125,6 +136,8 @@ export class FakeStageTarget implements InputStageTarget {
         return this.pointerDownListeners.size;
       case InputEventType.TOUCH_END:
         return this.touchEndListeners.size;
+      default:
+        return unexpectedStageEvent(type);
     }
   }
 

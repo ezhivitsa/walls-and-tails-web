@@ -17,6 +17,7 @@ import {
   CONFIRM_RESET_ELEMENT_ID,
   GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
+  GAME_OVER_MENU_BUTTON_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
   HUD_ELEMENT_ID,
   HUD_HINT_BUTTON_ID,
@@ -91,6 +92,7 @@ const PAPER_RGB_CSS = 'rgb(250, 249, 245)';
 const COMPACT_LANDSCAPE_MAX_HEIGHT = 500;
 const CROSS_CELL_DRIFT_HALF_PX = 6;
 const EDGE_GUARD_SLIVER_Y_PX = 26;
+const LETHAL_TAP_LANDSCAPE_BOTTOM_INSET_PX = 5;
 
 enum BorderSide {
   TOP = 'top',
@@ -426,13 +428,58 @@ async function dragAcrossCellSeamWithinDeadzone(
   await waitForAnimationFrame(page);
 }
 
-/** Checks HUD orientation edge border and visible separator border in HCM. */
-async function expectForcedHudBorders(page: Page): Promise<void> {
+/** Reports whether `page` is sized to a compact landscape viewport. */
+function isCompactLandscapeViewport(page: Page): boolean {
   const viewport = page.viewportSize();
-  const isCompactLandscape =
+  return (
     viewport !== null &&
     viewport.width > viewport.height &&
-    viewport.height <= COMPACT_LANDSCAPE_MAX_HEIGHT;
+    viewport.height <= COMPACT_LANDSCAPE_MAX_HEIGHT
+  );
+}
+
+/** Taps inside `cell`'s top OS edge-guard sliver on compact landscape only. */
+async function tapCompactLandscapeEdgeGuardSliver(
+  page: Page,
+  cell: CellCoord,
+  hasTouch: boolean,
+): Promise<void> {
+  if (!isCompactLandscapeViewport(page)) {
+    return;
+  }
+  const rect = await getCellClipRect(page, cell);
+  expect(rect.y).toBeLessThan(EDGE_GUARD_SLIVER_Y_PX);
+  expect(rect.y + rect.height).toBeGreaterThan(EDGE_GUARD_SLIVER_Y_PX);
+  await tapViewportPoint(
+    page,
+    rect.x + rect.width / 2,
+    EDGE_GUARD_SLIVER_Y_PX,
+    hasTouch,
+  );
+}
+
+/**
+ * Taps an interior point of lethal `cell` that lands directly underneath one
+ * of the Game Over action buttons across portrait, landscape, and laptop,
+ * returning the tapped viewport coordinates for overlap verification.
+ */
+async function tapLethalCellOverGameOverAction(
+  page: Page,
+  cell: CellCoord,
+  hasTouch: boolean,
+): Promise<{ readonly x: number; readonly y: number }> {
+  const rect = await getCellClipRect(page, cell);
+  const x = rect.x + rect.width / 2;
+  const y = isCompactLandscapeViewport(page)
+    ? rect.y + rect.height - LETHAL_TAP_LANDSCAPE_BOTTOM_INSET_PX
+    : rect.y + rect.height / 4;
+  await tapViewportPoint(page, x, y, hasTouch);
+  return { x, y };
+}
+
+/** Checks HUD orientation edge border and visible separator border in HCM. */
+async function expectForcedHudBorders(page: Page): Promise<void> {
+  const isCompactLandscape = isCompactLandscapeViewport(page);
   const hudSide = isCompactLandscape ? BorderSide.RIGHT : BorderSide.BOTTOM;
   await expectVisibleBorder(page, `#${HUD_ELEMENT_ID}`, 'Playing HUD', hudSide);
 
@@ -906,18 +953,7 @@ test('moves by tapping orthogonally adjacent interior and wrap-edge cells across
   await tapBoardCell(page, { row: 4, col: 4 }, hasTouch);
   await dragAcrossCellSeamWithinDeadzone(page, { row: 1, col: 0 });
   await dragAcrossCellSeamWithinDeadzone(page, { row: 1, col: 5 });
-  // On compact landscape (height 390), row 0 starts at y=24, so y=26 sits
-  // inside adjacent cell (0, 0) AND inside the 28 px OS edge-guard band.
-  const viewport = page.viewportSize();
-  if (viewport !== null && viewport.height <= COMPACT_LANDSCAPE_MAX_HEIGHT) {
-    const topAdjacentRect = await getCellClipRect(page, { row: 0, col: 0 });
-    await tapViewportPoint(
-      page,
-      topAdjacentRect.x + topAdjacentRect.width / 2,
-      EDGE_GUARD_SLIVER_Y_PX,
-      hasTouch,
-    );
-  }
+  await tapCompactLandscapeEdgeGuardSliver(page, { row: 0, col: 0 }, hasTouch);
   expect(await readCanvasDataUrl(page)).toBe(initialCanvas);
   await expect(hudScore).toHaveText('50');
 
@@ -975,8 +1011,20 @@ test('moves by tapping orthogonally adjacent interior and wrap-edge cells across
   // Lethal tap on (3, 2) opens Game Over directly under the tap point without
   // follow-up touch mouse/click events dismissing or restarting the dialog.
   await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER_UNDER_DIALOG);
-  await tapBoardCell(page, { row: 3, col: 2 }, hasTouch);
+  const lethalPoint = await tapLethalCellOverGameOverAction(
+    page,
+    { row: 3, col: 2 },
+    hasTouch,
+  );
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
   await expect(page.locator(`#${GAME_OVER_TRY_AGAIN_BUTTON_ID}`)).toBeFocused();
+  const overlappedButtonId = await page.evaluate(
+    ({ x, y }) =>
+      document.elementFromPoint(x, y)?.closest('button')?.id ?? null,
+    lethalPoint,
+  );
+  expect([GAME_OVER_TRY_AGAIN_BUTTON_ID, GAME_OVER_MENU_BUTTON_ID]).toContain(
+    overlappedButtonId,
+  );
   expect(appErrors).toEqual([]);
 });

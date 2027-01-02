@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, mock } from 'bun:test';
 
 import { Direction } from '../game';
 import { DEFAULT_SWIPE_CONFIG } from './swipe';
@@ -1097,10 +1097,13 @@ describe('createInputController', () => {
     harness.stage.dispatch(InputEventType.TOUCH_END, cancelableAfterModal);
     expect(cancelableAfterModal.defaultPrevented).toBe(true);
 
-    // Non-cancelable touchend (e.g. scroll handoff) leaves event untouched.
-    const nonCancelable = createTouchEvent({ cancelable: false });
-    harness.stage.dispatch(InputEventType.TOUCH_END, nonCancelable);
-    expect(nonCancelable.defaultPrevented).toBe(false);
+    // Non-cancelable touchend (e.g. scroll handoff) must not invoke preventDefault.
+    const preventDefault = mock(() => undefined);
+    harness.stage.dispatch(InputEventType.TOUCH_END, {
+      cancelable: false,
+      preventDefault,
+    });
+    expect(preventDefault).not.toHaveBeenCalled();
 
     // Detached controller stops intercepting touchend.
     harness.controller.detach();

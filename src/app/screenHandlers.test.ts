@@ -13,6 +13,14 @@ import {
 } from './screenHandlers';
 import { TutorialOrigin } from './tutorialController';
 
+/** Returns a defined screen handler hook or throws if unexpectedly omitted. */
+function requireHook<T>(hook: T | undefined, name: string): T {
+  if (hook === undefined) {
+    throw new Error(`Expected screen handler hook ${name}`);
+  }
+  return hook;
+}
+
 /** Builds mock sessions and callbacks wired into `createScreenHandlers`. */
 function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
   let activeOrigin = tutorialOrigin;
@@ -107,16 +115,18 @@ describe('createScreenHandlers', () => {
     const harness = createHandlerHarness();
     const playing = harness.screens[BaseScreen.PLAYING];
 
-    playing.onMove?.(Direction.LEFT, MoveInputSource.TOUCH);
-    expect(playing.getHeadCell?.()).toEqual({ row: 1, col: 2 });
-    playing.onEscape?.();
-    playing.onExit?.();
-    playing.settleBoard?.();
-    playing.onOpenModal?.();
-    playing.onVisibilityHidden?.();
-    playing.onOpenHint?.();
-    playing.onOpenSettings?.();
-    playing.onReloadGame?.();
+    const onMove = requireHook(playing.onMove, 'onMove');
+    onMove(Direction.LEFT, MoveInputSource.TOUCH);
+    const getHeadCell = requireHook(playing.getHeadCell, 'getHeadCell');
+    expect(getHeadCell()).toEqual({ row: 1, col: 2 });
+    requireHook(playing.onEscape, 'onEscape')();
+    requireHook(playing.onExit, 'onExit')();
+    requireHook(playing.settleBoard, 'settleBoard')();
+    requireHook(playing.onOpenModal, 'onOpenModal')();
+    requireHook(playing.onVisibilityHidden, 'onVisibilityHidden')();
+    requireHook(playing.onOpenHint, 'onOpenHint')();
+    requireHook(playing.onOpenSettings, 'onOpenSettings')();
+    requireHook(playing.onReloadGame, 'onReloadGame')();
 
     expect(harness.playSession.handleMove).toHaveBeenCalledWith(
       Direction.LEFT,

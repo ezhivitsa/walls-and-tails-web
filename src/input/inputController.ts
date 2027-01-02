@@ -1,10 +1,10 @@
 /**
  * Unified DOM input controller for Walls and Tails (`src/input/`).
  *
- * Bridges mobile touch/pointer swipes (`pointerdown` on `#stage`, `pointerup`
- * and `pointercancel` on `window`) and desktop keyboard navigation (`keydown`
- * on `window`) with boolean capability gating and explicit `attach()` /
- * `detach()` / `reset()` lifecycle management.
+ * Bridges mobile touch/pointer swipes and taps (`pointerdown` and non-passive
+ * `touchend` on `#stage`, `pointerup` and `pointercancel` on `window`) and
+ * desktop keyboard navigation (`keydown` on `window`) with boolean capability
+ * gating and explicit `attach()` / `detach()` / `reset()` lifecycle management.
  */
 import {
   type KeyboardAction,

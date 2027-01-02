@@ -3760,7 +3760,8 @@ describe('createGameApp', () => {
     app.destroy();
   });
 
-  it('rejects held presses whose board state, layout, or failing transition changed before release', async () => {
+  /** Mounts a seeded PLAYING app with optional reload-failure injection. */
+  async function mountHeldTapTestApp() {
     const db = new MemoryDatabase();
     let failReload = false;
     const baseStorage = createGameStorage({ database: db });
@@ -3777,13 +3778,12 @@ describe('createGameApp', () => {
       },
     };
     const errors: unknown[] = [];
-    const mounted = mountTestAppWithOptions(db, {
+    const { app, board, getUi, getInput } = mountTestAppWithOptions(db, {
       storageOverride: controlledStorage,
       onError: (error) => {
         errors.push(error);
       },
     });
-    const { app, board, getUi, getInput } = mounted;
     await app.init();
     await baseStorage.commandBus.dispatch({
       type: CommandType.DISMISS_TUTORIAL,
@@ -3791,52 +3791,84 @@ describe('createGameApp', () => {
     await baseStorage.commandBus.dispatch({
       type: CommandType.SAVE_GAME_STATE,
       runId: 'run-held-tap',
-      state: { ...APP_ONE_MOVE_FROM_WRAP, score: 0 },
+      state: {
+        ...APP_ZERO_SCORE_STATE,
+        steps: [{ cell: { row: 2, col: 0 }, number: 2 }],
+      },
     });
     getUi().callbacks.onContinueGame();
     await flushAsyncWork();
+    return {
+      app,
+      board,
+      getUi,
+      getInput,
+      errors,
+      failNextReload: () => {
+        failReload = true;
+      },
+    };
+  }
 
-    // Head is at (2, 0). Map coordinates for press/resize/move tests.
+  it('rejects a held press when a mid-press layout shift moves the cell under the pointer', async () => {
+    const { app, board, getInput } = await mountHeldTapTestApp();
     let selfPointMapsToWrap = false;
     board.setHitTestCell((x, y) => {
       if (x === 10 && y === 10) {
         return selfPointMapsToWrap ? { row: 2, col: 5 } : { row: 2, col: 0 };
       }
-      if (x === 30 && y === 30) {
-        return { row: 2, col: 5 };
-      }
-      if (x === 40 && y === 40) {
-        return { row: 2, col: 4 };
-      }
       return null;
     });
 
-    // 1. Mid-press viewport resize shifts (10,10) from self (2,0) to adjacent (2,5): no move.
     getInput().triggerPointerStart({ x: 10, y: 10 });
     selfPointMapsToWrap = true;
     getInput().triggerTapRelease({ x: 10, y: 10 }, { x: 10, y: 10 });
+
     expect(board.animatedOutcomes).toHaveLength(0);
 
-    // 2. Mid-press failing reload clears held tap context on entry: no move after error.
+    await app.drainPendingWrites();
+    app.destroy();
+  });
+
+  it('clears held tap context on failing reload entry so post-error release cannot move', async () => {
+    const { app, board, getUi, getInput, errors, failNextReload } =
+      await mountHeldTapTestApp();
+    board.setHitTestCell((x, y) =>
+      x === 30 && y === 30 ? { row: 2, col: 5 } : null,
+    );
     const resetsBeforeFail = getInput().getResetCount();
+
     getInput().triggerPointerStart({ x: 30, y: 30 });
-    failReload = true;
+    failNextReload();
     getUi().callbacks.onReloadGame();
+
     expect(getInput().isMoveEnabled()).toBe(false);
     expect(getInput().getResetCount()).toBe(resetsBeforeFail + 1);
+
     await flushAsyncWork();
     expect(errors).toHaveLength(1);
     expect(getInput().isMoveEnabled()).toBe(true);
+
     const hitTestsBeforeStaleRelease = board.hitTestCalls.length;
     getInput().triggerTapRelease({ x: 30, y: 30 }, { x: 30, y: 30 });
+
     expect(board.animatedOutcomes).toHaveLength(0);
     expect(board.hitTestCalls).toHaveLength(hitTestsBeforeStaleRelease);
 
-    // 3. Mid-press keyboard move advances head from (2,0) to (2,5), making (2,4)
-    // adjacent; lifting the held press on (2,4) must not fire a second move.
+    await app.drainPendingWrites();
+    app.destroy();
+  });
+
+  it('clears held tap context when a keyboard move advances the head before pointerup', async () => {
+    const { app, board, getInput } = await mountHeldTapTestApp();
+    board.setHitTestCell((x, y) =>
+      x === 40 && y === 40 ? { row: 2, col: 4 } : null,
+    );
+
     getInput().triggerPointerStart({ x: 40, y: 40 });
     getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
     getInput().triggerTapRelease({ x: 40, y: 40 }, { x: 40, y: 40 });
+
     expect(board.animatedOutcomes).toHaveLength(1);
     expect(app.getActiveState()?.steps[1]?.cell).toEqual({ row: 2, col: 5 });
 
