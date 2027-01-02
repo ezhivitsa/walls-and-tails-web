@@ -8,9 +8,8 @@
  * URLs, metadata, share-card invariants, and sitemap/robots outputs.
  */
 
-/** Default canonical GitHub Pages deployment URL (always ends with `/`). */
-export const DEFAULT_SITE_URL =
-  'https://ezhivitsa.github.io/walls-and-tails-web/';
+/** Default canonical Cloudflare Pages deployment URL (always ends with `/`). */
+export const DEFAULT_SITE_URL = 'https://walls-and-tails-web.pages.dev/';
 
 /** Exact number of canonical site URL occurrences expected in `index.html`. */
 export const EXPECTED_SEO_URL_OCCURRENCES = 6;

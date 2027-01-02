@@ -38,9 +38,9 @@ jobs:
       - name: Verify production bundle (E2E hooks stripped, PWA assets valid)
         run: bun run verify:prod-bundle
 
-      - name: Build and verify with custom root-origin VITE_SITE_URL
+      - name: Build and verify with custom subpath VITE_SITE_URL
         env:
-          VITE_SITE_URL: https://wallsandtails.example
+          VITE_SITE_URL: https://wallsandtails.example/play
         run: |
           read_cache_name() {
             bun -e "import { readFileSync } from 'node:fs'; import { parseGeneratedSw } from './scripts/pwaPrecachePlugin.ts'; console.log(parseGeneratedSw(readFileSync('dist/sw.js', 'utf8')).cacheName);"
@@ -100,9 +100,9 @@ jobs:
       - name: Verify instrumented bundle (E2E markers present, PWA assets valid)
         run: bun run verify:prod-bundle -- --expect-present
 
-      - name: Verify root-origin SEO and offline caching
+      - name: Verify subpath SEO and offline caching
         env:
-          VITE_SITE_URL: https://wallsandtails.example
+          VITE_SITE_URL: https://wallsandtails.example/play
         run: |
           bunx playwright test --project=laptop e2e/seo.spec.ts e2e/pwaOffline.spec.ts
           bun run verify:prod-bundle -- --expect-present

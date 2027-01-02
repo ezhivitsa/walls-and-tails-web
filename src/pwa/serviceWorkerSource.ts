@@ -3,10 +3,11 @@
  * (`src/pwa/serviceWorkerSource.ts`).
  */
 
-/** Repo-scoped CacheStorage prefix protecting sibling GitHub Pages apps. */
+/** App-scoped CacheStorage prefix isolating this app's caches on any origin. */
 export const CACHE_NAME_PREFIX = 'walls-and-tails-cache-';
 
 const SERVICE_WORKER_FILENAME = 'sw.js';
+const INDEX_HTML_FILENAME = 'index.html';
 const CACHE_SUFFIX_RE = /^[A-Za-z0-9._-]+$/;
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const INVALID_PATH_CHAR_RE = /[\\?#]/;
@@ -29,6 +30,7 @@ export interface ServiceWorkerSourceOptions {
 
 /** Static runtime lifecycle and fetch handlers appended below constants. */
 const SW_RUNTIME_BODY = `let cachedPrecacheUrls = null;
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 function getScopeUrl() {
   const url = new URL(self.registration.scope);
@@ -47,18 +49,53 @@ function getPrecachedUrls(scopeUrl) {
   return cachedPrecacheUrls;
 }
 
+async function toCleanResponse(response) {
+  if (!response.redirected) {
+    return response;
+  }
+  // Browsers reject redirected cached responses for navigation requests
+  // (redirect mode "manual"); rebuild a clean non-redirected Response.
+  const body = NULL_BODY_STATUSES.has(response.status)
+    ? null
+    : await response.arrayBuffer();
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: new Headers(response.headers),
+  });
+}
+
+async function fetchPrecacheEntry(relPath, scopeUrl) {
+  const cacheUrl = new URL(relPath, scopeUrl).href;
+  // Request the scope root (./) for index.html so hosts with clean-URL
+  // redirects (such as Cloudflare Pages' /index.html -> / 308) return a
+  // direct 200 without an extra redirect hop.
+  const fetchUrl = relPath === INDEX_HTML_NAME ? scopeUrl.href : cacheUrl;
+  const response = await fetch(new Request(fetchUrl, { cache: 'reload' }));
+  if (!response.ok) {
+    throw new Error(
+      'Precache fetch failed (' + response.status + '): ' + fetchUrl,
+    );
+  }
+  return {
+    cacheUrl,
+    response: await toCleanResponse(response),
+  };
+}
+
 async function precacheEntries() {
   const scopeUrl = getScopeUrl();
-  const requests = PRECACHE_PATHS.map(
-    (relPath) =>
-      new Request(new URL(relPath, scopeUrl).href, {
-        cache: 'reload',
-      }),
-  );
   const cache = await caches.open(CACHE_NAME);
   const hadEntries = (await cache.keys()).length > 0;
   try {
-    await cache.addAll(requests);
+    // Fetch and validate every entry before writing so a failed download
+    // never leaves a partially populated cache.
+    const fetched = await Promise.all(
+      PRECACHE_PATHS.map((relPath) => fetchPrecacheEntry(relPath, scopeUrl)),
+    );
+    await Promise.all(
+      fetched.map(({ cacheUrl, response }) => cache.put(cacheUrl, response)),
+    );
   } catch (error) {
     if (!hadEntries) {
       try {
@@ -87,7 +124,7 @@ async function matchCacheOrFetch(cacheKey, request) {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(cacheKey, { ignoreVary: true });
     if (cached !== undefined) {
-      return cached;
+      return await toCleanResponse(cached);
     }
   } catch {
     // Fall back to network if CacheStorage is temporarily unavailable.
@@ -123,7 +160,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === swUrl.pathname) {
     return;
   }
-  const indexUrl = new URL('index.html', scopeUrl);
+  const indexUrl = new URL(INDEX_HTML_NAME, scopeUrl);
   if (request.mode === 'navigate') {
     if (
       url.pathname !== scopeUrl.pathname &&
@@ -242,6 +279,7 @@ export function buildServiceWorkerSource(
     "'use strict';",
     `const CACHE_PREFIX = ${JSON.stringify(CACHE_NAME_PREFIX)};`,
     `const SERVICE_WORKER_NAME = ${JSON.stringify(SERVICE_WORKER_FILENAME)};`,
+    `const INDEX_HTML_NAME = ${JSON.stringify(INDEX_HTML_FILENAME)};`,
     `const CACHE_NAME = ${JSON.stringify(cacheName)};`,
     `const PRECACHE_PATHS = ${JSON.stringify(precachePaths, null, 2)};`,
     '',

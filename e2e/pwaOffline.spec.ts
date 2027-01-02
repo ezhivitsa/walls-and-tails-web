@@ -23,6 +23,10 @@ import {
 } from 'src/domIds';
 import { CACHE_NAME_PREFIX } from 'src/pwa';
 
+import {
+  APP_MANIFEST_ID,
+  CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
+} from '../scripts/hostingConfig';
 import { SEO_PRECACHE_EXCLUDED_PATHS } from '../scripts/seoConfig';
 import {
   attachAppErrorCollector,
@@ -37,7 +41,7 @@ const PWA_LAUNCH_URL = '/?source=pwa';
 const BOARD_E2E_URL = '/?e2e=board';
 const SERVICE_WORKER_PATH = '/sw.js';
 const EXPECTED_MANIFEST_HREF = './manifest.webmanifest';
-const EXPECTED_MANIFEST_ID = '/walls-and-tails-web/';
+const EXPECTED_MANIFEST_ID = APP_MANIFEST_ID;
 const SW_ACTIVATION_TIMEOUT_MS = 15_000;
 const DIRECTIONAL_KEYS = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
 
@@ -52,6 +56,10 @@ const REQUIRED_PRECACHED_PATHS = [
 ];
 const EXCLUDED_SEO_PATHS = Array.from(
   SEO_PRECACHE_EXCLUDED_PATHS,
+  (file) => `/${file}`,
+);
+const EXCLUDED_CLOUDFLARE_PATHS = Array.from(
+  CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
   (file) => `/${file}`,
 );
 
@@ -239,6 +247,9 @@ async function verifyPrecacheStorage(page: Page): Promise<void> {
   expect(snapshot.cachedPaths).not.toContain(SERVICE_WORKER_PATH);
   for (const seoPath of EXCLUDED_SEO_PATHS) {
     expect(snapshot.cachedPaths).not.toContain(seoPath);
+  }
+  for (const cfPath of EXCLUDED_CLOUDFLARE_PATHS) {
+    expect(snapshot.cachedPaths).not.toContain(cfPath);
   }
   expect(snapshot.cachedPaths.some((path) => path.endsWith('.map'))).toBe(
     false,

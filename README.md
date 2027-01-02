@@ -1,6 +1,6 @@
 # Walls and Tails
 
-Play online: https://ezhivitsa.github.io/walls-and-tails-web/
+Play online: https://walls-and-tails-web.pages.dev/
 
 Hand-drawn 6x6 torus puzzle game in TypeScript, Vite, Bun, HTML5 Canvas, React,
 and Redux Toolkit (for non-game UI screens).
@@ -325,9 +325,9 @@ synchronous resting `board.render(state)`:
 
 ## Offline & PWA Support
 
-Walls and Tails ships as a standalone, offline-first Progressive Web App
-compatible with both root hosting and GitHub Pages subpaths
-(`/walls-and-tails-web/`):
+Walls and Tails ships as a standalone, offline-first Progressive Web App hosted
+at the root origin on Cloudflare Pages (and still compatible with subpath
+deployments via `base: './'` and `VITE_SITE_URL`):
 
 - **Installability & icons:** `public/manifest.webmanifest`,
   `public/favicon.svg`, and PNG icons (rounded RGBA `any`, plus opaque `#faf9f5`
@@ -353,51 +353,56 @@ compatible with both root hosting and GitHub Pages subpaths
 - **Build-time precaching (`scripts/pwaPrecachePlugin.ts` + `src/pwa/`):**
   Wired into `vite.config.ts`, `pwaPrecachePlugin()` runs during `vite build` to
   collect emitted bundle entries and copied `public/` files (excluding `sw.js`,
-  `og-image.png`, `sitemap.xml`, `robots.txt`, `.map` sourcemaps, dotfiles, and
-  `Thumbs.db`, while failing fast on symlinks), enforces the single-bundle
-  invariant (rejecting dynamic entry chunks and missing `index.html`), hashes
-  all precached asset bytes and the generated SW template into a repo-scoped
-  `walls-and-tails-cache-<hash>` cache name, and emits `dist/sw.js`.
+  `og-image.png`, `sitemap.xml`, `robots.txt`, Cloudflare Pages control files
+  `_headers`/`_redirects`/`_routes.json`/`_worker.js`, `.map` sourcemaps,
+  dotfiles, and `Thumbs.db`, while failing fast on symlinks), enforces the
+  single-bundle invariant (rejecting dynamic entry chunks and missing
+  `index.html`), hashes all precached asset bytes and the generated SW template
+  into a scoped `walls-and-tails-cache-<hash>` cache name, and emits
+  `dist/sw.js`.
 - **Update & scope safety:** `src/main.ts` registers `./sw.js` with
   `updateViaCache: 'none'` after page `load` inside full app sessions only
   (skipped in `vite dev` and, in test-hook builds only, `?e2e=board`, and
   tolerant of blocked `navigator.serviceWorker` getters in sandboxed frames).
-  Updates precache atomically, evict only older `walls-and-tails-cache-*` caches
-  so sibling GitHub Pages apps on the same origin remain untouched, and serve
-  offline reloads for both `/` and `/?source=pwa` while IndexedDB/`localStorage`
-  keep game saves intact.
+  Updates precache atomically—fetching `index.html` through the scope root
+  (`./`) and sanitizing any redirected `Response` so Cloudflare Pages'
+  `/index.html` → `/` clean-URL `308` redirect never poisons cached navigation
+  responses—evict only older `walls-and-tails-cache-*` caches, and serve offline
+  reloads for both `/` and `/?source=pwa` while IndexedDB/`localStorage` keep
+  game saves intact.
 - **Verification:** `bun run verify:prod-bundle` requires `dist/sw.js` alongside
   an application JS bundle, verifies `dist/sw.js` `PRECACHE_PATHS` (including
-  `index.html`, zero `.css` or excluded SEO asset entries, and existing files
-  inside `dist/`), checks manifest/icon/HTML invariants, validates the
-  standalone `#app-loader` `<svg>`, `<head><noscript><style>` rule/order,
-  inlined app CSS (`>= 2` `<style>` blocks including `.app-noscript` scroll
-  styles, zero `<link rel="stylesheet">` or `preload as="style"`, zero stray
-  `.css` files), validates SEO metadata via `verifySeoAssets` (`<head>`
-  `<title>`, canonical, Open Graph, and Twitter tags, strict `VideoGame` +
-  `Offer` JSON-LD, exact 6 `VITE_SITE_URL` occurrences rewritten by
-  `seoPlugin()` with zero residual default URL, direct-child
-  `<noscript class="app-noscript">` fallback, 1200x630 `<= 200 KiB` opaque
-  PNG24 `dist/og-image.png`, exact `dist/sitemap.xml`, and origin-root-only
-  `dist/robots.txt`), and ensures zero leaked E2E markers across `dist/`
-  (including `dist/sw.js`); `scripts/htmlTokens.test.ts`,
-  `scripts/inlineCssPlugin.test.ts`, `scripts/pwaPrecachePlugin.test.ts`,
-  `scripts/seoConfig.test.ts`, `scripts/seoPlugin.test.ts`, and
-  `scripts/verifyProdBundle.test.mjs` unit-test HTML tokenization, CSS inlining,
-  SW build guards, SEO config/URL validation, Vite SEO rewriting and asset
-  emission, and bundle verification; `e2e/bootLoader.spec.ts` verifies held-JS
-  normal and reduced-motion boot loader reveal (`200 ms` anti-flash delay,
-  visibility, animation names/stroke reset), zero stylesheet requests, no-JS
-  loader hiding and scrollable `.app-noscript` fallback (note: test
-  `.app-noscript` manually against `bun run build && bun run preview`, where
-  `inlineCssPlugin` inlines `src/styles/main.css`, rather than `vite dev`), and
-  `?e2e=board` teardown; `e2e/pwaOffline.spec.ts` verifies manifest/icon HTTP
-  200, SW activation and `CacheStorage` (including SEO asset exclusions),
-  inlined CSS offline reloads, offline gameplay persistence, and `?e2e=board`
-  isolation across all three Playwright viewports; and `e2e/seo.spec.ts`
-  verifies rendered SEO/JSON-LD metadata, served `og-image.png`,
-  `sitemap.xml`, and root-only `robots.txt` assets, `<noscript>` teardown on
-  mount, and no-JS scrolling at `844×390`.
+  `index.html`, zero `.css`/SEO/Cloudflare-control entries, and existing files
+  inside `dist/`), checks manifest/icon/HTML invariants, validates
+  `dist/_headers` via `verifyCloudflareHeaders`, validates the standalone
+  `#app-loader` `<svg>`, `<head><noscript><style>` rule/order, inlined app CSS
+  (`>= 2` `<style>` blocks including `.app-noscript` scroll styles, zero
+  `<link rel="stylesheet">` or `preload as="style"`, zero stray `.css` files),
+  validates SEO metadata via `verifySeoAssets` (`<head>` `<title>`, canonical,
+  Open Graph, and Twitter tags, strict `VideoGame` + `Offer` JSON-LD, exact 6
+  `VITE_SITE_URL` occurrences rewritten by `seoPlugin()` with zero residual
+  default URL, direct-child `<noscript class="app-noscript">` fallback, 1200x630
+  `<= 200 KiB` opaque PNG24 `dist/og-image.png`, exact `dist/sitemap.xml`, and
+  origin-root-only `dist/robots.txt`), and ensures zero leaked E2E markers
+  across `dist/` (including `dist/sw.js`); `scripts/hostingConfig.test.ts`,
+  `scripts/htmlTokens.test.ts`, `scripts/inlineCssPlugin.test.ts`,
+  `scripts/pwaPrecachePlugin.test.ts`, `scripts/seoConfig.test.ts`,
+  `scripts/seoPlugin.test.ts`, and `scripts/verifyProdBundle.test.mjs` unit-test
+  hosting constants, HTML tokenization, CSS inlining, SW build guards, SEO
+  config/URL validation, Vite SEO rewriting and asset emission, Cloudflare
+  Pages `_headers` rules, and bundle verification; `e2e/bootLoader.spec.ts`
+  verifies held-JS normal and reduced-motion boot loader reveal (`200 ms`
+  anti-flash delay, visibility, animation names/stroke reset), zero stylesheet
+  requests, no-JS loader hiding and scrollable `.app-noscript` fallback (note:
+  test `.app-noscript` manually against `bun run build && bun run preview`,
+  where `inlineCssPlugin` inlines `src/styles/main.css`, rather than
+  `vite dev`), and `?e2e=board` teardown; `e2e/pwaOffline.spec.ts` verifies
+  manifest/icon HTTP 200, SW activation and `CacheStorage` (including SEO and
+  Cloudflare control-file exclusions), inlined CSS offline reloads, offline
+  gameplay persistence, and `?e2e=board` isolation across all three Playwright
+  viewports; and `e2e/seo.spec.ts` verifies rendered SEO/JSON-LD metadata,
+  served `og-image.png`, `sitemap.xml`, and root-only `robots.txt` assets,
+  `<noscript>` teardown on mount, and no-JS scrolling at `844×390`.
 
 ## Development Commands
 
@@ -428,8 +433,41 @@ Note: `bun run bench:perf` replaces `dist/` with an instrumented
 `bun run build && bun run verify:prod-bundle` with `VITE_ENABLE_TEST_HOOK`
 unset before previewing or publishing production files.
 
-To deploy to another origin, set `VITE_SITE_URL` (an `https://` URL, defaulting
-to the GitHub Pages URL) for both the build and verification:
+## Deployment (Cloudflare Pages)
+
+Production and PR preview builds deploy through Cloudflare Pages native Git
+integration configured alongside root `wrangler.toml` (`name =
+"walls-and-tails-web"`, `pages_build_output_dir = "dist"`):
+
+- **Project settings (Cloudflare Dashboard):**
+  - **Project name:** `walls-and-tails-web` (serves at
+    `https://walls-and-tails-web.pages.dev/`)
+  - **Production branch:** `main`
+  - **Build system version:** `v3` (latest)
+  - **Environment variables (Production & Preview):**
+    `SKIP_DEPENDENCY_INSTALL=true` (the repository uses Bun without a committed
+    lockfile, so skipping auto-install prevents Cloudflare from running
+    `npm install`)
+  - **Build command:** `bun install && bun run build && bun run verify:prod-bundle`
+  - **Build output directory:** `dist`
+- **Static response headers (`public/_headers`):** Applies baseline security
+  headers on `/*`, `Cache-Control: no-cache` on `/sw.js`, immutable 1-year
+  caching on `/assets/*`, and revalidation on `/manifest.webmanifest`.
+  Cloudflare Pages automatically injects `X-Robots-Tag: noindex` on preview
+  URLs while leaving production indexable.
+- **PWA manifest `id` & custom domain migration:** `public/manifest.webmanifest`
+  uses root-origin `"id": "/"` (migrated from GitHub Pages'
+  `"/walls-and-tails-web/"`). Because browser `IndexedDB`/`localStorage` saves
+  and installed PWA identities are strictly origin-scoped, changing origins
+  (GitHub Pages → `*.pages.dev`, or later `*.pages.dev` → custom domain) starts
+  a fresh browser origin. To attach a custom root domain later, bind the domain
+  in Cloudflare Pages, set `VITE_SITE_URL=https://<your-domain>/` (or update
+  `DEFAULT_SITE_URL` and `index.html`), and add a `https://*.pages.dev/*`
+  `X-Robots-Tag: noindex` rule to `public/_headers`.
+
+To deploy to another origin locally or in CI, set `VITE_SITE_URL` (an `https://`
+URL, defaulting to `https://walls-and-tails-web.pages.dev/`) for both the build
+and verification:
 
 ```bash
 export VITE_SITE_URL=https://example.com/

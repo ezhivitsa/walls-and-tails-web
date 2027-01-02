@@ -215,7 +215,7 @@ describe('seoPlugin', () => {
     expect(typeof plugin.generateBundle).toBe('function');
   });
 
-  it('emits only sitemap.xml (no robots.txt) for default GitHub Pages subpath builds', () => {
+  it('emits sitemap.xml and robots.txt for default Cloudflare Pages root builds', () => {
     const { html, emitted } = withSiteUrlEnv(undefined, () => runSeoPlugin({}));
 
     expect(html).toBe(ROOT_INDEX_HTML);
@@ -224,6 +224,11 @@ describe('seoPlugin', () => {
         type: 'asset',
         fileName: SITEMAP_FILE,
         source: buildSitemapXml(DEFAULT_SITE_URL),
+      },
+      {
+        type: 'asset',
+        fileName: ROBOTS_FILE,
+        source: buildRobotsTxt(DEFAULT_SITE_URL),
       },
     ]);
   });
@@ -270,25 +275,26 @@ describe('seoPlugin', () => {
   });
 
   it('reads process.env.VITE_SITE_URL when options.siteUrl is omitted and honors explicit empty string', () => {
-    const envRootUrl = 'https://play.wallsandtails.example/';
-    const fromEnv = withSiteUrlEnv('https://play.wallsandtails.example', () =>
-      runSeoPlugin({}),
+    const envSubpathUrl = 'https://play.wallsandtails.example/subpath/';
+    const fromEnv = withSiteUrlEnv(
+      'https://play.wallsandtails.example/subpath',
+      () => runSeoPlugin({}),
     );
-    expect(fromEnv.html.split(envRootUrl).length - 1).toBe(
+    expect(fromEnv.html.split(envSubpathUrl).length - 1).toBe(
       EXPECTED_SEO_URL_OCCURRENCES,
     );
     expect(fromEnv.emitted.map((asset) => asset.fileName)).toEqual([
       SITEMAP_FILE,
-      ROBOTS_FILE,
     ]);
 
     const explicitEmpty = withSiteUrlEnv(
-      'https://play.wallsandtails.example',
+      'https://play.wallsandtails.example/subpath',
       () => runSeoPlugin({ options: { siteUrl: '' } }),
     );
     expect(explicitEmpty.html).toBe(ROOT_INDEX_HTML);
     expect(explicitEmpty.emitted.map((asset) => asset.fileName)).toEqual([
       SITEMAP_FILE,
+      ROBOTS_FILE,
     ]);
   });
 

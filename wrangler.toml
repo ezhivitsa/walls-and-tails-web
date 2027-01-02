@@ -1,0 +1,6 @@
+# Cloudflare Pages project configuration.
+# D1 bindings and compatibility flags for /api/* Functions will be added in
+# follow-up #77 PRs.
+name = "walls-and-tails-web"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"

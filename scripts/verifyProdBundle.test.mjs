@@ -16,6 +16,14 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'bun:test';
 
+import {
+  CLOUDFLARE_HEADERS_FILE,
+  CLOUDFLARE_HEADERS_MAX_LINE_LENGTH,
+  CLOUDFLARE_HEADERS_MAX_RULES,
+  CLOUDFLARE_REDIRECTS_FILE,
+  CLOUDFLARE_ROUTES_FILE,
+  CLOUDFLARE_WORKER_FILE,
+} from './hostingConfig';
 import { buildSwAssetSource } from './pwaPrecachePlugin';
 import {
   buildRobotsTxt,
@@ -32,6 +40,7 @@ import {
 } from './seoConfig';
 import {
   parsePngMetadata,
+  verifyCloudflareHeaders,
   verifyProdBundle,
   verifyPwaAssets,
   verifySeoAssets,
@@ -343,6 +352,34 @@ describe('verifyProdBundle', () => {
           `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${ROBOTS_FILE}"];\n`,
         pattern: /must not precache SEO asset/,
       },
+      {
+        label: 'precached _headers Cloudflare control file',
+        source:
+          `${swHeader}` +
+          `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${CLOUDFLARE_HEADERS_FILE}"];\n`,
+        pattern: /must not precache Cloudflare Pages control file/,
+      },
+      {
+        label: 'precached _redirects Cloudflare control file',
+        source:
+          `${swHeader}` +
+          `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${CLOUDFLARE_REDIRECTS_FILE}"];\n`,
+        pattern: /must not precache Cloudflare Pages control file/,
+      },
+      {
+        label: 'precached _routes.json Cloudflare control file',
+        source:
+          `${swHeader}` +
+          `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${CLOUDFLARE_ROUTES_FILE}"];\n`,
+        pattern: /must not precache Cloudflare Pages control file/,
+      },
+      {
+        label: 'precached _worker.js Cloudflare control file',
+        source:
+          `${swHeader}` +
+          `const PRECACHE_PATHS = ["assets/index.js", "index.html", "${CLOUDFLARE_WORKER_FILE}"];\n`,
+        pattern: /must not precache Cloudflare Pages control file/,
+      },
     ];
 
     for (const { label, source, pattern } of swCases) {
@@ -390,12 +427,18 @@ describe('verifyProdBundle', () => {
     });
   });
 
-  it('still validates PWA and SEO assets in --expect-present mode', () => {
+  it('still validates PWA, Cloudflare headers, and SEO assets in --expect-present mode', () => {
     const e2e = createFixture({ instrumented: true });
     rmSync(join(e2e.distDir, 'manifest.webmanifest'));
     expect(() =>
       verifyProdBundle(e2e.distDir, { expectPresent: true }),
     ).toThrow(/missing .*manifest\.webmanifest/);
+
+    const e2eMissingHeaders = createFixture({ instrumented: true });
+    rmSync(join(e2eMissingHeaders.distDir, CLOUDFLARE_HEADERS_FILE));
+    expect(() =>
+      verifyProdBundle(e2eMissingHeaders.distDir, { expectPresent: true }),
+    ).toThrow(/missing required Cloudflare Pages headers file/);
 
     const e2eMissingOg = createFixture({ instrumented: true });
     rmSync(join(e2eMissingOg.distDir, OG_IMAGE_FILE));
@@ -408,6 +451,110 @@ describe('verifyProdBundle', () => {
     expect(() =>
       verifyProdBundle(e2eMissingSitemap.distDir, { expectPresent: true }),
     ).toThrow(/missing required SEO sitemap/);
+  });
+
+  describe('validates Cloudflare Pages _headers', () => {
+    it('accepts the real public/_headers file', () => {
+      const { distDir } = createFixture();
+      expect(() => verifyCloudflareHeaders(distDir)).not.toThrow();
+    });
+
+    it('rejects missing _headers and uppercase _HEADERS aliases', () => {
+      const { distDir } = createFixture();
+      const headersPath = join(distDir, CLOUDFLARE_HEADERS_FILE);
+      const original = readFileSync(headersPath, 'utf8');
+      rmSync(headersPath);
+      expect(() => verifyCloudflareHeaders(distDir)).toThrow(
+        /missing required Cloudflare Pages headers file/,
+      );
+
+      writeFileSync(join(distDir, '_HEADERS'), original, 'utf8');
+      expect(() => verifyCloudflareHeaders(distDir)).toThrow(
+        /unexpected non-canonical Cloudflare Pages headers filename/,
+      );
+    });
+
+    const headerMutationCases = [
+      {
+        label: 'indented header line before any path pattern',
+        content: '  X-Content-Type-Options: nosniff\n',
+        pattern: /header line must follow a path pattern/,
+      },
+      {
+        label: 'malformed header line without colon',
+        content: '/*\n  X-Content-Type-Options nosniff\n',
+        pattern: /malformed header line/,
+      },
+      {
+        label: 'empty header value',
+        content: '/*\n  X-Content-Type-Options:   \n',
+        pattern: /header name and value must be non-empty/,
+      },
+      {
+        label: 'line exceeding 2000 characters',
+        content: `/*\n  X-Test: ${'a'.repeat(CLOUDFLARE_HEADERS_MAX_LINE_LENGTH)}\n`,
+        pattern: /exceeds Cloudflare Pages limit of 2000 characters/,
+      },
+      {
+        label: 'more than 100 rule blocks',
+        content: Array.from(
+          { length: CLOUDFLARE_HEADERS_MAX_RULES + 1 },
+          (_, index) => `/p${index}\n  X-Test: 1`,
+        ).join('\n'),
+        pattern: /exceeds Cloudflare Pages limit of 100 rules/,
+      },
+      {
+        label: 'Cache-Control declared on global /* block',
+        mutate: (raw) =>
+          raw.replace('/*\n', '/*\n  Cache-Control: public, max-age=60\n'),
+        pattern: /rule "\/\*" must not set "cache-control"/,
+      },
+      {
+        label: 'missing /sw.js rule block',
+        mutate: (raw) => raw.replace('/sw.js\n  Cache-Control: no-cache\n', ''),
+        pattern: /missing required rule block "\/sw\.js"/,
+      },
+      {
+        label: 'wrong /sw.js Cache-Control value',
+        mutate: (raw) =>
+          raw.replace(
+            'Cache-Control: no-cache',
+            'Cache-Control: public, max-age=3600',
+          ),
+        pattern: /rule "\/sw\.js" must declare one "cache-control: no-cache"/,
+      },
+      {
+        label: 'wrong /assets/* Cache-Control value',
+        mutate: (raw) =>
+          raw.replace(
+            'Cache-Control: public, max-age=31536000, immutable',
+            'Cache-Control: no-cache',
+          ),
+        pattern:
+          /rule "\/assets\/\*" must declare one "cache-control: public, max-age=31536000, immutable"/,
+      },
+      {
+        label: 'missing X-Frame-Options security header',
+        mutate: (raw) => raw.replace('  X-Frame-Options: DENY\n', ''),
+        pattern: /rule "\/\*" must declare one "x-frame-options: DENY"/,
+      },
+    ];
+
+    for (const testCase of headerMutationCases) {
+      it(`rejects ${testCase.label}`, () => {
+        const { distDir } = createFixture();
+        const headersPath = join(distDir, CLOUDFLARE_HEADERS_FILE);
+        const raw = readFileSync(headersPath, 'utf8');
+        const next =
+          'mutate' in testCase && testCase.mutate
+            ? testCase.mutate(raw)
+            : testCase.content;
+        writeFileSync(headersPath, next, 'utf8');
+        expect(() => verifyCloudflareHeaders(distDir)).toThrow(
+          testCase.pattern,
+        );
+      });
+    }
   });
 
   it('enforces PNG opacity, metadata, and chunk framing invariants', () => {
@@ -555,13 +702,13 @@ describe('verifyProdBundle', () => {
         mutate: (m) => {
           m.id = './';
         },
-        pattern: /expected id="\/walls-and-tails-web\/"/,
+        pattern: /expected id="\/"/,
       },
       {
         mutate: (m) => {
           delete m.id;
         },
-        pattern: /expected id="\/walls-and-tails-web\/"/,
+        pattern: /expected id="\/"/,
       },
       {
         mutate: (m) => {
@@ -1307,7 +1454,7 @@ describe('verifyProdBundle', () => {
         label: 'duplicate canonical link',
         replace: [
           '<meta property="og:type" content="website" />',
-          '<link rel="canonical" href="https://ezhivitsa.github.io/walls-and-tails-web/" /><meta property="og:type" content="website" />',
+          `<link rel="canonical" href="${DEFAULT_SITE_URL}" /><meta property="og:type" content="website" />`,
         ],
         pattern: /exactly one <link rel="canonical">/,
       },
@@ -1323,7 +1470,7 @@ describe('verifyProdBundle', () => {
         label: 'canonical link duplicated in <body>',
         replace: [
           '</body>',
-          '<link rel="canonical" href="https://ezhivitsa.github.io/walls-and-tails-web/" /></body>',
+          `<link rel="canonical" href="${DEFAULT_SITE_URL}" /></body>`,
         ],
         pattern: /must contain exactly one <link rel="canonical">/,
       },
@@ -1352,15 +1499,15 @@ describe('verifyProdBundle', () => {
         label: 'duplicate og:url meta',
         replace: [
           'property="og:type" content="website" />',
-          'property="og:type" content="website" /><meta property="og:url" content="https://ezhivitsa.github.io/walls-and-tails-web/" />',
+          `property="og:type" content="website" /><meta property="og:url" content="${DEFAULT_SITE_URL}" />`,
         ],
         pattern: /exactly one <meta property="og:url">/,
       },
       {
         label: 'mismatched og:image meta',
         replace: [
-          'property="og:image"\n      content="https://ezhivitsa.github.io/walls-and-tails-web/og-image.png"',
-          'property="og:image"\n      content="https://ezhivitsa.github.io/walls-and-tails-web/other.png"',
+          `property="og:image"\n      content="${DEFAULT_SITE_URL}og-image.png"`,
+          `property="og:image"\n      content="${DEFAULT_SITE_URL}other.png"`,
         ],
         pattern: /<meta property="og:image"> content must equal/,
       },
@@ -1391,7 +1538,7 @@ describe('verifyProdBundle', () => {
       {
         label: 'mismatched twitter:image meta',
         replace: [
-          'name="twitter:image"\n      content="https://ezhivitsa.github.io/walls-and-tails-web/og-image.png"',
+          `name="twitter:image"\n      content="${DEFAULT_SITE_URL}og-image.png"`,
           'name="twitter:image"\n      content="https://example.com/other.png"',
         ],
         pattern: /<meta name="twitter:image"> content must equal/,
@@ -1677,7 +1824,10 @@ describe('verifyProdBundle', () => {
         });
       }
 
-      for (const siteUrl of [DEFAULT_SITE_URL, 'https://example.com/game/']) {
+      for (const siteUrl of [
+        'https://example.com/game/',
+        'https://example.com/walls-and-tails-web/',
+      ]) {
         it(`rejects stray robots.txt on subpath deployment ${siteUrl}`, () => {
           const { distDir } = createFixture({ siteUrl });
           writeFileSync(
@@ -1692,21 +1842,23 @@ describe('verifyProdBundle', () => {
       }
 
       it('rejects uppercase ROBOTS.TXT on subpath builds', () => {
-        const { distDir } = createFixture();
+        const siteUrl = 'https://example.com/game/';
+        const { distDir } = createFixture({ siteUrl });
         writeFileSync(
           join(distDir, 'ROBOTS.TXT'),
-          buildRobotsTxt(DEFAULT_SITE_URL),
+          buildRobotsTxt(siteUrl),
           'utf8',
         );
-        expect(() => verifySeoAssets(distDir)).toThrow(
+        expect(() => verifySeoAssets(distDir, { siteUrl })).toThrow(
           /unexpected subpath robots policy/,
         );
       });
 
       it('rejects dangling robots.txt symlinks on subpath builds', () => {
-        const { distDir } = createFixture();
+        const siteUrl = 'https://example.com/game/';
+        const { distDir } = createFixture({ siteUrl });
         symlinkSync('missing-robots-target', join(distDir, ROBOTS_FILE));
-        expect(() => verifySeoAssets(distDir)).toThrow(
+        expect(() => verifySeoAssets(distDir, { siteUrl })).toThrow(
           /unexpected subpath robots policy/,
         );
       });
@@ -1738,14 +1890,18 @@ describe('verifyProdBundle', () => {
         );
       });
 
-      it('rejects missing robots.txt on custom root-origin build', () => {
-        const siteUrl = 'https://wallsandtails.example/';
-        const { distDir } = createFixture({ siteUrl });
-        rmSync(join(distDir, ROBOTS_FILE));
-        expect(() => verifySeoAssets(distDir, { siteUrl })).toThrow(
-          /missing required root robots policy/,
-        );
-      });
+      for (const siteUrl of [
+        DEFAULT_SITE_URL,
+        'https://wallsandtails.example/',
+      ]) {
+        it(`rejects missing robots.txt on root-origin build ${siteUrl}`, () => {
+          const { distDir } = createFixture({ siteUrl });
+          rmSync(join(distDir, ROBOTS_FILE));
+          expect(() => verifySeoAssets(distDir, { siteUrl })).toThrow(
+            /missing required root robots policy/,
+          );
+        });
+      }
 
       const robotsMutationCases = [
         {
@@ -1839,6 +1995,6 @@ describe('verifyProdBundle', () => {
     });
     expect(failedE2e.status).toBe(1);
     expect(failedE2e.stderr).toContain('ERROR:');
-    expect(failedE2e.stderr).toContain('/walls-and-tails-web/');
+    expect(failedE2e.stderr).toContain('expected id="/"');
   });
 });
