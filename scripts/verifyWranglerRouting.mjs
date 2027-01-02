@@ -155,7 +155,9 @@ async function verifyWranglerRouting() {
         status: 200,
         cacheControl: CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL,
       },
-      { path: '/assets/missing.js', status: 404, forbidImmutable: true },
+      // Negative `run_worker_first` (`!/assets/*`) routes misses directly to
+      // Cloudflare Static Assets (`_headers`), never invoking the Worker.
+      { path: '/assets/missing.js', status: 404 },
       { path: '/missing', status: 404, forbidImmutable: true },
     ];
     for (const spec of probes) {

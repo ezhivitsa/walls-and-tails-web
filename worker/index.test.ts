@@ -206,7 +206,7 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     });
   }
 
-  it('strips immutable Cache-Control inherited from ASSETS on /assets/* 404 misses', async () => {
+  it('strips Cache-Control from non-2xx/304 ASSETS error responses', async () => {
     const notFoundEnv = makeStubEnv(
       () =>
         new Response('Not Found', {
@@ -216,7 +216,7 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     ).env;
 
     const response = await worker.fetch(
-      new Request(`${PROD_ORIGIN}/assets/missing.js`),
+      new Request(`${PROD_ORIGIN}/missing`),
       notFoundEnv,
     );
 

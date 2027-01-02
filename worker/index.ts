@@ -72,10 +72,9 @@ function isCacheableAssetStatus(status: number): boolean {
 }
 
 /**
- * Attaches shared security headers to an `ASSETS` response and strips
- * `Cache-Control` from non-2xx/304 responses (Cloudflare's `env.ASSETS`
- * binding still applies `public/_headers` rules such as `/assets/*`
- * `immutable` to 404 misses).
+ * Attaches shared security headers to an `ASSETS` response and strips any
+ * `Cache-Control` header from non-2xx/304 responses so Worker-first misses or
+ * redirects never inherit asset caching directives.
  */
 function applyAssetHeaders(response: Response): Response {
   const headers = buildSecurityHeaders(response.headers);
