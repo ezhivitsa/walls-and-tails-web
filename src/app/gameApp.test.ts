@@ -3053,14 +3053,15 @@ describe('createGameApp', () => {
     expect(getUi().state.stageFocusCount).toBe(stageFocusBefore);
     expect(getInput().isMoveEnabled()).toBe(true);
 
-    // Round 2 captured well within desktop par earns +10 + 1 streak + 0 fast (forfeited).
+    // Round 2 captured well within desktop par earns +10 + 0 streak + 0 fast (forfeited).
     fakeClock.advance(200);
     getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
     getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
     await flushAsyncWork();
-    expect(getUi().state.hudScore).toBe(23);
+    expect(getUi().state.hudScore).toBe(22);
     expect(getUi().state.captureNotice?.timeBonus).toBe(0);
-    expect(getUi().state.captureNotice?.streakBonus).toBe(1);
+    expect(getUi().state.captureNotice?.streakBonus).toBe(0);
+    expect(getUi().state.captureNotice?.streak).toBe(2);
     app.destroy();
   });
 
