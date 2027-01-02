@@ -135,7 +135,10 @@ test.describe('SEO metadata, static assets, and no-JS fallback', () => {
     );
     expect(await sitemapResponse.text()).toBe(buildSitemapXml(expectedSiteUrl));
 
-    const robotsResponse = await request.get(`./${ROBOTS_FILE}`);
+    // Request text/plain so Vite preview skips its `*/*` SPA HTML fallback.
+    const robotsResponse = await request.get(`./${ROBOTS_FILE}`, {
+      headers: { accept: 'text/plain' },
+    });
     if (isRootSiteUrl(expectedSiteUrl)) {
       expect(robotsResponse.status()).toBe(200);
       expect(robotsResponse.headers()['content-type']).toMatch(/text\/plain/i);
