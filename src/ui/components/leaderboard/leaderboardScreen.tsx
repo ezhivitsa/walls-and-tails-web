@@ -3,7 +3,7 @@
  * with `-------` / `--/--/----` placeholders and a Back button
  * (`src/ui/components/leaderboard/`).
  */
-import { useRef } from 'react';
+import { type ReactElement, useMemo, useRef } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -110,8 +110,16 @@ function buildLeaderboardClass(visible: boolean): string {
     : `${styles.leaderboard} ${styles['leaderboard--hidden']}`;
 }
 
+/** Optional props for `LeaderboardScreen` (defaulting to production helpers). */
+export interface LeaderboardScreenProps {
+  /** Overrideable row projector for direct memoization unit tests. */
+  readonly projectRows?: typeof projectLeaderboardRows;
+}
+
 /** Renders the hand-drawn notebook Top-10 Leaderboard screen. */
-export function LeaderboardScreen() {
+export function LeaderboardScreen({
+  projectRows = projectLeaderboardRows,
+}: LeaderboardScreenProps = {}): ReactElement {
   const visible = useSelector(selectLeaderboardVisible);
   const entries = useSelector(selectLeaderboardEntries);
   const covered = useSelector(selectLeaderboardCovered);
@@ -123,7 +131,10 @@ export function LeaderboardScreen() {
   const backButtonRef = useRef<HTMLButtonElement>(null);
 
   useScreenFocus({ visible, inert, focusToken, targetRef: backButtonRef });
-  const rows = projectLeaderboardRows(entries, locale);
+  const rows = useMemo(
+    () => projectRows(entries, locale),
+    [entries, locale, projectRows],
+  );
 
   return (
     <section

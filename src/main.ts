@@ -11,6 +11,7 @@ import './styles/main.css';
 import {
   type AppLifecycle,
   createGameApp,
+  type GameApp,
   type GameClock,
   loadStartupState,
 } from './app';
@@ -204,11 +205,17 @@ async function mountFullApp(appRoot: HTMLElement): Promise<void> {
   let database: Database | null = null;
   let storage: GameStorage | null = null;
   let detachTestHook: (() => void) | null = null;
+  let activeApp: GameApp | null = null;
   try {
     database = createDatabase();
     storage = createGameStorage({ database });
     if (TEST_HOOK_ENABLED) {
-      detachTestHook = attachAppTestHook(window, database);
+      detachTestHook = attachAppTestHook(window, database, {
+        drainPendingWrites: () =>
+          activeApp !== null
+            ? activeApp.drainPendingWrites()
+            : Promise.reject(new Error('GameApp is not mounted yet.')),
+      });
     }
     const startup = await loadStartupState(storage, {
       onError: reportRuntimeError,
@@ -228,6 +235,7 @@ async function mountFullApp(appRoot: HTMLElement): Promise<void> {
       initialSoundEnabled: startup.soundEnabled,
     });
     const app = wireGameApp(runtime, storage, startup.initialCanContinue);
+    activeApp = app;
     registerAppServiceWorker();
     void app.init().catch(reportRuntimeError);
   } catch (error) {

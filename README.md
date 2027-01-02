@@ -187,6 +187,8 @@ visible from either side.
 | `public/`                             | Static PWA manifest, SVG favicon, and deterministic PNG icons.          |
 | `scripts/generatePwaIcons.sh`         | Offline generator for `public/icons/*.png` from `public/favicon.svg`.   |
 | `scripts/inlineCssPlugin.ts`          | Vite build-time plugin inlining emitted CSS into `dist/index.html`.     |
+| `scripts/perfBenchmark.ts`            | Opt-in real wall-clock Chromium Canvas2D & persistence benchmark CLI.   |
+| `scripts/perfBenchmarkHelpers.ts`     | Pure 30-wall/16-tail fixtures, CDP trace parser, stats, & MD formatter. |
 | `scripts/pwaPrecachePlugin.ts`        | Vite build-time plugin hashing assets & emitting versioned `sw.js`.     |
 | `scripts/verifyProdBundle.mjs`        | Verifies `dist/sw.js`, E2E markers, boot loader, inlined CSS, & PWA.    |
 | `e2e/`                                | Playwright visual, UI, boot-loader, animation, & offline PWA E2E tests. |
@@ -392,4 +394,10 @@ bun run verify:prod-bundle     # Verify E2E hooks stripped & PWA assets valid
 bun run preview                # Preview production build locally
 bun run test:screenshots       # Run Playwright screenshot & E2E tests
 bun run test:screenshots:update # Regenerate Playwright golden snapshots
+bun run bench:perf             # Opt-in perf benchmark (leaves E2E hooks in dist/)
 ```
+
+Note: `bun run bench:perf` replaces `dist/` with an instrumented
+`VITE_ENABLE_TEST_HOOK=true` build (matching `bun run test:screenshots`). Run
+`bun run build && bun run verify:prod-bundle` with `VITE_ENABLE_TEST_HOOK`
+unset before previewing or publishing production files.

@@ -372,4 +372,65 @@ describe('appTestHook', () => {
       recorder.stop();
     });
   }
+
+  it('awaits configured drainPendingWrites hooks before emitting app:test:done', async () => {
+    const target = new EventTarget();
+    const db = new MemoryDatabase();
+    let releaseDrain: (() => void) | null = null;
+    const detach = attachAppTestHook(target, db, {
+      drainPendingWrites: () =>
+        new Promise<void>((resolve) => {
+          releaseDrain = resolve;
+        }),
+    });
+    const recorder = recordDoneEvents(target);
+
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, {
+        detail: { action: AppTestAction.DRAIN_PENDING_WRITES },
+      }),
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(recorder.results).toEqual([]);
+
+    (releaseDrain as (() => void) | null)?.();
+    await recorder.waitForCount(/* count= */ 1);
+    expect(recorder.results).toEqual([{ ok: true }]);
+
+    detach();
+    recorder.stop();
+  });
+
+  it('reports ok: false when drainPendingWrites is unconfigured or rejects', async () => {
+    const target = new EventTarget();
+    const db = new MemoryDatabase();
+    const detachMissing = attachAppTestHook(target, db);
+    const recorder = recordDoneEvents(target);
+
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, {
+        detail: { action: AppTestAction.DRAIN_PENDING_WRITES },
+      }),
+    );
+    await recorder.waitForCount(/* count= */ 1);
+    expect(recorder.results[0]?.ok).toBe(false);
+    expect(recorder.results[0]?.error).toMatch(/not configured/);
+    detachMissing();
+
+    const detachFailing = attachAppTestHook(target, db, {
+      drainPendingWrites: () => Promise.reject(new Error('drain failed')),
+    });
+    target.dispatchEvent(
+      new CustomEvent(APP_TEST_EVENT, {
+        detail: { action: AppTestAction.DRAIN_PENDING_WRITES },
+      }),
+    );
+    await recorder.waitForCount(/* count= */ 2);
+    expect(recorder.results[1]).toEqual({ ok: false, error: 'drain failed' });
+
+    detachFailing();
+    recorder.stop();
+  });
 });

@@ -64,7 +64,7 @@ import {
   selectTutorialVisible,
   selectUiState,
 } from './selectors';
-import { INITIAL_GAME_UI_STATE } from './uiSlice';
+import { INITIAL_GAME_UI_STATE, uiActions } from './uiSlice';
 import { createGameUiAdapter, createGameUiStore } from './uiStore';
 
 interface ViewSelectorExpectation {
@@ -791,6 +791,57 @@ describe('Redux Toolkit UI store', () => {
     ui.hud.setScore(10);
     expect(selectCaptureNotice(store.getState())).toBeNull();
     expect(selectScoreNoticeVisible(store.getState())).toBe(false);
+  });
+
+  it('short-circuits no-op HUD score, streak, and clearCaptureNotice dispatches without notifying store subscribers', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+    let notifications = 0;
+    const unsubscribe = store.subscribe(() => {
+      notifications += 1;
+    });
+
+    // Repeated writes matching initial defaults (0, 0, null) emit zero sweeps.
+    ui.hud.setScore(0);
+    ui.hud.setStreak(0);
+    ui.hud.clearCaptureNotice();
+    expect(notifications).toBe(0);
+
+    ui.hud.setScore(10);
+    expect(notifications).toBe(1);
+    ui.hud.setScore(10);
+    expect(notifications).toBe(1);
+
+    ui.hud.setStreak(3);
+    expect(notifications).toBe(2);
+    ui.hud.setStreak(3);
+    expect(notifications).toBe(2);
+
+    // Consecutive identical capture notices still dispatch to bump token.
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    expect(notifications).toBe(4);
+    expect(selectCaptureNotice(store.getState())?.token).toBe(2);
+
+    ui.hud.clearCaptureNotice();
+    expect(notifications).toBe(5);
+    ui.hud.clearCaptureNotice();
+    expect(notifications).toBe(5);
+
+    // Notice cleared internally by setView must not trigger another sweep.
+    ui.hud.setCaptureNotice(UI_CAPTURE_NOTICE_BASE);
+    ui.setView(BaseScreen.PLAYING);
+    const afterView = notifications;
+    ui.hud.clearCaptureNotice();
+    expect(notifications).toBe(afterView);
+
+    // Score mutated by a direct Redux dispatch must still short-circuit.
+    store.dispatch(uiActions.setHudScore(42));
+    const afterScore = notifications;
+    ui.hud.setScore(42);
+    expect(notifications).toBe(afterScore);
+
+    unsubscribe();
   });
 
   it('updates hudStreak and preserves state reference on no-op writes', () => {

@@ -65,19 +65,29 @@ interface SecondaryControllers {
 }
 
 /** Builds HUD and Main Menu `GameUi` controllers dispatching Redux actions. */
-function createPrimaryControllers(dispatch: UiDispatch): PrimaryControllers {
+function createPrimaryControllers(store: GameUiStore): PrimaryControllers {
+  const { dispatch, getState } = store;
   return {
     hud: {
       setScore: (score) => {
+        if (getState().ui.hudScore === score) {
+          return;
+        }
         dispatch(uiActions.setHudScore(score));
       },
       setStreak: (streak) => {
+        if (getState().ui.hudStreak === streak) {
+          return;
+        }
         dispatch(uiActions.setHudStreak(streak));
       },
       setCaptureNotice: (notice) => {
         dispatch(uiActions.setCaptureNotice(notice));
       },
       clearCaptureNotice: () => {
+        if (getState().ui.captureNotice === null) {
+          return;
+        }
         dispatch(uiActions.clearCaptureNotice());
       },
     },
@@ -141,7 +151,7 @@ export function createGameUiAdapter(
 ): GameUi {
   const { dispatch } = store;
   return {
-    ...createPrimaryControllers(dispatch),
+    ...createPrimaryControllers(store),
     ...createSecondaryControllers(dispatch),
     setView: (baseScreen, activeModal = null) => {
       dispatch(uiActions.setView({ baseScreen, activeModal }));

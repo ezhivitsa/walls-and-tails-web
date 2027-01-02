@@ -88,6 +88,8 @@ export interface GameApp {
   getActiveModal(): ActiveModal | null;
   /** Returns the active `GameState` when playing/game-over, or `null`. */
   getActiveState(): GameState | null;
+  /** Resolves once all previously queued play-session writes finish. */
+  drainPendingWrites(): Promise<void>;
   /** Detaches listeners, destroys UI & board, and closes storage. */
   destroy(): void;
 }

@@ -19,7 +19,8 @@
     "format:check": "prettier --check .",
     "test": "bun test src scripts",
     "test:screenshots": "playwright test",
-    "test:screenshots:update": "playwright test --update-snapshots"
+    "test:screenshots:update": "playwright test --update-snapshots",
+    "bench:perf": "bun scripts/perfBenchmark.ts"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.5.0",

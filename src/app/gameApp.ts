@@ -170,6 +170,11 @@ class WallsAndTailsApp implements GameApp {
     return this.playSession.getActiveState();
   }
 
+  /** Resolves once all previously queued play-session writes finish. */
+  drainPendingWrites(): Promise<void> {
+    return this.playSession.drainPendingWrites();
+  }
+
   /** Tears down sessions, input, UI, board animations, audio, and storage. */
   destroy(): void {
     if (this.destroyed) {

@@ -2,7 +2,7 @@
  * Unit tests for the React `LeaderboardScreen` component
  * (`src/ui/components/leaderboard/leaderboardScreen.tsx`).
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, mock } from 'bun:test';
 import { act, fireEvent, screen } from '@testing-library/react';
 
 import {
@@ -26,6 +26,7 @@ import { ActiveModal, BaseScreen } from 'src/ui/types';
 import {
   DATE_PLACEHOLDER,
   LEADERBOARD_ROW_COUNT,
+  projectLeaderboardRows,
   SCORE_PLACEHOLDER,
 } from 'src/ui/utils';
 
@@ -211,5 +212,80 @@ describe('LeaderboardScreen', () => {
     });
     expect(readRow(rows, /* index= */ 3).date).toBe('--.--.----');
     expect(readRow(rows, /* index= */ 4).date).toBe('--.--.----');
+  });
+
+  it('memoizes row projection across hidden busy transitions and recomputes on entries or locale changes', () => {
+    const firstEntry = UI_LEADERBOARD_ENTRIES[0];
+    if (firstEntry === undefined) {
+      throw new Error('Expected at least one UI_LEADERBOARD_ENTRIES fixture');
+    }
+
+    const projectRowsSpy = mock(projectLeaderboardRows);
+    const { container, ui } = renderWithUiStore(
+      <LeaderboardScreen projectRows={projectRowsSpy} />,
+    );
+    const section = getRequiredElement(container, LEADERBOARD_ELEMENT_ID);
+    expect(section.hidden).toBe(true);
+    expect(projectRowsSpy).toHaveBeenCalledTimes(1);
+
+    // Busy flips on empty placeholder rows while hidden must not recompute.
+    act(() => {
+      ui.setBusy(true);
+    });
+    expect(section.hidden).toBe(true);
+    expect(section.inert).toBe(true);
+
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(section.inert).toBe(false);
+    expect(projectRowsSpy).toHaveBeenCalledTimes(1);
+
+    // Populating entries invalidates useMemo once.
+    act(() => {
+      ui.leaderboard.setEntries(UI_LEADERBOARD_ENTRIES);
+    });
+    expect(projectRowsSpy).toHaveBeenCalledTimes(2);
+    projectRowsSpy.mockClear();
+
+    // Busy flips and visibility transitions with unchanged entries/locale stay cached.
+    act(() => {
+      ui.setBusy(true);
+    });
+    expect(section.inert).toBe(true);
+
+    act(() => {
+      ui.setBusy(false);
+    });
+    expect(section.inert).toBe(false);
+
+    act(() => {
+      ui.setView(BaseScreen.LEADERBOARD);
+    });
+    expect(section.hidden).toBe(false);
+    expect(projectRowsSpy).toHaveBeenCalledTimes(0);
+
+    // Changing locale invalidates useMemo and reformats every entry date.
+    act(() => {
+      ui.setLocale(Locale.RU);
+    });
+    expect(projectRowsSpy).toHaveBeenCalledTimes(1);
+    const ruRows = container.querySelectorAll(
+      `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
+    );
+    expect(readRow(ruRows, /* index= */ 0).date).toBe('05.01.2026');
+
+    projectRowsSpy.mockClear();
+
+    // Changing entries invalidates useMemo and projects the updated list.
+    act(() => {
+      ui.leaderboard.setEntries([firstEntry]);
+    });
+    expect(projectRowsSpy).toHaveBeenCalledTimes(1);
+    const updatedRows = container.querySelectorAll(
+      `#${LEADERBOARD_LIST_ELEMENT_ID} > li`,
+    );
+    expect(readRow(updatedRows, /* index= */ 0).score).toBe('42');
+    expect(readRow(updatedRows, /* index= */ 1).isEmpty).toBe(true);
   });
 });

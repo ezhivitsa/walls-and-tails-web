@@ -11,7 +11,9 @@ export {
   AppTestAction,
   type AppTestDetail,
   type AppTestDoneDetail,
+  type AppTestHookOptions,
   attachAppTestHook,
+  type DrainPendingWritesDetail,
   type SeedLeaderboardDetail,
   type SeedSavedGameDetail,
   type SetTutorialDismissedDetail,
@@ -23,5 +25,6 @@ export {
   BOARD_RENDER_EVENT,
   type BoardOnlyStageNodes,
   isBoardOnlyTestMode,
+  isRecord,
   mountBoardOnlyStage,
 } from './boardTestHook';
