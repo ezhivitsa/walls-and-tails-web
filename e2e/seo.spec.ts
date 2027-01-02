@@ -5,7 +5,13 @@
  * (`/` and `/?e2e=board`), and scrollable `.app-noscript` fallback layout when
  * JavaScript is disabled.
  */
-import { expect, type Page, test } from '@playwright/test';
+import {
+  type APIRequestContext,
+  type APIResponse,
+  expect,
+  type Page,
+  test,
+} from '@playwright/test';
 
 import {
   APP_LOADER_ELEMENT_ID,
@@ -19,7 +25,6 @@ import {
   buildExpectedVideoGameJsonLd,
   buildRobotsTxt,
   buildSitemapXml,
-  DEFAULT_SITE_URL,
   isRootSiteUrl,
   normalizeSiteUrl,
   OG_IMAGE_FILE,
@@ -45,9 +50,16 @@ const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47] as const;
 function readExpectedSiteUrl(): string {
   const configured: unknown = test.info().config.metadata['siteUrl'];
   if (typeof configured !== 'string') {
-    return DEFAULT_SITE_URL;
+    throw new Error('Expected playwright.config.ts metadata.siteUrl string.');
   }
   return normalizeSiteUrl(configured);
+}
+
+/** Requests `robots.txt` as `text/plain` to bypass Vite's `*/*` SPA fallback. */
+function fetchRobotsTxt(request: APIRequestContext): Promise<APIResponse> {
+  return request.get(`./${ROBOTS_FILE}`, {
+    headers: { accept: 'text/plain' },
+  });
 }
 
 /** Verifies each `<meta>` entry exists once inside `<head>` with exact content. */
@@ -116,7 +128,7 @@ test.describe('SEO metadata, static assets, and no-JS fallback', () => {
     expect(appErrors).toEqual([]);
   });
 
-  test('serves og-image.png, deterministic sitemap.xml, and root-only robots.txt from the preview bundle', async ({
+  test('serves og-image.png and deterministic sitemap.xml from the preview bundle', async ({
     request,
   }) => {
     const expectedSiteUrl = readExpectedSiteUrl();
@@ -134,18 +146,32 @@ test.describe('SEO metadata, static assets, and no-JS fallback', () => {
       /(?:application|text)\/xml/i,
     );
     expect(await sitemapResponse.text()).toBe(buildSitemapXml(expectedSiteUrl));
+  });
 
-    // Request text/plain so Vite preview skips its `*/*` SPA HTML fallback.
-    const robotsResponse = await request.get(`./${ROBOTS_FILE}`, {
-      headers: { accept: 'text/plain' },
-    });
-    if (isRootSiteUrl(expectedSiteUrl)) {
-      expect(robotsResponse.status()).toBe(200);
-      expect(robotsResponse.headers()['content-type']).toMatch(/text\/plain/i);
-      expect(await robotsResponse.text()).toBe(buildRobotsTxt(expectedSiteUrl));
-    } else {
-      expect(robotsResponse.status()).toBe(404);
-    }
+  test('serves deterministic robots.txt for root-origin preview builds', async ({
+    request,
+  }) => {
+    const expectedSiteUrl = readExpectedSiteUrl();
+    test.skip(
+      !isRootSiteUrl(expectedSiteUrl),
+      'robots.txt is only emitted for origin-root deployments.',
+    );
+
+    const robotsResponse = await fetchRobotsTxt(request);
+    expect(robotsResponse.status()).toBe(200);
+    expect(robotsResponse.headers()['content-type']).toMatch(/text\/plain/i);
+    expect(await robotsResponse.text()).toBe(buildRobotsTxt(expectedSiteUrl));
+  });
+
+  test('omits robots.txt for subpath preview builds', async ({ request }) => {
+    const expectedSiteUrl = readExpectedSiteUrl();
+    test.skip(
+      isRootSiteUrl(expectedSiteUrl),
+      'robots.txt is omitted only for subpath deployments.',
+    );
+
+    const robotsResponse = await fetchRobotsTxt(request);
+    expect(robotsResponse.status()).toBe(404);
   });
 
   test('removes #app-root <noscript> fallback on JS mount while preserving <head> loader suppression', async ({

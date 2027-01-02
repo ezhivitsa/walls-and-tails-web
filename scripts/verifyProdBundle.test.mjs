@@ -1691,50 +1691,51 @@ describe('verifyProdBundle', () => {
         });
       }
 
-      it('rejects uppercase ROBOTS.TXT and dangling robots.txt symlinks on subpath builds', () => {
-        const upperFixture = createFixture();
+      it('rejects uppercase ROBOTS.TXT on subpath builds', () => {
+        const { distDir } = createFixture();
         writeFileSync(
-          join(upperFixture.distDir, 'ROBOTS.TXT'),
+          join(distDir, 'ROBOTS.TXT'),
           buildRobotsTxt(DEFAULT_SITE_URL),
           'utf8',
         );
-        expect(() => verifySeoAssets(upperFixture.distDir)).toThrow(
-          /unexpected subpath robots policy/,
-        );
-
-        const symlinkFixture = createFixture();
-        symlinkSync(
-          'missing-robots-target',
-          join(symlinkFixture.distDir, ROBOTS_FILE),
-        );
-        expect(() => verifySeoAssets(symlinkFixture.distDir)).toThrow(
+        expect(() => verifySeoAssets(distDir)).toThrow(
           /unexpected subpath robots policy/,
         );
       });
 
-      it('rejects non-canonical uppercase Sitemap.xml and ROBOTS.TXT filenames', () => {
-        const sitemapFixture = createFixture();
-        rmSync(join(sitemapFixture.distDir, SITEMAP_FILE));
+      it('rejects dangling robots.txt symlinks on subpath builds', () => {
+        const { distDir } = createFixture();
+        symlinkSync('missing-robots-target', join(distDir, ROBOTS_FILE));
+        expect(() => verifySeoAssets(distDir)).toThrow(
+          /unexpected subpath robots policy/,
+        );
+      });
+
+      it('rejects non-canonical uppercase Sitemap.xml filename', () => {
+        const { distDir } = createFixture();
+        rmSync(join(distDir, SITEMAP_FILE));
         writeFileSync(
-          join(sitemapFixture.distDir, 'Sitemap.xml'),
+          join(distDir, 'Sitemap.xml'),
           buildSitemapXml(DEFAULT_SITE_URL),
           'utf8',
         );
-        expect(() => verifySeoAssets(sitemapFixture.distDir)).toThrow(
+        expect(() => verifySeoAssets(distDir)).toThrow(
           /unexpected non-canonical SEO sitemap filename/,
         );
+      });
 
+      it('rejects non-canonical uppercase ROBOTS.TXT filename on root-origin builds', () => {
         const rootUrl = 'https://wallsandtails.example/';
-        const robotsFixture = createFixture({ siteUrl: rootUrl });
-        rmSync(join(robotsFixture.distDir, ROBOTS_FILE));
+        const { distDir } = createFixture({ siteUrl: rootUrl });
+        rmSync(join(distDir, ROBOTS_FILE));
         writeFileSync(
-          join(robotsFixture.distDir, 'ROBOTS.TXT'),
+          join(distDir, 'ROBOTS.TXT'),
           buildRobotsTxt(rootUrl),
           'utf8',
         );
-        expect(() =>
-          verifySeoAssets(robotsFixture.distDir, { siteUrl: rootUrl }),
-        ).toThrow(/unexpected non-canonical robots policy filename/);
+        expect(() => verifySeoAssets(distDir, { siteUrl: rootUrl })).toThrow(
+          /unexpected non-canonical robots policy filename/,
+        );
       });
 
       it('rejects missing robots.txt on custom root-origin build', () => {

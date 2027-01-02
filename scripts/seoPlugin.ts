@@ -65,11 +65,11 @@ function assertNoStaticSeoFilesInPublicDir(publicDir: string): void {
   if (publicDir.length === 0 || !existsSync(publicDir)) {
     return;
   }
-  for (const entry of readdirSync(publicDir, { withFileTypes: true })) {
-    if (RESERVED_SEO_FILES.has(entry.name.toLowerCase())) {
-      const staticPath = join(publicDir, entry.name);
+  for (const entry of readdirSync(publicDir)) {
+    if (RESERVED_SEO_FILES.has(entry.toLowerCase())) {
+      const staticPath = join(publicDir, entry);
       throw new Error(
-        `Static "${entry.name}" found in publicDir ("${staticPath}"); ` +
+        `Static "${entry}" found in publicDir ("${staticPath}"); ` +
           'seoPlugin manages sitemap.xml and robots.txt at build time',
       );
     }

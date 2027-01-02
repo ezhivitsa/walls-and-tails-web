@@ -127,15 +127,13 @@ function runConfiguredPluginHooks(
 /** Runs `configResolved`, `transformIndexHtml`, and `generateBundle` hooks. */
 function runSeoPlugin(params: {
   readonly options?: SeoPluginOptions;
-  readonly publicDir?: string;
-  readonly copyPublicDir?: boolean;
   readonly bundle?: Record<string, unknown>;
 }): {
   readonly html: string;
   readonly emitted: readonly EmittedSeoAsset[];
 } {
   const plugin = seoPlugin(params.options);
-  runConfigResolved(plugin, params);
+  runConfigResolved(plugin);
   return runConfiguredPluginHooks(plugin, params.bundle);
 }
 
@@ -213,10 +211,7 @@ describe('seoPlugin', () => {
     expect(plugin.name).toBe('seo');
     expect(plugin.apply).toBe('build');
     expect(plugin.enforce).toBeUndefined();
-    const transformHook = plugin.transformIndexHtml;
-    const transformOrder =
-      typeof transformHook === 'object' ? transformHook.order : null;
-    expect(transformOrder).toBe('post');
+    expect(plugin.transformIndexHtml).toMatchObject({ order: 'post' });
     expect(typeof plugin.generateBundle).toBe('function');
   });
 
