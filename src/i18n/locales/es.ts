@@ -528,6 +528,7 @@ export const ES_MESSAGES: MessageCatalog = {
     subtitle: 'Top 10 puntuaciones',
     listAriaLabel: 'Top 10 puntuaciones',
     backToMenu: 'Menú principal',
+    emptyRowLabel: 'Vacío',
     datePlaceholder: '--/--/----',
   },
   settings: {
