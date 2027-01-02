@@ -96,19 +96,64 @@ describe('hostingConfig constants', () => {
   });
 });
 
-/** Reports whether a positive `run_worker_first` pattern matches `rulePath`. */
-function positivePatternCoversPath(pattern: string, rulePath: string): boolean {
+/** Converts a Cloudflare `*`-wildcard pattern into an anchored `RegExp`. */
+function wildcardPatternToRegExp(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escaped.replaceAll('*', '.*')}$`);
+}
+
+/** Reports whether a positive `run_worker_first` pattern overlaps `rulePath`. */
+function positivePatternOverlapsPath(
+  pattern: string,
+  rulePath: string,
+): boolean {
   if (pattern.startsWith('!')) {
     return false;
   }
-  if (pattern === '/*' || pattern === rulePath) {
-    return true;
+  if (!rulePath.endsWith('*')) {
+    return wildcardPatternToRegExp(pattern).test(rulePath);
   }
-  if (pattern.endsWith('/*')) {
-    return rulePath.startsWith(pattern.slice(0, -1));
+  const rulePrefix = rulePath.slice(0, -1);
+  const wildcardIndex = pattern.indexOf('*');
+  if (wildcardIndex === -1) {
+    return pattern.startsWith(rulePrefix);
   }
-  return false;
+  const prefix = pattern.slice(0, wildcardIndex);
+  return prefix.startsWith(rulePrefix) || rulePrefix.startsWith(prefix);
 }
+
+describe('positivePatternOverlapsPath', () => {
+  it('detects exact, broader, narrower, and cross-wildcard overlaps', () => {
+    const overlapping = [
+      ['/sw.js', '/sw.js'],
+      ['/*', '/sw.js'],
+      ['/*.js', '/sw.js'],
+      ['/assets/*', '/assets/*'],
+      ['/assets/foo.js', '/assets/*'],
+      ['/assets/sub/*', '/assets/*'],
+      ['/assets/*.js', '/assets/*'],
+      ['/*.js', '/assets/*'],
+      ['/assets*', '/assets/*'],
+    ] as const;
+    for (const [pattern, rulePath] of overlapping) {
+      expect(positivePatternOverlapsPath(pattern, rulePath)).toBe(true);
+    }
+  });
+
+  it('ignores negative exclusions and disjoint routes', () => {
+    const disjoint = [
+      ['!/assets/*', '/assets/*'],
+      ['/', '/sw.js'],
+      ['/', '/assets/*'],
+      ['/assets', '/assets/*'],
+      ['/asset/*', '/assets/*'],
+      ['/icons/*', '/assets/*'],
+    ] as const;
+    for (const [pattern, rulePath] of disjoint) {
+      expect(positivePatternOverlapsPath(pattern, rulePath)).toBe(false);
+    }
+  });
+});
 
 describe('wrangler.jsonc Worker and Static Assets routing contract', () => {
   it('binds worker/index.ts to ASSETS with positive Worker-first entry routes', () => {
@@ -143,7 +188,7 @@ describe('wrangler.jsonc Worker and Static Assets routing contract', () => {
       const runWorkerFirst: string[] = parsed.config.assets.run_worker_first;
       expect(
         runWorkerFirst.some((pattern) =>
-          positivePatternCoversPath(pattern, rule.path),
+          positivePatternOverlapsPath(pattern, rule.path),
         ),
       ).toBe(false);
     });
