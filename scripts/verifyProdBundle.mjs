@@ -3,10 +3,11 @@
  * `dist/` exist, that app CSS (including `.app-noscript` fallback styles) is
  * inlined with no stray `.css` files or `.css`/SEO SW precache entries, that
  * outputs satisfy manifest/icon/HTML/boot-loader/canonical/Open Graph/Twitter/
- * `VideoGame` JSON-LD/`og-image.png` invariants for `VITE_SITE_URL` (defaulting
- * to `DEFAULT_SITE_URL`), and contain none of the quarantined E2E markers (or,
- * with `--expect-present`, verifies every marker appears in an instrumented E2E
- * build while still validating PWA and SEO assets).
+ * `VideoGame` JSON-LD/`og-image.png`/`sitemap.xml`/root-only `robots.txt`
+ * invariants for `VITE_SITE_URL` (defaulting to `DEFAULT_SITE_URL`), and
+ * contain none of the quarantined E2E markers (or, with `--expect-present`,
+ * verifies every marker appears in an instrumented E2E build while still
+ * validating PWA and SEO assets).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -21,19 +22,24 @@ import {
 } from './htmlTokens';
 import { parseGeneratedSw, SERVICE_WORKER_FILE } from './pwaPrecachePlugin';
 import {
+  buildRobotsTxt,
+  buildSitemapXml,
   DEFAULT_SITE_URL,
   EXPECTED_SEO_URL_OCCURRENCES,
+  isRootSiteUrl,
   normalizeSiteUrl,
   OG_IMAGE_ALT,
   OG_IMAGE_FILE,
   OG_IMAGE_HEIGHT,
   OG_IMAGE_MAX_BYTES,
   OG_IMAGE_WIDTH,
+  ROBOTS_FILE,
   SEO_DESCRIPTION,
   SEO_GENRES,
   SEO_PRECACHE_EXCLUDED_PATHS,
   SEO_SITE_NAME,
   SEO_TITLE,
+  SITEMAP_FILE,
 } from './seoConfig';
 
 const DIST_DIR = 'dist';
@@ -1353,7 +1359,42 @@ function assertSiteUrlOccurrences(htmlPath, html, siteUrl) {
   }
 }
 
-/** Verifies SEO HTML metadata, VideoGame JSON-LD, noscript, and OG PNG24. */
+/** Verifies `dist/sitemap.xml` exists and exact-matches `buildSitemapXml`. */
+function verifySitemapXml(distDir, siteUrl) {
+  const sitemapPath = join(distDir, SITEMAP_FILE);
+  if (!existsSync(sitemapPath) || !statSync(sitemapPath).isFile()) {
+    fail(`missing required SEO sitemap ${sitemapPath}`);
+  }
+  const actual = readFileSync(sitemapPath, 'utf8');
+  const expected = buildSitemapXml(siteUrl);
+  if (actual !== expected) {
+    fail(`${sitemapPath} does not match expected sitemap XML for "${siteUrl}"`);
+  }
+}
+
+/** Verifies `dist/robots.txt` is emitted only on root origins and exact-matches. */
+function verifyRobotsTxt(distDir, siteUrl) {
+  const robotsPath = join(distDir, ROBOTS_FILE);
+  if (!isRootSiteUrl(siteUrl)) {
+    if (existsSync(robotsPath)) {
+      fail(
+        `unexpected subpath robots policy ${robotsPath}; ` +
+          'robots.txt must only be emitted for root origins',
+      );
+    }
+    return;
+  }
+  if (!existsSync(robotsPath) || !statSync(robotsPath).isFile()) {
+    fail(`missing required root robots policy ${robotsPath}`);
+  }
+  const actual = readFileSync(robotsPath, 'utf8');
+  const expected = buildRobotsTxt(siteUrl);
+  if (actual !== expected) {
+    fail(`${robotsPath} does not match expected robots.txt for "${siteUrl}"`);
+  }
+}
+
+/** Verifies SEO HTML metadata, VideoGame JSON-LD, noscript, OG PNG24, sitemap, and robots. */
 export function verifySeoAssets(distDir = DIST_DIR, options = {}) {
   const resolvedSiteUrl = normalizeSiteUrl(options.siteUrl);
   const htmlPath = join(distDir, INDEX_HTML_FILE);
@@ -1372,6 +1413,8 @@ export function verifySeoAssets(distDir = DIST_DIR, options = {}) {
   assertInlinedAppNoscriptCss(htmlPath, headTokens);
   assertAppNoscriptFallback(htmlPath, bodyHtml);
   verifyOgImagePng(distDir);
+  verifySitemapXml(distDir, resolvedSiteUrl);
+  verifyRobotsTxt(distDir, resolvedSiteUrl);
 }
 
 /** Verifies all static PWA assets and HTML installability links in `distDir`. */

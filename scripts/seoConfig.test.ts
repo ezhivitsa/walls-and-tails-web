@@ -7,8 +7,11 @@ import { describe, expect, it } from 'bun:test';
 import { getMessages, Locale } from 'src/i18n';
 
 import {
+  buildRobotsTxt,
+  buildSitemapXml,
   DEFAULT_SITE_URL,
   EXPECTED_SEO_URL_OCCURRENCES,
+  isRootSiteUrl,
   normalizeSiteUrl,
   OG_IMAGE_ALT,
   OG_IMAGE_FILE,
@@ -323,16 +326,9 @@ describe('normalizeSiteUrl', () => {
     ];
     for (const candidate of secretInputs) {
       it(`does not echo secret from ${JSON.stringify(candidate)}`, () => {
-        let caughtMessage = '';
-        try {
-          normalizeSiteUrl(candidate);
-        } catch (error) {
-          caughtMessage =
-            error instanceof Error ? error.message : String(error);
-        }
-        expect(caughtMessage).toContain('Invalid VITE_SITE_URL:');
-        expect(caughtMessage).not.toContain('s3cr3t');
-        expect(caughtMessage).not.toContain('user:');
+        expect(() => normalizeSiteUrl(candidate)).toThrow(
+          /^Invalid VITE_SITE_URL:(?!.*(?:s3cr3t|user:))/s,
+        );
       });
     }
   });
@@ -340,6 +336,78 @@ describe('normalizeSiteUrl', () => {
   it('rejects non-string runtime values', () => {
     expect(() => normalizeSiteUrl(123 as unknown as string)).toThrow(
       /expected a string value/,
+    );
+  });
+});
+
+describe('isRootSiteUrl', () => {
+  it('returns true for origin-root URLs with or without trailing slash or custom port', () => {
+    expect(isRootSiteUrl('https://wallsandtails.example')).toBe(true);
+    expect(isRootSiteUrl('https://wallsandtails.example/')).toBe(true);
+    expect(isRootSiteUrl('https://wallsandtails.example:8443')).toBe(true);
+    expect(isRootSiteUrl('https://wallsandtails.example:8443/')).toBe(true);
+  });
+
+  it('returns false for subpath deployment URLs including DEFAULT_SITE_URL', () => {
+    expect(isRootSiteUrl(DEFAULT_SITE_URL)).toBe(false);
+    expect(isRootSiteUrl('https://wallsandtails.example/game')).toBe(false);
+    expect(isRootSiteUrl('https://wallsandtails.example/game/')).toBe(false);
+  });
+
+  it('rejects invalid URLs', () => {
+    expect(() => isRootSiteUrl('http://wallsandtails.example/')).toThrow(
+      /Invalid VITE_SITE_URL/,
+    );
+  });
+});
+
+describe('buildSitemapXml', () => {
+  it('emits deterministic XML without <lastmod> for default and custom origins', () => {
+    expect(buildSitemapXml(DEFAULT_SITE_URL)).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+        '  <url>\n' +
+        `    <loc>${DEFAULT_SITE_URL}</loc>\n` +
+        '  </url>\n' +
+        '</urlset>\n',
+    );
+    expect(buildSitemapXml('https://wallsandtails.example')).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+        '  <url>\n' +
+        '    <loc>https://wallsandtails.example/</loc>\n' +
+        '  </url>\n' +
+        '</urlset>\n',
+    );
+    expect(buildSitemapXml(DEFAULT_SITE_URL)).not.toContain('<lastmod>');
+  });
+
+  it('rejects invalid URLs', () => {
+    expect(() => buildSitemapXml('https://example.com/<bad>/')).toThrow(
+      /Invalid VITE_SITE_URL/,
+    );
+  });
+});
+
+describe('buildRobotsTxt', () => {
+  it('emits deterministic robots policy pointing at sitemap.xml', () => {
+    expect(buildRobotsTxt('https://wallsandtails.example')).toBe(
+      'User-agent: *\n' +
+        'Allow: /\n' +
+        '\n' +
+        'Sitemap: https://wallsandtails.example/sitemap.xml\n',
+    );
+    expect(buildRobotsTxt('https://wallsandtails.example/')).toBe(
+      'User-agent: *\n' +
+        'Allow: /\n' +
+        '\n' +
+        'Sitemap: https://wallsandtails.example/sitemap.xml\n',
+    );
+  });
+
+  it('rejects invalid URLs', () => {
+    expect(() => buildRobotsTxt('http://wallsandtails.example/')).toThrow(
+      /Invalid VITE_SITE_URL/,
     );
   });
 });

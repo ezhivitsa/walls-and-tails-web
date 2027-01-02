@@ -5,6 +5,7 @@ import { patchCssModules } from 'vite-css-modules';
 
 import { inlineCssPlugin } from './scripts/inlineCssPlugin';
 import { pwaPrecachePlugin } from './scripts/pwaPrecachePlugin';
+import { seoPlugin } from './scripts/seoPlugin';
 
 export default defineConfig({
   base: './',
@@ -15,8 +16,10 @@ export default defineConfig({
       exportMode: 'default',
       declarationMap: true,
     }),
-    // Keep inlineCssPlugin() immediately ahead of pwaPrecachePlugin() so sw.js
-    // hashes the inlined index.html and precaches zero deleted .css assets.
+    // Keep seoPlugin() ahead of inlineCssPlugin() and pwaPrecachePlugin() so
+    // dist/sw.js hashes the rewritten, CSS-inlined dist/index.html while
+    // excluding sitemap.xml and robots.txt from precaching.
+    seoPlugin(),
     inlineCssPlugin(),
     pwaPrecachePlugin(),
   ],

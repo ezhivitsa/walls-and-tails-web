@@ -23,6 +23,7 @@ import {
 } from 'src/domIds';
 import { CACHE_NAME_PREFIX } from 'src/pwa';
 
+import { OG_IMAGE_FILE, ROBOTS_FILE, SITEMAP_FILE } from '../scripts/seoConfig';
 import {
   attachAppErrorCollector,
   readCanvasDataUrl,
@@ -48,6 +49,11 @@ const REQUIRED_PRECACHED_PATHS = [
   '/icons/icon-512.png',
   '/icons/icon-512-maskable.png',
   '/icons/apple-touch-icon.png',
+];
+const EXCLUDED_SEO_PATHS = [
+  `/${OG_IMAGE_FILE}`,
+  `/${SITEMAP_FILE}`,
+  `/${ROBOTS_FILE}`,
 ];
 
 interface ManifestIconEntry {
@@ -232,6 +238,9 @@ async function verifyPrecacheStorage(page: Page): Promise<void> {
     false,
   );
   expect(snapshot.cachedPaths).not.toContain(SERVICE_WORKER_PATH);
+  for (const seoPath of EXCLUDED_SEO_PATHS) {
+    expect(snapshot.cachedPaths).not.toContain(seoPath);
+  }
   expect(snapshot.cachedPaths.some((path) => path.endsWith('.map'))).toBe(
     false,
   );

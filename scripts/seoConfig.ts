@@ -1,11 +1,11 @@
 /**
- * Pure shared SEO constants and strict `VITE_SITE_URL` normalizer
- * (`scripts/seoConfig.ts`).
+ * Pure shared SEO constants, strict `VITE_SITE_URL` normalizer, and
+ * deterministic `sitemap.xml` / `robots.txt` builders (`scripts/seoConfig.ts`).
  *
- * Kept free of Vite or Node imports so both TypeScript build plugins and
- * Bun-executed bundle verification scripts (`scripts/verifyProdBundle.mjs`)
- * can share one source of truth for canonical URLs, metadata, and share-card
- * invariants.
+ * Kept free of Vite or Node imports so TypeScript build plugins, Playwright
+ * E2E specs, and Bun-executed bundle verification scripts
+ * (`scripts/verifyProdBundle.mjs`) share one source of truth for canonical
+ * URLs, metadata, share-card invariants, and sitemap/robots outputs.
  */
 
 /** Default canonical GitHub Pages deployment URL (always ends with `/`). */
@@ -204,4 +204,30 @@ export function normalizeSiteUrl(raw?: string): string {
   assertSafeRawSiteUrl(raw);
   assertSafeAuthorityAndPath(raw);
   return parseNormalizedHttpsUrl(raw);
+}
+
+/** Reports whether `siteUrl` targets an origin root (`pathname === '/'`). */
+export function isRootSiteUrl(siteUrl: string): boolean {
+  const normalized = normalizeSiteUrl(siteUrl);
+  return new URL(normalized).pathname === '/';
+}
+
+/** Builds deterministic `sitemap.xml` for `siteUrl` (no `<lastmod>`). */
+export function buildSitemapXml(siteUrl: string): string {
+  const normalized = normalizeSiteUrl(siteUrl);
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    '  <url>',
+    `    <loc>${normalized}</loc>`,
+    '  </url>',
+    '</urlset>',
+    '',
+  ].join('\n');
+}
+
+/** Builds deterministic `robots.txt` referencing `${siteUrl}sitemap.xml`. */
+export function buildRobotsTxt(siteUrl: string): string {
+  const normalized = normalizeSiteUrl(siteUrl);
+  return `User-agent: *\nAllow: /\n\nSitemap: ${normalized}${SITEMAP_FILE}\n`;
 }
