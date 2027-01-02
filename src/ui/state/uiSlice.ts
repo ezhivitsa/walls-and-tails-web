@@ -27,6 +27,8 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   activeModal: null,
   busy: false,
   locale: DEFAULT_LOCALE,
+  analyticsConfigured: false,
+  analyticsConsent: null,
   soundEnabled: true,
   soundAnnouncement: null,
   soundAnnouncementModal: null,
@@ -55,8 +57,28 @@ function toSoundAnnouncementKind(enabled: boolean): SoundAnnouncementKind {
   return enabled ? SoundAnnouncementKind.ON : SoundAnnouncementKind.OFF;
 }
 
+/**
+ * Coerces `ActiveModal.ANALYTICS_CONSENT` to `null` when analytics is
+ * unconfigured so hidden overlays and `#stage` can never deadlock as `inert`.
+ */
+function coerceActiveModal(
+  activeModal: ActiveModal | null,
+  analyticsConfigured: boolean,
+): ActiveModal | null {
+  if (activeModal === ActiveModal.ANALYTICS_CONSENT && !analyticsConfigured) {
+    return null;
+  }
+  return activeModal;
+}
+
 /** Resolves the currently open top-layer modal `<dialog>`, if any. */
 function resolveOpenModal(state: GameUiState): ActiveModal | null {
+  if (
+    state.activeModal === ActiveModal.ANALYTICS_CONSENT &&
+    !state.analyticsConfigured
+  ) {
+    return null;
+  }
   if (
     state.activeModal === ActiveModal.BOARD_GUIDE &&
     state.hintContext === null
@@ -103,17 +125,21 @@ const uiSlice = createSlice({
       const prevOpenModal = resolveOpenModal(state);
       const prevBaseScreen = state.baseScreen;
       const prevActiveModal = state.activeModal;
+      const nextActiveModal = coerceActiveModal(
+        action.payload.activeModal,
+        state.analyticsConfigured,
+      );
       state.baseScreen = action.payload.baseScreen;
-      state.activeModal = action.payload.activeModal;
+      state.activeModal = nextActiveModal;
       state.confirmResetSuppressReturnFocus = resolveConfirmResetSuppressFocus(
         state,
         prevBaseScreen,
         prevActiveModal,
       );
-      if (action.payload.activeModal !== ActiveModal.BOARD_GUIDE) {
+      if (nextActiveModal !== ActiveModal.BOARD_GUIDE) {
         state.hintContext = null;
       }
-      if (action.payload.activeModal !== ActiveModal.CONFIRM_RESET) {
+      if (nextActiveModal !== ActiveModal.CONFIRM_RESET) {
         state.confirmResetContext = null;
       }
       if (action.payload.baseScreen !== BaseScreen.TUTORIAL) {
@@ -159,6 +185,12 @@ const uiSlice = createSlice({
       // re-announce an older sound toggle; pendingBusySoundAnnouncement stays.
       state.soundAnnouncement = null;
       state.soundAnnouncementModal = null;
+    },
+    setAnalyticsConsent(state, action: PayloadAction<boolean | null>) {
+      if (state.analyticsConsent === action.payload) {
+        return;
+      }
+      state.analyticsConsent = action.payload;
     },
     setHudScore(state, action: PayloadAction<number>) {
       state.hudScore = action.payload;

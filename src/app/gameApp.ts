@@ -397,6 +397,8 @@ class WallsAndTailsApp implements GameApp {
       onChangeLocale: (nextLocale) => {
         this.handleChangeLocale(nextLocale);
       },
+      // Wired to GameStorage and AnalyticsTracker in #95.
+      onSetAnalyticsConsent: () => {},
     };
   }
 

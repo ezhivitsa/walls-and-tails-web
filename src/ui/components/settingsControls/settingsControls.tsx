@@ -1,7 +1,7 @@
 /**
- * Shared pure leaf Settings controls (Sound toggle + Language dropdown)
- * rendered inside both `SettingsScreen` and `SettingsDialog`
- * (`src/ui/components/settingsControls/`).
+ * Shared pure leaf Settings controls (Sound toggle, Language dropdown, and
+ * optional Analytics consent switch) rendered inside both `SettingsScreen` and
+ * `SettingsDialog` (`src/ui/components/settingsControls/`).
  */
 import type { ChangeEvent, ReactElement, RefObject } from 'react';
 
@@ -16,6 +16,20 @@ import {
 import { SketchButton, SketchButtonVariant } from '../button';
 import { SoundIcon } from '../icons';
 import styles from './settingsControls.module.css';
+
+/** Grouped props for the conditional anonymous analytics switch row. */
+export interface SettingsAnalyticsProps {
+  /** Unique DOM `id` for the analytics switch control. */
+  readonly toggleId: string;
+  /** Unique DOM `id` for the analytics label referenced by `aria-labelledby`. */
+  readonly labelId: string;
+  /** Unique DOM `id` for the analytics hint referenced by `aria-describedby`. */
+  readonly hintId: string;
+  /** Whether anonymous analytics is currently enabled (`consent === true`). */
+  readonly enabled: boolean;
+  /** Invoked immediately when the player toggles anonymous analytics. */
+  readonly onToggle: (granted: boolean) => void;
+}
 
 /** Props accepted by the shared `SettingsControls` form body. */
 export interface SettingsControlsProps {
@@ -37,6 +51,49 @@ export interface SettingsControlsProps {
   readonly onToggleSound: () => void;
   /** Invoked immediately when the player selects a language option. */
   readonly onChangeLocale: (locale: Locale) => void;
+  /** Optional anonymous analytics row props (omitted when unconfigured). */
+  readonly analytics?: SettingsAnalyticsProps;
+}
+
+interface AnalyticsSettingRowProps {
+  readonly analytics: SettingsAnalyticsProps;
+  readonly messages: SettingsMessages;
+}
+
+/** Renders the conditional instant-apply anonymous analytics switch row. */
+function AnalyticsSettingRow({
+  analytics,
+  messages,
+}: AnalyticsSettingRowProps): ReactElement {
+  const { toggleId, labelId, hintId, enabled, onToggle } = analytics;
+  return (
+    <div className={styles['settings-controls__row']}>
+      <div className={styles['settings-controls__label-group']}>
+        <span id={labelId} className={styles['settings-controls__label']}>
+          {messages.analyticsLabel}
+        </span>
+        <span id={hintId} className={styles['settings-controls__hint']}>
+          {messages.analyticsDescription}
+        </span>
+      </div>
+      <SketchButton
+        id={toggleId}
+        role="switch"
+        aria-checked={enabled}
+        aria-labelledby={labelId}
+        aria-describedby={hintId}
+        variant={
+          enabled ? SketchButtonVariant.PRIMARY : SketchButtonVariant.DEFAULT
+        }
+        className={styles['settings-controls__toggle']}
+        onClick={() => onToggle(!enabled)}
+      >
+        <span className={styles['settings-controls__toggle-text']}>
+          {enabled ? messages.analyticsOn : messages.analyticsOff}
+        </span>
+      </SketchButton>
+    </div>
+  );
 }
 
 /** Renders a decorative hand-drawn downward chevron inside the select wrap. */
@@ -59,7 +116,7 @@ function SelectChevron(): ReactElement {
   );
 }
 
-/** Renders instant-apply Sound toggle and Language dropdown setting rows. */
+/** Renders instant-apply Sound, Language, and optional Analytics rows. */
 export function SettingsControls({
   soundToggleId,
   soundLabelId,
@@ -70,6 +127,7 @@ export function SettingsControls({
   locale,
   onToggleSound,
   onChangeLocale,
+  analytics,
 }: SettingsControlsProps): ReactElement {
   const handleLanguageChange = (
     event: ChangeEvent<HTMLSelectElement>,
@@ -133,6 +191,9 @@ export function SettingsControls({
           <SelectChevron />
         </div>
       </div>
+      {analytics && (
+        <AnalyticsSettingRow analytics={analytics} messages={messages} />
+      )}
     </div>
   );
 }

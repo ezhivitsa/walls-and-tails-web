@@ -55,6 +55,8 @@ export interface MockUiHarness {
     busyHistory: boolean[];
     locale: Locale;
     localeHistory: Locale[];
+    analyticsConsent: boolean | null;
+    analyticsConsentHistory: Array<boolean | null>;
     soundEnabled: boolean;
     soundHistory: boolean[];
     hudScore: number;
@@ -214,6 +216,8 @@ function createInitialMockUiState(
     busyHistory: [],
     locale: initialLocale,
     localeHistory: [],
+    analyticsConsent: null,
+    analyticsConsentHistory: [],
     soundEnabled: initialSoundEnabled,
     soundHistory: [],
     hudScore: 0,
@@ -400,6 +404,10 @@ export function createMockUi(
     setLocale: (locale) => {
       state.locale = locale;
       state.localeHistory.push(locale);
+    },
+    setAnalyticsConsent: (consent) => {
+      state.analyticsConsent = consent;
+      state.analyticsConsentHistory.push(consent);
     },
     destroy: () => {
       state.destroyed = true;

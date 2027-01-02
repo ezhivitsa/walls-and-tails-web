@@ -89,6 +89,7 @@ function createGameplayForwarders(
   | 'onOpenMenu'
   | 'onToggleSound'
   | 'onChangeLocale'
+  | 'onSetAnalyticsConsent'
   | 'onTryAgain'
   | 'onBackToMenu'
 > {
@@ -116,6 +117,9 @@ function createGameplayForwarders(
     },
     onChangeLocale: (locale) => {
       slot.current?.onChangeLocale(locale);
+    },
+    onSetAnalyticsConsent: (granted) => {
+      slot.current?.onSetAnalyticsConsent(granted);
     },
     onTryAgain: () => {
       slot.current?.onTryAgain();

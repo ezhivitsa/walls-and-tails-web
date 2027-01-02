@@ -885,6 +885,40 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-imports',
       'connected screen or shell',
     );
+
+    // ConsentDialog is a connected screen component allowed Redux/domIds/state/context
+    // but blocked from importing src/analytics, while leaf components cannot import it.
+    const consentDialogPath =
+      'src/ui/components/consentDialog/consentDialog.tsx';
+    await expectRuleClean(
+      consentDialogPath,
+      [
+        "import { useSelector } from 'react-redux';",
+        "import { ANALYTICS_CONSENT_ELEMENT_ID } from 'src/domIds';",
+        "import { useUiCallbacks } from 'src/ui/context';",
+        "import { selectAnalyticsConsentVisible } from 'src/ui/state';",
+        'export const items = [useSelector, ANALYTICS_CONSENT_ELEMENT_ID, useUiCallbacks, selectAnalyticsConsentVisible];',
+        '',
+      ].join('\n'),
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      consentDialogPath,
+      "import { AnalyticsEventName } from 'src/analytics';\nexport const ev = AnalyticsEventName;\n",
+      'no-restricted-imports',
+    );
+    await expectRuleError(
+      leafPath,
+      "import { ConsentDialog } from '../consentDialog';\nexport const D = ConsentDialog;\n",
+      'no-restricted-imports',
+      'connected screen or shell',
+    );
+    await expectRuleError(
+      leafPath,
+      "import { ConsentDialog } from 'src/ui/components/consentDialog';\nexport const D = ConsentDialog;\n",
+      'no-restricted-imports',
+      'connected screen or shell',
+    );
   });
 
   it('fails closed on flat UI component files, new UI folders, and pure UI test helpers', async () => {

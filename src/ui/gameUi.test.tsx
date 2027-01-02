@@ -7,6 +7,9 @@ import { describe, expect, it, spyOn } from 'bun:test';
 import { act, fireEvent } from '@testing-library/react';
 
 import {
+  ANALYTICS_CONSENT_ACCEPT_BUTTON_ID,
+  ANALYTICS_CONSENT_DECLINE_BUTTON_ID,
+  ANALYTICS_CONSENT_ELEMENT_ID,
   APP_LOADER_ELEMENT_ID,
   BOARD_GUIDE_CLOSE_BUTTON_ID,
   CONFIRM_RESET_CANCEL_BUTTON_ID,
@@ -31,8 +34,10 @@ import {
   SCORE_NOTICE_ELEMENT_ID,
   SETTINGS_BACK_BUTTON_ID,
   SETTINGS_CLOSE_BUTTON_ID,
+  SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID,
   SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
   SETTINGS_DIALOG_SOUND_TOGGLE_ID,
+  SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID,
   SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
   SETTINGS_SCREEN_SOUND_TOGGLE_ID,
   TUTORIAL_NEXT_BUTTON_ID,
@@ -367,6 +372,107 @@ describe('mountReactGameUi and GameUiShell', () => {
         warnSpy.mockRestore();
         mountNode.remove();
       }
+    }
+  });
+
+  it('mounts ConsentDialog and synced Settings analytics switches strictly when initialAnalyticsConfigured is true', () => {
+    const unconfiguredNode = document.createElement('div');
+    document.body.append(unconfiguredNode);
+    const unconfiguredHostRef: { current: MountedGameUiHost | null } = {
+      current: null,
+    };
+    try {
+      act(() => {
+        unconfiguredHostRef.current = mountReactGameUi(unconfiguredNode);
+      });
+      expect(
+        unconfiguredNode.querySelector(`#${ANALYTICS_CONSENT_ELEMENT_ID}`),
+      ).toBeNull();
+      expect(
+        unconfiguredNode.querySelector(
+          `#${SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID}`,
+        ),
+      ).toBeNull();
+      expect(
+        unconfiguredNode.querySelector(
+          `#${SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID}`,
+        ),
+      ).toBeNull();
+    } finally {
+      act(() => {
+        unconfiguredHostRef.current?.unmount();
+      });
+      unconfiguredNode.remove();
+    }
+
+    const mountNode = document.createElement('div');
+    document.body.append(mountNode);
+    const hostRef: { current: MountedGameUiHost | null } = { current: null };
+
+    try {
+      act(() => {
+        hostRef.current = mountReactGameUi(mountNode, {
+          initialAnalyticsConfigured: true,
+          initialAnalyticsConsent: false,
+        });
+      });
+      const host = hostRef.current;
+      if (host === null) {
+        throw new Error('Expected mountReactGameUi to return a host.');
+      }
+      const { callbacks, calls } = createRecordingCallbacks();
+      const ui = host.bindCallbacks(callbacks);
+
+      const consentDialog = getRequiredElement<HTMLDialogElement>(
+        mountNode,
+        ANALYTICS_CONSENT_ELEMENT_ID,
+      );
+      const screenToggle = getRequiredElement<HTMLButtonElement>(
+        mountNode,
+        SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID,
+      );
+      const dialogToggle = getRequiredElement<HTMLButtonElement>(
+        mountNode,
+        SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID,
+      );
+
+      expect(consentDialog.open).toBe(false);
+      expect(screenToggle.getAttribute('aria-checked')).toBe('false');
+      expect(dialogToggle.getAttribute('aria-checked')).toBe('false');
+
+      act(() => {
+        ui.setView(BaseScreen.MAIN_MENU, ActiveModal.ANALYTICS_CONSENT);
+      });
+      expect(consentDialog.open).toBe(true);
+
+      fireEvent.click(
+        getRequiredElement(mountNode, ANALYTICS_CONSENT_DECLINE_BUTTON_ID),
+      );
+      fireEvent.click(
+        getRequiredElement(mountNode, ANALYTICS_CONSENT_ACCEPT_BUTTON_ID),
+      );
+      fireEvent.click(screenToggle);
+      fireEvent.click(dialogToggle);
+
+      act(() => {
+        ui.setAnalyticsConsent(true);
+      });
+      expect(screenToggle.getAttribute('aria-checked')).toBe('true');
+      expect(dialogToggle.getAttribute('aria-checked')).toBe('true');
+
+      fireEvent.click(screenToggle);
+      expect(calls).toEqual([
+        'set-analytics-consent:false',
+        'set-analytics-consent:true',
+        'set-analytics-consent:true',
+        'set-analytics-consent:true',
+        'set-analytics-consent:false',
+      ]);
+    } finally {
+      act(() => {
+        hostRef.current?.unmount();
+      });
+      mountNode.remove();
     }
   });
 });

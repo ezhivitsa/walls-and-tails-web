@@ -39,6 +39,7 @@ const ALL_TARGETS = [...ALL_SLICES, 'main', 'domIds', 'styles'];
 const UI_SCREEN_COMPONENTS = [
   'boardGuide',
   'confirmDialog',
+  'consentDialog',
   'gameOver',
   'hud',
   'leaderboard',

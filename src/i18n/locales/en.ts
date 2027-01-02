@@ -525,6 +525,15 @@ export const EN_MESSAGES: MessageCatalog = {
     newGameCancel: 'Cancel',
     formatNewGameDescription,
   },
+  analyticsConsent: {
+    title: 'Help improve Walls and Tails?',
+    description:
+      'Allow anonymous usage statistics via Google Analytics (visits and ' +
+      'gameplay milestones, no ads or personal data). You can change this ' +
+      'anytime in Settings.',
+    accept: 'Accept',
+    decline: 'Decline',
+  },
   leaderboard: {
     title: 'Leaderboard',
     subtitle: 'Top 10 Scores',
@@ -536,10 +545,15 @@ export const EN_MESSAGES: MessageCatalog = {
   settings: {
     title: 'Settings',
     subtitle: 'Audio & Language',
+    subtitleWithPrivacy: 'Audio, Language & Privacy',
     soundLabel: 'Sound effects',
     soundOn: 'On',
     soundOff: 'Off',
     languageLabel: 'Language',
+    analyticsLabel: 'Usage statistics',
+    analyticsDescription: 'Anonymous gameplay stats via Google Analytics',
+    analyticsOn: 'On',
+    analyticsOff: 'Off',
     backToMenu: 'Main Menu',
     closeButton: 'Close',
   },

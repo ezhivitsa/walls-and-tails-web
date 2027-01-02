@@ -592,6 +592,15 @@ export const RU_MESSAGES: MessageCatalog = {
     newGameCancel: 'Отмена',
     formatNewGameDescription,
   },
+  analyticsConsent: {
+    title: 'Помочь улучшить Walls and Tails?',
+    description:
+      'Разрешить анонимную статистику через Google Analytics (посещения и ' +
+      'игровые этапы, без рекламы и личных данных). Настройку можно изменить ' +
+      'в любой момент в «Настройках».',
+    accept: 'Разрешить',
+    decline: 'Отклонить',
+  },
   leaderboard: {
     title: 'Рекорды',
     subtitle: 'Топ-10 результатов',
@@ -603,10 +612,15 @@ export const RU_MESSAGES: MessageCatalog = {
   settings: {
     title: 'Настройки',
     subtitle: 'Звук и язык',
+    subtitleWithPrivacy: 'Звук, язык и приватность',
     soundLabel: 'Звуковые эффекты',
     soundOn: 'Вкл.',
     soundOff: 'Выкл.',
     languageLabel: 'Язык',
+    analyticsLabel: 'Статистика игры',
+    analyticsDescription: 'Анонимная статистика через Google Analytics',
+    analyticsOn: 'Вкл.',
+    analyticsOff: 'Выкл.',
     backToMenu: 'Главное меню',
     closeButton: 'Закрыть',
   },

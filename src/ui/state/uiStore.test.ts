@@ -21,6 +21,10 @@ import {
 import { ActiveModal, BaseScreen, SoundAnnouncementKind } from '../types';
 import {
   selectActiveModal,
+  selectAnalyticsConfigured,
+  selectAnalyticsConsent,
+  selectAnalyticsConsentSoundAnnouncement,
+  selectAnalyticsConsentVisible,
   selectBaseScreen,
   selectBoardGuideSoundAnnouncement,
   selectBusy,
@@ -1076,5 +1080,111 @@ describe('Redux Toolkit UI store', () => {
     ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
     ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
     expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(true);
+  });
+
+  it('tracks analyticsConfigured/analyticsConsent, coerces unconfigured ANALYTICS_CONSENT to null, and routes KeyM status when configured', () => {
+    // Unconfigured defaults and setAnalyticsConsent no-op preservation.
+    const unconfiguredStore = createGameUiStore();
+    const unconfiguredUi = createGameUiAdapter(unconfiguredStore);
+    expect(selectAnalyticsConfigured(unconfiguredStore.getState())).toBe(false);
+    expect(selectAnalyticsConsent(unconfiguredStore.getState())).toBeNull();
+    expect(selectAnalyticsConsentVisible(unconfiguredStore.getState())).toBe(
+      false,
+    );
+    expect(
+      selectAnalyticsConsentSoundAnnouncement(unconfiguredStore.getState()),
+    ).toBeNull();
+
+    const initialState = selectUiState(unconfiguredStore.getState());
+    unconfiguredUi.setAnalyticsConsent(null);
+    expect(selectUiState(unconfiguredStore.getState())).toBe(initialState);
+
+    // Deadlock guard: setView coerces ANALYTICS_CONSENT to null when unconfigured.
+    unconfiguredUi.setView(BaseScreen.MAIN_MENU, ActiveModal.ANALYTICS_CONSENT);
+    expect(selectActiveModal(unconfiguredStore.getState())).toBeNull();
+    expect(selectHasActiveModal(unconfiguredStore.getState())).toBe(false);
+    expect(selectMenuCovered(unconfiguredStore.getState())).toBe(false);
+    expect(selectMenuInert(unconfiguredStore.getState())).toBe(false);
+    expect(selectAnalyticsConsentVisible(unconfiguredStore.getState())).toBe(
+      false,
+    );
+
+    unconfiguredUi.setView(BaseScreen.PLAYING, ActiveModal.ANALYTICS_CONSENT);
+    expect(selectActiveModal(unconfiguredStore.getState())).toBeNull();
+    expect(selectStageCovered(unconfiguredStore.getState())).toBe(false);
+    expect(selectStageInert(unconfiguredStore.getState())).toBe(false);
+    expect(selectHudInert(unconfiguredStore.getState())).toBe(false);
+
+    // Sound toggle stays in shell when ANALYTICS_CONSENT was coerced away.
+    unconfiguredUi.setSoundEnabled(false);
+    expect(selectShellSoundAnnouncement(unconfiguredStore.getState())).toBe(
+      SoundAnnouncementKind.OFF,
+    );
+    expect(
+      selectAnalyticsConsentSoundAnnouncement(unconfiguredStore.getState()),
+    ).toBeNull();
+
+    // Preloaded configured store supports ANALYTICS_CONSENT modal + KeyM routing.
+    const configuredStore = createGameUiStore({
+      initialAnalyticsConfigured: true,
+      initialAnalyticsConsent: false,
+    });
+    const configuredUi = createGameUiAdapter(configuredStore);
+    expect(selectAnalyticsConfigured(configuredStore.getState())).toBe(true);
+    expect(selectAnalyticsConsent(configuredStore.getState())).toBe(false);
+    expect(selectAnalyticsConsentVisible(configuredStore.getState())).toBe(
+      false,
+    );
+
+    configuredUi.setAnalyticsConsent(true);
+    const grantedState = selectUiState(configuredStore.getState());
+    expect(selectAnalyticsConsent(configuredStore.getState())).toBe(true);
+    configuredUi.setAnalyticsConsent(true);
+    expect(selectUiState(configuredStore.getState())).toBe(grantedState);
+
+    configuredUi.setView(BaseScreen.MAIN_MENU, ActiveModal.ANALYTICS_CONSENT);
+    expect(selectActiveModal(configuredStore.getState())).toBe(
+      ActiveModal.ANALYTICS_CONSENT,
+    );
+    expect(selectHasActiveModal(configuredStore.getState())).toBe(true);
+    expect(selectMenuCovered(configuredStore.getState())).toBe(true);
+    expect(selectMenuInert(configuredStore.getState())).toBe(true);
+    expect(selectStageCovered(configuredStore.getState())).toBe(true);
+    expect(selectAnalyticsConsentVisible(configuredStore.getState())).toBe(
+      true,
+    );
+
+    configuredUi.setSoundEnabled(false);
+    expect(selectShellSoundAnnouncement(configuredStore.getState())).toBeNull();
+    expect(
+      selectAnalyticsConsentSoundAnnouncement(configuredStore.getState()),
+    ).toBe(SoundAnnouncementKind.OFF);
+
+    // Locale switch clears stale modal sound announcement.
+    configuredUi.setLocale(Locale.RU);
+    expect(
+      selectAnalyticsConsentSoundAnnouncement(configuredStore.getState()),
+    ).toBeNull();
+
+    // Busy-deferred sound toggle delivers inside ConsentDialog once idle.
+    configuredUi.setBusy(true);
+    configuredUi.setSoundEnabled(true);
+    expect(
+      selectAnalyticsConsentSoundAnnouncement(configuredStore.getState()),
+    ).toBeNull();
+    configuredUi.setBusy(false);
+    expect(
+      selectAnalyticsConsentSoundAnnouncement(configuredStore.getState()),
+    ).toBe(SoundAnnouncementKind.ON);
+
+    // Closing clears modal status and un-inerts MainMenu.
+    configuredUi.setView(BaseScreen.MAIN_MENU);
+    expect(selectAnalyticsConsentVisible(configuredStore.getState())).toBe(
+      false,
+    );
+    expect(selectMenuInert(configuredStore.getState())).toBe(false);
+    expect(
+      selectAnalyticsConsentSoundAnnouncement(configuredStore.getState()),
+    ).toBeNull();
   });
 });

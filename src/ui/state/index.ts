@@ -4,6 +4,10 @@
  */
 export {
   selectActiveModal,
+  selectAnalyticsConfigured,
+  selectAnalyticsConsent,
+  selectAnalyticsConsentSoundAnnouncement,
+  selectAnalyticsConsentVisible,
   selectBaseScreen,
   selectBoardGuideSoundAnnouncement,
   selectBusy,

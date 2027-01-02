@@ -21,6 +21,7 @@ export enum BaseScreen {
 
 /** Top-layer modal `<dialog>` overlaid on top of the active `BaseScreen`. */
 export enum ActiveModal {
+  ANALYTICS_CONSENT = 'analytics_consent',
   BOARD_GUIDE = 'board_guide',
   CONFIRM_RESET = 'confirm_reset',
   GAME_OVER = 'game_over',
@@ -151,6 +152,7 @@ export interface GameUiCallbacks {
   readonly onOpenMenu: () => void;
   readonly onToggleSound: () => void;
   readonly onChangeLocale: (locale: Locale) => void;
+  readonly onSetAnalyticsConsent: (granted: boolean) => void;
   readonly onTryAgain: () => void;
   readonly onBackToMenu: () => void;
 }
@@ -228,6 +230,7 @@ export interface GameUi {
   setBusy(busy: boolean): void;
   setSoundEnabled(enabled: boolean): void;
   setLocale(locale: Locale): void;
+  setAnalyticsConsent(consent: boolean | null): void;
   destroy(): void;
 }
 
@@ -237,6 +240,8 @@ export interface GameUiState {
   readonly activeModal: ActiveModal | null;
   readonly busy: boolean;
   readonly locale: Locale;
+  readonly analyticsConfigured: boolean;
+  readonly analyticsConsent: boolean | null;
   readonly soundEnabled: boolean;
   readonly soundAnnouncement: SoundAnnouncementKind | null;
   readonly soundAnnouncementModal: ActiveModal | null;
@@ -272,6 +277,16 @@ export interface MountReactGameUiOptions {
    * before mounting so frame 1 never flickers ON -> OFF.
    */
   readonly initialSoundEnabled?: boolean;
+  /**
+   * Whether anonymous analytics is configured for this build (`true` mounts
+   * `ConsentDialog` and the Settings analytics toggle; `false` mounts neither).
+   */
+  readonly initialAnalyticsConfigured?: boolean;
+  /**
+   * Initial persisted analytics consent (`true` = granted, `false` = declined,
+   * `null` = undecided) pre-loaded from `GameStorage` before mounting.
+   */
+  readonly initialAnalyticsConsent?: boolean | null;
 }
 
 /** Mounted React UI host exposing the stable canvas/stage DOM elements. */

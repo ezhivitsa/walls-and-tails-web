@@ -27,6 +27,12 @@ export const CONFIRM_RESET_BODY_ID = 'confirm-reset-body';
 export const CONFIRM_RESET_CONFIRM_BUTTON_ID = 'confirm-reset-confirm';
 export const CONFIRM_RESET_CANCEL_BUTTON_ID = 'confirm-reset-cancel';
 
+export const ANALYTICS_CONSENT_ELEMENT_ID = 'analytics-consent';
+export const ANALYTICS_CONSENT_HEADING_ID = 'analytics-consent-heading';
+export const ANALYTICS_CONSENT_BODY_ID = 'analytics-consent-body';
+export const ANALYTICS_CONSENT_DECLINE_BUTTON_ID = 'analytics-consent-decline';
+export const ANALYTICS_CONSENT_ACCEPT_BUTTON_ID = 'analytics-consent-accept';
+
 export const MAIN_MENU_ELEMENT_ID = 'main-menu';
 export const MENU_NEW_GAME_BUTTON_ID = 'menu-new-game';
 export const MENU_CONTINUE_BUTTON_ID = 'menu-continue';
@@ -65,6 +71,11 @@ export const SETTINGS_SCREEN_HEADING_ID = 'settings-screen-heading';
 export const SETTINGS_SCREEN_SOUND_LABEL_ID = 'settings-screen-sound-label';
 export const SETTINGS_SCREEN_SOUND_TOGGLE_ID = 'settings-screen-sound';
 export const SETTINGS_SCREEN_LANGUAGE_SELECT_ID = 'settings-screen-language';
+export const SETTINGS_SCREEN_ANALYTICS_LABEL_ID =
+  'settings-screen-analytics-label';
+export const SETTINGS_SCREEN_ANALYTICS_HINT_ID =
+  'settings-screen-analytics-hint';
+export const SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID = 'settings-screen-analytics';
 export const SETTINGS_BACK_BUTTON_ID = 'settings-back';
 
 export const SETTINGS_DIALOG_ELEMENT_ID = 'settings-dialog';
@@ -72,4 +83,9 @@ export const SETTINGS_DIALOG_HEADING_ID = 'settings-dialog-heading';
 export const SETTINGS_DIALOG_SOUND_LABEL_ID = 'settings-dialog-sound-label';
 export const SETTINGS_DIALOG_SOUND_TOGGLE_ID = 'settings-dialog-sound';
 export const SETTINGS_DIALOG_LANGUAGE_SELECT_ID = 'settings-dialog-language';
+export const SETTINGS_DIALOG_ANALYTICS_LABEL_ID =
+  'settings-dialog-analytics-label';
+export const SETTINGS_DIALOG_ANALYTICS_HINT_ID =
+  'settings-dialog-analytics-hint';
+export const SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID = 'settings-dialog-analytics';
 export const SETTINGS_CLOSE_BUTTON_ID = 'settings-close';

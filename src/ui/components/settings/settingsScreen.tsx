@@ -8,6 +8,9 @@ import { useSelector } from 'react-redux';
 
 import {
   SETTINGS_BACK_BUTTON_ID,
+  SETTINGS_SCREEN_ANALYTICS_HINT_ID,
+  SETTINGS_SCREEN_ANALYTICS_LABEL_ID,
+  SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID,
   SETTINGS_SCREEN_ELEMENT_ID,
   SETTINGS_SCREEN_HEADING_ID,
   SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
@@ -18,6 +21,8 @@ import { getMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
 import { useScreenFocus } from 'src/ui/hooks';
 import {
+  selectAnalyticsConfigured,
+  selectAnalyticsConsent,
   selectLocale,
   selectSettingsFocusToken,
   selectSettingsScreenCovered,
@@ -46,9 +51,21 @@ export function SettingsScreen(): ReactElement {
   const focusToken = useSelector(selectSettingsFocusToken);
   const locale = useSelector(selectLocale);
   const soundEnabled = useSelector(selectSoundEnabled);
+  const analyticsConfigured = useSelector(selectAnalyticsConfigured);
+  const analyticsConsent = useSelector(selectAnalyticsConsent);
   const { settings } = getMessages(locale);
-  const { onToggleSound, onChangeLocale, onBackToMenu } = useUiCallbacks();
+  const { onToggleSound, onChangeLocale, onSetAnalyticsConsent, onBackToMenu } =
+    useUiCallbacks();
   const soundToggleRef = useRef<HTMLButtonElement>(null);
+  const analytics = analyticsConfigured
+    ? {
+        toggleId: SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID,
+        labelId: SETTINGS_SCREEN_ANALYTICS_LABEL_ID,
+        hintId: SETTINGS_SCREEN_ANALYTICS_HINT_ID,
+        enabled: analyticsConsent === true,
+        onToggle: onSetAnalyticsConsent,
+      }
+    : undefined;
 
   useScreenFocus({
     visible,
@@ -74,7 +91,11 @@ export function SettingsScreen(): ReactElement {
           >
             {settings.title}
           </h1>
-          <p className={styles.settings__subtitle}>{settings.subtitle}</p>
+          <p className={styles.settings__subtitle}>
+            {analyticsConfigured
+              ? settings.subtitleWithPrivacy
+              : settings.subtitle}
+          </p>
         </header>
         <SettingsControls
           soundToggleId={SETTINGS_SCREEN_SOUND_TOGGLE_ID}
@@ -86,6 +107,7 @@ export function SettingsScreen(): ReactElement {
           locale={locale}
           onToggleSound={onToggleSound}
           onChangeLocale={onChangeLocale}
+          analytics={analytics}
         />
         <SketchButton
           id={SETTINGS_BACK_BUTTON_ID}

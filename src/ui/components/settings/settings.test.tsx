@@ -10,11 +10,17 @@ import { createRef } from 'react';
 import {
   SETTINGS_BACK_BUTTON_ID,
   SETTINGS_CLOSE_BUTTON_ID,
+  SETTINGS_DIALOG_ANALYTICS_HINT_ID,
+  SETTINGS_DIALOG_ANALYTICS_LABEL_ID,
+  SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID,
   SETTINGS_DIALOG_ELEMENT_ID,
   SETTINGS_DIALOG_HEADING_ID,
   SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
   SETTINGS_DIALOG_SOUND_LABEL_ID,
   SETTINGS_DIALOG_SOUND_TOGGLE_ID,
+  SETTINGS_SCREEN_ANALYTICS_HINT_ID,
+  SETTINGS_SCREEN_ANALYTICS_LABEL_ID,
+  SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID,
   SETTINGS_SCREEN_ELEMENT_ID,
   SETTINGS_SCREEN_HEADING_ID,
   SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
@@ -28,6 +34,7 @@ import {
 } from 'src/ui/testing/testUtils';
 import { ActiveModal, BaseScreen } from 'src/ui/types';
 
+import buttonStyles from '../button/sketchButton.module.css';
 import { SOUND_GEOMETRY_ATTRIBUTE, SoundIconGeometry } from '../icons';
 import styles from './settings.module.css';
 import { SettingsDialog } from './settingsDialog';
@@ -179,6 +186,98 @@ describe('SettingsScreen', () => {
     });
     expect(document.activeElement).toBe(soundToggle);
   });
+
+  it('omits the analytics row and keeps the Audio & Language subtitle when unconfigured', () => {
+    const { container, ui } = renderWithUiStore(<SettingsScreen />);
+    act(() => {
+      ui.setView(BaseScreen.SETTINGS);
+    });
+
+    expect(
+      container.querySelector(`.${styles.settings__subtitle}`)?.textContent,
+    ).toBe('Audio & Language');
+    expect(
+      container.querySelector(`#${SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID}`),
+    ).toBeNull();
+    expect(
+      container.querySelector(`#${SETTINGS_SCREEN_ANALYTICS_LABEL_ID}`),
+    ).toBeNull();
+    expect(
+      container.querySelector(`#${SETTINGS_SCREEN_ANALYTICS_HINT_ID}`),
+    ).toBeNull();
+  });
+
+  it('renders and toggles the analytics switch with Google Analytics hint and privacy subtitle when configured', () => {
+    const { container, ui, calls } = renderWithUiStore(<SettingsScreen />, {
+      storeOptions: {
+        initialAnalyticsConfigured: true,
+        initialAnalyticsConsent: null,
+      },
+    });
+    act(() => {
+      ui.setView(BaseScreen.SETTINGS);
+    });
+
+    expect(
+      container.querySelector(`.${styles.settings__subtitle}`)?.textContent,
+    ).toBe('Audio, Language & Privacy');
+    const toggle = getRequiredElement<HTMLButtonElement>(
+      container,
+      SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID,
+    );
+    const label = getRequiredElement(
+      container,
+      SETTINGS_SCREEN_ANALYTICS_LABEL_ID,
+    );
+    const hint = getRequiredElement(
+      container,
+      SETTINGS_SCREEN_ANALYTICS_HINT_ID,
+    );
+
+    expect(toggle.getAttribute('role')).toBe('switch');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(toggle.getAttribute('aria-labelledby')).toBe(
+      SETTINGS_SCREEN_ANALYTICS_LABEL_ID,
+    );
+    expect(toggle.getAttribute('aria-describedby')).toBe(
+      SETTINGS_SCREEN_ANALYTICS_HINT_ID,
+    );
+    expect(label.textContent).toBe('Usage statistics');
+    expect(hint.textContent).toContain('Google Analytics');
+    expect(toggle.textContent).toBe('Off');
+    expect(
+      toggle.classList.contains(buttonStyles['sketch-button--primary']),
+    ).toBe(false);
+
+    fireEvent.click(toggle);
+    expect(calls).toEqual(['set-analytics-consent:true']);
+
+    act(() => {
+      ui.setAnalyticsConsent(true);
+    });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(toggle.textContent).toBe('On');
+    expect(
+      toggle.classList.contains(buttonStyles['sketch-button--primary']),
+    ).toBe(true);
+
+    fireEvent.click(toggle);
+    expect(calls).toEqual([
+      'set-analytics-consent:true',
+      'set-analytics-consent:false',
+    ]);
+
+    act(() => {
+      ui.setAnalyticsConsent(false);
+      ui.setLocale(Locale.RU);
+    });
+    expect(
+      container.querySelector(`.${styles.settings__subtitle}`)?.textContent,
+    ).toBe('Звук, язык и приватность');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(toggle.textContent).toBe('Выкл.');
+    expect(hint.textContent).toContain('Google Analytics');
+  });
 });
 
 describe('SettingsDialog', () => {
@@ -308,6 +407,7 @@ describe('SettingsDialog', () => {
         <SettingsScreen />
         <SettingsDialog />
       </>,
+      { storeOptions: { initialAnalyticsConfigured: true } },
     );
     const ids = Array.from(container.querySelectorAll('[id]')).map(
       (el) => el.id,
@@ -320,5 +420,79 @@ describe('SettingsDialog', () => {
     expect(dialogSound.getAttribute('aria-labelledby')).toBe(
       SETTINGS_DIALOG_SOUND_LABEL_ID,
     );
+    const dialogAnalytics = getRequiredElement(
+      container,
+      SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID,
+    );
+    expect(dialogAnalytics.getAttribute('aria-labelledby')).toBe(
+      SETTINGS_DIALOG_ANALYTICS_LABEL_ID,
+    );
+    expect(dialogAnalytics.getAttribute('aria-describedby')).toBe(
+      SETTINGS_DIALOG_ANALYTICS_HINT_ID,
+    );
+  });
+
+  it('omits analytics toggle when unconfigured and preserves strictly one status region when configured', () => {
+    const unconfigured = renderWithUiStore(<SettingsDialog />);
+    expect(
+      unconfigured.container.querySelector(
+        `#${SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID}`,
+      ),
+    ).toBeNull();
+    expect(
+      unconfigured.container.querySelectorAll(
+        `#${SETTINGS_DIALOG_ELEMENT_ID} [role="status"]`,
+      ),
+    ).toHaveLength(1);
+    unconfigured.unmount();
+
+    const { container, ui, calls } = renderWithUiStore(
+      <>
+        <SettingsScreen />
+        <SettingsDialog />
+      </>,
+      {
+        storeOptions: {
+          initialAnalyticsConfigured: true,
+          initialAnalyticsConsent: false,
+        },
+      },
+    );
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.SETTINGS);
+    });
+
+    const dialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      SETTINGS_DIALOG_ELEMENT_ID,
+    );
+    // Strict `#settings-dialog [role="status"]` invariant for E2E locator.
+    expect(dialog.querySelectorAll('[role="status"]')).toHaveLength(1);
+
+    const screenToggle = getRequiredElement<HTMLButtonElement>(
+      container,
+      SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID,
+    );
+    const dialogToggle = getRequiredElement<HTMLButtonElement>(
+      container,
+      SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID,
+    );
+    expect(dialogToggle.getAttribute('role')).toBe('switch');
+    expect(dialogToggle.getAttribute('aria-checked')).toBe('false');
+    expect(
+      getRequiredElement(container, SETTINGS_DIALOG_ANALYTICS_HINT_ID)
+        .textContent,
+    ).toContain('Google Analytics');
+
+    fireEvent.click(dialogToggle);
+    expect(calls).toEqual(['set-analytics-consent:true']);
+
+    act(() => {
+      ui.setAnalyticsConsent(true);
+    });
+    expect(dialogToggle.getAttribute('aria-checked')).toBe('true');
+    expect(screenToggle.getAttribute('aria-checked')).toBe('true');
+    expect(dialogToggle.textContent).toBe('On');
+    expect(screenToggle.textContent).toBe('On');
   });
 });

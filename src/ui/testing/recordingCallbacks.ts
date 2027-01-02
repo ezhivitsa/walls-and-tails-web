@@ -51,6 +51,10 @@ export function createRecordingCallbacks(
       calls.push(`change-locale:${locale}`);
       overrides.onChangeLocale?.(locale);
     },
+    onSetAnalyticsConsent: (granted) => {
+      calls.push(`set-analytics-consent:${String(granted)}`);
+      overrides.onSetAnalyticsConsent?.(granted);
+    },
   };
   return { callbacks, calls };
 }

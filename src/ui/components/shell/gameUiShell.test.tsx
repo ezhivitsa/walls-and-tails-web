@@ -7,6 +7,9 @@ import { act, fireEvent } from '@testing-library/react';
 import { createRef } from 'react';
 
 import {
+  ANALYTICS_CONSENT_ACCEPT_BUTTON_ID,
+  ANALYTICS_CONSENT_DECLINE_BUTTON_ID,
+  ANALYTICS_CONSENT_ELEMENT_ID,
   BOARD_GUIDE_CLOSE_BUTTON_ID,
   BOARD_GUIDE_ELEMENT_ID,
   CONFIRM_RESET_CANCEL_BUTTON_ID,
@@ -28,8 +31,10 @@ import {
   SCORE_NOTICE_ELEMENT_ID,
   SCORE_NOTICE_STATUS_ELEMENT_ID,
   SETTINGS_CLOSE_BUTTON_ID,
+  SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID,
   SETTINGS_DIALOG_ELEMENT_ID,
   SETTINGS_DIALOG_SOUND_TOGGLE_ID,
+  SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID,
   SETTINGS_SCREEN_ELEMENT_ID,
   SETTINGS_SCREEN_SOUND_TOGGLE_ID,
   SOUND_STATUS_ELEMENT_ID,
@@ -695,5 +700,103 @@ describe('GameUiShell', () => {
     expect(confirmDialog.open).toBe(false);
     expect(reloadFocusSpy).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(stageRef.current);
+  });
+
+  it('mounts zero analytics consent or settings controls when unconfigured and avoids inert deadlock', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const menu = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
+    const hud = getRequiredElement(container, HUD_ELEMENT_ID);
+
+    expect(
+      container.querySelector(`#${ANALYTICS_CONSENT_ELEMENT_ID}`),
+    ).toBeNull();
+    expect(
+      container.querySelector(`#${SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID}`),
+    ).toBeNull();
+    expect(
+      container.querySelector(`#${SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID}`),
+    ).toBeNull();
+
+    // Coerced ANALYTICS_CONSENT on an unconfigured build must never inert MainMenu or #stage.
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU, ActiveModal.ANALYTICS_CONSENT);
+    });
+    expect(menu.inert).toBe(false);
+    expect(menu.getAttribute('aria-hidden')).toBeNull();
+
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.ANALYTICS_CONSENT);
+    });
+    expect(hud.inert).toBe(false);
+    expect(stageRef.current?.inert).toBe(false);
+    expect(stageRef.current?.getAttribute('aria-hidden')).toBeNull();
+  });
+
+  it('opens ConsentDialog over inert MainMenu when configured, routes KeyM sound status, and focuses menu on dismiss', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui, calls } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+      { storeOptions: { initialAnalyticsConfigured: true } },
+    );
+
+    const menu = getRequiredElement(container, MAIN_MENU_ELEMENT_ID);
+    const shellStatus = getRequiredElement(container, SOUND_STATUS_ELEMENT_ID);
+    const consentDialog = getRequiredElement<HTMLDialogElement>(
+      container,
+      ANALYTICS_CONSENT_ELEMENT_ID,
+    );
+    const declineBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      ANALYTICS_CONSENT_DECLINE_BUTTON_ID,
+    );
+    const acceptBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      ANALYTICS_CONSENT_ACCEPT_BUTTON_ID,
+    );
+    const consentStatus = consentDialog.querySelector('[role="status"]');
+
+    expect(consentDialog.open).toBe(false);
+    expect(
+      container.querySelector(`#${SETTINGS_SCREEN_ANALYTICS_TOGGLE_ID}`),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(`#${SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID}`),
+    ).not.toBeNull();
+
+    act(() => {
+      ui.setView(BaseScreen.MAIN_MENU, ActiveModal.ANALYTICS_CONSENT);
+    });
+    expect(consentDialog.open).toBe(true);
+    expect(menu.inert).toBe(true);
+    expect(menu.getAttribute('aria-hidden')).toBe('true');
+    expect(document.activeElement).toBe(declineBtn);
+
+    act(() => {
+      ui.setSoundEnabled(false);
+    });
+    expect(shellStatus.textContent).toBe('');
+    expect(consentStatus?.textContent).toBe('Sound effects off');
+
+    fireEvent.click(acceptBtn);
+    expect(calls).toEqual(['set-analytics-consent:true']);
+
+    act(() => {
+      ui.setAnalyticsConsent(true);
+      ui.setView(BaseScreen.MAIN_MENU);
+      ui.menu.focusPrimary();
+    });
+    expect(consentDialog.open).toBe(false);
+    expect(consentStatus?.textContent).toBe('');
+    expect(menu.inert).toBe(false);
+    expect(menu.getAttribute('aria-hidden')).toBeNull();
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, MENU_NEW_GAME_BUTTON_ID),
+    );
   });
 });

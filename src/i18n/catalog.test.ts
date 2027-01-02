@@ -52,6 +52,17 @@ const FORBIDDEN_ENGLISH_JARGON = [
   /\bswipe\b/i,
 ];
 
+const FORBIDDEN_ANALYTICS_JARGON = [
+  /\bGA4\b/i,
+  /\bgtag\b/i,
+  /\btelemetry\b/i,
+  /\blocalStorage\b/i,
+  /\bIndexedDB\b/i,
+  /\bтелеметри/i,
+  /\btelemetr/i,
+  /https?:\/\//i,
+];
+
 interface BoardGuideSamples {
   readonly allTexts: readonly string[];
   readonly descriptions: readonly string[];
@@ -231,13 +242,20 @@ describe('localeMetadata and catalog registry', () => {
       }
     });
 
-    it(`keeps all ${locale} Board Guide, confirmReset, and tutorial prose free of internal English jargon`, () => {
+    it(`keeps all ${locale} Board Guide, confirmReset, analyticsConsent, settings, and tutorial prose free of internal jargon`, () => {
       const catalog = getMessages(locale);
       const samples: string[] = [
         ...collectStaticStrings(catalog.boardGuide, 'boardGuide').map(
           ([, text]) => text,
         ),
         ...collectStaticStrings(catalog.confirmReset, 'confirmReset').map(
+          ([, text]) => text,
+        ),
+        ...collectStaticStrings(
+          catalog.analyticsConsent,
+          'analyticsConsent',
+        ).map(([, text]) => text),
+        ...collectStaticStrings(catalog.settings, 'settings').map(
           ([, text]) => text,
         ),
         catalog.confirmReset.formatRestartDescription(/* score= */ 1),
@@ -251,10 +269,22 @@ describe('localeMetadata and catalog registry', () => {
         ...collectTutorialDynamicSamples(locale),
       ];
       const combined = samples.join(' ');
-      const matched = FORBIDDEN_ENGLISH_JARGON.filter((pattern) =>
-        pattern.test(combined),
-      );
+      const matched = [
+        ...FORBIDDEN_ENGLISH_JARGON,
+        ...FORBIDDEN_ANALYTICS_JARGON,
+      ].filter((pattern) => pattern.test(combined));
       expect(matched).toEqual([]);
+    });
+
+    it(`discloses Google Analytics plainly in ${locale} analyticsConsent and settings copy`, () => {
+      const catalog = getMessages(locale);
+      expect(catalog.analyticsConsent.description).toContain(
+        'Google Analytics',
+      );
+      expect(catalog.settings.analyticsDescription).toContain(
+        'Google Analytics',
+      );
+      expectAtMostThreeSentences(catalog.analyticsConsent.description);
     });
 
     it(`matches 10-character UTC date separator pattern in leaderboard.datePlaceholder for ${locale}`, () => {
@@ -324,12 +354,26 @@ describe('English catalog parity with baseline UI copy', () => {
     expect(en.settings).toEqual({
       title: 'Settings',
       subtitle: 'Audio & Language',
+      subtitleWithPrivacy: 'Audio, Language & Privacy',
       soundLabel: 'Sound effects',
       soundOn: 'On',
       soundOff: 'Off',
       languageLabel: 'Language',
+      analyticsLabel: 'Usage statistics',
+      analyticsDescription: 'Anonymous gameplay stats via Google Analytics',
+      analyticsOn: 'On',
+      analyticsOff: 'Off',
       backToMenu: 'Main Menu',
       closeButton: 'Close',
+    });
+    expect(en.analyticsConsent).toEqual({
+      title: 'Help improve Walls and Tails?',
+      description:
+        'Allow anonymous usage statistics via Google Analytics (visits and ' +
+        'gameplay milestones, no ads or personal data). You can change this ' +
+        'anytime in Settings.',
+      accept: 'Accept',
+      decline: 'Decline',
     });
     expect(en.hud.formatStreakAriaLabel({ streak: 2, bonus: 1 })).toBe(
       '2 target streak, +1 bonus',
@@ -1085,12 +1129,26 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
     expect(ru.settings).toEqual({
       title: 'Настройки',
       subtitle: 'Звук и язык',
+      subtitleWithPrivacy: 'Звук, язык и приватность',
       soundLabel: 'Звуковые эффекты',
       soundOn: 'Вкл.',
       soundOff: 'Выкл.',
       languageLabel: 'Язык',
+      analyticsLabel: 'Статистика игры',
+      analyticsDescription: 'Анонимная статистика через Google Analytics',
+      analyticsOn: 'Вкл.',
+      analyticsOff: 'Выкл.',
       backToMenu: 'Главное меню',
       closeButton: 'Закрыть',
+    });
+    expect(ru.analyticsConsent).toEqual({
+      title: 'Помочь улучшить Walls and Tails?',
+      description:
+        'Разрешить анонимную статистику через Google Analytics (посещения и ' +
+        'игровые этапы, без рекламы и личных данных). Настройку можно ' +
+        'изменить в любой момент в «Настройках».',
+      accept: 'Разрешить',
+      decline: 'Отклонить',
     });
     expect(ru.gameOver.tryAgain).toBe('Попробовать снова');
     expect(ru.gameOver.goToMenu).toBe('Главное меню');

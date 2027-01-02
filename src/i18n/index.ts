@@ -17,6 +17,7 @@ export { matchLocaleTag, resolveInitialLocale } from './localeResolution';
 export { getPluralCategory, selectPluralForm } from './plural';
 export {
   type ActiveTargetDescriptionParams,
+  type AnalyticsConsentMessages,
   type BoardGuideMessages,
   type CanvasMessages,
   type CaptureAnnouncementParams,
