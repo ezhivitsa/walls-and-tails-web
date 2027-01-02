@@ -135,37 +135,34 @@ function findBuiltAssetPath() {
   return `/assets/${assetName}`;
 }
 
-/** Asserts optional header expectations (`cache-control`, `allow`, `content-type`). */
-function assertRouteHeaders(label, response, spec) {
-  assertSecurityHeaders(label, response);
-  const cacheControl = response.headers.get('cache-control');
-  if (spec.cacheControl !== undefined && cacheControl !== spec.cacheControl) {
+/** Asserts that `response` declares exact header `name: expected` when given. */
+function assertExactHeader(label, response, name, expected) {
+  if (expected === undefined) {
+    return;
+  }
+  const actual = response.headers.get(name);
+  if (actual !== expected) {
     fail(
-      `${label} expected cache-control "${spec.cacheControl}", ` +
-        `got "${cacheControl ?? 'missing'}"`,
+      `${label} expected ${name} "${expected}", got "${actual ?? 'missing'}"`,
     );
   }
-  if (spec.forbidImmutable && (cacheControl ?? '').includes('immutable')) {
+}
+
+/** Asserts `Cache-Control` exact-match and no-immutable invariants. */
+function assertCacheControl(label, response, spec) {
+  assertExactHeader(label, response, 'cache-control', spec.cacheControl);
+  const cacheControl = response.headers.get('cache-control') ?? '';
+  if (spec.forbidImmutable && cacheControl.includes('immutable')) {
     fail(`${label} must not return immutable caching on ${spec.status}`);
   }
-  if (
-    spec.contentType !== undefined &&
-    response.headers.get('content-type') !== spec.contentType
-  ) {
-    fail(
-      `${label} expected content-type "${spec.contentType}", ` +
-        `got "${response.headers.get('content-type') ?? 'missing'}"`,
-    );
-  }
-  if (
-    spec.allow !== undefined &&
-    response.headers.get('allow') !== spec.allow
-  ) {
-    fail(
-      `${label} expected allow "${spec.allow}", ` +
-        `got "${response.headers.get('allow') ?? 'missing'}"`,
-    );
-  }
+}
+
+/** Asserts security, caching, content-type, and Allow headers for one probe. */
+function assertRouteHeaders(label, response, spec) {
+  assertSecurityHeaders(label, response);
+  assertCacheControl(label, response, spec);
+  assertExactHeader(label, response, 'content-type', spec.contentType);
+  assertExactHeader(label, response, 'allow', spec.allow);
 }
 
 /** Verifies one HTTP probe's status, headers, and optional JSON/empty body. */

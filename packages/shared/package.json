@@ -5,9 +5,9 @@
   "type": "module",
   "license": "GPL-3.0-only",
   "exports": {
-    "./api": "./src/api/index.ts",
+    "./api": "./src/api/types.ts",
     "./game": "./src/game/index.ts",
-    "./hosting": "./src/hosting/index.ts"
+    "./hosting": "./src/hosting/hostingConfig.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
