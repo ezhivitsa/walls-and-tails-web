@@ -428,4 +428,41 @@ describe('TutorialSessionController', () => {
     expect(harness.board.isDestroyed()).toBe(false);
     expect(harness.sound.isDestroyed()).toBe(false);
   });
+
+  it('returns the active head cell from getHeadCell() and null when idle, cleared, destroyed, or steps is empty', () => {
+    const harness = createTutorialHarness();
+    expect(harness.controller.getHeadCell()).toBeNull();
+
+    harness.controller.start(TutorialOrigin.MENU_REPLAY);
+    expect(harness.controller.getHeadCell()).toEqual({ row: 2, col: 5 });
+
+    harness.controller.handleMove(Direction.UP);
+    expect(harness.controller.getHeadCell()).toEqual({ row: 1, col: 5 });
+
+    // Wrap move across right edge updates head to (1, 0).
+    harness.controller.handleMove(Direction.RIGHT);
+    expect(harness.controller.getHeadCell()).toEqual({ row: 1, col: 0 });
+
+    // Defensive empty-steps guard on the freshly allocated post-move steps array.
+    const latestOutcome =
+      harness.board.animatedOutcomes[harness.board.animatedOutcomes.length - 1];
+    if (!latestOutcome) {
+      throw new Error('Expected latest tutorial outcome');
+    }
+    Array.prototype.splice.call(
+      latestOutcome.nextState.steps,
+      /* start= */ 0,
+      latestOutcome.nextState.steps.length,
+    );
+    expect(harness.controller.getHeadCell()).toBeNull();
+
+    harness.controller.clear();
+    expect(harness.controller.getHeadCell()).toBeNull();
+
+    harness.controller.start(TutorialOrigin.FIRST_RUN_NEW_GAME);
+    expect(harness.controller.getHeadCell()).toEqual({ row: 2, col: 5 });
+
+    harness.controller.destroy();
+    expect(harness.controller.getHeadCell()).toBeNull();
+  });
 });

@@ -18,12 +18,14 @@ function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
   let activeOrigin = tutorialOrigin;
   const playSession = {
     handleMove: mock(() => {}),
+    getHeadCell: mock(() => ({ row: 1, col: 2 })),
     clear: mock(() => {}),
     settleBoard: mock(() => {}),
     forfeitRoundSpeedBonus: mock(() => {}),
   } satisfies PlayingSceneSession;
   const tutorial = {
     handleMove: mock(() => {}),
+    getHeadCell: mock(() => ({ row: 2, col: 5 })),
     clear: mock(() => {}),
     settleBoard: mock(() => {}),
     proceed: mock(() => {}),
@@ -73,6 +75,7 @@ describe('createScreenHandlers', () => {
       },
       [BaseScreen.PLAYING]: {
         onMove: expect.any(Function),
+        getHeadCell: expect.any(Function),
         onEscape: expect.any(Function),
         onExit: expect.any(Function),
         settleBoard: expect.any(Function),
@@ -84,6 +87,7 @@ describe('createScreenHandlers', () => {
       },
       [BaseScreen.TUTORIAL]: {
         onMove: expect.any(Function),
+        getHeadCell: expect.any(Function),
         onEscape: expect.any(Function),
         onExit: expect.any(Function),
         settleBoard: expect.any(Function),
@@ -104,6 +108,7 @@ describe('createScreenHandlers', () => {
     const playing = harness.screens[BaseScreen.PLAYING];
 
     playing.onMove?.(Direction.LEFT, MoveInputSource.TOUCH);
+    expect(playing.getHeadCell?.()).toEqual({ row: 1, col: 2 });
     playing.onEscape?.();
     playing.onExit?.();
     playing.settleBoard?.();
@@ -131,6 +136,7 @@ describe('createScreenHandlers', () => {
     const tutorial = harness.screens[BaseScreen.TUTORIAL];
 
     tutorial.onMove?.(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
+    expect(tutorial.getHeadCell?.()).toEqual({ row: 2, col: 5 });
     tutorial.onEscape?.();
     tutorial.onExit?.();
     tutorial.settleBoard?.();

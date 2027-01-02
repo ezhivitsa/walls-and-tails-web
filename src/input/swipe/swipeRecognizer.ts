@@ -26,16 +26,35 @@ const PRIMARY_POINTER_BUTTON = 0;
 const TOUCH_POINTER_TYPE = 'touch';
 const PEN_POINTER_TYPE = 'pen';
 
+/** Classification of a completed primary pointer gesture. */
+export enum PointerGestureKind {
+  SWIPE = 'swipe',
+  TAP = 'tap',
+}
+
 /** Completed swipe gesture direction and physical input modality. */
 export interface SwipeResult {
+  readonly kind: PointerGestureKind.SWIPE;
   readonly direction: Direction;
   readonly source: MoveInputSource;
 }
+
+/** Completed within-deadzone tap coordinates and physical input modality. */
+export interface TapResult {
+  readonly kind: PointerGestureKind.TAP;
+  readonly start: PointerPoint;
+  readonly end: PointerPoint;
+  readonly source: MoveInputSource;
+}
+
+/** Completed primary pointer gesture recognized on `pointerup`. */
+export type PointerGestureResult = SwipeResult | TapResult;
 
 interface ActiveSwipe {
   readonly pointerId: number;
   readonly start: PointerPoint;
   readonly source: MoveInputSource;
+  tapEligible: boolean;
 }
 
 /**
@@ -165,6 +184,28 @@ export function classifySwipe(
 }
 
 /**
+ * Returns true when `start` and `end` are finite coordinates whose Euclidean
+ * distance stays within `deadzonePx` (never matching `> deadzonePx` diagonal
+ * drags).
+ */
+function isTapWithinDeadzone(
+  start: PointerPoint,
+  end: PointerPoint,
+  deadzonePx: number = DEFAULT_SWIPE_CONFIG.deadzonePx,
+): boolean {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
+    return false;
+  }
+  const safeDeadzone = resolveNonNegativePx(
+    deadzonePx,
+    DEFAULT_SWIPE_CONFIG.deadzonePx,
+  );
+  return Math.hypot(dx, dy) <= safeDeadzone;
+}
+
+/**
  * Stateful single-pointer swipe tracker isolating one primary pointerId from
  * pointerdown through pointerup or pointercancel.
  */
@@ -199,16 +240,18 @@ export class SwipeGestureTracker {
       pointerId: event.pointerId,
       start: { x: event.clientX, y: event.clientY },
       source: classifyPointerSource(event.pointerType),
+      tapEligible: true,
     };
     return true;
   }
 
   /**
-   * Completes the tracked swipe when event.pointerId matches and returns the
-   * classified direction and `pointerdown`-recorded input source, or null if
-   * ignored, below deadzone, or diagonal.
+   * Completes the tracked pointer gesture when `event.pointerId` matches,
+   * returning either a directional swipe or a within-deadzone tap tagged with
+   * the `pointerdown`-recorded input source, or `null` if ignored, non-finite,
+   * or an ambiguous `> deadzonePx` drag (such as a 45-degree diagonal).
    */
-  handlePointerUp(event: PointerEventLike): SwipeResult | null {
+  handlePointerUp(event: PointerEventLike): PointerGestureResult | null {
     if (
       this.activeSwipe === null ||
       this.activeSwipe.pointerId !== event.pointerId
@@ -216,14 +259,27 @@ export class SwipeGestureTracker {
       return null;
     }
 
-    const { start, source } = this.activeSwipe;
+    const { start, source, tapEligible } = this.activeSwipe;
     this.activeSwipe = null;
-    const direction = classifySwipe(
-      start,
-      { x: event.clientX, y: event.clientY },
-      this.config.deadzonePx,
-    );
-    return direction === null ? null : { direction, source };
+    const end: PointerPoint = { x: event.clientX, y: event.clientY };
+    const direction = classifySwipe(start, end, this.config.deadzonePx);
+    if (direction !== null) {
+      return { kind: PointerGestureKind.SWIPE, direction, source };
+    }
+    if (
+      tapEligible &&
+      isTapWithinDeadzone(start, end, this.config.deadzonePx)
+    ) {
+      return { kind: PointerGestureKind.TAP, start, end, source };
+    }
+    return null;
+  }
+
+  /** Disables tap emission for the active press while keeping swipes intact. */
+  invalidateTap(): void {
+    if (this.activeSwipe !== null) {
+      this.activeSwipe.tapEligible = false;
+    }
   }
 
   /** Clears the active swipe when the tracked pointerId is cancelled. */
@@ -238,3 +294,6 @@ export class SwipeGestureTracker {
     this.activeSwipe = null;
   }
 }
+
+/** Exported solely for unit tests in `src/input/swipe/swipeRecognizer.test.ts`. */
+export const TEST_ONLY = { isTapWithinDeadzone };

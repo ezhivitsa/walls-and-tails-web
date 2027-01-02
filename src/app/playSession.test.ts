@@ -812,6 +812,8 @@ describe('PlaySessionController', () => {
         }
         baseBoard.board.animateMove(outcome);
       },
+      hitTestCell: (clientX, clientY) =>
+        baseBoard.board.hitTestCell(clientX, clientY),
       destroy: () => baseBoard.board.destroy(),
     };
     const harness = createPlaySessionHarness({ boardOverride: flakyBoard });
@@ -860,6 +862,7 @@ describe('PlaySessionController', () => {
         order.push('animateMove');
         throw new Error('Canvas context lost');
       },
+      hitTestCell: () => null,
       destroy: () => {},
     };
     const harness = createPlaySessionHarness({ boardOverride: throwingBoard });
@@ -924,6 +927,7 @@ describe('PlaySessionController', () => {
         }
       },
       animateMove: () => {},
+      hitTestCell: () => null,
       destroy: () => {},
     };
     const errorHarness = createPlaySessionHarness({
@@ -946,6 +950,8 @@ describe('PlaySessionController', () => {
         events.push('animateMove');
         baseBoard.board.animateMove(outcome);
       },
+      hitTestCell: (clientX, clientY) =>
+        baseBoard.board.hitTestCell(clientX, clientY),
       destroy: () => baseBoard.board.destroy(),
     };
     const harness = createPlaySessionHarness({ boardOverride: recordingBoard });
@@ -1801,6 +1807,8 @@ describe('PlaySessionController', () => {
         }
         mockBoard.board.animateMove(outcome);
       },
+      hitTestCell: (clientX, clientY) =>
+        mockBoard.board.hitTestCell(clientX, clientY),
       destroy: () => {
         mockBoard.board.destroy();
       },
@@ -1976,6 +1984,8 @@ describe('PlaySessionController', () => {
           trace.push('animateMove');
           baseBoard.board.animateMove(outcome);
         },
+        hitTestCell: (clientX, clientY) =>
+          baseBoard.board.hitTestCell(clientX, clientY),
         destroy: () => baseBoard.board.destroy(),
       };
 
@@ -2155,6 +2165,8 @@ describe('PlaySessionController', () => {
           baseBoard.board.render(state);
         },
         animateMove: (outcome) => baseBoard.board.animateMove(outcome),
+        hitTestCell: (clientX, clientY) =>
+          baseBoard.board.hitTestCell(clientX, clientY),
         destroy: () => baseBoard.board.destroy(),
       };
       const startedScores: number[] = [];
@@ -2198,6 +2210,7 @@ describe('PlaySessionController', () => {
           throw new Error('Resume render failed');
         },
         animateMove: () => {},
+        hitTestCell: () => null,
         destroy: () => {},
       };
       const harness = createPlaySessionHarness({
@@ -2651,5 +2664,38 @@ describe('PlaySessionController', () => {
       await harness.session.startFreshRun();
       expect(postDestroyListener).not.toHaveBeenCalled();
     });
+  });
+
+  it('returns the live head cell from getHeadCell() and null when idle, cleared, destroyed, or steps is empty', async () => {
+    const harness = createPlaySessionHarness();
+    expect(harness.session.getHeadCell()).toBeNull();
+
+    await harness.storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_WRAP,
+      runId: 'run-head-cell',
+    });
+    await harness.session.continueSavedRun();
+    expect(harness.session.getHeadCell()).toEqual({ row: 2, col: 0 });
+
+    harness.session.handleMove(Direction.LEFT);
+    await harness.session.drainPendingWrites();
+    expect(harness.session.getHeadCell()).toEqual({ row: 2, col: 5 });
+
+    harness.session.clear();
+    expect(harness.session.getHeadCell()).toBeNull();
+
+    // Defensive empty-steps guard on a freshly created run state.
+    const emptyStepsHarness = createPlaySessionHarness();
+    await emptyStepsHarness.session.startFreshRun();
+    const freshSteps = emptyStepsHarness.session.getActiveState()?.steps;
+    if (!freshSteps) {
+      throw new Error('Expected active run steps');
+    }
+    Array.prototype.splice.call(freshSteps, /* start= */ 0, freshSteps.length);
+    expect(emptyStepsHarness.session.getHeadCell()).toBeNull();
+
+    emptyStepsHarness.session.destroy();
+    expect(emptyStepsHarness.session.getHeadCell()).toBeNull();
   });
 });

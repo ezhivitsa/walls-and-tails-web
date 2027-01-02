@@ -34,7 +34,7 @@ import {
   ConfirmResetKind,
   TutorialProceedAction,
 } from '../ui';
-import { createGameApp } from './gameApp';
+import { createGameApp, TEST_ONLY } from './gameApp';
 import {
   APP_ONE_MOVE_FROM_CAPTURE,
   APP_ONE_MOVE_FROM_GAME_OVER,
@@ -57,6 +57,8 @@ import {
   type MockUiHarness,
 } from './testing/testUtils';
 import type { AppLifecycle, GameClock } from './types';
+
+const { resolveAdjacentTapDirection } = TEST_ONLY;
 
 interface AppMoveWiringCase {
   readonly label: string;
@@ -3632,5 +3634,449 @@ describe('createGameApp', () => {
       await tabBStorage.queryBus.execute({ type: QueryType.GET_LEADERBOARD }),
     ).toEqual(boardAfterGameOver);
     tabA.app.destroy();
+  });
+
+  it('resolves orthogonal and torus wrap-edge neighbors in resolveAdjacentTapDirection', () => {
+    // Interior 4 neighbors around (2, 2).
+    expect(
+      resolveAdjacentTapDirection({ row: 2, col: 2 }, { row: 1, col: 2 }),
+    ).toBe(Direction.UP);
+    expect(
+      resolveAdjacentTapDirection({ row: 2, col: 2 }, { row: 3, col: 2 }),
+    ).toBe(Direction.DOWN);
+    expect(
+      resolveAdjacentTapDirection({ row: 2, col: 2 }, { row: 2, col: 1 }),
+    ).toBe(Direction.LEFT);
+    expect(
+      resolveAdjacentTapDirection({ row: 2, col: 2 }, { row: 2, col: 3 }),
+    ).toBe(Direction.RIGHT);
+
+    // Opposite-edge torus wraps across all 4 borders.
+    expect(
+      resolveAdjacentTapDirection({ row: 0, col: 0 }, { row: 0, col: 5 }),
+    ).toBe(Direction.LEFT);
+    expect(
+      resolveAdjacentTapDirection({ row: 0, col: 0 }, { row: 5, col: 0 }),
+    ).toBe(Direction.UP);
+    expect(
+      resolveAdjacentTapDirection({ row: 5, col: 5 }, { row: 5, col: 0 }),
+    ).toBe(Direction.RIGHT);
+    expect(
+      resolveAdjacentTapDirection({ row: 5, col: 5 }, { row: 0, col: 5 }),
+    ).toBe(Direction.DOWN);
+
+    // Self-cell, diagonal, and non-adjacent cells return null.
+    expect(
+      resolveAdjacentTapDirection({ row: 2, col: 2 }, { row: 2, col: 2 }),
+    ).toBeNull();
+    expect(
+      resolveAdjacentTapDirection({ row: 2, col: 2 }, { row: 3, col: 3 }),
+    ).toBeNull();
+    expect(
+      resolveAdjacentTapDirection({ row: 0, col: 0 }, { row: 0, col: 4 }),
+    ).toBeNull();
+  });
+
+  it('routes interior and torus wrap-edge board taps during PLAYING while rejecting drifts, non-adjacent, and gated taps', async () => {
+    const db = new MemoryDatabase();
+    // Head starts at (2, 0) with number 3; (2, 5) wraps LEFT, (2, 4) steps LEFT.
+    const { app, board, getUi, getInput, sound } = await seedAndContinue(
+      db,
+      APP_ONE_MOVE_FROM_WRAP,
+    );
+
+    const pointToCell = new Map<string, { row: number; col: number } | null>([
+      ['10,10', { row: 2, col: 0 }], // self
+      ['20,20', { row: 4, col: 4 }], // non-adjacent
+      ['30,30', { row: 2, col: 5 }], // wrap-LEFT neighbor
+      ['40,40', { row: 2, col: 4 }], // interior-LEFT neighbor after wrap
+      ['50,50', { row: 1, col: 4 }], // interior-UP neighbor
+      ['99,99', null], // outside board
+    ]);
+    board.setHitTestCell((x, y) => pointToCell.get(`${x},${y}`) ?? null);
+
+    // Self-tap, non-adjacent tap, cross-cell drift, and out-of-board release are no-ops.
+    getInput().triggerTap({ x: 10, y: 10 }, { x: 10, y: 10 });
+    getInput().triggerTap({ x: 20, y: 20 }, { x: 20, y: 20 });
+    getInput().triggerTap({ x: 10, y: 10 }, { x: 30, y: 30 });
+    getInput().triggerTap({ x: 30, y: 30 }, { x: 99, y: 99 });
+    getInput().triggerTap({ x: 99, y: 99 }, { x: 30, y: 30 });
+    expect(board.animatedOutcomes).toHaveLength(0);
+    expect(app.getActiveState()?.steps).toHaveLength(1);
+
+    // Torus wrap-edge tap on (2, 5) moves LEFT with wrapped step SFX.
+    getInput().triggerTap(
+      { x: 30, y: 30 },
+      { x: 30, y: 30 },
+      MoveInputSource.TOUCH,
+    );
+    expect(board.animatedOutcomes).toHaveLength(1);
+    expect(board.animatedOutcomes[0]).toMatchObject({
+      status: MoveOutcomeStatus.MOVED,
+      kind: MoveTransitionKind.STEP,
+      wrapped: true,
+    });
+    expect(sound.playedEvents).toEqual([
+      { type: SoundEventType.STEP, wrapped: true },
+    ]);
+    expect(app.getActiveState()?.steps[1]?.cell).toEqual({ row: 2, col: 5 });
+
+    // Interior adjacent tap on (2, 4) moves LEFT without wrapping.
+    getInput().triggerTap(
+      { x: 40, y: 40 },
+      { x: 40, y: 40 },
+      MoveInputSource.KEYBOARD_OR_MOUSE,
+    );
+    expect(board.animatedOutcomes).toHaveLength(2);
+    expect(app.getActiveState()?.steps[2]?.cell).toEqual({ row: 2, col: 4 });
+
+    // Modal open gates taps cleanly without hit-testing the canvas.
+    const hitTestsBeforeModal = board.hitTestCalls.length;
+    getUi().callbacks.onOpenHint();
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
+    getInput().triggerTap({ x: 50, y: 50 }, { x: 50, y: 50 });
+    expect(board.animatedOutcomes).toHaveLength(2);
+    expect(board.hitTestCalls).toHaveLength(hitTestsBeforeModal);
+    getUi().callbacks.onCloseHint();
+
+    // Defensive empty-steps state produces a safe no-op without hit-testing.
+    const activeSteps = app.getActiveState()?.steps;
+    if (!activeSteps) {
+      throw new Error('Expected active run steps');
+    }
+    Array.prototype.splice.call(
+      activeSteps,
+      /* start= */ 0,
+      activeSteps.length,
+    );
+    const hitTestsBeforeEmpty = board.hitTestCalls.length;
+    expect(() =>
+      getInput().triggerTap({ x: 50, y: 50 }, { x: 50, y: 50 }),
+    ).not.toThrow();
+    expect(board.animatedOutcomes).toHaveLength(2);
+    expect(board.hitTestCalls).toHaveLength(hitTestsBeforeEmpty);
+
+    await app.drainPendingWrites();
+    app.destroy();
+  });
+
+  it('rejects held presses whose board state, layout, or failing transition changed before release', async () => {
+    const db = new MemoryDatabase();
+    let failReload = false;
+    const baseStorage = createGameStorage({ database: db });
+    const controlledStorage: GameStorage = {
+      ...baseStorage,
+      commandBus: {
+        async dispatch(command) {
+          if (failReload && command.type === CommandType.START_NEW_RUN) {
+            failReload = false;
+            throw new Error('Simulated reload storage failure');
+          }
+          await baseStorage.commandBus.dispatch(command);
+        },
+      },
+    };
+    const errors: unknown[] = [];
+    const mounted = mountTestAppWithOptions(db, {
+      storageOverride: controlledStorage,
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+    const { app, board, getUi, getInput } = mounted;
+    await app.init();
+    await baseStorage.commandBus.dispatch({
+      type: CommandType.DISMISS_TUTORIAL,
+    });
+    await baseStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      runId: 'run-held-tap',
+      state: { ...APP_ONE_MOVE_FROM_WRAP, score: 0 },
+    });
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+
+    // Head is at (2, 0). Map coordinates for press/resize/move tests.
+    let selfPointMapsToWrap = false;
+    board.setHitTestCell((x, y) => {
+      if (x === 10 && y === 10) {
+        return selfPointMapsToWrap ? { row: 2, col: 5 } : { row: 2, col: 0 };
+      }
+      if (x === 30 && y === 30) {
+        return { row: 2, col: 5 };
+      }
+      if (x === 40 && y === 40) {
+        return { row: 2, col: 4 };
+      }
+      return null;
+    });
+
+    // 1. Mid-press viewport resize shifts (10,10) from self (2,0) to adjacent (2,5): no move.
+    getInput().triggerPointerStart({ x: 10, y: 10 });
+    selfPointMapsToWrap = true;
+    getInput().triggerTapRelease({ x: 10, y: 10 }, { x: 10, y: 10 });
+    expect(board.animatedOutcomes).toHaveLength(0);
+
+    // 2. Mid-press failing reload clears held tap context on entry: no move after error.
+    const resetsBeforeFail = getInput().getResetCount();
+    getInput().triggerPointerStart({ x: 30, y: 30 });
+    failReload = true;
+    getUi().callbacks.onReloadGame();
+    expect(getInput().isMoveEnabled()).toBe(false);
+    expect(getInput().getResetCount()).toBe(resetsBeforeFail + 1);
+    await flushAsyncWork();
+    expect(errors).toHaveLength(1);
+    expect(getInput().isMoveEnabled()).toBe(true);
+    const hitTestsBeforeStaleRelease = board.hitTestCalls.length;
+    getInput().triggerTapRelease({ x: 30, y: 30 }, { x: 30, y: 30 });
+    expect(board.animatedOutcomes).toHaveLength(0);
+    expect(board.hitTestCalls).toHaveLength(hitTestsBeforeStaleRelease);
+
+    // 3. Mid-press keyboard move advances head from (2,0) to (2,5), making (2,4)
+    // adjacent; lifting the held press on (2,4) must not fire a second move.
+    getInput().triggerPointerStart({ x: 40, y: 40 });
+    getInput().triggerMove(Direction.LEFT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    getInput().triggerTapRelease({ x: 40, y: 40 }, { x: 40, y: 40 });
+    expect(board.animatedOutcomes).toHaveLength(1);
+    expect(app.getActiveState()?.steps[1]?.cell).toEqual({ row: 2, col: 5 });
+
+    await app.drainPendingWrites();
+    app.destroy();
+  });
+
+  it('preserves MoveInputSource on taps for both TOUCH and KEYBOARD_OR_MOUSE round par timing', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const fakeClock = createFakeClock(/* initialMs= */ 1_000);
+    const db = new MemoryDatabase();
+    const { app, board, storage, getUi, getInput } = mountTestAppWithOptions(
+      db,
+      { clock: fakeClock.clock },
+    );
+    await app.init();
+    await storage.commandBus.dispatch({ type: CommandType.DISMISS_TUTORIAL });
+
+    // Fresh run with Math.random() === 0 starts at (0, 0) with target at (0, 2).
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    const cellPoints = new Map<string, { row: number; col: number }>([
+      ['10,0', { row: 0, col: 1 }],
+      ['20,0', { row: 0, col: 2 }],
+    ]);
+    board.setHitTestCell((x, y) => cellPoints.get(`${x},${y}`) ?? null);
+
+    // Elapsed time strictly between desktopPar and touchPar.
+    const desktopPar = computeParDurationMs(
+      INITIAL_START_STEPS,
+      TimingProfile.DESKTOP,
+    );
+    const touchPar = computeParDurationMs(
+      INITIAL_START_STEPS,
+      TimingProfile.TOUCH,
+    );
+    const betweenParMs = Math.floor((desktopPar + touchPar) / 2);
+
+    // Round 1: all TOUCH taps earn +2 Fast.
+    fakeClock.advance(betweenParMs);
+    getInput().triggerTap(
+      { x: 10, y: 0 },
+      { x: 10, y: 0 },
+      MoveInputSource.TOUCH,
+    );
+    getInput().triggerTap(
+      { x: 20, y: 0 },
+      { x: 20, y: 0 },
+      MoveInputSource.TOUCH,
+    );
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 12,
+      timeBonus: 2,
+    });
+
+    // Round 2: starting with a KEYBOARD_OR_MOUSE tap latches desktop par so
+    // the same elapsed duration earns 0 timeBonus even if the capture is TOUCH.
+    getUi().callbacks.onReloadGame();
+    getUi().callbacks.onConfirmReset();
+    await flushAsyncWork();
+    fakeClock.advance(betweenParMs);
+    getInput().triggerTap(
+      { x: 10, y: 0 },
+      { x: 10, y: 0 },
+      MoveInputSource.KEYBOARD_OR_MOUSE,
+    );
+    getInput().triggerTap(
+      { x: 20, y: 0 },
+      { x: 20, y: 0 },
+      MoveInputSource.TOUCH,
+    );
+    expect(getUi().state.captureNotice).toMatchObject({
+      total: 10,
+      timeBonus: 0,
+    });
+
+    await app.drainPendingWrites();
+    app.destroy();
+  });
+
+  it('blocks taps during a held busy reload transition and recovers cleanly after release', async () => {
+    mathRandomSpy = spyOn(Math, 'random').mockReturnValue(0);
+    const db = new MemoryDatabase();
+    const baseStorage = createGameStorage({ database: db });
+    await baseStorage.commandBus.dispatch({
+      type: CommandType.DISMISS_TUTORIAL,
+    });
+    const { app, board, getUi, getInput, releaseWrite } = mountGatedWriteApp(
+      db,
+      baseStorage,
+      CommandType.START_NEW_RUN,
+    );
+    await app.init();
+
+    // Start initial game and release its START_NEW_RUN command cleanly.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    releaseWrite();
+    await flushAsyncWork();
+    expect(getUi().state.busy).toBe(false);
+
+    board.setHitTestCell((x, y) =>
+      x === 10 && y === 0 ? { row: 0, col: 1 } : null,
+    );
+
+    // Hold reload inside START_NEW_RUN and verify taps do not move or hit-test.
+    const movesBeforeBusy = board.animatedOutcomes.length;
+    const hitTestsBeforeBusy = board.hitTestCalls.length;
+    getUi().callbacks.onReloadGame();
+    await flushAsyncWork();
+    expect(getUi().state.busy).toBe(true);
+    expect(getInput().isMoveEnabled()).toBe(false);
+
+    getInput().triggerTap(
+      { x: 10, y: 0 },
+      { x: 10, y: 0 },
+      MoveInputSource.TOUCH,
+    );
+    expect(board.animatedOutcomes).toHaveLength(movesBeforeBusy);
+    expect(board.hitTestCalls).toHaveLength(hitTestsBeforeBusy);
+
+    // Release reload and verify busy clears and subsequent taps work again.
+    releaseWrite();
+    await flushAsyncWork();
+    expect(getUi().state.busy).toBe(false);
+    expect(getInput().isMoveEnabled()).toBe(true);
+
+    getInput().triggerTap(
+      { x: 10, y: 0 },
+      { x: 10, y: 0 },
+      MoveInputSource.TOUCH,
+    );
+    expect(board.animatedOutcomes).toHaveLength(movesBeforeBusy + 1);
+    expect(board.hitTestCalls).toHaveLength(hitTestsBeforeBusy + 2);
+
+    await app.drainPendingWrites();
+    app.destroy();
+  });
+
+  it('routes interior and torus wrap-edge board taps during TUTORIAL and ignores non-playing screens', async () => {
+    const db = new MemoryDatabase();
+    const { app, board, sound, getUi, getInput } = mountTestApp(db);
+    await app.init();
+
+    // Board 1 guided path: head (2, 5) -> UP (1, 5) -> RIGHT wrap (1, 0) -> DOWN (2, 0).
+    // Board 2 guided step 0: head (3, 3) -> LEFT (3, 2); adjacent cell (4, 2).
+    const points = new Map<string, { row: number; col: number }>([
+      ['1,5', { row: 1, col: 5 }],
+      ['1,0', { row: 1, col: 0 }],
+      ['2,0', { row: 2, col: 0 }],
+      ['3,2', { row: 3, col: 2 }],
+      ['4,2', { row: 4, col: 2 }],
+      ['4,4', { row: 4, col: 4 }],
+      ['2,5', { row: 2, col: 5 }],
+    ]);
+    board.setHitTestCell((x, y) => points.get(`${x},${y}`) ?? null);
+
+    // Taps on MAIN_MENU are ignored without hit-testing the board.
+    getInput().triggerTap({ x: 1, y: 5 }, { x: 1, y: 5 });
+    expect(board.animatedOutcomes).toHaveLength(0);
+    expect(board.hitTestCalls).toHaveLength(0);
+
+    // Enter first-run tutorial.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+
+    // Self-tap, non-adjacent tap, and cross-cell drift produce zero feedback or moves.
+    getInput().triggerTap({ x: 2, y: 5 }, { x: 2, y: 5 });
+    getInput().triggerTap({ x: 4, y: 4 }, { x: 4, y: 4 });
+    getInput().triggerTap({ x: 2, y: 5 }, { x: 1, y: 5 });
+    expect(board.animatedOutcomes).toHaveLength(0);
+    expect(getUi().state.tutorialState).toMatchObject({ feedback: null });
+
+    // Interior UP tap -> torus wrap RIGHT tap -> interior DOWN capture tap.
+    getInput().triggerTap(
+      { x: 1, y: 5 },
+      { x: 1, y: 5 },
+      MoveInputSource.TOUCH,
+    );
+    getInput().triggerTap(
+      { x: 1, y: 0 },
+      { x: 1, y: 0 },
+      MoveInputSource.TOUCH,
+    );
+    getInput().triggerTap(
+      { x: 2, y: 0 },
+      { x: 2, y: 0 },
+      MoveInputSource.KEYBOARD_OR_MOUSE,
+    );
+
+    expect(board.animatedOutcomes).toHaveLength(3);
+    expect(board.animatedOutcomes[1]).toMatchObject({ wrapped: true });
+    expect(board.animatedOutcomes[2]).toMatchObject({
+      kind: MoveTransitionKind.CAPTURE,
+    });
+    expect(getUi().state.tutorialState).toMatchObject({
+      canProceed: true,
+      proceedAction: TutorialProceedAction.NEXT_BOARD,
+    });
+
+    // Tapping an adjacent cell on a completed tutorial board emits
+    // BOARD_ALREADY_COMPLETE feedback without animating or playing SFX.
+    const soundsBeforeCompleteTap = sound.playedEvents.length;
+    getInput().triggerTap({ x: 1, y: 0 }, { x: 1, y: 0 });
+    expect(board.animatedOutcomes).toHaveLength(3);
+    expect(sound.playedEvents).toHaveLength(soundsBeforeCompleteTap);
+    expect(getUi().state.tutorialState).toMatchObject({
+      canProceed: true,
+      feedback: { code: TutorialFeedbackCode.BOARD_ALREADY_COMPLETE },
+    });
+
+    // Advance to Board 2 and take step 0 (allocating a fresh steps array rather
+    // than mutating the shared module-level tutorial board fixture), then
+    // verify empty-steps safety produces a silent no-op without hit-testing.
+    getUi().callbacks.onTutorialProceed();
+    getInput().triggerTap({ x: 3, y: 2 }, { x: 3, y: 2 });
+    expect(board.animatedOutcomes).toHaveLength(4);
+    expect(getUi().state.tutorialState).toMatchObject({
+      canProceed: false,
+      feedback: null,
+    });
+    const board2Outcome =
+      board.animatedOutcomes[board.animatedOutcomes.length - 1];
+    if (!board2Outcome) {
+      throw new Error('Expected animated Board 2 tutorial outcome');
+    }
+    Array.prototype.splice.call(
+      board2Outcome.nextState.steps,
+      /* start= */ 0,
+      board2Outcome.nextState.steps.length,
+    );
+    const hitTestsBeforeEmpty = board.hitTestCalls.length;
+    expect(() =>
+      getInput().triggerTap({ x: 4, y: 2 }, { x: 4, y: 2 }),
+    ).not.toThrow();
+    expect(board.animatedOutcomes).toHaveLength(4);
+    expect(getUi().state.tutorialState).toMatchObject({ feedback: null });
+    expect(board.hitTestCalls).toHaveLength(hitTestsBeforeEmpty);
+
+    app.destroy();
   });
 });

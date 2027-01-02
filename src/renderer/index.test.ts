@@ -363,6 +363,12 @@ function createDomDoubles(
   let rectReads = 0;
   let stageWidth = 600;
   let stageHeight = 600;
+  let canvasRectOverride: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  } | null = null;
   let canvasWidth = 0;
   let canvasHeight = 0;
   let canvasWidthWrites = 0;
@@ -431,6 +437,13 @@ function createDomDoubles(
     },
     style: { width: '', height: '' },
     ownerDocument,
+    getBoundingClientRect: () =>
+      canvasRectOverride ?? {
+        left: 0,
+        top: 0,
+        width: stageWidth,
+        height: stageHeight,
+      },
     getContext: () => ctx,
     addEventListener: canvasEvents.addEventListener,
     removeEventListener: canvasEvents.removeEventListener,
@@ -453,6 +466,16 @@ function createDomDoubles(
     setStageSize: (width: number, height: number) => {
       stageWidth = width;
       stageHeight = height;
+    },
+    setCanvasRect: (
+      rect: {
+        readonly left: number;
+        readonly top: number;
+        readonly width: number;
+        readonly height: number;
+      } | null,
+    ) => {
+      canvasRectOverride = rect;
     },
   };
 }
@@ -1704,5 +1727,106 @@ describe('CanvasViewport', () => {
 
     expect(emittedWidths).toEqual([420, 420]);
     viewport.detach();
+  });
+});
+
+describe('BoardCanvas.hitTestCell', () => {
+  it('maps offset and scaled viewport coordinates to board cells and guards invalid/destroyed states', () => {
+    activeFakes = installBrowserFakes();
+    const { canvas, stage, setCanvasRect } = createDomDoubles(
+      createMockCanvasContext().ctx,
+    );
+    const board = createBoardCanvas(canvas, stage);
+    const layout = calculateViewportLayout(
+      /* rawWidth= */ 600,
+      /* rawHeight= */ 600,
+      /* rawDpr= */ 2,
+    );
+
+    // Offset canvas (e.g. below HUD bar or beside landscape sidebar).
+    const offsetLeft = 96;
+    const offsetTop = 64;
+    setCanvasRect({
+      left: offsetLeft,
+      top: offsetTop,
+      width: 600,
+      height: 600,
+    });
+    const targetCell = cellToCanvas(layout, /* row= */ 2, /* col= */ 4);
+    expect(
+      board.hitTestCell(offsetLeft + targetCell.cx, offsetTop + targetCell.cy),
+    ).toEqual({ row: 2, col: 4 });
+    expect(board.hitTestCell(offsetLeft + 1, offsetTop + 1)).toBeNull();
+
+    // Scaled CSS rect maps proportionally into logical layout space.
+    setCanvasRect({
+      left: offsetLeft,
+      top: offsetTop,
+      width: 300,
+      height: 300,
+    });
+    expect(
+      board.hitTestCell(
+        offsetLeft + targetCell.cx / 2,
+        offsetTop + targetCell.cy / 2,
+      ),
+    ).toEqual({ row: 2, col: 4 });
+
+    // Non-finite inputs return null.
+    expect(board.hitTestCell(Number.NaN, offsetTop + targetCell.cy)).toBeNull();
+    expect(
+      board.hitTestCell(offsetLeft + targetCell.cx, Number.POSITIVE_INFINITY),
+    ).toBeNull();
+
+    // Zero-sized or non-finite bounding rect returns null.
+    setCanvasRect({ left: 0, top: 0, width: 0, height: 600 });
+    expect(board.hitTestCell(targetCell.cx, targetCell.cy)).toBeNull();
+    setCanvasRect({ left: 0, top: 0, width: 600, height: 0 });
+    expect(board.hitTestCell(targetCell.cx, targetCell.cy)).toBeNull();
+    setCanvasRect({ left: Number.NaN, top: 0, width: 600, height: 600 });
+    expect(board.hitTestCell(targetCell.cx, targetCell.cy)).toBeNull();
+
+    // Destroyed controller always returns null.
+    setCanvasRect({ left: 0, top: 0, width: 600, height: 600 });
+    board.destroy();
+    expect(board.hitTestCell(targetCell.cx, targetCell.cy)).toBeNull();
+  });
+
+  it('preserves exact inclusive cell seams and exclusive outer edges without 1-ULP drift', () => {
+    activeFakes = installBrowserFakes();
+
+    // 600x600: fieldX=36, cellSize=88 -> col 4 starts at x=388.
+    // Divide-then-multiply ((388 / 600) * 600) under-rounds to 387.99999999999994.
+    const square = createDomDoubles(createMockCanvasContext().ctx);
+    const squareBoard = createBoardCanvas(square.canvas, square.stage);
+    square.setCanvasRect({ left: 0, top: 0, width: 600, height: 600 });
+    expect(squareBoard.hitTestCell(388, 36)).toEqual({ row: 0, col: 4 });
+    // Scaled 0.5x rect (width=300, layout=600) preserves exact seam at dx=194.
+    square.setCanvasRect({ left: 40, top: 20, width: 300, height: 300 });
+    expect(squareBoard.hitTestCell(40 + 194, 20 + 18)).toEqual({
+      row: 0,
+      col: 4,
+    });
+    // Out-of-rect coordinates always return null.
+    expect(squareBoard.hitTestCell(39.9, 20 + 18)).toBeNull();
+    expect(squareBoard.hitTestCell(40 + 300, 20 + 18)).toBeNull();
+    squareBoard.destroy();
+
+    // 600x430: fieldX=111, fieldSize=378, cellSize=63 -> exclusive right edge x=489.
+    const wide = createDomDoubles(createMockCanvasContext().ctx);
+    wide.setStageSize(/* width= */ 600, /* height= */ 430);
+    const wideBoard = createBoardCanvas(wide.canvas, wide.stage);
+    wide.setCanvasRect({ left: 0, top: 0, width: 600, height: 430 });
+    expect(wideBoard.hitTestCell(488, 184)).toEqual({ row: 2, col: 5 });
+    expect(wideBoard.hitTestCell(489, 184)).toBeNull();
+    wideBoard.destroy();
+
+    // 330x330: fieldX=21 -> inclusive left edge x=21 must map to (0, 0).
+    const compact = createDomDoubles(createMockCanvasContext().ctx);
+    compact.setStageSize(/* width= */ 330, /* height= */ 330);
+    const compactBoard = createBoardCanvas(compact.canvas, compact.stage);
+    compact.setCanvasRect({ left: 0, top: 0, width: 330, height: 330 });
+    expect(compactBoard.hitTestCell(21, 21)).toEqual({ row: 0, col: 0 });
+    compactBoard.destroy();
   });
 });

@@ -11,7 +11,7 @@ import {
   KeyboardActionType,
   resolveKeyboardEvent,
 } from './keyboard';
-import { SwipeGestureTracker } from './swipe';
+import { PointerGestureKind, SwipeGestureTracker } from './swipe';
 import {
   type InputController,
   type InputControllerOptions,
@@ -20,9 +20,12 @@ import {
   type KeyboardEventLike,
   MoveInputSource,
   type PointerEventLike,
+  type TouchEventLike,
+  type TouchListenerOptions,
 } from './types';
 
 const EDITABLE_TAG_NAMES = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+const NON_PASSIVE_TOUCH_OPTIONS: TouchListenerOptions = { passive: false };
 
 interface MatchesSelectorTarget {
   matches(selector: string): boolean;
@@ -109,6 +112,11 @@ class DomInputController implements InputController {
       InputEventType.POINTER_DOWN,
       this.onPointerDown,
     );
+    this.options.stage.addEventListener(
+      InputEventType.TOUCH_END,
+      this.onTouchEnd,
+      NON_PASSIVE_TOUCH_OPTIONS,
+    );
     this.windowTarget.addEventListener(
       InputEventType.POINTER_UP,
       this.onPointerUp,
@@ -131,6 +139,10 @@ class DomInputController implements InputController {
     this.options.stage.removeEventListener(
       InputEventType.POINTER_DOWN,
       this.onPointerDown,
+    );
+    this.options.stage.removeEventListener(
+      InputEventType.TOUCH_END,
+      this.onTouchEnd,
     );
     this.windowTarget.removeEventListener(
       InputEventType.POINTER_UP,
@@ -157,23 +169,53 @@ class DomInputController implements InputController {
     this.swipeTracker.reset();
   }
 
-  /** Starts tracking a swipe on #stage only while movement is enabled. */
+  /** Starts tracking a swipe or tap on #stage only while movement is enabled. */
   private readonly onPointerDown = (event: PointerEventLike): void => {
     if (!this.options.isMoveEnabled()) {
       return;
     }
-    this.swipeTracker.handlePointerDown(event, this.windowTarget.innerHeight);
+    const started = this.swipeTracker.handlePointerDown(
+      event,
+      this.windowTarget.innerHeight,
+    );
+    if (started) {
+      this.options.onPointerStart?.({ x: event.clientX, y: event.clientY });
+    }
   };
 
-  /** Finalizes the tracked swipe and emits a move if movement is enabled. */
+  /**
+   * Cancels synthetic follow-up mouse/click events after a stage touch tap so
+   * a lethal or tutorial-completing tap cannot click a newly opened dialog
+   * button or steal focus back to `#stage`.
+   */
+  private readonly onTouchEnd = (event: TouchEventLike): void => {
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+  };
+
+  /** Finalizes the tracked pointer gesture and emits a swipe or tap if enabled. */
   private readonly onPointerUp = (event: PointerEventLike): void => {
     // Always complete/clear the tracked pointer even if movement was disabled
     // mid-gesture so no stale pointerId or pointerType remains locked.
-    const swipe = this.swipeTracker.handlePointerUp(event);
-    if (!swipe || !this.options.isMoveEnabled()) {
+    const gesture = this.swipeTracker.handlePointerUp(event);
+    if (!gesture || !this.options.isMoveEnabled()) {
       return;
     }
-    this.options.onMove(swipe.direction, swipe.source);
+    switch (gesture.kind) {
+      case PointerGestureKind.SWIPE:
+        this.options.onMove(gesture.direction, gesture.source);
+        return;
+      case PointerGestureKind.TAP:
+        this.options.onTap?.(gesture.start, gesture.end, gesture.source);
+        return;
+      default: {
+        const unexpected: never = gesture;
+        throw new RangeError(
+          `Unexpected pointer gesture: ${String(unexpected)}`,
+        );
+      }
+    }
   };
 
   /** Resets tracked gesture state if the OS or browser cancels the pointer. */
@@ -210,6 +252,9 @@ class DomInputController implements InputController {
   private dispatchKeyboardAction(action: KeyboardAction): void {
     switch (action.type) {
       case KeyboardActionType.MOVE:
+        // Cancel tap eligibility on any held press without dropping an
+        // in-flight swipe's tracked pointer modality.
+        this.swipeTracker.invalidateTap();
         this.options.onMove(
           action.direction,
           MoveInputSource.KEYBOARD_OR_MOUSE,

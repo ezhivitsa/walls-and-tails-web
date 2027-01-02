@@ -9,9 +9,17 @@
  * `activeModal !== null`).
  */
 import { SoundEventType, type SoundPlayer } from '../audio';
-import { canContinueSavedGame, type Direction, type GameState } from '../game';
+import {
+  canContinueSavedGame,
+  type CellCoord,
+  cellsEqual,
+  type Direction,
+  DIRECTIONS,
+  type GameState,
+  stepCell,
+} from '../game';
 import { assertSupportedLocale, DEFAULT_LOCALE, type Locale } from '../i18n';
-import type { InputController, MoveInputSource } from '../input';
+import type { InputController, MoveInputSource, PointerPoint } from '../input';
 import type { BoardCanvas } from '../renderer';
 import {
   CommandType,
@@ -56,6 +64,34 @@ type PendingConfirmReset =
       readonly kind: ConfirmResetKind.RESTART_RUN;
     };
 
+/**
+ * Resolves the cardinal direction from `headCell` to an orthogonally adjacent
+ * `tappedCell` on the 6x6 torus (including opposite-edge wraps), or `null` for
+ * self-taps, diagonals, or non-adjacent cells.
+ */
+function resolveAdjacentTapDirection(
+  headCell: CellCoord,
+  tappedCell: CellCoord,
+): Direction | null {
+  for (const direction of DIRECTIONS) {
+    if (cellsEqual(stepCell(headCell, direction), tappedCell)) {
+      return direction;
+    }
+  }
+  return null;
+}
+
+/** Exported solely for unit tests in `src/app/gameApp.test.ts`. */
+export const TEST_ONLY = { resolveAdjacentTapDirection };
+
+/** Press-time board context bound to the active primary pointer contact. */
+interface PendingTapContext {
+  readonly baseScreen: BaseScreen;
+  readonly headCell: CellCoord;
+  readonly start: PointerPoint;
+  readonly startCell: CellCoord;
+}
+
 /** Coordinates top-level base screens, modals, transitions, and sessions. */
 class WallsAndTailsApp implements GameApp {
   private readonly board: BoardCanvas;
@@ -85,6 +121,7 @@ class WallsAndTailsApp implements GameApp {
   private locale: Locale;
   private soundEnabled: boolean;
   private initPromise: Promise<void> | null = null;
+  private pendingTapContext: PendingTapContext | null = null;
   private transitionPending = false;
   private conflictDuringTransition = false;
   private destroyed = false;
@@ -123,6 +160,7 @@ class WallsAndTailsApp implements GameApp {
     this.screens = this.createScreens();
     this.input = options.createInput({
       isMoveEnabled: () =>
+        !this.transitionPending &&
         this.activeModal === null &&
         this.getActiveScreen().onMove !== undefined,
       isEscapeEnabled: () =>
@@ -130,6 +168,12 @@ class WallsAndTailsApp implements GameApp {
         this.getActiveScreen().onEscape !== undefined,
       onMove: (direction, source) => {
         this.handleMove(direction, source);
+      },
+      onPointerStart: (start) => {
+        this.handlePointerStart(start);
+      },
+      onTap: (start, end, source) => {
+        this.handleTap(start, end, source);
       },
       onEscape: () => {
         if (this.activeModal === null) {
@@ -197,6 +241,7 @@ class WallsAndTailsApp implements GameApp {
     }
     this.destroyed = true;
     this.pendingConfirmReset = null;
+    this.pendingTapContext = null;
     this.soundWriteQueue.destroy();
     this.localeWriteQueue.destroy();
     this.conflictDuringTransition = false;
@@ -235,7 +280,9 @@ class WallsAndTailsApp implements GameApp {
       clock,
       isHidden: () => this.lifecycle.isHidden(),
       resetInput: () => {
-        this.input.reset();
+        if (!this.transitionPending) {
+          this.resetInput();
+        }
       },
       onEnterPlaying: () => {
         this.setView(BaseScreen.PLAYING);
@@ -294,7 +341,9 @@ class WallsAndTailsApp implements GameApp {
       soundPlayer: this.soundPlayer,
       view: this.ui.tutorial,
       resetInput: () => {
-        this.input.reset();
+        if (!this.transitionPending) {
+          this.resetInput();
+        }
       },
       onEnterTutorial: () => {
         this.setView(BaseScreen.TUTORIAL);
@@ -378,9 +427,93 @@ class WallsAndTailsApp implements GameApp {
     action(this.getActiveScreen());
   }
 
+  /** Clears any tracked pointer gesture and press-time tap context. */
+  private resetInput(): void {
+    this.pendingTapContext = null;
+    this.input.reset();
+  }
+
   /** Routes directional moves to the active scene handler. */
   private handleMove(direction: Direction, source: MoveInputSource): void {
+    this.pendingTapContext = null;
     this.runActiveScreenAction((screen) => screen.onMove?.(direction, source));
+  }
+
+  /** Captures press-time board cell and head without blocking swipes. */
+  private handlePointerStart(start: PointerPoint): void {
+    this.pendingTapContext = null;
+    if (!this.canInteractWithCurrentScreen()) {
+      return;
+    }
+    const screen = this.getActiveScreen();
+    if (!screen.onMove || !screen.getHeadCell) {
+      return;
+    }
+    const headCell = screen.getHeadCell();
+    if (headCell === null) {
+      return;
+    }
+    const startCell = this.board.hitTestCell(start.x, start.y);
+    if (startCell === null) {
+      return;
+    }
+    this.pendingTapContext = {
+      baseScreen: this.baseScreen,
+      headCell,
+      start,
+      startCell,
+    };
+  }
+
+  /** Validates press-time context against release geometry and live head. */
+  private resolveTappedCell(
+    context: PendingTapContext,
+    start: PointerPoint,
+    end: PointerPoint,
+    headCell: CellCoord,
+  ): CellCoord | null {
+    if (
+      context.baseScreen !== this.baseScreen ||
+      context.start.x !== start.x ||
+      context.start.y !== start.y ||
+      !cellsEqual(context.headCell, headCell)
+    ) {
+      return null;
+    }
+    const endCell = this.board.hitTestCell(end.x, end.y);
+    return endCell !== null && cellsEqual(context.startCell, endCell)
+      ? endCell
+      : null;
+  }
+
+  /** Resolves a single-pointer board tap into an adjacent-cell move. */
+  private handleTap(
+    start: PointerPoint,
+    end: PointerPoint,
+    source: MoveInputSource,
+  ): void {
+    const context = this.pendingTapContext;
+    this.pendingTapContext = null;
+    if (context === null) {
+      return;
+    }
+    this.runActiveScreenAction((screen) => {
+      if (!screen.onMove || !screen.getHeadCell) {
+        return;
+      }
+      const headCell = screen.getHeadCell();
+      if (headCell === null) {
+        return;
+      }
+      const tappedCell = this.resolveTappedCell(context, start, end, headCell);
+      if (tappedCell === null) {
+        return;
+      }
+      const direction = resolveAdjacentTapDirection(headCell, tappedCell);
+      if (direction !== null) {
+        screen.onMove(direction, source);
+      }
+    });
   }
 
   /** Notifies the active scene handler when the browser tab hides. */
@@ -469,6 +602,7 @@ class WallsAndTailsApp implements GameApp {
     baseScreen: BaseScreen,
     activeModal: ActiveModal | null = null,
   ): void {
+    this.pendingTapContext = null;
     const previousBase = this.baseScreen;
     const previousModal = this.activeModal;
     if (baseScreen !== previousBase) {
@@ -518,6 +652,7 @@ class WallsAndTailsApp implements GameApp {
     }
     this.transitionPending = true;
     this.conflictDuringTransition = false;
+    this.resetInput();
     this.ui.setBusy(true);
     let afterBusy: (() => void) | void = undefined;
     try {
@@ -544,7 +679,6 @@ class WallsAndTailsApp implements GameApp {
     }
     this.getActiveScreen().settleBoard?.();
     this.ui.menu.setCanContinue(canContinueSavedGame(saved));
-    this.input.reset();
     this.setView(BaseScreen.MAIN_MENU);
     return () => this.ui.menu.focusPrimary();
   }
@@ -597,7 +731,9 @@ class WallsAndTailsApp implements GameApp {
     pending: PendingConfirmReset,
   ): void {
     this.pendingConfirmReset = pending;
-    this.input.reset();
+    if (!this.transitionPending) {
+      this.resetInput();
+    }
     this.ui.confirmReset.setContext({ kind: pending.kind, score });
     this.setView(baseScreen, ActiveModal.CONFIRM_RESET);
   }
@@ -799,7 +935,6 @@ class WallsAndTailsApp implements GameApp {
         return;
       }
       this.ui.leaderboard.setEntries(entries);
-      this.input.reset();
       this.setView(BaseScreen.LEADERBOARD);
       return () => this.ui.leaderboard.focusBack();
     });
@@ -811,7 +946,7 @@ class WallsAndTailsApp implements GameApp {
     if (context === null) {
       return;
     }
-    this.input.reset();
+    this.resetInput();
     this.ui.hint.setContext(context);
     this.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
   }
@@ -825,7 +960,7 @@ class WallsAndTailsApp implements GameApp {
     ) {
       return;
     }
-    this.input.reset();
+    this.resetInput();
     this.setView(this.baseScreen);
   }
 
@@ -839,7 +974,6 @@ class WallsAndTailsApp implements GameApp {
       ) {
         return;
       }
-      this.input.reset();
       this.setView(BaseScreen.SETTINGS);
       return () => this.ui.settings.focusPrimary();
     });
@@ -847,7 +981,7 @@ class WallsAndTailsApp implements GameApp {
 
   /** Opens the Settings modal dialog over active gameplay. */
   private openSettingsDialog(): void {
-    this.input.reset();
+    this.resetInput();
     this.setView(BaseScreen.PLAYING, ActiveModal.SETTINGS);
   }
 

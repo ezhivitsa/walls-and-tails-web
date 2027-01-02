@@ -8,7 +8,13 @@
  * `GAME_STATE` or `LEADERBOARD`.
  */
 import type { SoundPlayer } from '../audio';
-import type { Direction, MovedMoveOutcome, Target } from '../game';
+import {
+  type CellCoord,
+  type Direction,
+  getHeadStep,
+  type MovedMoveOutcome,
+  type Target,
+} from '../game';
 import {
   type BoardCanvas,
   type BoardOverlay,
@@ -164,6 +170,16 @@ export class TutorialSessionController {
   /** Returns the active entry origin, or `null` when no tutorial is active. */
   getOrigin(): TutorialOrigin | null {
     return this.origin;
+  }
+
+  /** Returns the active tutorial head cell, or `null` when idle or empty. */
+  getHeadCell(): CellCoord | null {
+    if (this.destroyed || this.session === null) {
+      return null;
+    }
+    const { steps } = this.session.board;
+    // Guard empty steps explicitly because getHeadStep() throws RangeError.
+    return steps.length === 0 ? null : getHeadStep({ steps }).cell;
   }
 
   /** Starts a fresh 3-board tutorial session from Board 1, step 1. */

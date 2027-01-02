@@ -5,7 +5,7 @@
  * (`ViewportLayout`) and keeps the `<canvas>` backing store synchronized across
  * container/window resizes without owning any drawing logic.
  */
-import { FIELD_COLS } from '../game';
+import { type CellCoord, FIELD_COLS, FIELD_ROWS } from '../game';
 import { clamp } from './sketch/noise';
 
 /** Upper bound on canvas backing-store pixel ratio to cap GPU/fill cost. */
@@ -257,6 +257,59 @@ export function cellToCanvas(
     cy: y + layout.cellSize / 2,
     size: layout.cellSize,
   };
+}
+
+/** Reports whether a layout's 6x6 field bounds and cell size are valid. */
+function isValidFieldLayout(layout: ViewportLayout): boolean {
+  return (
+    Number.isFinite(layout.fieldX) &&
+    Number.isFinite(layout.fieldY) &&
+    Number.isFinite(layout.fieldSize) &&
+    Number.isFinite(layout.cellSize) &&
+    layout.fieldSize > 0 &&
+    layout.cellSize > 0
+  );
+}
+
+/** Reports whether a field-relative point lies inside `[0, fieldSize)^2`. */
+function isInsideFieldBounds(
+  relX: number,
+  relY: number,
+  fieldSize: number,
+): boolean {
+  return relX >= 0 && relY >= 0 && relX < fieldSize && relY < fieldSize;
+}
+
+/** Reports whether computed `(row, col)` indices fall within the 6x6 board. */
+function isValidGridCell(row: number, col: number): boolean {
+  return row >= 0 && row < FIELD_ROWS && col >= 0 && col < FIELD_COLS;
+}
+
+/**
+ * Converts a logical CSS-pixel point relative to the canvas origin into its
+ * 0-based 6x6 grid cell, or `null` for non-finite inputs or points outside
+ * `[fieldX, fieldX + fieldSize)` x `[fieldY, fieldY + fieldSize)`.
+ */
+export function canvasPointToCell(
+  layout: ViewportLayout,
+  localX: number,
+  localY: number,
+): CellCoord | null {
+  if (
+    !Number.isFinite(localX) ||
+    !Number.isFinite(localY) ||
+    !isValidFieldLayout(layout)
+  ) {
+    return null;
+  }
+  const relX = localX - layout.fieldX;
+  const relY = localY - layout.fieldY;
+  if (!isInsideFieldBounds(relX, relY, layout.fieldSize)) {
+    return null;
+  }
+  const col = Math.floor(relX / layout.cellSize);
+  const row = Math.floor(relY / layout.cellSize);
+  return isValidGridCell(row, col) ? { row, col } : null;
 }
 
 /** Reports whether two layouts have identical canvas bounds and DPR scaling. */

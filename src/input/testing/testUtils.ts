@@ -13,13 +13,35 @@ import {
   type KeyboardEventLike,
   type MoveInputSource,
   type PointerEventLike,
+  type PointerPoint,
   type SwipeConfig,
+  type TouchEventLike,
+  type TouchListenerOptions,
 } from '../types';
 import { TEST_VIEWPORT_HEIGHT } from './testData';
 
 type PointerListener = (event: PointerEventLike) => void;
+type TouchListener = (event: TouchEventLike) => void;
 type BlurListener = () => void;
 type KeyDownListener = (event: KeyboardEventLike) => void;
+
+type StageListenerArgs =
+  | [type: InputEventType.POINTER_DOWN, listener: PointerListener]
+  | [
+      type: InputEventType.TOUCH_END,
+      listener: TouchListener,
+      options?: TouchListenerOptions,
+    ];
+
+type StageRemoveArgs =
+  | [type: InputEventType.POINTER_DOWN, listener: PointerListener]
+  | [type: InputEventType.TOUCH_END, listener: TouchListener];
+
+type StageDispatchArgs =
+  | [type: InputEventType.POINTER_DOWN, event: PointerEventLike]
+  | [type: InputEventType.TOUCH_END, event: TouchEventLike];
+
+type StageEventType = InputEventType.POINTER_DOWN | InputEventType.TOUCH_END;
 
 type WindowListenerArgs =
   | [
@@ -43,43 +65,72 @@ type WindowEventType =
   | InputEventType.BLUR
   | InputEventType.KEY_DOWN;
 
-/** Typed stage target fake recording `pointerdown` listeners without casts. */
+/** Typed stage target fake recording `pointerdown` and `touchend` listeners. */
 export class FakeStageTarget implements InputStageTarget {
   private readonly pointerDownListeners = new Set<PointerListener>();
+  private readonly touchEndListeners = new Map<
+    TouchListener,
+    TouchListenerOptions | undefined
+  >();
 
-  /** Registers a pointerdown listener matching DOM Set semantics. */
-  addEventListener(
-    type: InputEventType.POINTER_DOWN,
-    listener: PointerListener,
-  ): void {
-    if (type === InputEventType.POINTER_DOWN) {
-      this.pointerDownListeners.add(listener);
+  /** Registers a stage listener matching DOM Set semantics. */
+  addEventListener(...args: StageListenerArgs): void {
+    switch (args[0]) {
+      case InputEventType.POINTER_DOWN:
+        this.pointerDownListeners.add(args[1]);
+        return;
+      case InputEventType.TOUCH_END:
+        if (!this.touchEndListeners.has(args[1])) {
+          this.touchEndListeners.set(args[1], args[2]);
+        }
+        return;
     }
   }
 
-  /** Unregisters a previously attached pointerdown listener. */
-  removeEventListener(
-    type: InputEventType.POINTER_DOWN,
-    listener: PointerListener,
-  ): void {
-    if (type === InputEventType.POINTER_DOWN) {
-      this.pointerDownListeners.delete(listener);
+  /** Unregisters a previously attached stage listener. */
+  removeEventListener(...args: StageRemoveArgs): void {
+    switch (args[0]) {
+      case InputEventType.POINTER_DOWN:
+        this.pointerDownListeners.delete(args[1]);
+        return;
+      case InputEventType.TOUCH_END:
+        this.touchEndListeners.delete(args[1]);
+        return;
     }
   }
 
-  /** Dispatches a typed pointerdown payload to all registered listeners. */
-  dispatch(type: InputEventType.POINTER_DOWN, event: PointerEventLike): void {
-    if (type !== InputEventType.POINTER_DOWN) {
-      return;
-    }
-    for (const listener of [...this.pointerDownListeners]) {
-      listener(event);
+  /** Dispatches a typed stage event payload to matching registered listeners. */
+  dispatch(...args: StageDispatchArgs): void {
+    switch (args[0]) {
+      case InputEventType.POINTER_DOWN:
+        for (const listener of [...this.pointerDownListeners]) {
+          listener(args[1]);
+        }
+        return;
+      case InputEventType.TOUCH_END:
+        for (const listener of [...this.touchEndListeners.keys()]) {
+          listener(args[1]);
+        }
+        return;
     }
   }
 
-  /** Returns the number of currently registered pointerdown listeners. */
-  listenerCount(): number {
-    return this.pointerDownListeners.size;
+  /** Returns active listener count for one stage event type (or total if omitted). */
+  listenerCount(type?: StageEventType): number {
+    if (type === undefined) {
+      return this.pointerDownListeners.size + this.touchEndListeners.size;
+    }
+    switch (type) {
+      case InputEventType.POINTER_DOWN:
+        return this.pointerDownListeners.size;
+      case InputEventType.TOUCH_END:
+        return this.touchEndListeners.size;
+    }
+  }
+
+  /** Returns recorded registration options for active `touchend` listeners. */
+  getTouchEndOptions(): ReadonlyArray<TouchListenerOptions | undefined> {
+    return [...this.touchEndListeners.values()];
   }
 }
 
@@ -181,6 +232,30 @@ export class FakeWindowTarget implements InputWindowTarget {
   }
 }
 
+/** Fake touch event with an inspectable defaultPrevented flag. */
+export interface MockTouchEvent extends TouchEventLike {
+  readonly defaultPrevented: boolean;
+}
+
+/** Builds a synthetic TouchEventLike tracking preventDefault() calls. */
+export function createTouchEvent(
+  overrides: { readonly cancelable?: boolean } = {},
+): MockTouchEvent {
+  const cancelable = overrides.cancelable ?? true;
+  let prevented = false;
+  return {
+    cancelable,
+    get defaultPrevented(): boolean {
+      return prevented;
+    },
+    preventDefault(): void {
+      if (cancelable) {
+        prevented = true;
+      }
+    },
+  };
+}
+
 /** Fake keyboard event with an inspectable defaultPrevented flag. */
 export interface MockKeyboardEvent extends KeyboardEventLike {
   readonly defaultPrevented: boolean;
@@ -240,6 +315,13 @@ export interface RecordedMove {
   readonly source: MoveInputSource;
 }
 
+/** Captured start/end coordinates and modality emitted by `onTap`. */
+export interface RecordedTap {
+  readonly start: PointerPoint;
+  readonly end: PointerPoint;
+  readonly source: MoveInputSource;
+}
+
 /** Harness bundling a controller, fake DOM targets, capability gates, and logs. */
 export interface InputTestHarness {
   readonly stage: FakeStageTarget;
@@ -247,6 +329,8 @@ export interface InputTestHarness {
   readonly controller: InputController;
   readonly moves: Direction[];
   readonly moveEvents: RecordedMove[];
+  readonly pointerStarts: PointerPoint[];
+  readonly tapEvents: RecordedTap[];
   getEscapeCount(): number;
   getToggleSoundCount(): number;
   setMoveEnabled(enabled: boolean): void;
@@ -262,6 +346,8 @@ export interface InputHarnessOptions {
   readonly viewportHeight?: number;
   readonly swipeConfig?: Partial<SwipeConfig>;
   readonly autoAttach?: boolean;
+  readonly includeOnPointerStart?: boolean;
+  readonly includeOnTap?: boolean;
 }
 
 /** Creates swipe and keyboard dispatch helpers bound to fake DOM targets. */
@@ -284,6 +370,8 @@ function createHarnessDispatchers(
 function createHarnessState(options: InputHarnessOptions) {
   const moves: Direction[] = [];
   const moveEvents: RecordedMove[] = [];
+  const pointerStarts: PointerPoint[] = [];
+  const tapEvents: RecordedTap[] = [];
   let escapeCount = 0;
   let toggleSoundCount = 0;
   let moveEnabled = options.initialMoveEnabled ?? true;
@@ -291,12 +379,26 @@ function createHarnessState(options: InputHarnessOptions) {
   return {
     moves,
     moveEvents,
+    pointerStarts,
+    tapEvents,
     isMoveEnabled: () => moveEnabled,
     isEscapeEnabled: () => escapeEnabled,
     onMove: (direction: Direction, source: MoveInputSource) => {
       moves.push(direction);
       moveEvents.push({ direction, source });
     },
+    onPointerStart:
+      options.includeOnPointerStart === false
+        ? undefined
+        : (start: PointerPoint) => {
+            pointerStarts.push(start);
+          },
+    onTap:
+      options.includeOnTap === false
+        ? undefined
+        : (start: PointerPoint, end: PointerPoint, source: MoveInputSource) => {
+            tapEvents.push({ start, end, source });
+          },
     onEscape: () => {
       escapeCount += 1;
     },
@@ -329,6 +431,8 @@ export function createInputTestHarness(
     isMoveEnabled: state.isMoveEnabled,
     isEscapeEnabled: state.isEscapeEnabled,
     onMove: state.onMove,
+    onPointerStart: state.onPointerStart,
+    onTap: state.onTap,
     onEscape: state.onEscape,
     onToggleSound: state.onToggleSound,
     swipeConfig: options.swipeConfig,
@@ -344,6 +448,8 @@ export function createInputTestHarness(
     controller,
     moves: state.moves,
     moveEvents: state.moveEvents,
+    pointerStarts: state.pointerStarts,
+    tapEvents: state.tapEvents,
     getEscapeCount: state.getEscapeCount,
     getToggleSoundCount: state.getToggleSoundCount,
     setMoveEnabled: state.setMoveEnabled,

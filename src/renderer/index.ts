@@ -6,7 +6,12 @@
  * `resolveMove()` transition outcomes (`animateMove`) without touching
  * `SketchPen`, `CanvasViewport`, animation tracks, or entity renderers.
  */
-import { type MoveOutcome, MoveOutcomeStatus, type Target } from '../game';
+import {
+  type CellCoord,
+  type MoveOutcome,
+  MoveOutcomeStatus,
+  type Target,
+} from '../game';
 import { type BoardAnimationFrame, BoardAnimationTimeline } from './animation';
 import {
   type AnimationDriver,
@@ -17,6 +22,7 @@ import { BoardRenderer, type BoardRenderState } from './boardRenderer';
 import type { BoardOverlay } from './entities/overlay';
 import { SketchPen } from './sketch/pen';
 import {
+  canvasPointToCell,
   CanvasViewport,
   createOffscreenBackdropSurface,
   type ViewportLayout,
@@ -73,6 +79,12 @@ export interface BoardCanvas {
     options?: AnimateMoveOptions,
   ): void;
   /**
+   * Maps viewport CSS coordinates (`clientX`, `clientY`) into the matching
+   * 6x6 board cell, or `null` when unmounted/destroyed, non-finite, zero-sized,
+   * or outside the rendered 6x6 field.
+   */
+  hitTestCell(clientX: number, clientY: number): CellCoord | null;
+  /**
    * Cancels pending animation frames, detaches viewport, reduced-motion, and
    * visibility listeners, releases cached bitmaps, and ignores further calls.
    */
@@ -100,12 +112,47 @@ function resolveAnimatedNextState(
   return outcome.nextState;
 }
 
+/** Reports whether a bounding rect has finite positive width and height. */
+function isValidBoundingRect(
+  rect: Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>,
+): boolean {
+  return (
+    Number.isFinite(rect.left) &&
+    Number.isFinite(rect.top) &&
+    Number.isFinite(rect.width) &&
+    Number.isFinite(rect.height) &&
+    rect.width > 0 &&
+    rect.height > 0
+  );
+}
+
+/** Reports whether a canvas-relative offset lies inside `[0, width) x [0, height)`. */
+function isInsideBoundingRect(
+  dx: number,
+  dy: number,
+  rect: Pick<DOMRectReadOnly, 'width' | 'height'>,
+): boolean {
+  return dx >= 0 && dx < rect.width && dy >= 0 && dy < rect.height;
+}
+
+/** Maps a rendered CSS-pixel offset onto logical layout space without 1x rounding drift. */
+function scaleAxisOffset(
+  offset: number,
+  renderedSize: number,
+  logicalSize: number,
+): number {
+  return renderedSize === logicalSize
+    ? offset
+    : (offset * logicalSize) / renderedSize;
+}
+
 /** Coordinates resting renders, keyed animations, and lifecycle teardown. */
 class MountedBoardController implements BoardCanvas {
   private readonly renderer: BoardRenderer;
   private readonly driver: AnimationDriver;
   private readonly onError?: (error: unknown) => void;
   private readonly timeline = new BoardAnimationTimeline();
+  private canvas: HTMLCanvasElement | null = null;
   private viewport: CanvasViewport | null = null;
   private boardState: BoardRenderState | undefined;
   private currentLayout: ViewportLayout | null = null;
@@ -123,6 +170,7 @@ class MountedBoardController implements BoardCanvas {
 
   /** Attaches viewport, reduced-motion, and visibility listeners atomically. */
   mount(canvas: HTMLCanvasElement, stage: HTMLElement): void {
+    this.canvas = canvas;
     this.reducedMotion = this.driver.isReducedMotion();
     this.viewport = new CanvasViewport(canvas, stage, (layout) => {
       this.handleResize(layout);
@@ -192,6 +240,30 @@ class MountedBoardController implements BoardCanvas {
     }
   }
 
+  /** Maps viewport CSS coordinates onto a 6x6 board cell via current layout. */
+  hitTestCell(clientX: number, clientY: number): CellCoord | null {
+    if (
+      !this.canvas ||
+      !this.currentLayout ||
+      !Number.isFinite(clientX) ||
+      !Number.isFinite(clientY)
+    ) {
+      return null;
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    if (!isValidBoundingRect(rect)) {
+      return null;
+    }
+    const dx = clientX - rect.left;
+    const dy = clientY - rect.top;
+    if (!isInsideBoundingRect(dx, dy, rect)) {
+      return null;
+    }
+    const localX = scaleAxisOffset(dx, rect.width, this.currentLayout.width);
+    const localY = scaleAxisOffset(dy, rect.height, this.currentLayout.height);
+    return canvasPointToCell(this.currentLayout, localX, localY);
+  }
+
   /** Cancels pending frames, detaches all listeners, and releases bitmaps. */
   destroy(): void {
     this.cancelAnimations();
@@ -201,6 +273,7 @@ class MountedBoardController implements BoardCanvas {
     this.unsubscribeHidden = null;
     this.viewport?.detach();
     this.viewport = null;
+    this.canvas = null;
     this.renderer.destroy();
     this.currentLayout = null;
     this.boardState = undefined;
