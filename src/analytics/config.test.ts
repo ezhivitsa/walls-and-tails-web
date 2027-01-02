@@ -1,7 +1,7 @@
 /**
- * Pure unit tests for Measurement ID validation, `utm_*`-only `page_location`
- * sanitization, GA4 event serialization, and app-prefixed cookie cleanup
- * builders (`src/analytics/config.ts`).
+ * Pure unit tests for Measurement ID validation, canonical UTM `page_location`
+ * and origin-only `page_referrer` sanitization, GA4 event serialization, and
+ * app-prefixed cookie cleanup builders (`src/analytics/config.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -10,6 +10,7 @@ import {
   buildAnalyticsCookieExpirationDirectives,
   parseMeasurementId,
   sanitizePageLocation,
+  sanitizePageReferrer,
   serializeAnalyticsEvent,
 } from './config';
 import {
@@ -17,6 +18,7 @@ import {
   AnalyticsEventName,
   AnalyticsTutorialOrigin,
   GameStartSource,
+  type GtagLocationLike,
 } from './types';
 
 const VALID_IDS: readonly string[] = [
@@ -62,29 +64,30 @@ describe('parseMeasurementId', () => {
 });
 
 describe('sanitizePageLocation', () => {
-  it('strips hash fragments and non-utm query parameters while preserving utm_* params', () => {
+  it('keeps only canonical lowercase GA4 utm params, deduplicates, and strips PII/non-utm/hash', () => {
+    const overlong = 'a'.repeat(201);
     expect(
       sanitizePageLocation({
-        href: 'https://walls-and-tails.j-zhivitsa.workers.dev/?foo=bar&utm_source=github&token=secret&utm_medium=readme&UTM_CAMPAIGN=launch#section',
+        href: `https://walls-and-tails.j-zhivitsa.workers.dev/?foo=bar&utm_source=github&utm_source=dup&token=secret&utm_email=player%40example.com&utm_=empty&utm_medium=readme&UTM_CAMPAIGN=launch&utm_term=&utm_content=${overlong}#section`,
         protocol: 'https:',
         pathname: '/',
       }),
     ).toBe(
-      'https://walls-and-tails.j-zhivitsa.workers.dev/?utm_source=github&utm_medium=readme&UTM_CAMPAIGN=launch',
+      'https://walls-and-tails.j-zhivitsa.workers.dev/?utm_source=github&utm_medium=readme&utm_campaign=launch',
     );
   });
 
-  it('drops query string cleanly when no utm_* parameters are present', () => {
+  it('drops query string cleanly when no canonical utm parameters are present', () => {
     expect(
       sanitizePageLocation({
-        href: 'https://walls-and-tails.j-zhivitsa.workers.dev/play/?debug=1&email=a@b.com#top',
+        href: 'https://walls-and-tails.j-zhivitsa.workers.dev/play/?debug=1&email=a@b.com&utm_custom=foo#top',
         protocol: 'https:',
         pathname: '/play/',
       }),
     ).toBe('https://walls-and-tails.j-zhivitsa.workers.dev/play/');
   });
 
-  it('returns undefined on missing, malformed, or non-http(s) URLs', () => {
+  it('returns undefined on missing, malformed, non-http(s), or throwing location.href getters', () => {
     expect(sanitizePageLocation(null)).toBeUndefined();
     expect(sanitizePageLocation(undefined)).toBeUndefined();
     expect(
@@ -101,6 +104,39 @@ describe('sanitizePageLocation', () => {
         pathname: 'blank',
       }),
     ).toBeUndefined();
+
+    const throwingLocation: GtagLocationLike = {
+      get href(): string {
+        throw new Error('location.href blocked');
+      },
+      protocol: 'https:',
+      pathname: '/',
+    };
+    expect(sanitizePageLocation(throwingLocation)).toBeUndefined();
+  });
+});
+
+describe('sanitizePageReferrer', () => {
+  it('returns undefined when referrer is absent or empty', () => {
+    expect(sanitizePageReferrer(undefined)).toBeUndefined();
+    expect(sanitizePageReferrer(null)).toBeUndefined();
+    expect(sanitizePageReferrer('')).toBeUndefined();
+  });
+
+  it('reduces http(s) referrers to origin with trailing slash, stripping path, query, hash, and userinfo', () => {
+    expect(
+      sanitizePageReferrer(
+        'https://user:pass@walls-and-tails.j-zhivitsa.workers.dev/play?token=secret#hash',
+      ),
+    ).toBe('https://walls-and-tails.j-zhivitsa.workers.dev/');
+    expect(
+      sanitizePageReferrer('http://localhost:4173/sub/page?email=a@b.com'),
+    ).toBe('http://localhost:4173/');
+  });
+
+  it('returns empty string override for non-empty malformed or non-http(s) referrers', () => {
+    expect(sanitizePageReferrer('not-a-url')).toBe('');
+    expect(sanitizePageReferrer('javascript:alert(1)')).toBe('');
   });
 });
 
@@ -113,7 +149,7 @@ describe('serializeAnalyticsEvent', () => {
       }),
     ).toEqual({
       name: AnalyticsEventName.GAME_START,
-      params: { source: GameStartSource.MENU_NEW_GAME },
+      params: { start_source: GameStartSource.MENU_NEW_GAME },
     });
 
     expect(
@@ -185,12 +221,17 @@ describe('serializeAnalyticsEvent', () => {
     ).toEqual({ name: AnalyticsEventName.LEADERBOARD_OPEN });
   });
 
-  it('throws RangeError on unexpected event names', () => {
+  it('throws RangeError containing serialized details on unexpected event names', () => {
     expect(() =>
       serializeAnalyticsEvent({
         name: 'unknown_event',
       } as unknown as AnalyticsEvent),
     ).toThrow(RangeError);
+    expect(() =>
+      serializeAnalyticsEvent({
+        name: 'unknown_event',
+      } as unknown as AnalyticsEvent),
+    ).toThrow(/unknown_event/);
   });
 });
 
@@ -208,41 +249,68 @@ describe('buildAnalyticsCookieExpirationDirectives', () => {
     ].join('; ');
 
     expect(
-      buildAnalyticsCookieExpirationDirectives(
+      buildAnalyticsCookieExpirationDirectives({
         cookieHeader,
-        '/',
-        /* isHttps= */ true,
-      ),
+        pathname: '/',
+        isHttps: true,
+      }),
     ).toEqual([
       'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; SameSite=Lax; Secure',
       'walls_and_tails_ga_TEST1234=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; SameSite=Lax; Secure',
     ]);
   });
 
-  it('omits Secure on HTTP and includes subpath directory variants when nested', () => {
+  it('omits Secure on HTTP and walks ancestor directory variants when nested', () => {
     expect(
-      buildAnalyticsCookieExpirationDirectives(
-        'walls_and_tails_ga=GA1.1.1',
-        '/play/index.html',
-        /* isHttps= */ false,
-      ),
+      buildAnalyticsCookieExpirationDirectives({
+        cookieHeader: 'walls_and_tails_ga=GA1.1.1',
+        pathname: '/a/b/index.html',
+        isHttps: false,
+      }),
     ).toEqual([
       'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; SameSite=Lax',
-      'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/play; SameSite=Lax',
-      'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/play/; SameSite=Lax',
+      'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/a; SameSite=Lax',
+      'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/a/; SameSite=Lax',
+      'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/a/b; SameSite=Lax',
+      'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/a/b/; SameSite=Lax',
+    ]);
+  });
+
+  it('falls back strictly to Path=/ when pathname contains semicolons or control chars', () => {
+    expect(
+      buildAnalyticsCookieExpirationDirectives({
+        cookieHeader: 'walls_and_tails_ga=GA1.1.1',
+        pathname: '/play;Max-Age=999999/index.html',
+        isHttps: true,
+      }),
+    ).toEqual([
+      'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; SameSite=Lax; Secure',
+    ]);
+    expect(
+      buildAnalyticsCookieExpirationDirectives({
+        cookieHeader: 'walls_and_tails_ga=GA1.1.1',
+        pathname: '/play\r\n/index.html',
+        isHttps: true,
+      }),
+    ).toEqual([
+      'walls_and_tails_ga=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; SameSite=Lax; Secure',
     ]);
   });
 
   it('returns zero directives when no matching analytics cookies exist', () => {
     expect(
-      buildAnalyticsCookieExpirationDirectives('', '/', /* isHttps= */ true),
+      buildAnalyticsCookieExpirationDirectives({
+        cookieHeader: '',
+        pathname: '/',
+        isHttps: true,
+      }),
     ).toEqual([]);
     expect(
-      buildAnalyticsCookieExpirationDirectives(
-        '_ga=1; session=abc; walls_and_tails_theme=dark',
-        '/',
-        /* isHttps= */ true,
-      ),
+      buildAnalyticsCookieExpirationDirectives({
+        cookieHeader: '_ga=1; session=abc; walls_and_tails_theme=dark',
+        pathname: '/',
+        isHttps: true,
+      }),
     ).toEqual([]);
   });
 });

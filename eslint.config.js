@@ -438,6 +438,12 @@ const TUTORIAL_CTRL_ISOLATION = [
       'src/ui/utils.',
   },
   {
+    regex: '^(?:\\.{1,2}/|src/)analytics' + EXT_SUFFIX,
+    message:
+      'tutorialController stays analytics-free; emit tutorial events from ' +
+      'gameApp.',
+  },
+  {
     regex:
       '^(?:\\.|(?:\\.\\./|src/)app)(?:/(?:playSession|gameApp|index)' +
       EXT_SUFFIX +
@@ -574,6 +580,7 @@ const SLICE_RULES = [
   }),
   ...standaloneSliceRules({
     slice: 'analytics',
+    globalsRule: [...PURE_GLOBALS, 'globalThis', 'self'],
     prodOverrides: [
       {
         files: ['src/analytics/browserGtagAdapter.ts'],
@@ -976,6 +983,8 @@ export default defineConfig([
   ...SLICE_RULES,
   ...UI_RULES,
   ...ENTRY_AND_TOOLING_RULES,
+  // `gtag.js` requires real `IArguments` objects pushed to `window.dataLayer`
+  // (see `createGtagFn`); scoped here instead of inline `eslint-disable`.
   {
     files: ['src/analytics/browserGtagAdapter.ts'],
     rules: { 'prefer-rest-params': 'off' },

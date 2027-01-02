@@ -20,7 +20,7 @@ import {
 } from './types';
 
 const TEST_MEASUREMENT_ID = 'G-TEST123456';
-const TEST_DISABLE_KEY = `ga-disable-${TEST_MEASUREMENT_ID}`;
+const TEST_DISABLE_KEY = `ga-disable-${TEST_MEASUREMENT_ID}` as const;
 const DEFAULT_HTTPS_LOCATION: GtagLocationLike = {
   href: 'https://walls-and-tails.j-zhivitsa.workers.dev/?utm_source=github&token=secret#play',
   protocol: 'https:',
@@ -32,21 +32,25 @@ interface FakeScriptNode extends GtagScriptElementLike {
   src: string;
   onload: (() => void) | null;
   onerror: (() => void) | null;
+  remove(): void;
 }
 
 interface FakeBrowserHost {
   readonly windowTarget: GtagWindowTarget;
   readonly documentTarget: GtagDocumentTarget;
   readonly appendedScripts: FakeScriptNode[];
+  readonly attachedScripts: FakeScriptNode[];
   readonly cookieWrites: string[];
   readonly cookies: Map<string, string>;
 }
 
 interface CreateFakeBrowserHostOptions {
   readonly location?: GtagLocationLike;
+  readonly referrer?: string;
   readonly initialCookies?: Readonly<Record<string, string>>;
   readonly useDocumentElementFallback?: boolean;
   readonly initialDataLayer?: unknown;
+  readonly throwOnCookieWriteIndex?: number;
 }
 
 const savedGlobalDescriptors = new Map<
@@ -81,6 +85,10 @@ afterEach(() => {
     }
   }
   savedGlobalDescriptors.clear();
+  if (typeof window !== 'undefined' && window !== null) {
+    Reflect.deleteProperty(window, TEST_DISABLE_KEY);
+    Reflect.deleteProperty(window, 'dataLayer');
+  }
 });
 
 /** Creates an isolated fake `window` and `document` tracking scripts & cookies. */
@@ -88,14 +96,18 @@ function createFakeBrowserHost(
   options: CreateFakeBrowserHostOptions = {},
 ): FakeBrowserHost {
   const appendedScripts: FakeScriptNode[] = [];
+  const attachedScripts: FakeScriptNode[] = [];
   const cookieWrites: string[] = [];
+  let cookieWriteAttempts = 0;
   const cookies = new Map<string, string>(
     Object.entries(options.initialCookies ?? {}),
   );
   const container = {
     appendChild(node: GtagScriptElementLike) {
-      appendedScripts.push(node as FakeScriptNode);
-      return node;
+      const script = node as FakeScriptNode;
+      appendedScripts.push(script);
+      attachedScripts.push(script);
+      return script;
     },
   };
   const windowTarget: GtagWindowTarget = {
@@ -106,12 +118,18 @@ function createFakeBrowserHost(
   }
 
   const documentTarget: GtagDocumentTarget = {
+    referrer: options.referrer,
     get cookie(): string {
       return Array.from(cookies.entries())
         .map(([name, value]) => `${name}=${value}`)
         .join('; ');
     },
     set cookie(directive: string) {
+      const attempt = cookieWriteAttempts;
+      cookieWriteAttempts += 1;
+      if (options.throwOnCookieWriteIndex === attempt) {
+        throw new Error('cookie write rejected');
+      }
       cookieWrites.push(directive);
       const firstSegment = directive.split(';')[0] ?? '';
       const eqIdx = firstSegment.indexOf('=');
@@ -128,12 +146,19 @@ function createFakeBrowserHost(
     head: options.useDocumentElementFallback ? null : container,
     documentElement: options.useDocumentElementFallback ? container : null,
     createElement(): GtagScriptElementLike {
-      return {
+      const node: FakeScriptNode = {
         async: false,
         src: '',
         onload: null,
         onerror: null,
+        remove() {
+          const idx = attachedScripts.indexOf(node);
+          if (idx !== -1) {
+            attachedScripts.splice(idx, 1);
+          }
+        },
       };
+      return node;
     },
   };
 
@@ -141,6 +166,7 @@ function createFakeBrowserHost(
     windowTarget,
     documentTarget,
     appendedScripts,
+    attachedScripts,
     cookieWrites,
     cookies,
   };
@@ -185,6 +211,25 @@ describe('createBrowserGtagTracker', () => {
     tracker.track({ name: AnalyticsEventName.LEADERBOARD_OPEN });
     expect(host.windowTarget.dataLayer).toBeUndefined();
     expect(host.appendedScripts).toHaveLength(0);
+
+    // Calling destroy() before any grant leaves window/cookies completely untouched.
+    tracker.destroy();
+    expect(host.windowTarget[TEST_DISABLE_KEY]).toBeUndefined();
+    expect(host.cookieWrites).toHaveLength(0);
+  });
+
+  it('fails closed on non-boolean runtime setConsent values', () => {
+    const host = createFakeBrowserHost();
+    const tracker = createBrowserGtagTracker({
+      measurementId: TEST_MEASUREMENT_ID,
+      windowTarget: host.windowTarget,
+      documentTarget: host.documentTarget,
+    });
+
+    tracker.setConsent('false' as unknown as boolean);
+    expect(host.windowTarget[TEST_DISABLE_KEY]).toBe(true);
+    expect(host.windowTarget.dataLayer).toBeUndefined();
+    expect(host.appendedScripts).toHaveLength(0);
   });
 
   it('runs boot-time cookie cleanup on setConsent(false) without creating dataLayer or injecting gtag.js', () => {
@@ -216,10 +261,38 @@ describe('createBrowserGtagTracker', () => {
     expect(host.cookieWrites).toHaveLength(writeCountAfterFirst);
   });
 
-  it('initializes Basic Consent Mode v2 with IArguments entries, scoped config, utm_*-only page_location, and single script load', () => {
+  it('continues clearing remaining cookies when an earlier cookie write throws and forwards to onError', () => {
+    const reported: unknown[] = [];
+    const host = createFakeBrowserHost({
+      initialCookies: {
+        walls_and_tails_ga: 'GA1.1.123',
+        walls_and_tails_ga_TEST123456: 'GS1.1.456',
+        unrelated_cookie: 'keep',
+      },
+      throwOnCookieWriteIndex: 0,
+    });
+    const tracker = createBrowserGtagTracker({
+      measurementId: TEST_MEASUREMENT_ID,
+      windowTarget: host.windowTarget,
+      documentTarget: host.documentTarget,
+      onError: (err) => {
+        reported.push(err);
+      },
+    });
+
+    tracker.setConsent(/* granted= */ false);
+
+    expect(reported).toHaveLength(1);
+    expect(host.cookies.has('walls_and_tails_ga_TEST123456')).toBe(false);
+    expect(host.cookies.get('unrelated_cookie')).toBe('keep');
+  });
+
+  it('initializes Basic Consent Mode v2 with IArguments entries, scoped config, sanitized page_location/page_referrer, and single script load', () => {
     const host = createFakeBrowserHost({
       initialDataLayer: 'corrupt-non-array',
       useDocumentElementFallback: true,
+      referrer:
+        'https://walls-and-tails.j-zhivitsa.workers.dev/play?token=secret#ref',
     });
     const tracker = createBrowserGtagTracker({
       measurementId: TEST_MEASUREMENT_ID,
@@ -276,21 +349,24 @@ describe('createBrowserGtagTracker', () => {
         allow_google_signals: false,
         allow_ad_personalization_signals: false,
         cookie_domain: 'none',
+        cookie_path: '/',
         cookie_prefix: 'walls_and_tails',
         cookie_flags: 'SameSite=Lax;Secure',
         page_location:
           'https://walls-and-tails.j-zhivitsa.workers.dev/?utm_source=github',
+        page_referrer: 'https://walls-and-tails.j-zhivitsa.workers.dev/',
       },
     ]);
   });
 
-  it('uses SameSite=Lax without Secure on HTTP origins', () => {
+  it('uses SameSite=Lax without Secure on HTTP origins and omits empty page_referrer', () => {
     const host = createFakeBrowserHost({
       location: {
         href: 'http://127.0.0.1:4173/',
         protocol: 'http:',
         pathname: '/',
       },
+      referrer: '',
     });
     const tracker = createBrowserGtagTracker({
       measurementId: TEST_MEASUREMENT_ID,
@@ -299,10 +375,13 @@ describe('createBrowserGtagTracker', () => {
     });
 
     tracker.setConsent(/* granted= */ true);
-    const configArgs = toArgArray(readDataLayer(host.windowTarget)[3]);
-    expect((configArgs[2] as Record<string, unknown>).cookie_flags).toBe(
-      'SameSite=Lax',
-    );
+    const config = toArgArray(readDataLayer(host.windowTarget)[3])[2] as Record<
+      string,
+      unknown
+    >;
+    expect(config.cookie_flags).toBe('SameSite=Lax');
+    expect(config.cookie_path).toBe('/');
+    expect(Object.hasOwn(config, 'page_referrer')).toBe(false);
   });
 
   it('buffers up to MAX_QUEUED_EVENTS (drop-oldest) while loading and flushes FIFO on onload', () => {
@@ -366,11 +445,11 @@ describe('createBrowserGtagTracker', () => {
     expect(livePushes.at(-1)).toEqual([
       'event',
       AnalyticsEventName.GAME_START,
-      { source: GameStartSource.HUD_RELOAD },
+      { start_source: GameStartSource.HUD_RELOAD },
     ]);
   });
 
-  it('sets ga-disable BEFORE consent update denied on revoke, clears queue & app cookies, and re-grants cleanly without duplicate init', () => {
+  it('sets ga-disable BEFORE consent update denied on revoke, clears app cookies, drops later events, and re-grants cleanly without duplicate init', () => {
     const host = createFakeBrowserHost({
       initialCookies: {
         walls_and_tails_ga: 'GA1.1.111',
@@ -449,7 +528,7 @@ describe('createBrowserGtagTracker', () => {
     ]);
   });
 
-  it('keeps in-flight script attached on mid-load revoke, drops queued events, and re-cleans cookies on late onload', () => {
+  it('keeps in-flight script attached on mid-load revoke, re-cleans cookies on late onload, and re-issues config once on re-grant', () => {
     const host = createFakeBrowserHost();
     const tracker = createBrowserGtagTracker({
       measurementId: TEST_MEASUREMENT_ID,
@@ -464,6 +543,7 @@ describe('createBrowserGtagTracker', () => {
     // Revoke before gtag.js finishes downloading.
     tracker.setConsent(/* granted= */ false);
     expect(inFlightScript.onload).not.toBeNull();
+    expect(host.attachedScripts).toHaveLength(1);
 
     // Simulate late script evaluation writing cookies right before onload fires.
     host.cookies.set('walls_and_tails_ga', 'GA1.1.late');
@@ -479,12 +559,51 @@ describe('createBrowserGtagTracker', () => {
     expect(host.cookies.has('walls_and_tails_ga')).toBe(false);
     expect(host.cookies.get('unrelated')).toBe('keep');
 
-    // Re-granting after late load does NOT inject a second <script>.
+    // Re-granting after late load does NOT inject a second <script>, emits
+    // consent update + one fresh config, and delivers subsequent events.
     tracker.setConsent(/* granted= */ true);
     expect(host.appendedScripts).toHaveLength(1);
+    const postRegrant = readDataLayer(host.windowTarget)
+      .slice(5)
+      .map(toArgArray);
+    expect(postRegrant[0]?.[0]).toBe('consent');
+    expect(postRegrant[0]?.[1]).toBe('update');
+    expect(postRegrant[1]?.[0]).toBe('config');
+    expect(postRegrant[1]?.[1]).toBe(TEST_MEASUREMENT_ID);
+
+    tracker.track({ name: AnalyticsEventName.BOARD_GUIDE_OPEN });
+    expect(toArgArray(readDataLayer(host.windowTarget).at(-1))).toEqual([
+      'event',
+      AnalyticsEventName.BOARD_GUIDE_OPEN,
+    ]);
   });
 
-  it('drops events after script load failure and retries script injection once on explicit re-grant', () => {
+  it('drops pre-revoke buffered events when revoked and re-granted before onload', () => {
+    const host = createFakeBrowserHost();
+    const tracker = createBrowserGtagTracker({
+      measurementId: TEST_MEASUREMENT_ID,
+      windowTarget: host.windowTarget,
+      documentTarget: host.documentTarget,
+    });
+
+    tracker.setConsent(/* granted= */ true);
+    tracker.track({ name: AnalyticsEventName.LEADERBOARD_OPEN });
+    tracker.setConsent(/* granted= */ false);
+    tracker.setConsent(/* granted= */ true);
+    tracker.track({ name: AnalyticsEventName.BOARD_GUIDE_OPEN });
+
+    expect(host.appendedScripts).toHaveLength(1);
+    host.appendedScripts[0]!.onload?.();
+
+    const eventEntries = readDataLayer(host.windowTarget)
+      .map(toArgArray)
+      .filter((args) => args[0] === 'event');
+    expect(eventEntries).toEqual([
+      ['event', AnalyticsEventName.BOARD_GUIDE_OPEN],
+    ]);
+  });
+
+  it('removes failed script nodes on onerror and retries injection once on explicit re-grant', () => {
     const host = createFakeBrowserHost();
     const tracker = createBrowserGtagTracker({
       measurementId: TEST_MEASUREMENT_ID,
@@ -494,23 +613,32 @@ describe('createBrowserGtagTracker', () => {
 
     tracker.setConsent(/* granted= */ true);
     tracker.track({ name: AnalyticsEventName.GAME_CONTINUE });
-    const firstScript = host.appendedScripts[0]!;
-    firstScript.onerror?.();
+    expect(host.attachedScripts).toHaveLength(1);
+    host.appendedScripts[0]!.onerror?.();
+    expect(host.attachedScripts).toHaveLength(0);
 
     // Events tracked while scriptFailed are dropped silently.
     tracker.track({ name: AnalyticsEventName.BOARD_GUIDE_OPEN });
     expect(readDataLayer(host.windowTarget)).toHaveLength(4);
 
-    // Explicit revoke -> re-grant injects a fresh script once and flushes new events on load.
+    // Repeated offline retries do not accumulate live <script> nodes.
     tracker.setConsent(/* granted= */ false);
     tracker.setConsent(/* granted= */ true);
     expect(host.appendedScripts).toHaveLength(2);
+    expect(host.attachedScripts).toHaveLength(1);
+    host.appendedScripts[1]!.onerror?.();
+    expect(host.attachedScripts).toHaveLength(0);
+
+    // Final healthy retry injects a fresh script and flushes new events on load.
+    tracker.setConsent(/* granted= */ false);
+    tracker.setConsent(/* granted= */ true);
+    expect(host.appendedScripts).toHaveLength(3);
+    expect(host.attachedScripts).toHaveLength(1);
 
     tracker.track({ name: AnalyticsEventName.LEADERBOARD_OPEN });
-    host.appendedScripts[1]!.onload?.();
+    host.appendedScripts[2]!.onload?.();
 
-    const layer = readDataLayer(host.windowTarget);
-    const eventEntries = layer
+    const eventEntries = readDataLayer(host.windowTarget)
       .map(toArgArray)
       .filter((args) => args[0] === 'event');
     expect(eventEntries).toEqual([
@@ -550,52 +678,92 @@ describe('createBrowserGtagTracker', () => {
     expect(host.cookies.get('walls_and_tails_ga')).toBe('GA1.1.keep');
   });
 
-  it('tolerates null, missing, and throwing DOM/window globals safely', () => {
-    const throwingWindow = {} as GtagWindowTarget;
-    Object.defineProperty(throwingWindow, 'location', {
-      get() {
-        throw new Error('location blocked');
+  it('tolerates null, missing, throwing DOM/location.href/appendChild globals, throwing onError, and recovers after init throw', () => {
+    // 1. Throwing location.href getter must not escape setConsent(true).
+    const hrefThrowingHost = createFakeBrowserHost({
+      location: {
+        get href(): string {
+          throw new Error('href blocked');
+        },
+        protocol: 'https:',
+        pathname: '/',
       },
     });
-    Object.defineProperty(throwingWindow, 'dataLayer', {
-      get() {
-        throw new Error('dataLayer blocked');
-      },
-      set() {
-        throw new Error('dataLayer readonly');
+    const hrefTracker = createBrowserGtagTracker({
+      measurementId: TEST_MEASUREMENT_ID,
+      windowTarget: hrefThrowingHost.windowTarget,
+      documentTarget: hrefThrowingHost.documentTarget,
+    });
+    expect(() => hrefTracker.setConsent(/* granted= */ true)).not.toThrow();
+    const hrefConfig = toArgArray(
+      readDataLayer(hrefThrowingHost.windowTarget)[3],
+    )[2] as Record<string, unknown>;
+    expect(Object.hasOwn(hrefConfig, 'page_location')).toBe(false);
+    expect(hrefThrowingHost.appendedScripts).toHaveLength(1);
+
+    // 2. Partial dataLayer throw during initializeFirstGrant rolls back and retries cleanly.
+    const flakeyLayer: unknown[] = [];
+    let failOnPush = true;
+    const realPush = flakeyLayer.push.bind(flakeyLayer);
+    flakeyLayer.push = (...items: unknown[]) => {
+      if (failOnPush && flakeyLayer.length === 2) {
+        throw new Error('push failed mid-init');
+      }
+      return realPush(...items);
+    };
+    const retryHost = createFakeBrowserHost({ initialDataLayer: flakeyLayer });
+    const reportedErrors: unknown[] = [];
+    const retryTracker = createBrowserGtagTracker({
+      measurementId: TEST_MEASUREMENT_ID,
+      windowTarget: retryHost.windowTarget,
+      documentTarget: retryHost.documentTarget,
+      onError: (err) => {
+        reportedErrors.push(err);
+        throw new Error('onError sink threw');
       },
     });
-    const throwingDoc = {
+    expect(() => retryTracker.setConsent(/* granted= */ true)).not.toThrow();
+    expect(reportedErrors).toHaveLength(1);
+    expect(flakeyLayer).toHaveLength(0);
+    expect(retryHost.appendedScripts).toHaveLength(0);
+
+    failOnPush = false;
+    retryTracker.setConsent(/* granted= */ false);
+    retryTracker.setConsent(/* granted= */ true);
+    expect(flakeyLayer).toHaveLength(4);
+    expect(retryHost.appendedScripts).toHaveLength(1);
+
+    // 3. Throwing appendChild after createElement detaches handlers cleanly.
+    const createdScripts: GtagScriptElementLike[] = [];
+    const appendThrowDoc: GtagDocumentTarget = {
+      cookie: '',
       head: {
         appendChild() {
           throw new Error('appendChild blocked');
         },
       },
-      createElement() {
-        throw new Error('createElement blocked');
+      createElement(): GtagScriptElementLike {
+        const node: GtagScriptElementLike = {
+          async: false,
+          src: '',
+          onload: null,
+          onerror: null,
+        };
+        createdScripts.push(node);
+        return node;
       },
-    } as unknown as GtagDocumentTarget;
-    Object.defineProperty(throwingDoc, 'cookie', {
-      get() {
-        throw new Error('cookie blocked');
-      },
-      set() {
-        throw new Error('cookie readonly');
-      },
-    });
-
-    const tracker = createBrowserGtagTracker({
+    };
+    const appendTracker = createBrowserGtagTracker({
       measurementId: TEST_MEASUREMENT_ID,
-      windowTarget: throwingWindow,
-      documentTarget: throwingDoc,
+      windowTarget: createFakeBrowserHost().windowTarget,
+      documentTarget: appendThrowDoc,
     });
-    expect(() => tracker.setConsent(/* granted= */ true)).not.toThrow();
-    expect(() =>
-      tracker.track({ name: AnalyticsEventName.GAME_CONTINUE }),
-    ).not.toThrow();
-    expect(() => tracker.setConsent(/* granted= */ false)).not.toThrow();
-    expect(() => tracker.destroy()).not.toThrow();
+    expect(() => appendTracker.setConsent(/* granted= */ true)).not.toThrow();
+    expect(createdScripts).toHaveLength(1);
+    expect(createdScripts[0]!.onload).toBeNull();
+    expect(createdScripts[0]!.onerror).toBeNull();
 
+    // 4. Null and throwing global window/document objects fail silently.
     const nullTargetTracker = createBrowserGtagTracker({
       measurementId: TEST_MEASUREMENT_ID,
       windowTarget: null,
@@ -629,11 +797,38 @@ describe('createBrowserGtagTracker', () => {
     expect(() => globalTracker.destroy()).not.toThrow();
   });
 
-  it('works against default Happy DOM globals when targets are omitted', () => {
+  it('resolves default browser window and document globals when targets are omitted', () => {
     const tracker = createBrowserGtagTracker({
       measurementId: TEST_MEASUREMENT_ID,
     });
-    expect(() => tracker.setConsent(/* granted= */ false)).not.toThrow();
-    expect(() => tracker.destroy()).not.toThrow();
+    tracker.setConsent(/* granted= */ false);
+    expect(Reflect.get(window, TEST_DISABLE_KEY)).toBe(true);
+    tracker.destroy();
+
+    // Verify default document resolution via a stubbed createElement without network fetches.
+    const appended: GtagScriptElementLike[] = [];
+    const fakeDoc: GtagDocumentTarget = {
+      cookie: '',
+      head: {
+        appendChild(node: GtagScriptElementLike) {
+          appended.push(node);
+          return node;
+        },
+      },
+      createElement(): GtagScriptElementLike {
+        return { async: false, src: '', onload: null, onerror: null };
+      },
+    };
+    setGlobalProperty('document', { value: fakeDoc, configurable: true });
+    const grantTracker = createBrowserGtagTracker({
+      measurementId: TEST_MEASUREMENT_ID,
+    });
+    grantTracker.setConsent(/* granted= */ true);
+    expect(Reflect.get(window, TEST_DISABLE_KEY)).toBe(false);
+    expect(appended).toHaveLength(1);
+    expect(appended[0]!.src).toBe(
+      `${GTAG_SCRIPT_BASE_URL}?id=${TEST_MEASUREMENT_ID}`,
+    );
+    grantTracker.destroy();
   });
 });

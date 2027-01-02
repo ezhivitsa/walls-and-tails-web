@@ -13,6 +13,7 @@ import {
   buildAnalyticsCookieExpirationDirectives,
   parseMeasurementId,
   sanitizePageLocation,
+  sanitizePageReferrer,
   serializeAnalyticsEvent,
 } from './config';
 import type {
@@ -35,6 +36,7 @@ export const MAX_QUEUED_EVENTS = 50;
 
 const GA_DISABLE_KEY_PREFIX = 'ga-disable-';
 const COOKIE_DOMAIN_NONE = 'none';
+const COOKIE_PATH_ROOT = '/';
 const HTTPS_PROTOCOL = 'https:';
 const COOKIE_FLAGS_HTTPS = 'SameSite=Lax;Secure';
 const COOKIE_FLAGS_HTTP = 'SameSite=Lax';
@@ -64,6 +66,19 @@ enum ScriptLoadState {
 }
 
 type GtagFn = (...args: readonly unknown[]) => void;
+type GaDisableKey = `${typeof GA_DISABLE_KEY_PREFIX}${string}`;
+
+interface GtagConfigParams {
+  readonly send_page_view: true;
+  readonly allow_google_signals: false;
+  readonly allow_ad_personalization_signals: false;
+  readonly cookie_domain: string;
+  readonly cookie_path: string;
+  readonly cookie_prefix: string;
+  readonly cookie_flags: string;
+  readonly page_location?: string;
+  readonly page_referrer?: string;
+}
 
 /** Safely resolves global `window`, returning `null` if unavailable or throwing. */
 function resolveBrowserWindow(): GtagWindowTarget | null {
@@ -71,6 +86,9 @@ function resolveBrowserWindow(): GtagWindowTarget | null {
     if (typeof window === 'undefined' || window === null) {
       return null;
     }
+    // `Window & typeof globalThis` lacks `dataLayer` and the `ga-disable-*`
+    // template index signature; `ensureDataLayer` validates `dataLayer` with
+    // `Array.isArray` at runtime.
     return window as unknown as GtagWindowTarget;
   } catch {
     return null;
@@ -83,6 +101,8 @@ function resolveBrowserDocument(): GtagDocumentTarget | null {
     if (typeof document === 'undefined' || document === null) {
       return null;
     }
+    // `appendChild` is contravariant (`Node` vs `GtagScriptElementLike`), but
+    // this adapter only appends nodes created via `createElement('script')`.
     return document as unknown as GtagDocumentTarget;
   } catch {
     return null;
@@ -127,6 +147,22 @@ function readLocation(
   }
 }
 
+/** Safely reads `documentTarget.referrer`, returning `undefined` on absence/error. */
+function readReferrer(
+  documentTarget: GtagDocumentTarget | null,
+): string | undefined {
+  if (documentTarget === null) {
+    return undefined;
+  }
+  try {
+    return typeof documentTarget.referrer === 'string'
+      ? documentTarget.referrer
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reports whether `location` uses HTTPS, returning `false` on error or absence. */
 function isHttpsLocation(location: GtagLocationLike | null): boolean {
   if (location === null) {
@@ -142,12 +178,14 @@ function isHttpsLocation(location: GtagLocationLike | null): boolean {
 /** Safely reads `location.pathname`, falling back to `'/'` on error or absence. */
 function readPathname(location: GtagLocationLike | null): string {
   if (location === null) {
-    return '/';
+    return COOKIE_PATH_ROOT;
   }
   try {
-    return typeof location.pathname === 'string' ? location.pathname : '/';
+    return typeof location.pathname === 'string'
+      ? location.pathname
+      : COOKIE_PATH_ROOT;
   } catch {
-    return '/';
+    return COOKIE_PATH_ROOT;
   }
 }
 
@@ -159,14 +197,73 @@ function resolveScriptContainer(
   return container ?? null;
 }
 
+/** Captures current `dataLayer` length (`0` if absent/non-array, `null` on throw). */
+function readDataLayerLength(windowTarget: GtagWindowTarget): number | null {
+  try {
+    return Array.isArray(windowTarget.dataLayer)
+      ? windowTarget.dataLayer.length
+      : 0;
+  } catch {
+    return null;
+  }
+}
+
+/** Best-effort trims partially pushed bootstrap entries after a mid-init throw. */
+function rollbackPartialDataLayer(
+  windowTarget: GtagWindowTarget,
+  priorLength: number | null,
+): void {
+  if (priorLength === null) {
+    return;
+  }
+  try {
+    if (
+      Array.isArray(windowTarget.dataLayer) &&
+      windowTarget.dataLayer.length > priorLength
+    ) {
+      windowTarget.dataLayer.length = priorLength;
+    }
+  } catch {
+    // Ignore restricted dataLayer setters during rollback.
+  }
+}
+
+/** Builds tag-scoped GA4 `config` parameters with host-only cookie flags. */
+function buildConfigParams(
+  location: GtagLocationLike | null,
+  referrer: string | undefined,
+): GtagConfigParams {
+  const sanitizedLocation = sanitizePageLocation(location);
+  const sanitizedReferrer = sanitizePageReferrer(referrer);
+  return {
+    send_page_view: true,
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+    cookie_domain: COOKIE_DOMAIN_NONE,
+    cookie_path: COOKIE_PATH_ROOT,
+    cookie_prefix: ANALYTICS_COOKIE_PREFIX,
+    cookie_flags: isHttpsLocation(location)
+      ? COOKIE_FLAGS_HTTPS
+      : COOKIE_FLAGS_HTTP,
+    ...(sanitizedLocation !== undefined
+      ? { page_location: sanitizedLocation }
+      : {}),
+    ...(sanitizedReferrer !== undefined
+      ? { page_referrer: sanitizedReferrer }
+      : {}),
+  };
+}
+
 /** Stateful GA4 Consent Mode v2 tracker over injectable browser targets. */
 class BrowserGtagTracker implements AnalyticsTracker {
   private readonly measurementId: string;
-  private readonly disableKey: string;
+  private readonly disableKey: GaDisableKey;
   private readonly injectedWindow?: GtagWindowTarget | null;
   private readonly injectedDocument?: GtagDocumentTarget | null;
+  private readonly onError?: (error: unknown) => void;
   private consent: boolean | null = null;
   private initialized = false;
+  private configSkippedWhileDisabled = false;
   private scriptState: ScriptLoadState = ScriptLoadState.IDLE;
   private destroyed = false;
   private activeScript: GtagScriptElementLike | null = null;
@@ -186,21 +283,23 @@ class BrowserGtagTracker implements AnalyticsTracker {
     this.disableKey = `${GA_DISABLE_KEY_PREFIX}${validated}`;
     this.injectedWindow = options.windowTarget;
     this.injectedDocument = options.documentTarget;
+    this.onError = options.onError;
   }
 
   /** Transitions consent synchronously, initializing, updating, or revoking GA4. */
   setConsent(granted: boolean): void {
-    if (this.destroyed || this.consent === granted) {
+    const normalized = granted === true;
+    if (this.destroyed || this.consent === normalized) {
       return;
     }
-    if (granted) {
+    if (normalized) {
       this.grantConsent();
     } else {
       this.revokeConsent();
     }
   }
 
-  /** Emits or queues a coarse lifecycle event when consent is granted. */
+  /** Emits or queues a coarse event when consent is granted. */
   track(event: AnalyticsEvent): void {
     if (
       this.destroyed ||
@@ -230,6 +329,18 @@ class BrowserGtagTracker implements AnalyticsTracker {
     }
   }
 
+  /** Forwards unexpected adapter errors to `onError` without ever throwing. */
+  private reportError(error: unknown): void {
+    if (!this.onError) {
+      return;
+    }
+    try {
+      this.onError(error);
+    } catch {
+      // Never allow an error sink failure to escape analytics calls.
+    }
+  }
+
   /** Resolves the configured or global `window` target lazily. */
   private getWindowTarget(): GtagWindowTarget | null {
     return this.injectedWindow !== undefined
@@ -252,8 +363,8 @@ class BrowserGtagTracker implements AnalyticsTracker {
     }
     try {
       windowTarget[this.disableKey] = disabled;
-    } catch {
-      // Tolerate frozen or restricted window globals.
+    } catch (error) {
+      this.reportError(error);
     }
   }
 
@@ -266,6 +377,16 @@ class BrowserGtagTracker implements AnalyticsTracker {
     }
     this.setGaDisableFlag(/* disabled= */ false);
     this.safeCallGtag('consent', 'update', CONSENT_ANALYTICS_GRANTED);
+    if (this.configSkippedWhileDisabled) {
+      this.configSkippedWhileDisabled = false;
+      const location = readLocation(this.getWindowTarget());
+      const referrer = readReferrer(this.getDocumentTarget());
+      this.safeCallGtag(
+        'config',
+        this.measurementId,
+        buildConfigParams(location, referrer),
+      );
+    }
     if (this.scriptState === ScriptLoadState.FAILED) {
       this.injectGtagScript();
     }
@@ -275,47 +396,29 @@ class BrowserGtagTracker implements AnalyticsTracker {
   private initializeFirstGrant(): void {
     const windowTarget = this.getWindowTarget();
     if (windowTarget === null) {
-      this.scriptState = ScriptLoadState.FAILED;
-      this.pendingEvents.length = 0;
+      this.markScriptFailed();
       return;
     }
     this.setGaDisableFlag(/* disabled= */ false);
     const gtag = createGtagFn(windowTarget);
     this.gtagFn = gtag;
     const location = readLocation(windowTarget);
-    const configParams = this.buildConfigParams(location);
+    const referrer = readReferrer(this.getDocumentTarget());
+    const configParams = buildConfigParams(location, referrer);
+    const priorLength = readDataLayerLength(windowTarget);
     try {
       gtag('consent', 'default', CONSENT_ALL_DENIED);
       gtag('consent', 'update', CONSENT_ANALYTICS_GRANTED);
       gtag('js', new Date());
       gtag('config', this.measurementId, configParams);
       this.initialized = true;
-    } catch {
-      this.scriptState = ScriptLoadState.FAILED;
-      this.pendingEvents.length = 0;
+    } catch (error) {
+      rollbackPartialDataLayer(windowTarget, priorLength);
+      this.reportError(error);
+      this.markScriptFailed();
       return;
     }
     this.injectGtagScript();
-  }
-
-  /** Builds tag-scoped GA4 `config` parameters with host-only cookie flags. */
-  private buildConfigParams(
-    location: GtagLocationLike | null,
-  ): Record<string, unknown> {
-    const isHttps = isHttpsLocation(location);
-    const configParams: Record<string, unknown> = {
-      send_page_view: true,
-      allow_google_signals: false,
-      allow_ad_personalization_signals: false,
-      cookie_domain: COOKIE_DOMAIN_NONE,
-      cookie_prefix: ANALYTICS_COOKIE_PREFIX,
-      cookie_flags: isHttps ? COOKIE_FLAGS_HTTPS : COOKIE_FLAGS_HTTP,
-    };
-    const sanitizedLocation = sanitizePageLocation(location);
-    if (sanitizedLocation !== undefined) {
-      configParams.page_location = sanitizedLocation;
-    }
-    return configParams;
   }
 
   /** Revokes consent synchronously (or cleans stranded cookies at boot). */
@@ -356,8 +459,9 @@ class BrowserGtagTracker implements AnalyticsTracker {
       this.activeScript = script;
       this.scriptState = ScriptLoadState.LOADING;
       container.appendChild(script);
-    } catch {
+    } catch (error) {
       this.detachActiveScriptHandlers();
+      this.reportError(error);
       this.markScriptFailed();
     }
   }
@@ -373,6 +477,7 @@ class BrowserGtagTracker implements AnalyticsTracker {
     }
     this.scriptState = ScriptLoadState.LOADED;
     if (this.consent !== true) {
+      this.configSkippedWhileDisabled = true;
       this.pendingEvents.length = 0;
       this.expireAppAnalyticsCookies();
       return;
@@ -383,12 +488,13 @@ class BrowserGtagTracker implements AnalyticsTracker {
     }
   }
 
-  /** Marks script loading failed silently and drops buffered pre-load events. */
+  /** Marks script loading failed silently, removes dead node, and drops queue. */
   private handleScriptError(script: GtagScriptElementLike): void {
     if (this.activeScript !== script) {
       return;
     }
     this.detachActiveScriptHandlers();
+    this.removeScriptBestEffort(script);
     if (this.destroyed) {
       return;
     }
@@ -401,6 +507,15 @@ class BrowserGtagTracker implements AnalyticsTracker {
     this.pendingEvents.length = 0;
   }
 
+  /** Best-effort removes a failed `<script>` node so retries do not accumulate. */
+  private removeScriptBestEffort(script: GtagScriptElementLike): void {
+    try {
+      script.remove?.();
+    } catch (error) {
+      this.reportError(error);
+    }
+  }
+
   /** Detaches `onload`/`onerror` handlers on the active script without removing it. */
   private detachActiveScriptHandlers(): void {
     const script = this.activeScript;
@@ -411,8 +526,8 @@ class BrowserGtagTracker implements AnalyticsTracker {
     try {
       script.onload = null;
       script.onerror = null;
-    } catch {
-      // Ignore restricted DOM setters during teardown.
+    } catch (error) {
+      this.reportError(error);
     }
   }
 
@@ -440,8 +555,31 @@ class BrowserGtagTracker implements AnalyticsTracker {
     }
     try {
       this.gtagFn(...args);
-    } catch {
-      // Analytics failures must never disrupt gameplay.
+    } catch (error) {
+      this.reportError(error);
+    }
+  }
+
+  /** Safely reads `documentTarget.cookie` once, returning `null` on failure. */
+  private readCookieHeader(documentTarget: GtagDocumentTarget): string | null {
+    try {
+      const rawCookie = documentTarget.cookie;
+      return typeof rawCookie === 'string' ? rawCookie : '';
+    } catch (error) {
+      this.reportError(error);
+      return null;
+    }
+  }
+
+  /** Writes one `document.cookie` directive best-effort inside its own catch. */
+  private tryWriteCookie(
+    documentTarget: GtagDocumentTarget,
+    directive: string,
+  ): void {
+    try {
+      documentTarget.cookie = directive;
+    } catch (error) {
+      this.reportError(error);
     }
   }
 
@@ -451,20 +589,18 @@ class BrowserGtagTracker implements AnalyticsTracker {
     if (documentTarget === null) {
       return;
     }
-    try {
-      const cookieHeader =
-        typeof documentTarget.cookie === 'string' ? documentTarget.cookie : '';
-      const location = readLocation(this.getWindowTarget());
-      const directives = buildAnalyticsCookieExpirationDirectives(
-        cookieHeader,
-        readPathname(location),
-        isHttpsLocation(location),
-      );
-      for (const directive of directives) {
-        documentTarget.cookie = directive;
-      }
-    } catch {
-      // Sandboxed frames or privacy browsers may throw SecurityError on cookie access.
+    const cookieHeader = this.readCookieHeader(documentTarget);
+    if (cookieHeader === null) {
+      return;
+    }
+    const location = readLocation(this.getWindowTarget());
+    const directives = buildAnalyticsCookieExpirationDirectives({
+      cookieHeader,
+      pathname: readPathname(location),
+      isHttps: isHttpsLocation(location),
+    });
+    for (const directive of directives) {
+      this.tryWriteCookie(documentTarget, directive);
     }
   }
 }

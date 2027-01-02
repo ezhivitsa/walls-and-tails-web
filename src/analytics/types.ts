@@ -130,6 +130,7 @@ export interface GtagScriptElementLike {
   src: string;
   onload: (() => void) | null;
   onerror: (() => void) | null;
+  remove?(): void;
 }
 
 /** Narrow DOM container (`head` or `documentElement`) receiving `<script>`. */
@@ -141,12 +142,13 @@ export interface GtagContainerLike {
 export interface GtagWindowTarget {
   dataLayer?: unknown;
   readonly location?: GtagLocationLike;
-  [key: string]: unknown;
+  [disableFlagKey: `ga-disable-${string}`]: boolean | undefined;
 }
 
 /** Narrow `document` surface touched by the browser `gtag.js` adapter. */
 export interface GtagDocumentTarget {
   cookie: string;
+  readonly referrer?: string;
   readonly head?: GtagContainerLike | null;
   readonly documentElement?: GtagContainerLike | null;
   createElement(tagName: 'script'): GtagScriptElementLike;
@@ -160,4 +162,6 @@ export interface CreateBrowserGtagTrackerOptions {
   readonly windowTarget?: GtagWindowTarget | null;
   /** Optional injectable `document` target for deterministic unit tests. */
   readonly documentTarget?: GtagDocumentTarget | null;
+  /** Optional error sink receiving unexpected DOM, cookie, or `dataLayer` errors. */
+  readonly onError?: (error: unknown) => void;
 }

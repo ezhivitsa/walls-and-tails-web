@@ -517,8 +517,23 @@ describe('eslint.config.js architectural invariants', () => {
       'no-restricted-globals',
     );
     await expectRuleError(
+      'src/analytics/config.ts',
+      'export const val = globalThis.localStorage.getItem("k");\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/config.ts',
+      'export const idb = self.indexedDB;\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
       'src/analytics/config.test.ts',
       'export const hasDoc = Boolean(document);\n',
+      'no-restricted-globals',
+    );
+    await expectRuleError(
+      'src/analytics/config.test.ts',
+      'export const hasDoc = Boolean(globalThis.document);\n',
       'no-restricted-globals',
     );
     await expectRuleClean(
@@ -1232,6 +1247,12 @@ describe('eslint.config.js architectural invariants', () => {
       "import { AnalyticsEventName } from 'src/analytics';\nexport const ev = AnalyticsEventName;\n",
       'no-restricted-imports',
       'src/game and src/audio',
+    );
+    await expectRuleError(
+      'src/app/tutorialController.ts',
+      "import { AnalyticsEventName } from 'src/analytics';\nexport const ev = AnalyticsEventName;\n",
+      'no-restricted-imports',
+      'analytics-free',
     );
     await expectRuleError(
       'src/storage/gameStorage.ts',

@@ -1,7 +1,8 @@
 /**
- * Pure Measurement ID validation, `utm_*`-only `page_location` sanitization,
- * GA4 `snake_case` event serialization, and app-prefixed cookie cleanup
- * builders (`src/analytics/config.ts`).
+ * Pure Measurement ID validation, canonical UTM `page_location` and
+ * origin-only `page_referrer` sanitization, GA4 `snake_case` event
+ * serialization, and app-prefixed cookie cleanup builders
+ * (`src/analytics/config.ts`).
  */
 import {
   type AnalyticsEvent,
@@ -13,8 +14,21 @@ import {
 /** Strict GA4 Measurement ID syntax (`G-` followed by 4–20 uppercase alnum). */
 const MEASUREMENT_ID_RE = /^G-[A-Z0-9]{4,20}$/;
 
-/** Case-insensitive prefix allowlisting standard UTM attribution parameters. */
-const UTM_PARAM_PREFIX = 'utm_';
+/** Maximum retained UTF-16 length for any allowlisted UTM parameter value. */
+const MAX_UTM_VALUE_LENGTH = 200;
+
+/** Canonical lowercase GA4 attribution query parameters allowlisted in URLs. */
+const CANONICAL_UTM_PARAMS: ReadonlySet<string> = new Set([
+  'utm_id',
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_source_platform',
+  'utm_term',
+  'utm_content',
+  'utm_creative_format',
+  'utm_marketing_tactic',
+]);
 
 /** App-scoped GA4 cookie prefix matching storage and cache naming. */
 export const ANALYTICS_COOKIE_PREFIX = 'walls_and_tails';
@@ -43,33 +57,99 @@ export function parseMeasurementId(raw: string | undefined): string | null {
   return raw;
 }
 
+/** Reports whether `text` contains ASCII control characters (`0x00–0x1f`, `0x7f`). */
+function hasAsciiControlChar(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Copies at most one sanitized value per canonical lowercase GA4 UTM key. */
+function filterCanonicalUtmParams(source: URLSearchParams): URLSearchParams {
+  const filtered = new URLSearchParams();
+  const seen = new Set<string>();
+  for (const [key, value] of source.entries()) {
+    const normalizedKey = key.toLowerCase();
+    if (!CANONICAL_UTM_PARAMS.has(normalizedKey) || seen.has(normalizedKey)) {
+      continue;
+    }
+    if (
+      value.length === 0 ||
+      value.length > MAX_UTM_VALUE_LENGTH ||
+      hasAsciiControlChar(value)
+    ) {
+      continue;
+    }
+    seen.add(normalizedKey);
+    filtered.append(normalizedKey, value);
+  }
+  return filtered;
+}
+
 /**
  * Sanitizes a browser URL for GA4 `page_location` by stripping hash fragments
- * and keeping strictly `utm_*` query parameters (dropping all other query
- * parameters, including test parameters and accidental PII).
+ * and keeping strictly the 9 canonical lowercase GA4 `utm_*` attribution
+ * parameters (dropping arbitrary query parameters, test parameters, non-GA4
+ * `utm_*` keys, duplicates, and accidental PII).
  */
 export function sanitizePageLocation(
   location: GtagLocationLike | null | undefined,
 ): string | undefined {
-  if (!location || typeof location.href !== 'string') {
+  if (!location) {
     return undefined;
   }
   try {
-    const parsed = new URL(location.href);
+    const { href } = location;
+    if (typeof href !== 'string') {
+      return undefined;
+    }
+    const parsed = new URL(href);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return undefined;
     }
-    const filteredParams = new URLSearchParams();
-    for (const [key, value] of parsed.searchParams.entries()) {
-      if (key.toLowerCase().startsWith(UTM_PARAM_PREFIX)) {
-        filteredParams.append(key, value);
-      }
-    }
-    const query = filteredParams.toString();
+    const query = filterCanonicalUtmParams(parsed.searchParams).toString();
     const base = `${parsed.origin}${parsed.pathname}`;
     return query.length > 0 ? `${base}?${query}` : base;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Sanitizes `document.referrer` for GA4 `page_referrer` to its origin alone
+ * (`${origin}/`), stripping paths, query strings, hashes, and credentials.
+ *
+ * Returns `undefined` when no referrer is present; returns `''` for non-empty
+ * non-http(s) or malformed referrers so GA4 never falls back to raw
+ * `document.referrer`.
+ */
+export function sanitizePageReferrer(
+  referrer: string | null | undefined,
+): string | undefined {
+  if (typeof referrer !== 'string' || referrer.length === 0) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(referrer);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    return `${parsed.origin}/`;
+  } catch {
+    return '';
+  }
+}
+
+/** Formats an unexpected runtime event value safely for error diagnostics. */
+function formatUnexpectedEvent(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
   }
 }
 
@@ -81,7 +161,7 @@ export function serializeAnalyticsEvent(
     case AnalyticsEventName.GAME_START:
       return {
         name: event.name,
-        params: { source: event.source },
+        params: { start_source: event.source },
       };
     case AnalyticsEventName.GAME_CONTINUE:
     case AnalyticsEventName.BOARD_GUIDE_OPEN:
@@ -115,7 +195,9 @@ export function serializeAnalyticsEvent(
       };
     default: {
       const unexpected: never = event;
-      throw new RangeError(`Unexpected analytics event: ${String(unexpected)}`);
+      throw new RangeError(
+        `Unexpected analytics event: ${formatUnexpectedEvent(unexpected)}`,
+      );
     }
   }
 }
@@ -146,19 +228,42 @@ function parseAppAnalyticsCookieNames(cookieHeader: string): readonly string[] {
   return Array.from(matched);
 }
 
-/** Computes deduplicated cookie paths (`/` plus current directory if nested). */
+/** Reports whether a cookie path contains `;` delimiters or ASCII control chars. */
+function hasUnsafeCookiePathChar(pathname: string): boolean {
+  return pathname.includes(';') || hasAsciiControlChar(pathname);
+}
+
+/**
+ * Computes deduplicated safe cookie paths (`/` plus every ancestor directory up
+ * to the current directory if nested), falling back to `['/']` when `pathname`
+ * contains cookie attribute delimiters (`;`) or control characters.
+ */
 function resolveCookieCleanupPaths(pathname: string): readonly string[] {
   const paths = new Set<string>(['/']);
-  if (!pathname.startsWith('/') || pathname === '/') {
+  if (
+    !pathname.startsWith('/') ||
+    pathname === '/' ||
+    hasUnsafeCookiePathChar(pathname)
+  ) {
     return Array.from(paths);
   }
-  const lastSlash = pathname.lastIndexOf('/');
-  const dirWithSlash = pathname.slice(0, lastSlash + 1);
-  if (dirWithSlash.length > 1) {
-    paths.add(dirWithSlash.slice(0, -1));
-    paths.add(dirWithSlash);
+  let slashIndex = pathname.indexOf('/', 1);
+  while (slashIndex !== -1) {
+    const dirWithoutSlash = pathname.slice(0, slashIndex);
+    if (dirWithoutSlash.length > 0) {
+      paths.add(dirWithoutSlash);
+      paths.add(`${dirWithoutSlash}/`);
+    }
+    slashIndex = pathname.indexOf('/', slashIndex + 1);
   }
   return Array.from(paths);
+}
+
+/** Inputs for building targeted GA4 cookie expiration directives. */
+export interface BuildCookieExpirationDirectivesOptions {
+  readonly cookieHeader: string;
+  readonly pathname: string;
+  readonly isHttps: boolean;
 }
 
 /**
@@ -166,11 +271,11 @@ function resolveCookieCleanupPaths(pathname: string): readonly string[] {
  * present `walls_and_tails_ga` / `walls_and_tails_ga_*` cookies, leaving all
  * unrelated cookies untouched and emitting zero directives when none exist.
  */
-export function buildAnalyticsCookieExpirationDirectives(
-  cookieHeader: string,
-  pathname: string,
-  isHttps: boolean,
-): readonly string[] {
+export function buildAnalyticsCookieExpirationDirectives({
+  cookieHeader,
+  pathname,
+  isHttps,
+}: BuildCookieExpirationDirectivesOptions): readonly string[] {
   const cookieNames = parseAppAnalyticsCookieNames(cookieHeader);
   if (cookieNames.length === 0) {
     return [];

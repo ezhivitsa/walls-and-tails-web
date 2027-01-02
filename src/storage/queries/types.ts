@@ -70,11 +70,15 @@ export interface GetSoundEnabledQuery {
 export interface StartupState {
   readonly locale: Locale | null;
   readonly soundEnabled: boolean;
+  /** Explicit opt-in (`true`) or denial (`false`), or `null` when undecided/invalid. */
   readonly analyticsConsent: boolean | null;
   readonly savedGame: GameState | null;
 }
 
-/** Reads locale, sound preference, and active run in one startup transaction. */
+/**
+ * Reads locale, sound preference, analytics consent, and active run in one
+ * startup transaction.
+ */
 export interface GetStartupStateQuery {
   readonly type: QueryType.GET_STARTUP_STATE;
 }
