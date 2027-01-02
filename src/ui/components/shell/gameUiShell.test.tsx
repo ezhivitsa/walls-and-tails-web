@@ -29,6 +29,7 @@ import {
   SETTINGS_SCREEN_ELEMENT_ID,
   SETTINGS_SCREEN_SOUND_TOGGLE_ID,
   SOUND_STATUS_ELEMENT_ID,
+  STAGE_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_SKIP_BUTTON_ID,
@@ -509,11 +510,11 @@ describe('GameUiShell', () => {
     );
 
     // Defers stage focus while busy (with stage DOM inert) and applies once idle.
-    const stage = stageRef.current;
-    expect(stage).not.toBeNull();
-    if (!stage) {
-      return;
-    }
+    const stage = getRequiredElement<HTMLDivElement>(
+      container,
+      STAGE_ELEMENT_ID,
+    );
+    expect(stageRef.current).toBe(stage);
     const focusSpy = spyOn(stage, 'focus');
     try {
       act(() => {
@@ -577,6 +578,17 @@ describe('GameUiShell', () => {
     act(() => {
       ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
       ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(hintBtn);
+
+    // Stage focus requested while a modal covers PLAYING is also discarded.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+      ui.stage.focus();
     });
     act(() => {
       ui.setView(BaseScreen.PLAYING);

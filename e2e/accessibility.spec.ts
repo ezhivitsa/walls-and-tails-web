@@ -180,7 +180,7 @@ function contrastRatio(fg: RgbaColor, bg: RgbaColor): number {
 }
 
 /** Reads resolved browser RGB colors for live `:root` custom properties. */
-async function readComputedRootColors(
+function readComputedRootColors(
   page: Page,
   tokenNames: readonly string[],
 ): Promise<Record<string, string>> {
@@ -284,7 +284,7 @@ async function expectStageFocusedSilently(page: Page): Promise<void> {
 }
 
 /** Reads computed border width and color for one side of `selector`. */
-async function readBorderEdge(
+function readBorderEdge(
   page: Page,
   selector: string,
   side: BorderSide,
@@ -392,13 +392,18 @@ async function expectForcedHudBorders(page: Page): Promise<void> {
         borderLeftColor: computed.borderLeftColor,
       };
     });
-  expect(separator).not.toBeNull();
-  if (separator !== null && separator.display !== 'none') {
-    expect(
-      parsePxWidth(separator.borderLeftWidth, 'HUD separator border-left'),
-    ).toBeGreaterThan(0);
-    expect(parseBrowserRgb(separator.borderLeftColor).a).toBeGreaterThan(0);
+  if (separator === null) {
+    throw new Error('Expected HUD separator before #hud-reload');
   }
+  if (isCompactLandscape) {
+    expect(separator.display).toBe('none');
+    return;
+  }
+  expect(separator.display).not.toBe('none');
+  expect(
+    parsePxWidth(separator.borderLeftWidth, 'HUD separator border-left'),
+  ).toBeGreaterThan(0);
+  expect(parseBrowserRgb(separator.borderLeftColor).a).toBeGreaterThan(0);
 }
 
 /** Verifies Main Menu, Leaderboard, Settings, and Tutorial screens under HCM. */
