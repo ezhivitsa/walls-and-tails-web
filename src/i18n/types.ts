@@ -17,6 +17,10 @@ import type {
 export enum Locale {
   EN = 'en',
   RU = 'ru',
+  ES = 'es',
+  PT = 'pt',
+  DE = 'de',
+  FR = 'fr',
 }
 
 /** CLDR plural categories returned by `Intl.PluralRules.prototype.select`. */

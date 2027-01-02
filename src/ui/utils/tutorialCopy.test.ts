@@ -1,6 +1,6 @@
 /**
- * Unit tests for localized tutorial copy projection and formatting across
- * `Locale.EN` and `Locale.RU` (`src/ui/utils/tutorialCopy.ts`).
+ * Unit tests for localized tutorial copy projection and formatting across all
+ * supported locales (`src/ui/utils/tutorialCopy.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -86,6 +86,10 @@ const FORBIDDEN_COPY_PATTERNS: readonly RegExp[] = [
   ...UI_FORBIDDEN_COPY_JARGON,
   /\bswipe\b/i,
   /свайп/iu,
+  /desliz/iu,
+  /wisch/iu,
+  /gliss/iu,
+  /balay/iu,
 ];
 
 const RU_CAPTURE_PLURAL_CASES: readonly {

@@ -359,21 +359,34 @@
 }
 
 /*
- * Scoped Russian expansion overrides placed after all base rules so Stylelint
- * specificity ordering holds while preserving English goldens byte-for-byte.
+ * Scoped non-English expansion overrides placed after all base rules so
+ * Stylelint specificity ordering holds while preserving English goldens
+ * byte-for-byte.
  */
-.tutorial__copy:lang(ru) {
+.tutorial__copy:lang(ru),
+.tutorial__copy:lang(es),
+.tutorial__copy:lang(pt),
+.tutorial__copy:lang(de),
+.tutorial__copy:lang(fr) {
   height: min(10.5rem, 34dvh);
 }
 
 @container (width > 37.4rem) {
-  .tutorial__inner:lang(ru) {
+  .tutorial__inner:lang(ru),
+  .tutorial__inner:lang(es),
+  .tutorial__inner:lang(pt),
+  .tutorial__inner:lang(de),
+  .tutorial__inner:lang(fr) {
     grid-template-columns: minmax(0, 1fr) minmax(18.5rem, auto);
   }
 }
 
 @media (orientation: landscape) and (height <= 500px) {
-  .tutorial__copy:lang(ru) {
+  .tutorial__copy:lang(ru),
+  .tutorial__copy:lang(es),
+  .tutorial__copy:lang(pt),
+  .tutorial__copy:lang(de),
+  .tutorial__copy:lang(fr) {
     height: auto;
   }
 }

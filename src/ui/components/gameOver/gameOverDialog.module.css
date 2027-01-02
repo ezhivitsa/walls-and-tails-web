@@ -107,7 +107,11 @@
     padding: 1.25rem 1.5rem;
   }
 
-  .game-over__card:lang(ru) {
+  .game-over__card:lang(ru),
+  .game-over__card:lang(es),
+  .game-over__card:lang(pt),
+  .game-over__card:lang(de),
+  .game-over__card:lang(fr) {
     max-width: 28rem;
   }
 

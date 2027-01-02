@@ -1,6 +1,6 @@
 /**
- * Unit tests for cached `Intl.PluralRules` plural selection and Slavic/English
- * plural boundaries (`src/i18n/plural.ts`).
+ * Unit tests for cached `Intl.PluralRules` plural selection across all
+ * supported locales (`src/i18n/plural.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 
@@ -17,6 +17,21 @@ const RU_WALL_FORMS: PluralForms = {
   [PluralCategory.FEW]: 'стены',
   [PluralCategory.MANY]: 'стен',
   [PluralCategory.OTHER]: 'стен',
+};
+
+const FR_POINT_FORMS: PluralForms = {
+  [PluralCategory.ONE]: 'point',
+  [PluralCategory.OTHER]: 'points',
+};
+
+const ES_WALL_FORMS: PluralForms = {
+  [PluralCategory.ONE]: 'pared',
+  [PluralCategory.OTHER]: 'paredes',
+};
+
+const DE_WALL_FORMS: PluralForms = {
+  [PluralCategory.ONE]: 'Wand',
+  [PluralCategory.OTHER]: 'Wände',
 };
 
 describe('getPluralCategory & selectPluralForm', () => {
@@ -55,6 +70,64 @@ describe('getPluralCategory & selectPluralForm', () => {
       expect(selectPluralForm(Locale.RU, count, RU_WALL_FORMS)).toBe(expected);
     });
   }
+
+  for (const locale of [Locale.PT, Locale.FR] as const) {
+    for (const [count, category] of [
+      [0, PluralCategory.ONE],
+      [1, PluralCategory.ONE],
+      [2, PluralCategory.OTHER],
+      [5, PluralCategory.OTHER],
+      [21, PluralCategory.OTHER],
+    ] as const) {
+      it(`matches Unicode CLDR 0..1 -> ONE boundary for ${locale} (${count} -> ${category})`, () => {
+        expect(getPluralCategory(locale, count)).toBe(category);
+      });
+    }
+  }
+
+  for (const locale of [Locale.ES, Locale.DE] as const) {
+    for (const [count, category] of [
+      [0, PluralCategory.OTHER],
+      [1, PluralCategory.ONE],
+      [2, PluralCategory.OTHER],
+      [5, PluralCategory.OTHER],
+      [21, PluralCategory.OTHER],
+    ] as const) {
+      it(`matches Unicode CLDR 2-form boundary for ${locale} (${count} -> ${category})`, () => {
+        expect(getPluralCategory(locale, count)).toBe(category);
+      });
+    }
+  }
+
+  it('selects Spanish, German, and French plural forms consistently at 0, 1, and 2', () => {
+    expect(selectPluralForm(Locale.ES, /* count= */ 0, ES_WALL_FORMS)).toBe(
+      'paredes',
+    );
+    expect(selectPluralForm(Locale.ES, /* count= */ 1, ES_WALL_FORMS)).toBe(
+      'pared',
+    );
+    expect(selectPluralForm(Locale.ES, /* count= */ 2, ES_WALL_FORMS)).toBe(
+      'paredes',
+    );
+    expect(selectPluralForm(Locale.DE, /* count= */ 0, DE_WALL_FORMS)).toBe(
+      'Wände',
+    );
+    expect(selectPluralForm(Locale.DE, /* count= */ 1, DE_WALL_FORMS)).toBe(
+      'Wand',
+    );
+    expect(selectPluralForm(Locale.DE, /* count= */ 2, DE_WALL_FORMS)).toBe(
+      'Wände',
+    );
+    expect(selectPluralForm(Locale.FR, /* count= */ 0, FR_POINT_FORMS)).toBe(
+      'point',
+    );
+    expect(selectPluralForm(Locale.FR, /* count= */ 1, FR_POINT_FORMS)).toBe(
+      'point',
+    );
+    expect(selectPluralForm(Locale.FR, /* count= */ 2, FR_POINT_FORMS)).toBe(
+      'points',
+    );
+  });
 
   it('normalizes negative deltas via Math.abs(count)', () => {
     expect(selectPluralForm(Locale.EN, /* count= */ -1, EN_WALL_FORMS)).toBe(

@@ -65,7 +65,11 @@
     line-height: 1.2;
   }
 
-  .score-notice__pill:lang(ru) {
+  .score-notice__pill:lang(ru),
+  .score-notice__pill:lang(es),
+  .score-notice__pill:lang(pt),
+  .score-notice__pill:lang(de),
+  .score-notice__pill:lang(fr) {
     padding: 0.14rem 0.35rem;
     font-size: 0.7rem;
   }

@@ -1,6 +1,6 @@
 /**
  * Unit tests for coordinate-free `BoardHintContext` rule projections across
- * `Locale.EN` and `Locale.RU` (`src/ui/utils/boardHint.ts`).
+ * all supported locales (`src/ui/utils/boardHint.ts`).
  */
 import { describe, expect, it } from 'bun:test';
 

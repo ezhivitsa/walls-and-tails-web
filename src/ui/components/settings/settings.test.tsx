@@ -108,8 +108,23 @@ describe('SettingsScreen', () => {
     const optionLabels = Array.from(languageSelect.options).map(
       (option) => option.textContent,
     );
-    expect(optionValues).toEqual([...SUPPORTED_LOCALES]);
+    expect(optionValues).toEqual([
+      Locale.EN,
+      Locale.RU,
+      Locale.ES,
+      Locale.PT,
+      Locale.DE,
+      Locale.FR,
+    ]);
     expect(optionLangs).toEqual([...SUPPORTED_LOCALES]);
+    expect(optionLabels).toEqual([
+      'English',
+      'Русский',
+      'Español',
+      'Português',
+      'Deutsch',
+      'Français',
+    ]);
     expect(optionLabels).toEqual(
       SUPPORTED_LOCALES.map((loc) => LOCALE_AUTONYMS[loc]),
     );
@@ -118,8 +133,16 @@ describe('SettingsScreen', () => {
 
     fireEvent.click(soundToggle);
     fireEvent.change(languageSelect, { target: { value: Locale.RU } });
+    fireEvent.change(languageSelect, { target: { value: Locale.PT } });
+    fireEvent.change(languageSelect, { target: { value: Locale.DE } });
     fireEvent.click(backBtn);
-    expect(calls).toEqual(['toggle-sound', 'change-locale:ru', 'back-to-menu']);
+    expect(calls).toEqual([
+      'toggle-sound',
+      'change-locale:ru',
+      'change-locale:pt',
+      'change-locale:de',
+      'back-to-menu',
+    ]);
 
     act(() => {
       ui.setSoundEnabled(false);

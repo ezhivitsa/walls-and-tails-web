@@ -1,8 +1,10 @@
 /**
- * Multi-locale Playwright E2E tests covering zero-reload EN <-> RU switching,
- * persistence across reload without English frame-1 flash, `ru-RU` browser
- * language auto-detection, localized Leaderboard dates, and Russian overflow /
- * layout safety across `mobile-portrait`, `mobile-landscape`, and `laptop`.
+ * Multi-locale Playwright E2E tests covering zero-reload switching across all
+ * 6 supported locales (`en`, `ru`, `es`, `pt`, `de`, `fr`), persistence across
+ * reload without English frame-1 flash, browser language auto-detection,
+ * localized Leaderboard dates, compact-landscape `ScoreNotice` safety, and
+ * narrow-portrait / compact-landscape overflow safety across
+ * `mobile-portrait`, `mobile-landscape`, and `laptop`.
  */
 import { expect, type Page, test } from '@playwright/test';
 
@@ -44,9 +46,11 @@ import {
   SETTINGS_DIALOG_ELEMENT_ID,
   SETTINGS_DIALOG_HEADING_ID,
   SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
+  SETTINGS_DIALOG_SOUND_TOGGLE_ID,
   SETTINGS_SCREEN_ELEMENT_ID,
   SETTINGS_SCREEN_HEADING_ID,
   SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
+  SETTINGS_SCREEN_SOUND_TOGGLE_ID,
   STAGE_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_COPY_ELEMENT_ID,
@@ -103,6 +107,104 @@ const COMPACT_LANDSCAPE_NOTICE_CASES = [
   { width: 812, height: 375, rootFontPx: 32 },
   { width: 812, height: 375, rootFontPx: 16 },
 ] as const;
+const COMPACT_LANDSCAPE_WAVE2_NOTICE_CASES = [
+  { width: 640, height: 360, rootFontPx: 32 },
+  { width: 812, height: 375, rootFontPx: 32 },
+] as const;
+
+interface Wave2LocaleSpec {
+  readonly locale: Locale;
+  readonly browserLocale: string;
+  readonly title: string;
+  readonly newGame: string;
+  readonly settingsHeading: string;
+  readonly dateRow0: string;
+  readonly datePlaceholder: string;
+  readonly fastNoticeText: string;
+  readonly fastAnnouncement: string;
+  readonly boardGuideBodyLabel: string;
+  readonly gameOverTitle: string;
+  readonly tutorialTitle1: string;
+  readonly tutorialTitle3: string;
+  readonly tutorialSkip: string;
+  readonly tutorialNext: string;
+  readonly tutorialBackToMenu: string;
+}
+
+const WAVE2_LOCALE_SPECS: readonly Wave2LocaleSpec[] = [
+  {
+    locale: Locale.ES,
+    browserLocale: 'es-MX',
+    title: 'Walls and Tails — Puzle 6×6',
+    newGame: 'Nueva partida',
+    settingsHeading: 'Ajustes',
+    dateRow0: '20/12/2026',
+    datePlaceholder: '--/--/----',
+    fastNoticeText: '+15 · ×4 · Rápido',
+    fastAnnouncement: 'Más 15 puntos, racha 4, bono rápido',
+    boardGuideBodyLabel: 'Reglas del tablero',
+    gameOverTitle: 'Fin de la partida',
+    tutorialTitle1: 'Bordes y captura',
+    tutorialTitle3: 'Atrapado en 1+ = Fin',
+    tutorialSkip: 'Omitir',
+    tutorialNext: 'Siguiente',
+    tutorialBackToMenu: 'Volver al menú',
+  },
+  {
+    locale: Locale.PT,
+    browserLocale: 'pt-BR',
+    title: 'Walls and Tails — Quebra-cabeça 6×6',
+    newGame: 'Novo jogo',
+    settingsHeading: 'Ajustes',
+    dateRow0: '20/12/2026',
+    datePlaceholder: '--/--/----',
+    fastNoticeText: '+15 · ×4 · Rápido',
+    fastAnnouncement: 'Mais 15 pontos, sequência 4, bônus rápido',
+    boardGuideBodyLabel: 'Regras do tabuleiro',
+    gameOverTitle: 'Fim de jogo',
+    tutorialTitle1: 'Bordas e captura',
+    tutorialTitle3: 'Preso em 1+ = Fim',
+    tutorialSkip: 'Pular',
+    tutorialNext: 'Próximo',
+    tutorialBackToMenu: 'Voltar ao menu',
+  },
+  {
+    locale: Locale.DE,
+    browserLocale: 'de-AT',
+    title: 'Walls and Tails — 6×6-Rätsel',
+    newGame: 'Neues Spiel',
+    settingsHeading: 'Einstellungen',
+    dateRow0: '20.12.2026',
+    datePlaceholder: '--.--.----',
+    fastNoticeText: '+15 · ×4 · Schnell',
+    fastAnnouncement: 'Plus 15 Punkte, Serie 4, Tempobonus',
+    boardGuideBodyLabel: 'Feldregeln',
+    gameOverTitle: 'Spiel vorbei',
+    tutorialTitle1: 'Ränder & Ziel fangen',
+    tutorialTitle3: 'Blockiert ab 1 = Aus',
+    tutorialSkip: 'Überspringen',
+    tutorialNext: 'Weiter',
+    tutorialBackToMenu: 'Zum Menü',
+  },
+  {
+    locale: Locale.FR,
+    browserLocale: 'fr-CA',
+    title: 'Walls and Tails — Casse-tête 6×6',
+    newGame: 'Nouvelle partie',
+    settingsHeading: 'Paramètres',
+    dateRow0: '20/12/2026',
+    datePlaceholder: '--/--/----',
+    fastNoticeText: '+15 · ×4 · Rapide',
+    fastAnnouncement: 'Plus 15 points, série 4, bonus rapide',
+    boardGuideBodyLabel: 'Règles du plateau',
+    gameOverTitle: 'Partie terminée',
+    tutorialTitle1: 'Bords et capture',
+    tutorialTitle3: 'Bloqué à 1+ = Fin',
+    tutorialSkip: 'Passer',
+    tutorialNext: 'Suivant',
+    tutorialBackToMenu: 'Retour au menu',
+  },
+];
 
 interface BoxRect {
   readonly x: number;
@@ -357,10 +459,7 @@ async function assertLanguageRowSingleLine(
 }
 
 /** Asserts all 4 HUD icon buttons meet 44px sizing and fit inside `#hud`. */
-async function assertRussianHudLayoutClean(
-  page: Page,
-  label: string,
-): Promise<void> {
+async function assertHudLayoutClean(page: Page, label: string): Promise<void> {
   await assertNoOverflowBothAxes(page, HUD_ELEMENT_ID);
   const hudBox = await readElementBox(page, HUD_ELEMENT_ID);
   const scoreBox = await readElementBox(page, HUD_SCORE_ELEMENT_ID);
@@ -766,7 +865,7 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   // Game HUD, in-game Settings dialog, and Board Guide at default viewport.
   await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
   await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
-  await assertRussianHudLayoutClean(page, 'default viewport');
+  await assertHudLayoutClean(page, 'default viewport');
 
   await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
   const settingsDialog = page.locator(`#${SETTINGS_DIALOG_ELEMENT_ID}`);
@@ -793,7 +892,7 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   // Explicit 360x640 narrow portrait HUD and Settings check in Russian.
   await page.setViewportSize(NARROW_HUD_VIEWPORT);
   await waitForCanvasStageMatch(page);
-  await assertRussianHudLayoutClean(page, '360x640');
+  await assertHudLayoutClean(page, '360x640');
 
   await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
   await expect(settingsDialog).toBeVisible();
@@ -853,6 +952,426 @@ test('keeps Settings language select width fixed across longer autonyms and sing
   await assertNoCardOverflowBothAxes(page, SETTINGS_DIALOG_ELEMENT_ID);
   expect(appErrors).toEqual([]);
 });
+
+/** Asserts every listed visible control meets 44x44px touch target sizing. */
+async function assertMinTouchTargets(
+  page: Page,
+  ids: readonly string[],
+  label: string,
+): Promise<void> {
+  for (const id of ids) {
+    const box = await readElementBox(page, id);
+    expect(box.width, `${label} #${id} width`).toBeGreaterThanOrEqual(
+      MIN_TOUCH_TARGET_PX,
+    );
+    expect(box.height, `${label} #${id} height`).toBeGreaterThanOrEqual(
+      MIN_TOUCH_TARGET_PX,
+    );
+  }
+}
+
+/** Verifies Main Menu Settings screen fits without overflow and meets 44px sizing. */
+async function verifyWave2SettingsScreen(
+  page: Page,
+  label: string,
+): Promise<void> {
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`)).toBeVisible();
+  await assertNoCardOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
+  await assertMinTouchTargets(
+    page,
+    [
+      SETTINGS_SCREEN_SOUND_TOGGLE_ID,
+      SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
+      SETTINGS_BACK_BUTTON_ID,
+    ],
+    `${label} SettingsScreen`,
+  );
+  await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+}
+
+/** Verifies all 3 tutorial boards stay overflow-free and Skip-steady for a locale. */
+async function verifyWave2TutorialFlow(
+  page: Page,
+  spec: Wave2LocaleSpec,
+  viewportLabel: string,
+): Promise<void> {
+  const chrome = page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`);
+  const title = page.locator(`#${TUTORIAL_TITLE_ELEMENT_ID}`);
+  const skipBtn = page.locator(`#${TUTORIAL_SKIP_BUTTON_ID}`);
+  const nextBtn = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+
+  await page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`).click();
+  await expect(chrome).toBeVisible();
+  await expect(title).toHaveText(spec.tutorialTitle1);
+  await expect(skipBtn).toHaveText(spec.tutorialSkip);
+  await expect(nextBtn).toHaveText(spec.tutorialNext);
+  await waitForCanvasStageMatch(page);
+  await assertMinTouchTargets(
+    page,
+    [TUTORIAL_SKIP_BUTTON_ID, TUTORIAL_NEXT_BUTTON_ID],
+    `${spec.locale} ${viewportLabel} tutorial`,
+  );
+
+  const stageBefore = await readElementBox(page, STAGE_ELEMENT_ID);
+  const nextBefore = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+  await assertNoOverflowBothAxes(page, TUTORIAL_CHROME_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_COPY_ELEMENT_ID);
+
+  await page.keyboard.press(ARROW_UP_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await expect(nextBtn).toBeEnabled();
+  await assertNoOverflowBothAxes(page, TUTORIAL_CHROME_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_COPY_ELEMENT_ID);
+
+  await page.keyboard.press(ENTER_KEY);
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  await expect(nextBtn).toBeEnabled();
+  await assertNoOverflowBothAxes(page, TUTORIAL_CHROME_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_COPY_ELEMENT_ID);
+
+  await page.keyboard.press(ENTER_KEY);
+  await expect(title).toHaveText(spec.tutorialTitle3);
+  await expect(nextBtn).toHaveText(spec.tutorialBackToMenu);
+  await page.keyboard.press(ARROW_DOWN_KEY);
+  await assertNoOverflowBothAxes(page, TUTORIAL_CHROME_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_COPY_ELEMENT_ID);
+
+  await page.keyboard.press(ARROW_LEFT_KEY);
+  await expect(nextBtn).toBeEnabled();
+  await expect(skipBtn).toHaveCount(0);
+  await assertNoOverflowBothAxes(page, TUTORIAL_CHROME_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, TUTORIAL_COPY_ELEMENT_ID);
+  await assertMinTouchTargets(
+    page,
+    [TUTORIAL_NEXT_BUTTON_ID],
+    `${spec.locale} ${viewportLabel} tutorial complete`,
+  );
+
+  const stageAfter = await readElementBox(page, STAGE_ELEMENT_ID);
+  const nextAfter = await readElementBox(page, TUTORIAL_NEXT_BUTTON_ID);
+  expect(Math.round(stageAfter.y)).toBe(Math.round(stageBefore.y));
+  expect(Math.round(stageAfter.height)).toBe(Math.round(stageBefore.height));
+  expect(Math.round(nextAfter.y)).toBe(Math.round(nextBefore.y));
+  expect(Math.round(nextAfter.height)).toBe(Math.round(nextBefore.height));
+
+  await nextBtn.click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+}
+
+/** Verifies localized 10-char Leaderboard dates and zero column overlap. */
+async function verifyWave2Leaderboard(
+  page: Page,
+  spec: Wave2LocaleSpec,
+  viewportLabel: string,
+): Promise<void> {
+  await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
+  await expect(page.locator(`#${LEADERBOARD_ELEMENT_ID}`)).toBeVisible();
+  await assertNoHorizontalOverflow(page, LEADERBOARD_ELEMENT_ID);
+  await assertNoHorizontalOverflow(page, LEADERBOARD_LIST_ELEMENT_ID);
+  const viewport = requireValue(page.viewportSize(), 'viewport size');
+  if (viewport.height > 500) {
+    await assertMinTouchTargets(
+      page,
+      [LEADERBOARD_BACK_BUTTON_ID],
+      `${spec.locale} ${viewportLabel} Leaderboard`,
+    );
+  }
+
+  const rows = page.locator(`#${LEADERBOARD_LIST_ELEMENT_ID} > li`);
+  await expect(rows).toHaveCount(10);
+  await expect(rows.nth(0).getByTestId(LEADERBOARD_DATE_TEST_ID)).toHaveText(
+    spec.dateRow0,
+  );
+  await expect(rows.nth(4).getByTestId(LEADERBOARD_DATE_TEST_ID)).toHaveText(
+    spec.datePlaceholder,
+  );
+  const scoreBox = requireValue(
+    await rows.nth(0).getByTestId(LEADERBOARD_SCORE_TEST_ID).boundingBox(),
+    `${spec.locale} row 0 score box`,
+  );
+  const dateBox = requireValue(
+    await rows.nth(0).getByTestId(LEADERBOARD_DATE_TEST_ID).boundingBox(),
+    `${spec.locale} row 0 date box`,
+  );
+  expect(scoreBox.x + scoreBox.width).toBeLessThanOrEqual(dateBox.x + 1);
+
+  await page.locator(`#${LEADERBOARD_BACK_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+}
+
+/** Verifies live HUD, Settings dialog, and Board Guide at the current viewport. */
+async function verifyWave2PlayDialogs(
+  page: Page,
+  spec: Wave2LocaleSpec,
+  viewportLabel: string,
+): Promise<void> {
+  await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
+  await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
+  await waitForCanvasStageMatch(page);
+  await assertHudLayoutClean(page, `${spec.locale} ${viewportLabel}`);
+
+  await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
+  const settingsDialog = page.locator(`#${SETTINGS_DIALOG_ELEMENT_ID}`);
+  await expect(settingsDialog).toBeVisible();
+  await assertNoCardOverflowBothAxes(page, SETTINGS_DIALOG_ELEMENT_ID);
+  await assertMinTouchTargets(
+    page,
+    [
+      SETTINGS_DIALOG_SOUND_TOGGLE_ID,
+      SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
+      SETTINGS_CLOSE_BUTTON_ID,
+    ],
+    `${spec.locale} ${viewportLabel} SettingsDialog`,
+  );
+  await page.locator(`#${SETTINGS_CLOSE_BUTTON_ID}`).click();
+  await expect(settingsDialog).toBeHidden();
+
+  await page.locator(`#${HUD_HINT_BUTTON_ID}`).click();
+  const guideDialog = page.locator(`#${BOARD_GUIDE_ELEMENT_ID}`);
+  await expect(guideDialog).toBeVisible();
+  await assertNoHorizontalOverflow(page, BOARD_GUIDE_ELEMENT_ID);
+  await assertMinTouchTargets(
+    page,
+    [BOARD_GUIDE_CLOSE_BUTTON_ID],
+    `${spec.locale} ${viewportLabel} BoardGuide`,
+  );
+  const guideBody = guideDialog.getByRole('region', {
+    name: spec.boardGuideBodyLabel,
+  });
+  const guideOverflow = await guideBody.evaluate((el: HTMLElement) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(guideOverflow.scrollWidth).toBeLessThanOrEqual(
+    guideOverflow.clientWidth,
+  );
+  await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
+  await expect(guideDialog).toBeHidden();
+  await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+}
+
+/** Verifies Game Over overflow, title, and 44x44px disjoint action buttons. */
+async function verifyWave2GameOver(
+  page: Page,
+  spec: Wave2LocaleSpec,
+  viewportLabel: string,
+): Promise<void> {
+  await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER);
+  await page.keyboard.press(ARROW_RIGHT_KEY);
+  const gameOver = page.locator(`#${GAME_OVER_ELEMENT_ID}`);
+  await expect(gameOver).toBeVisible();
+  await expect(gameOver).toContainText(spec.gameOverTitle);
+  await assertNoHorizontalOverflow(page, GAME_OVER_ELEMENT_ID);
+  await assertMinTouchTargets(
+    page,
+    [GAME_OVER_TRY_AGAIN_BUTTON_ID, GAME_OVER_MENU_BUTTON_ID],
+    `${spec.locale} ${viewportLabel} GameOver`,
+  );
+  const tryAgainBox = await readElementBox(page, GAME_OVER_TRY_AGAIN_BUTTON_ID);
+  const menuBox = await readElementBox(page, GAME_OVER_MENU_BUTTON_ID);
+  assertBoxesDisjoint(tryAgainBox, menuBox, 'Game Over buttons disjoint');
+}
+
+/** Runs full Wave 2 screen, date, tutorial, dialog, and Game Over verification. */
+async function verifyWave2AllScreens(
+  page: Page,
+  spec: Wave2LocaleSpec,
+  viewportLabel: string,
+): Promise<void> {
+  await page.goto(APP_URL);
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_SAVED_GAME,
+    state: E2E_MIDGAME_STATE,
+  });
+  await dispatchAppTestEvent(page, {
+    action: AppTestAction.SEED_LEADERBOARD,
+    entries: E2E_LEADERBOARD_ENTRIES,
+  });
+  await page.reload();
+
+  await expect(page.locator('html')).toHaveAttribute('lang', spec.locale);
+  await expect(page).toHaveTitle(spec.title);
+  await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toHaveText(
+    spec.newGame,
+  );
+  await assertNoOverflowBothAxes(page, MAIN_MENU_ELEMENT_ID);
+  await assertMinTouchTargets(
+    page,
+    [MENU_HOW_TO_PLAY_BUTTON_ID, MENU_SETTINGS_BUTTON_ID],
+    `${spec.locale} ${viewportLabel} MainMenu`,
+  );
+
+  const howToPlayBox = await readElementBox(page, MENU_HOW_TO_PLAY_BUTTON_ID);
+  const settingsBox = await readElementBox(page, MENU_SETTINGS_BUTTON_ID);
+  expect(howToPlayBox.x + howToPlayBox.width).toBeLessThanOrEqual(
+    settingsBox.x + 1,
+  );
+  expect(Math.abs(howToPlayBox.y - settingsBox.y)).toBeLessThanOrEqual(1);
+
+  await verifyWave2SettingsScreen(page, `${spec.locale} ${viewportLabel}`);
+  await verifyWave2Leaderboard(page, spec, viewportLabel);
+  await verifyWave2TutorialFlow(page, spec, viewportLabel);
+  await verifyWave2PlayDialogs(page, spec, viewportLabel);
+  await verifyWave2GameOver(page, spec, viewportLabel);
+}
+
+/** Verifies ScoreNotice stays inside viewport and clear of board/HUD at 32px. */
+async function verifyCompactLandscapeScoreNotice(
+  page: Page,
+  spec: Wave2LocaleSpec,
+  viewport: {
+    readonly width: number;
+    readonly height: number;
+    readonly rootFontPx: number;
+  },
+): Promise<void> {
+  await page.clock.resume();
+  await page.setViewportSize({
+    width: viewport.width,
+    height: viewport.height,
+  });
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  await page.evaluate((fontPx: number) => {
+    document.documentElement.style.fontSize = `${fontPx}px`;
+  }, viewport.rootFontPx);
+  await waitForAnimationFrame(page);
+
+  await triggerMaxStreakFastCapture(page);
+
+  const scoreNotice = page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`);
+  await expect(scoreNotice).toBeVisible();
+  await expect(scoreNotice).toHaveText(spec.fastNoticeText);
+  await expect(page.locator(`#${SCORE_NOTICE_STATUS_ELEMENT_ID}`)).toHaveText(
+    spec.fastAnnouncement,
+  );
+
+  const label = `${spec.locale} ${viewport.width}x${viewport.height}@${viewport.rootFontPx}px`;
+  const pillBox = requireValue(
+    await page.locator(`#${SCORE_NOTICE_ELEMENT_ID} > span`).boundingBox(),
+    `${label} ScoreNotice pill box`,
+  );
+  expect(pillBox.x, `${label} left`).toBeGreaterThanOrEqual(0);
+  expect(pillBox.y, `${label} top`).toBeGreaterThanOrEqual(0);
+  expect(pillBox.x + pillBox.width, `${label} right`).toBeLessThanOrEqual(
+    viewport.width + 1,
+  );
+  expect(pillBox.y + pillBox.height, `${label} bottom`).toBeLessThanOrEqual(
+    viewport.height + 1,
+  );
+
+  const canvasBox = await readElementBox(page, GAME_CANVAS_ELEMENT_ID);
+  const layout = calculateViewportLayout(canvasBox.width, canvasBox.height);
+  const fieldBox: BoxRect = {
+    x: canvasBox.x + layout.fieldX,
+    y: canvasBox.y + layout.fieldY,
+    width: layout.fieldSize,
+    height: layout.fieldSize,
+  };
+  assertBoxesDisjoint(pillBox, fieldBox, `${label} avoids board cells`);
+
+  for (const hudControlId of [
+    HUD_SETTINGS_BUTTON_ID,
+    HUD_HINT_BUTTON_ID,
+    HUD_MENU_BUTTON_ID,
+    HUD_RELOAD_BUTTON_ID,
+    HUD_SCORE_ELEMENT_ID,
+    HUD_STREAK_ELEMENT_ID,
+  ]) {
+    const controlBox = await readElementBox(page, hudControlId);
+    assertBoxesDisjoint(
+      pillBox,
+      controlBox,
+      `${label} avoids #${hudControlId}`,
+    );
+  }
+}
+
+test('switches live across es, pt, de, and fr via Settings without reload and persists across reload without English flash', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.goto(APP_URL);
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${GAME_CANVAS_ELEMENT_ID}`)).toBeAttached();
+  await stampNoReloadSentinel(page);
+
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`)).toBeVisible();
+  const select = page.locator(`#${SETTINGS_SCREEN_LANGUAGE_SELECT_ID}`);
+
+  for (const spec of WAVE2_LOCALE_SPECS) {
+    await select.selectOption(spec.locale);
+    await expect(page.locator('html')).toHaveAttribute('lang', spec.locale);
+    await expect(page).toHaveTitle(spec.title);
+    await expect(page.locator(`#${SETTINGS_SCREEN_HEADING_ID}`)).toHaveText(
+      spec.settingsHeading,
+    );
+    await expectNoReloadSentinelIntact(page);
+  }
+
+  await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`)).toHaveText(
+    'Nouvelle partie',
+  );
+  await expectNoReloadSentinelIntact(page);
+
+  await waitForPersistedLocale(page, Locale.FR);
+  await installLocaleFlashObserver(page);
+  await page.reload();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', Locale.FR);
+  await expect(page).toHaveTitle('Walls and Tails — Casse-tête 6×6');
+  expect(await readLocaleFlashHistory(page)).toEqual({
+    language: [Locale.FR],
+    newGame: ['Nouvelle partie'],
+  });
+  expect(appErrors).toEqual([]);
+});
+
+for (const spec of WAVE2_LOCALE_SPECS) {
+  test.describe(`Wave 2 locale ${spec.locale} (${spec.browserLocale})`, () => {
+    test.use({ locale: spec.browserLocale });
+
+    test('auto-detects browser locale and keeps all screens, 3-board tutorial, dates, and Game Over overflow-free', async ({
+      page,
+    }) => {
+      const appErrors = attachAppErrorCollector(page);
+      await verifyWave2AllScreens(page, spec, 'default');
+      expect(appErrors).toEqual([]);
+    });
+
+    test('keeps all screens, 3-board tutorial, dialogs, and Game Over overflow-free at narrow 360x640', async ({
+      page,
+    }) => {
+      const appErrors = attachAppErrorCollector(page);
+      await page.setViewportSize(NARROW_HUD_VIEWPORT);
+      await verifyWave2AllScreens(page, spec, '360x640');
+      expect(appErrors).toEqual([]);
+    });
+
+    test('keeps compact-landscape ScoreNotice pill clear of board cells and HUD controls at 32px root font', async ({
+      page,
+    }) => {
+      const appErrors = attachAppErrorCollector(page);
+      await page.addInitScript(() => {
+        Math.random = () => 0;
+      });
+      await page.clock.install({ time: new Date(INITIAL_CLOCK_ISO) });
+
+      for (const viewport of COMPACT_LANDSCAPE_WAVE2_NOTICE_CASES) {
+        await verifyCompactLandscapeScoreNotice(page, spec, viewport);
+      }
+      expect(appErrors).toEqual([]);
+    });
+  });
+}
 
 test.describe('Russian browser locale auto-detection', () => {
   test.use({ locale: 'ru-RU' });

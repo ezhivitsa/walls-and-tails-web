@@ -43,6 +43,37 @@ describe('matchLocaleTag', () => {
   }
 
   for (const tag of [
+    'es',
+    'es-ES',
+    'es-MX',
+    'es-419',
+    'es_AR.UTF-8',
+    'ES-es',
+  ]) {
+    it(`normalizes Spanish tag ${JSON.stringify(tag)} to Locale.ES`, () => {
+      expect(matchLocaleTag(tag)).toBe(Locale.ES);
+    });
+  }
+
+  for (const tag of ['pt', 'pt-BR', 'pt-PT', 'pt_BR.UTF-8', 'PT-br']) {
+    it(`normalizes Portuguese tag ${JSON.stringify(tag)} to Locale.PT`, () => {
+      expect(matchLocaleTag(tag)).toBe(Locale.PT);
+    });
+  }
+
+  for (const tag of ['de', 'de-DE', 'de-AT', 'de-CH', 'de_DE.UTF-8@euro']) {
+    it(`normalizes German tag ${JSON.stringify(tag)} to Locale.DE`, () => {
+      expect(matchLocaleTag(tag)).toBe(Locale.DE);
+    });
+  }
+
+  for (const tag of ['fr', 'fr-FR', 'fr-CA', 'fr_CA.UTF-8', 'FR-fr']) {
+    it(`normalizes French tag ${JSON.stringify(tag)} to Locale.FR`, () => {
+      expect(matchLocaleTag(tag)).toBe(Locale.FR);
+    });
+  }
+
+  for (const tag of [
     '',
     '   ',
     'ja',
@@ -99,6 +130,18 @@ describe('resolveInitialLocale', () => {
         navigatorLanguages: ['en-US'],
       }),
     ).toBe(Locale.RU);
+    expect(
+      resolveInitialLocale({
+        savedLocale: 'es-419',
+        navigatorLanguages: ['en-US'],
+      }),
+    ).toBe(Locale.ES);
+    expect(
+      resolveInitialLocale({
+        savedLocale: 'fr-CA',
+        navigatorLanguages: ['en-US'],
+      }),
+    ).toBe(Locale.FR);
   });
 
   it('falls through to navigatorLanguages when savedLocale is null, blank, malformed, or unsupported', () => {
@@ -159,6 +202,26 @@ describe('resolveInitialLocale', () => {
         navigatorLanguages: ['RU-ru'],
       }),
     ).toBe(Locale.RU);
+    expect(
+      resolveInitialLocale({
+        navigatorLanguages: ['ja-JP', 'pt-BR', 'en-US'],
+      }),
+    ).toBe(Locale.PT);
+    expect(
+      resolveInitialLocale({
+        navigatorLanguages: ['ja-JP', 'de-AT', 'fr-CA'],
+      }),
+    ).toBe(Locale.DE);
+    expect(
+      resolveInitialLocale({
+        navigatorLanguages: ['es-MX', 'en-US'],
+      }),
+    ).toBe(Locale.ES);
+    expect(
+      resolveInitialLocale({
+        navigatorLanguages: ['fr-CA', 'en-US'],
+      }),
+    ).toBe(Locale.FR);
   });
 
   it('falls back to DEFAULT_LOCALE (Locale.EN) for empty, null, or unsupported inputs', () => {
