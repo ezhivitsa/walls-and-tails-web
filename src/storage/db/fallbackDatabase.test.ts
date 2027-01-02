@@ -2110,11 +2110,12 @@ describe('FallbackDatabase and createDatabase', () => {
     directIdb.close();
   });
 
-  it('derives CommittedPatch from cloned ops without GAME_STATE get() read-back and prevents post-put mutation drift', async () => {
+  it('derives CommittedPatch from cloned ops without GAME_STATE get() read-back and prevents mutation drift', async () => {
     const idbFactory = createTestIndexedDb();
     const realIdb = new IndexedDbDatabase({ indexedDb: idbFactory });
     const localStorage = createTestLocalStorage();
     const directLocal = new LocalStorageDatabase(localStorage);
+    const directMemory = new MemoryDatabase();
     const writeTxGameGets: string[] = [];
 
     const countingPrimary: ManagedDatabase = {
@@ -2145,7 +2146,11 @@ describe('FallbackDatabase and createDatabase', () => {
           });
         }),
     };
-    const db = new FallbackDatabase([countingPrimary, directLocal]);
+    const db = new FallbackDatabase([
+      countingPrimary,
+      directLocal,
+      directMemory,
+    ]);
 
     try {
       const mutableActive = { score: 10, nested: { count: 1 } };
@@ -2154,9 +2159,23 @@ describe('FallbackDatabase and createDatabase', () => {
         { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
         async (tx) => {
           const gameStore = tx.store(ObjectStoreName.GAME_STATE);
-          await gameStore.put(mutableActive, GameStateRecordKey.ACTIVE);
+          // Mutate both before and after awaiting put() to prove synchronous
+          // cloning matches IndexedDB's call-time snapshot semantics.
+          const putPromise = gameStore.put(
+            mutableActive,
+            GameStateRecordKey.ACTIVE,
+          );
           mutableActive.score = 999;
+          await putPromise;
           mutableActive.nested.count = 42;
+          await gameStore.put(
+            { version: 1, enabled: true },
+            GameStateRecordKey.SOUND,
+          );
+          await gameStore.put(
+            { version: 1, locale: 'en' },
+            GameStateRecordKey.LOCALE,
+          );
           await tx.store(ObjectStoreName.LEADERBOARD).add(mutableRow);
           mutableRow.score = 777;
         },
@@ -2168,20 +2187,21 @@ describe('FallbackDatabase and createDatabase', () => {
       const expectedActive = { score: 10, nested: { count: 1 } };
       const idbSnap = await realIdb.snapshotAll();
       const localSnap = await directLocal.snapshotAll();
-      expect(
-        idbSnap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
-      ).toEqual(expectedActive);
-      expect(
-        localSnap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
-      ).toEqual(expectedActive);
-      expect(idbSnap[ObjectStoreName.LEADERBOARD].rows).toEqual([
-        { id: 1, score: 25 },
-      ]);
-      expect(localSnap[ObjectStoreName.LEADERBOARD].rows).toEqual([
-        { id: 1, score: 25 },
-      ]);
+      const memorySnap = await directMemory.snapshotAll();
+      for (const snap of [idbSnap, localSnap, memorySnap]) {
+        expect(
+          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
+        ).toEqual(expectedActive);
+        expect(
+          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.SOUND],
+        ).toEqual({ version: 1, enabled: true });
+        expect(snap[ObjectStoreName.LEADERBOARD].rows).toEqual([
+          { id: 1, score: 25 },
+        ]);
+      }
 
-      // PUT -> DELETE, PUT(undefined), and CLEAR -> PUT replicate accurately.
+      // Exercise same-key PUT->PUT, PUT->DELETE, DELETE->PUT, and seeded
+      // PUT(undefined) within a single transaction across all tiers.
       await db.transaction(
         {
           stores: [ObjectStoreName.GAME_STATE],
@@ -2190,31 +2210,54 @@ describe('FallbackDatabase and createDatabase', () => {
         async (tx) => {
           const gameStore = tx.store(ObjectStoreName.GAME_STATE);
           await gameStore.put(
+            { version: 1, dismissed: false },
+            GameStateRecordKey.TUTORIAL,
+          );
+          await gameStore.put(
             { version: 1, dismissed: true },
             GameStateRecordKey.TUTORIAL,
           );
+          await gameStore.put({ score: 88 }, GameStateRecordKey.ACTIVE);
           await gameStore.delete(GameStateRecordKey.ACTIVE);
+          await gameStore.delete(GameStateRecordKey.LOCALE);
+          await gameStore.put(
+            { version: 1, locale: 'ru' },
+            GameStateRecordKey.LOCALE,
+          );
           await gameStore.put(undefined, GameStateRecordKey.SOUND);
         },
       );
 
-      const afterDeleteLocal = await directLocal.snapshotAll();
+      const afterOpsIdb = await realIdb.snapshotAll();
+      const afterOpsLocal = await directLocal.snapshotAll();
+      const afterOpsMemory = await directMemory.snapshotAll();
       expect(
-        afterDeleteLocal[ObjectStoreName.GAME_STATE].keyed[
-          GameStateRecordKey.ACTIVE
-        ],
+        afterOpsIdb[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.SOUND],
       ).toBeUndefined();
+      // MemoryDatabase sibling verifies SOUND key absence without JSON masking.
       expect(
         Object.hasOwn(
-          afterDeleteLocal[ObjectStoreName.GAME_STATE].keyed,
+          afterOpsMemory[ObjectStoreName.GAME_STATE].keyed,
           GameStateRecordKey.SOUND,
         ),
       ).toBe(false);
       expect(
-        afterDeleteLocal[ObjectStoreName.GAME_STATE].keyed[
-          GameStateRecordKey.TUTORIAL
-        ],
-      ).toEqual({ version: 1, dismissed: true });
+        Object.hasOwn(
+          afterOpsLocal[ObjectStoreName.GAME_STATE].keyed,
+          GameStateRecordKey.SOUND,
+        ),
+      ).toBe(false);
+      for (const snap of [afterOpsIdb, afterOpsLocal, afterOpsMemory]) {
+        expect(
+          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
+        ).toBeUndefined();
+        expect(
+          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.TUTORIAL],
+        ).toEqual({ version: 1, dismissed: true });
+        expect(
+          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.LOCALE],
+        ).toEqual({ version: 1, locale: 'ru' });
+      }
 
       // CLEAR drops prior PUTs while retaining keys written after CLEAR.
       writeTxGameGets.length = 0;
@@ -2228,7 +2271,7 @@ describe('FallbackDatabase and createDatabase', () => {
           await gameStore.put({ score: 50 }, GameStateRecordKey.ACTIVE);
           await gameStore.clear();
           await gameStore.put(
-            { version: 1, locale: 'ru' },
+            { version: 1, locale: 'es' },
             GameStateRecordKey.LOCALE,
           );
         },
@@ -2237,28 +2280,146 @@ describe('FallbackDatabase and createDatabase', () => {
       expect(writeTxGameGets).toEqual([]);
       const afterClearIdb = await realIdb.snapshotAll();
       const afterClearLocal = await directLocal.snapshotAll();
+      const afterClearMemory = await directMemory.snapshotAll();
+      for (const snap of [afterClearIdb, afterClearLocal, afterClearMemory]) {
+        expect(
+          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
+        ).toBeUndefined();
+        expect(
+          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.TUTORIAL],
+        ).toBeUndefined();
+        expect(
+          snap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.LOCALE],
+        ).toEqual({ version: 1, locale: 'es' });
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('avoids redundant cloning on LEADERBOARD.add and staged writes, and treats GAME_STATE DataCloneError as a caller error', async () => {
+    const idbFactory = createTestIndexedDb();
+    const realIdb = new IndexedDbDatabase({ indexedDb: idbFactory });
+    const closeSpy = spyOn(realIdb, 'close');
+    const directLocal = new LocalStorageDatabase(createTestLocalStorage());
+    const db = new FallbackDatabase([realIdb, directLocal]);
+
+    let addReads = 0;
+    const countedRow = {
+      get score() {
+        addReads += 1;
+        return 40;
+      },
+    };
+    let primaryPutReads = 0;
+    const countedGameRecord = {
+      get score() {
+        primaryPutReads += 1;
+        return 15;
+      },
+    };
+
+    try {
+      await db.transaction(
+        { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+        async (tx) => {
+          await tx
+            .store(ObjectStoreName.GAME_STATE)
+            .put(countedGameRecord, GameStateRecordKey.ACTIVE);
+          await tx.store(ObjectStoreName.LEADERBOARD).add(countedRow);
+        },
+      );
+      expect(primaryPutReads).toBe(1);
+      expect(addReads).toBe(1);
+
+      // Non-cloneable GAME_STATE payload throws DataCloneError as a caller
+      // error without closing or demoting the healthy primary tier.
+      await expect(
+        db.transaction(
+          {
+            stores: [ObjectStoreName.GAME_STATE],
+            mode: DbTransactionMode.READ_WRITE,
+          },
+          async (tx) => {
+            const gameStore = tx.store(ObjectStoreName.GAME_STATE);
+            await gameStore.put(
+              { version: 1, dismissed: true },
+              GameStateRecordKey.TUTORIAL,
+            );
+            await gameStore.put(
+              { invalid: () => undefined },
+              GameStateRecordKey.ACTIVE,
+            );
+          },
+        ),
+      ).rejects.toMatchObject({ name: 'DataCloneError' });
+
+      expect(closeSpy).not.toHaveBeenCalled();
+      const afterCloneErrIdb = await realIdb.snapshotAll();
+      const afterCloneErrLocal = await directLocal.snapshotAll();
       expect(
-        afterClearIdb[ObjectStoreName.GAME_STATE].keyed[
-          GameStateRecordKey.ACTIVE
-        ],
-      ).toBeUndefined();
-      expect(
-        afterClearLocal[ObjectStoreName.GAME_STATE].keyed[
-          GameStateRecordKey.ACTIVE
-        ],
-      ).toBeUndefined();
-      expect(
-        afterClearLocal[ObjectStoreName.GAME_STATE].keyed[
+        afterCloneErrIdb[ObjectStoreName.GAME_STATE].keyed[
           GameStateRecordKey.TUTORIAL
         ],
       ).toBeUndefined();
       expect(
-        afterClearLocal[ObjectStoreName.GAME_STATE].keyed[
-          GameStateRecordKey.LOCALE
+        afterCloneErrLocal[ObjectStoreName.GAME_STATE].keyed[
+          GameStateRecordKey.TUTORIAL
         ],
-      ).toEqual({ version: 1, locale: 'ru' });
+      ).toBeUndefined();
+
+      // Primary remains healthy and handles subsequent writes natively.
+      await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .put({ score: 99 }, GameStateRecordKey.ACTIVE),
+      );
+      const afterRecoveryIdb = await realIdb.snapshotAll();
+      expect(
+        afterRecoveryIdb[ObjectStoreName.GAME_STATE].keyed[
+          GameStateRecordKey.ACTIVE
+        ],
+      ).toEqual({ score: 99 });
     } finally {
+      closeSpy.mockRestore();
       db.close();
+    }
+
+    // Staged MemoryDatabase fallback clones once inside MemoryDatabase.put().
+    const brokenPrimary: ManagedDatabase = {
+      snapshotAll: () => Promise.reject(new Error('offline')),
+      restoreAll: () => Promise.reject(new Error('offline')),
+      transaction: () => Promise.reject(new Error('offline')),
+      close: () => undefined,
+    };
+    const stagedLocal = new LocalStorageDatabase(createTestLocalStorage());
+    const stagedDb = new FallbackDatabase([brokenPrimary, stagedLocal]);
+    let stagedPutReads = 0;
+    const countedStagedRecord = {
+      get score() {
+        stagedPutReads += 1;
+        return 77;
+      },
+    };
+    try {
+      await stagedDb.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        (tx) =>
+          tx
+            .store(ObjectStoreName.GAME_STATE)
+            .put(countedStagedRecord, GameStateRecordKey.ACTIVE),
+      );
+      expect(stagedPutReads).toBe(1);
+    } finally {
+      stagedDb.close();
     }
   });
 });

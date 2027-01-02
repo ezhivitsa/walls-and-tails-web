@@ -286,6 +286,7 @@ async function runPrimaryTxCallback<T>(
     createScopedRecordingTx(realTx, params.allowedStores, {
       state,
       deleteContext: request.captured.deleteContext,
+      cloneGameStatePuts: true,
     }),
   );
   capture.completedResult = { value: result };
@@ -903,6 +904,7 @@ export class FallbackDatabase implements Database {
         createScopedRecordingTx(realTx, allowedStores, {
           state,
           deleteContext: request.captured.deleteContext,
+          cloneGameStatePuts: false,
         }),
       ),
     );

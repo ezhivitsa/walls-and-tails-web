@@ -1885,6 +1885,58 @@ describe('createGameApp', () => {
     expect(errors).toEqual([]);
   });
 
+  it('closes storage again after an in-flight move write settles during same-tick destroy()', async () => {
+    const db = new MemoryDatabase();
+    const baseStorage = createGameStorage({ database: db });
+    await baseStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ZERO_SCORE_STATE,
+      runId: 'run-destroy-move-0',
+    });
+    let closeCalls = 0;
+    let releaseWrite: (() => void) | null = null;
+    const errors: unknown[] = [];
+    const controlledStorage: GameStorage = {
+      queryBus: baseStorage.queryBus,
+      close: () => {
+        closeCalls += 1;
+        baseStorage.close();
+      },
+      commandBus: {
+        dispatch: async (command) => {
+          if (command.type === CommandType.SAVE_GAME_STATE) {
+            await new Promise<void>((resolve) => {
+              releaseWrite = resolve;
+            });
+          }
+          await baseStorage.commandBus.dispatch(command);
+        },
+      },
+    };
+    const { app, getUi, getInput } = mountTestAppWithOptions(db, {
+      storageOverride: controlledStorage,
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+    await app.init();
+
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+
+    // Move starts draining synchronously; same-tick destroy must re-close once
+    // the in-flight write settles so IndexedDB handles cannot stay reopened.
+    getInput().triggerMove(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
+    app.destroy();
+    expect(closeCalls).toBe(1);
+
+    (releaseWrite as (() => void) | null)?.();
+    await flushAsyncWork();
+    expect(closeCalls).toBe(2);
+    expect(errors).toEqual([]);
+  });
+
   it('uses explicit initialSoundEnabled and initialCanContinue without startup storage queries', async () => {
     const db = new MemoryDatabase();
     const { storage: spyStorage, queries } = createSpyStorage(

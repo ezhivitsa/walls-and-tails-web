@@ -52,9 +52,6 @@ function createPreparedGameState(record: GameStateRecord): PreparedGameState {
 
 /** Unwraps a repository-issued `PreparedGameState` or throws `RangeError`. */
 function unwrapPreparedGameState(prepared: PreparedGameState): GameStateRecord {
-  if (typeof prepared !== 'object' || prepared === null) {
-    throw new RangeError('Expected a PreparedGameState from preparePlayable');
-  }
   const record = PREPARED_RECORDS.get(prepared);
   if (record === undefined) {
     throw new RangeError('Expected a PreparedGameState from preparePlayable');

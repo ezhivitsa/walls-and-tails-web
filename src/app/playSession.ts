@@ -67,15 +67,10 @@ enum PendingWriteKind {
 }
 
 /** Latest unstarted move write waiting for the active drain loop. */
-type PendingPersistWrite =
-  | {
-      readonly kind: PendingWriteKind.SAVE;
-      readonly state: GameState;
-    }
-  | {
-      readonly kind: PendingWriteKind.GAME_OVER;
-      readonly state: GameState;
-    };
+interface PendingPersistWrite {
+  readonly kind: PendingWriteKind;
+  readonly state: GameState;
+}
 
 /** Non-ignored move outcome emitted synchronously to session listeners. */
 export type ResolvedPlayMoveOutcome = BlockedMoveOutcome | MovedMoveOutcome;
@@ -142,6 +137,8 @@ export interface PlaySessionOptions {
    * `continueSavedRun()` storage failures still reject directly to callers.
    */
   readonly onError?: (error: unknown) => void;
+  /** Optional hook run when an in-flight write settles after `destroy()`. */
+  readonly onDestroyedDrainComplete?: () => void;
 }
 
 /** Owns live game state, CAS persistence writes, board renders, & hooks. */
@@ -156,6 +153,7 @@ export class PlaySessionController {
   private readonly onEnterGameOver: () => void;
   private readonly onRunConflict: () => void;
   private readonly onError?: (error: unknown) => void;
+  private readonly onDestroyedDrainComplete?: () => void;
   private readonly listeners = new Set<PlaySessionListener>();
   private activeState: GameState | null = null;
   /** Last confirmed persisted CAS runId (`null` for legacy v1 or cleared). */
@@ -180,6 +178,7 @@ export class PlaySessionController {
     this.onEnterGameOver = options.onEnterGameOver;
     this.onRunConflict = options.onRunConflict;
     this.onError = options.onError;
+    this.onDestroyedDrainComplete = options.onDestroyedDrainComplete;
   }
 
   /**
@@ -598,8 +597,19 @@ export class PlaySessionController {
         }
       }
     } finally {
-      this.draining = false;
-      this.activeDrain = null;
+      this.finishPersistDrain();
+    }
+  }
+
+  /** Resets drain state, clears deferred CAS token, and fires destroy hook. */
+  private finishPersistDrain(): void {
+    this.draining = false;
+    this.activeDrain = null;
+    if (this.activeState === null) {
+      this.lastPersistedRunId = null;
+    }
+    if (this.destroyed) {
+      this.onDestroyedDrainComplete?.();
     }
   }
 

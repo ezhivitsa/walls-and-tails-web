@@ -3,6 +3,7 @@
  * transactional conditional-sync helpers for `FallbackDatabase`
  * (`src/storage/db/`).
  */
+import { cloneRecord } from './stagedTransaction';
 import {
   createSyncMetaRecord,
   effectiveGameKeyRevision,
@@ -296,6 +297,7 @@ export function wrapCleanReadStore(
 interface RecordingContext {
   readonly state: RecordingState;
   readonly deleteContext: DeletePresenceContext;
+  readonly cloneGameStatePuts: boolean;
 }
 
 /** Executes a guarded `delete(key)` skipping no-op deletes when safe. */
@@ -338,17 +340,23 @@ function wrapRecordingStore(
       trackStoreCall(state, () => readCallerAll(storeName, realStore)),
     put: async (value, key) => {
       assertNotReservedSyncMetaKey(storeName, key);
+      // Clone synchronously before the await (and before trackStoreCall) so
+      // pre-await caller mutations cannot diverge from IndexedDB and
+      // DataCloneError is treated as a caller error rather than a storage
+      // fault. Staged MemoryDatabase copies already clone inside put().
+      const storedValue =
+        storeName === ObjectStoreName.GAME_STATE && context.cloneGameStatePuts
+          ? cloneRecord(value)
+          : value;
       state.attemptedKeys.add(targetId(storeName, key));
       state.hasPutOrAdd = true;
-      await trackStoreCall(state, () => realStore.put(value, key));
+      await trackStoreCall(state, () => realStore.put(storedValue, key));
       recordKeyMutation(state, storeName, key);
-      // Clone after the write succeeds so post-put caller mutations inside the
-      // transaction cannot diverge from what IndexedDB already cloned.
       state.ops.push({
         kind: MutationKind.PUT,
         store: storeName,
         key,
-        value: structuredClone(value),
+        value: storedValue,
       });
     },
     add: async (value) => {
@@ -358,7 +366,7 @@ function wrapRecordingStore(
       state.ops.push({
         kind: MutationKind.ADD,
         store: storeName,
-        value: structuredClone(value),
+        value,
       });
     },
     delete: (key) =>
@@ -418,6 +426,10 @@ function buildGameKeyPatchFromOps(
         break;
       case MutationKind.ADD:
         break;
+      default: {
+        const unexpected: never = op;
+        throw new RangeError(`Unexpected mutation: ${String(unexpected)}`);
+      }
     }
   }
   return gameKeys;

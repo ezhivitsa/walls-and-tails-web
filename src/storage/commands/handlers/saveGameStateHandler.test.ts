@@ -4,7 +4,6 @@
  */
 import { describe, expect, it, spyOn } from 'bun:test';
 
-import type { GameState } from 'src/game';
 import { MemoryDatabase } from 'src/storage/db';
 import {
   createGameStateRepository,
@@ -15,6 +14,7 @@ import {
   VALID_MIDGAME_STATE,
   VALID_ZERO_SCORE_STATE,
 } from 'src/storage/testing/testData';
+import { createValidationCountingState } from 'src/storage/testing/testUtils';
 
 import { CommandType } from '../types';
 import { SaveGameStateHandler } from './saveGameStateHandler';
@@ -178,14 +178,7 @@ describe('SaveGameStateHandler', () => {
     const db = new MemoryDatabase();
     const gameStateRepo = createGameStateRepository(db);
     const handler = new SaveGameStateHandler({ db, gameStateRepo });
-    let roundReads = 0;
-    const countedState: GameState = {
-      ...VALID_MIDGAME_STATE,
-      get round() {
-        roundReads += 1;
-        return VALID_MIDGAME_STATE.round;
-      },
-    };
+    const counted = createValidationCountingState(VALID_MIDGAME_STATE);
     const txSpy = spyOn(db, 'transaction');
     const prepareSpy = spyOn(gameStateRepo, 'preparePlayable');
     const savePreparedSpy = spyOn(gameStateRepo, 'savePreparedInTransaction');
@@ -195,10 +188,10 @@ describe('SaveGameStateHandler', () => {
     try {
       await handler.handle({
         type: CommandType.SAVE_GAME_STATE,
-        state: countedState,
+        state: counted.state,
         runId: 'run-single-pass',
       });
-      expect(roundReads).toBe(1);
+      expect(counted.getValidationCount()).toBe(1);
       expect(prepareSpy).toHaveBeenCalledTimes(1);
       expect(savePreparedSpy).toHaveBeenCalledTimes(1);
       expect(assertSpy).toHaveBeenCalledTimes(0);

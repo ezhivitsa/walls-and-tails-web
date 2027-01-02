@@ -11,7 +11,10 @@ import {
   createDatabase,
   type Database,
   DbTransactionMode,
+  FallbackDatabase,
+  LocalStorageDatabase,
   LocalStorageKey,
+  type ManagedDatabase,
   MemoryDatabase,
   ObjectStoreName,
 } from '../db';
@@ -27,6 +30,8 @@ import {
   createDatabaseCases,
   createFaultyLocalStorage,
   createTestIndexedDb,
+  createTestLocalStorage,
+  createValidationCountingState,
 } from '../testing/testUtils';
 import { GAME_STATE_RECORD_VERSION, GameStateRecordKey } from '../types';
 import {
@@ -395,22 +400,6 @@ describe('GameStateRepository RunConflictError on FallbackDatabase', () => {
   });
 });
 
-/** Wraps a `GameState` with a getter counting `round` reads per validation. */
-function createValidationCountingState(base: GameState): {
-  readonly state: GameState;
-  readonly getValidationCount: () => number;
-} {
-  let reads = 0;
-  const state: GameState = {
-    ...base,
-    get round() {
-      reads += 1;
-      return base.round;
-    },
-  };
-  return { state, getValidationCount: () => reads };
-}
-
 describe('GameStateRepository single-pass preparePlayable validation', () => {
   it('validates once per save() and saveForRun() while rejecting invalid inputs before opening tx', async () => {
     const db = new MemoryDatabase();
@@ -521,5 +510,66 @@ describe('GameStateRepository single-pass preparePlayable validation', () => {
           ),
       ),
     ).rejects.toThrow(RangeError);
+  });
+
+  it('reuses PreparedGameState across a FallbackDatabase staged-conflict retry without re-validating', async () => {
+    const localStorage = createTestLocalStorage();
+    const realLocal = new LocalStorageDatabase(localStorage);
+    const tabB = new FallbackDatabase([new LocalStorageDatabase(localStorage)]);
+    const repoB = createGameStateRepository(tabB);
+
+    const brokenPrimary: ManagedDatabase = {
+      snapshotAll: () => Promise.reject(new Error('offline')),
+      restoreAll: () => Promise.reject(new Error('offline')),
+      transaction: () => Promise.reject(new Error('offline')),
+      close: () => undefined,
+    };
+    let injectedSiblingWrite = false;
+    const racingLocal: ManagedDatabase = {
+      snapshotAll: () => realLocal.snapshotAll(),
+      restoreAll: (snapshot) => realLocal.restoreAll(snapshot),
+      close: () => realLocal.close(),
+      transaction: async (options, work) => {
+        if (
+          !injectedSiblingWrite &&
+          options.mode === DbTransactionMode.READ_WRITE
+        ) {
+          injectedSiblingWrite = true;
+          // Advance an unrelated GAME_STATE key so watched revision conflicts
+          // while the ACTIVE run CAS token remains valid.
+          await repoB.setTutorialDismissed(/* dismissed= */ true);
+        }
+        return realLocal.transaction(options, work);
+      },
+    };
+    const tabA = new FallbackDatabase([brokenPrimary, racingLocal]);
+    const repoA = createGameStateRepository(tabA);
+    const prepareSpy = spyOn(repoA, 'preparePlayable');
+    const savePreparedSpy = spyOn(repoA, 'savePreparedInTransaction');
+
+    try {
+      await repoB.save(VALID_ZERO_SCORE_STATE, 'tok-retry-base');
+      const counted = createValidationCountingState(VALID_MIDGAME_STATE);
+
+      await repoA.saveForRun({
+        state: counted.state,
+        expectedRunId: 'tok-retry-base',
+        runId: 'tok-retry-next',
+      });
+
+      expect(prepareSpy).toHaveBeenCalledTimes(1);
+      expect(savePreparedSpy).toHaveBeenCalledTimes(2);
+      expect(counted.getValidationCount()).toBe(1);
+      expect(await repoB.findActiveRun()).toEqual({
+        state: VALID_MIDGAME_STATE,
+        runId: 'tok-retry-next',
+      });
+      expect(await repoB.isTutorialDismissed()).toBe(true);
+    } finally {
+      prepareSpy.mockRestore();
+      savePreparedSpy.mockRestore();
+      tabA.close();
+      tabB.close();
+    }
   });
 });

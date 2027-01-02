@@ -228,6 +228,9 @@ class WallsAndTailsApp implements GameApp {
       onError: (error) => {
         this.notifyError(error);
       },
+      onDestroyedDrainComplete: () => {
+        this.storage.close();
+      },
     });
     session.subscribe(createPlayHudListener(this.ui.hud));
     session.subscribe(createPlaySoundListener(this.soundPlayer));
