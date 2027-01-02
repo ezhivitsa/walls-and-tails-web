@@ -342,13 +342,24 @@ function wrapRecordingStore(
       state.hasPutOrAdd = true;
       await trackStoreCall(state, () => realStore.put(value, key));
       recordKeyMutation(state, storeName, key);
-      state.ops.push({ kind: MutationKind.PUT, store: storeName, key, value });
+      // Clone after the write succeeds so post-put caller mutations inside the
+      // transaction cannot diverge from what IndexedDB already cloned.
+      state.ops.push({
+        kind: MutationKind.PUT,
+        store: storeName,
+        key,
+        value: structuredClone(value),
+      });
     },
     add: async (value) => {
       state.hasPutOrAdd = true;
       await trackStoreCall(state, () => realStore.add(value));
       state.mutations.mutatedLeaderboard = true;
-      state.ops.push({ kind: MutationKind.ADD, store: storeName, value });
+      state.ops.push({
+        kind: MutationKind.ADD,
+        store: storeName,
+        value: structuredClone(value),
+      });
     },
     delete: (key) =>
       executeRecordedDelete(storeName, realStore, { key, context }),
@@ -380,22 +391,49 @@ export function createScopedRecordingTx(
   };
 }
 
-/** Captures exact post-work values for mutated partitions inside an open tx. */
-export async function captureCommittedPatch(
-  realTx: DatabaseTransaction,
-  mutations: PartitionMutations,
-): Promise<CommittedPatch> {
+/** Builds post-work `GAME_STATE` patch entries directly from recorded `ops`. */
+function buildGameKeyPatchFromOps(
+  ops: readonly RecordedMutation[],
+): Map<string, { readonly present: boolean; readonly value: unknown }> {
   const gameKeys = new Map<
     string,
     { readonly present: boolean; readonly value: unknown }
   >();
-  if (mutations.mutatedGameKeys.size > 0) {
-    const gameStore = realTx.store(ObjectStoreName.GAME_STATE);
-    for (const key of mutations.mutatedGameKeys) {
-      const value = await gameStore.get(key);
-      gameKeys.set(key, { present: value !== undefined, value });
+  for (const op of ops) {
+    if (op.store !== ObjectStoreName.GAME_STATE) {
+      continue;
+    }
+    switch (op.kind) {
+      case MutationKind.PUT:
+        gameKeys.set(op.key, {
+          present: op.value !== undefined,
+          value: op.value,
+        });
+        break;
+      case MutationKind.DELETE:
+        gameKeys.set(op.key, { present: false, value: undefined });
+        break;
+      case MutationKind.CLEAR:
+        gameKeys.clear();
+        break;
+      case MutationKind.ADD:
+        break;
     }
   }
+  return gameKeys;
+}
+
+/**
+ * Captures post-work values for mutated partitions inside an open tx, deriving
+ * `GAME_STATE` entries directly from cloned `state.ops` without extra `get()`
+ * round-trips while reading `LEADERBOARD` rows only when mutated.
+ */
+export async function captureCommittedPatch(
+  realTx: DatabaseTransaction,
+  state: RecordingState,
+): Promise<CommittedPatch> {
+  const { mutations, ops } = state;
+  const gameKeys = buildGameKeyPatchFromOps(ops);
   const leaderboardRows = mutations.mutatedLeaderboard
     ? await realTx.store(ObjectStoreName.LEADERBOARD).getAll()
     : null;

@@ -16,7 +16,6 @@ import {
   type MutableStoreData,
   type StagedTransactionRunner,
   toMutableStoreData,
-  toStoreSnapshot,
 } from '../stagedTransaction';
 import {
   createSyncMetaRecord,
@@ -134,28 +133,28 @@ function parseStoreEnvelopeDetailed(raw: string | null): ParsedEnvelope {
 }
 
 /**
- * Writes one localStorage envelope only when its serialized value changed,
- * returning whether `setItem` or `removeItem` was invoked.
+ * Writes one localStorage envelope only when its serialized value differs from
+ * `previousRaw`, returning whether `setItem` or `removeItem` was invoked.
  */
 function writeKeyEnvelopeIfChanged(
   storage: KeyValueStorage,
-  key: LocalStorageKey,
-  data: MutableStoreData,
+  segment: PhysicalKeySegment,
+  previousRaw: string | null,
 ): boolean {
-  if (isStoreEmpty(data)) {
-    if (storage.getItem(key) !== null) {
-      storage.removeItem(key);
+  if (isStoreEmpty(segment.data)) {
+    if (previousRaw !== null) {
+      storage.removeItem(segment.storageKey);
       return true;
     }
     return false;
   }
   const serialized = JSON.stringify({
     version: LOCAL_STORAGE_ENVELOPE_VERSION,
-    keyed: data.keyed,
-    rows: data.rows,
+    keyed: segment.data.keyed,
+    rows: segment.data.rows,
   });
-  if (storage.getItem(key) !== serialized) {
-    storage.setItem(key, serialized);
+  if (previousRaw !== serialized) {
+    storage.setItem(segment.storageKey, serialized);
     return true;
   }
   return false;
@@ -255,11 +254,7 @@ function writePhysicalSegments(
     for (const segment of segments) {
       currentKey = segment.storageKey;
       const previousRaw = storage.getItem(segment.storageKey);
-      const changed = writeKeyEnvelopeIfChanged(
-        storage,
-        segment.storageKey,
-        segment.data,
-      );
+      const changed = writeKeyEnvelopeIfChanged(storage, segment, previousRaw);
       if (changed) {
         written.push({
           storageKey: segment.storageKey,
@@ -389,9 +384,11 @@ export class LocalStorageDatabase implements ManagedDatabase {
       this.storage.getItem(LocalStorageKey.LEADERBOARD),
     );
     const gameData = readSanitizedGameState(this.storage, boardEnv.corrupt);
+    // `parseStoreEnvelopeDetailed` and `readSanitizedGameState` build freshly
+    // parsed maps/arrays on every read, so no extra `structuredClone` is needed.
     return {
-      [ObjectStoreName.GAME_STATE]: toStoreSnapshot(gameData),
-      [ObjectStoreName.LEADERBOARD]: toStoreSnapshot(boardEnv.data),
+      [ObjectStoreName.GAME_STATE]: gameData,
+      [ObjectStoreName.LEADERBOARD]: boardEnv.data,
     };
   }
 

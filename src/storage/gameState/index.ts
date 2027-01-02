@@ -6,6 +6,7 @@ export {
   createGameStateRepository,
   DatabaseGameStateRepository,
   type GameStateRepository,
+  type PreparedGameState,
   RunConflictError,
   type SaveForRunOptions,
 } from './gameStateRepository';

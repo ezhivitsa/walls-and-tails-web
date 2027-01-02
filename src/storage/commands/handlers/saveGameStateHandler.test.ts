@@ -2,8 +2,9 @@
  * Unit tests for `SaveGameStateHandler`
  * (`src/storage/commands/handlers/saveGameStateHandler.ts`).
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 
+import type { GameState } from 'src/game';
 import { MemoryDatabase } from 'src/storage/db';
 import {
   createGameStateRepository,
@@ -171,5 +172,53 @@ describe('SaveGameStateHandler', () => {
     });
     expect(await gameStateRepo.findActiveRun()).toBeNull();
     expect(await gameStateRepo.isTutorialDismissed()).toBe(true);
+  });
+
+  it('validates playable state once via preparePlayable and rejects invalid inputs before opening tx', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const handler = new SaveGameStateHandler({ db, gameStateRepo });
+    let roundReads = 0;
+    const countedState: GameState = {
+      ...VALID_MIDGAME_STATE,
+      get round() {
+        roundReads += 1;
+        return VALID_MIDGAME_STATE.round;
+      },
+    };
+    const txSpy = spyOn(db, 'transaction');
+    const prepareSpy = spyOn(gameStateRepo, 'preparePlayable');
+    const savePreparedSpy = spyOn(gameStateRepo, 'savePreparedInTransaction');
+    const assertSpy = spyOn(gameStateRepo, 'assertPlayable');
+    const saveInTxSpy = spyOn(gameStateRepo, 'saveInTransaction');
+
+    try {
+      await handler.handle({
+        type: CommandType.SAVE_GAME_STATE,
+        state: countedState,
+        runId: 'run-single-pass',
+      });
+      expect(roundReads).toBe(1);
+      expect(prepareSpy).toHaveBeenCalledTimes(1);
+      expect(savePreparedSpy).toHaveBeenCalledTimes(1);
+      expect(assertSpy).toHaveBeenCalledTimes(0);
+      expect(saveInTxSpy).toHaveBeenCalledTimes(0);
+
+      txSpy.mockClear();
+      await expect(
+        handler.handle({
+          type: CommandType.SAVE_GAME_STATE,
+          state: VALID_MIDGAME_STATE,
+          runId: '',
+        }),
+      ).rejects.toThrow(RangeError);
+      expect(txSpy).not.toHaveBeenCalled();
+    } finally {
+      txSpy.mockRestore();
+      prepareSpy.mockRestore();
+      savePreparedSpy.mockRestore();
+      assertSpy.mockRestore();
+      saveInTxSpy.mockRestore();
+    }
   });
 });

@@ -4,6 +4,7 @@
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 
+import type { GameState } from 'src/game';
 import {
   DbTransactionMode,
   MemoryDatabase,
@@ -253,5 +254,50 @@ describe('StartNewRunHandler', () => {
         scoreVersion: LEADERBOARD_SCORE_VERSION,
       },
     ]);
+  });
+
+  it('validates nextState once via preparePlayable without re-validating inside the transaction', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+    let roundReads = 0;
+    const countedNextState: GameState = {
+      ...VALID_ZERO_SCORE_STATE,
+      get round() {
+        roundReads += 1;
+        return VALID_ZERO_SCORE_STATE.round;
+      },
+    };
+    const prepareSpy = spyOn(gameStateRepo, 'preparePlayable');
+    const savePreparedSpy = spyOn(gameStateRepo, 'savePreparedInTransaction');
+    const assertSpy = spyOn(gameStateRepo, 'assertPlayable');
+    const saveInTxSpy = spyOn(gameStateRepo, 'saveInTransaction');
+
+    try {
+      await handler.handle({
+        type: CommandType.START_NEW_RUN,
+        nextState: countedNextState,
+        runId: 'run-start-once',
+      });
+      expect(roundReads).toBe(1);
+      expect(prepareSpy).toHaveBeenCalledTimes(1);
+      expect(savePreparedSpy).toHaveBeenCalledTimes(1);
+      expect(assertSpy).toHaveBeenCalledTimes(0);
+      expect(saveInTxSpy).toHaveBeenCalledTimes(0);
+      expect(await gameStateRepo.findActiveRun()).toEqual({
+        state: VALID_ZERO_SCORE_STATE,
+        runId: 'run-start-once',
+      });
+    } finally {
+      prepareSpy.mockRestore();
+      savePreparedSpy.mockRestore();
+      assertSpy.mockRestore();
+      saveInTxSpy.mockRestore();
+    }
   });
 });

@@ -3,7 +3,9 @@
  * (`IndexedDbDatabase`, `LocalStorageDatabase`, `MemoryDatabase`)
  * (`src/storage/gameState/gameStateRepository.ts`).
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
+
+import type { GameState } from 'src/game';
 
 import {
   createDatabase,
@@ -29,6 +31,7 @@ import {
 import { GAME_STATE_RECORD_VERSION, GameStateRecordKey } from '../types';
 import {
   createGameStateRepository,
+  type PreparedGameState,
   RunConflictError,
 } from './gameStateRepository';
 
@@ -389,5 +392,134 @@ describe('GameStateRepository RunConflictError on FallbackDatabase', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+/** Wraps a `GameState` with a getter counting `round` reads per validation. */
+function createValidationCountingState(base: GameState): {
+  readonly state: GameState;
+  readonly getValidationCount: () => number;
+} {
+  let reads = 0;
+  const state: GameState = {
+    ...base,
+    get round() {
+      reads += 1;
+      return base.round;
+    },
+  };
+  return { state, getValidationCount: () => reads };
+}
+
+describe('GameStateRepository single-pass preparePlayable validation', () => {
+  it('validates once per save() and saveForRun() while rejecting invalid inputs before opening tx', async () => {
+    const db = new MemoryDatabase();
+    const repo = createGameStateRepository(db);
+    const txSpy = spyOn(db, 'transaction');
+    const prepareSpy = spyOn(repo, 'preparePlayable');
+    const savePreparedSpy = spyOn(repo, 'savePreparedInTransaction');
+    const saveInTxSpy = spyOn(repo, 'saveInTransaction');
+
+    try {
+      const first = createValidationCountingState(VALID_ZERO_SCORE_STATE);
+      await repo.save(first.state, 'tok-1');
+      expect(first.getValidationCount()).toBe(1);
+      expect(prepareSpy).toHaveBeenCalledTimes(1);
+      expect(savePreparedSpy).toHaveBeenCalledTimes(1);
+      expect(saveInTxSpy).toHaveBeenCalledTimes(0);
+
+      const second = createValidationCountingState(VALID_MIDGAME_STATE);
+      await repo.saveForRun({
+        state: second.state,
+        expectedRunId: 'tok-1',
+        runId: 'tok-2',
+      });
+      expect(second.getValidationCount()).toBe(1);
+      expect(prepareSpy).toHaveBeenCalledTimes(2);
+      expect(savePreparedSpy).toHaveBeenCalledTimes(2);
+      expect(saveInTxSpy).toHaveBeenCalledTimes(0);
+      expect(await repo.findActiveRun()).toEqual({
+        state: VALID_MIDGAME_STATE,
+        runId: 'tok-2',
+      });
+
+      txSpy.mockClear();
+      await expect(repo.save(VALID_GAME_OVER_STATE)).rejects.toThrow(
+        RangeError,
+      );
+      await expect(
+        repo.saveForRun({
+          state: VALID_MIDGAME_STATE,
+          expectedRunId: 'tok-2',
+          runId: '',
+        }),
+      ).rejects.toThrow(RangeError);
+      expect(txSpy).not.toHaveBeenCalled();
+    } finally {
+      txSpy.mockRestore();
+      prepareSpy.mockRestore();
+      savePreparedSpy.mockRestore();
+      saveInTxSpy.mockRestore();
+    }
+  });
+
+  it('keeps PreparedGameState opaque, isolated from post-prepare mutations, and unforgeable', async () => {
+    const db = new MemoryDatabase();
+    const repo = createGameStateRepository(db);
+    const mutableState: GameState = {
+      ...VALID_MIDGAME_STATE,
+      steps: VALID_MIDGAME_STATE.steps.map((step) => ({
+        cell: { ...step.cell },
+        number: step.number,
+      })),
+      activeWalls: VALID_MIDGAME_STATE.activeWalls.map((wall) => ({ ...wall })),
+    };
+
+    const prepared = repo.preparePlayable(mutableState, 'tok-prepared');
+    expect(Object.keys(prepared)).toEqual([]);
+
+    // Mutating caller-owned arrays after preparePlayable must not leak.
+    (mutableState.steps as unknown as unknown[]).length = 0;
+    (mutableState.activeWalls as unknown as unknown[]).length = 0;
+
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      (tx) => repo.savePreparedInTransaction(tx, prepared),
+    );
+    expect(await repo.findActiveRun()).toEqual({
+      state: VALID_MIDGAME_STATE,
+      runId: 'tok-prepared',
+    });
+
+    // Forged or null handles are rejected with RangeError.
+    await expect(
+      db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        (tx) =>
+          repo.savePreparedInTransaction(
+            tx,
+            {} as unknown as PreparedGameState,
+          ),
+      ),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        (tx) =>
+          repo.savePreparedInTransaction(
+            tx,
+            null as unknown as PreparedGameState,
+          ),
+      ),
+    ).rejects.toThrow(RangeError);
   });
 });

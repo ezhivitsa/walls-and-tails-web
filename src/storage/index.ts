@@ -26,6 +26,7 @@ export { createDatabase, MemoryDatabase } from './db';
 export {
   createGameStateRepository,
   type GameStateRepository,
+  type PreparedGameState,
   RunConflictError,
   type SavedGameRun,
   type SaveForRunOptions,

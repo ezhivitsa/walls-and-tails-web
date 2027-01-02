@@ -462,7 +462,7 @@ class WallsAndTailsApp implements GameApp {
     }
     await this.playSession.drainPendingWrites();
     // PlaySessionController schedules onRunConflict in a single microtask
-    // before persistChain settles, so conflictDuringTransition is set here.
+    // before drainPendingWrites() settles, so conflictDuringTransition is set here.
     const conflicted = this.conflictDuringTransition;
     this.conflictDuringTransition = false;
     if (this.destroyed) {

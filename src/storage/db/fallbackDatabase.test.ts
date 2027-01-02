@@ -2109,4 +2109,156 @@ describe('FallbackDatabase and createDatabase', () => {
     expect(rawRows).toHaveLength(2);
     directIdb.close();
   });
+
+  it('derives CommittedPatch from cloned ops without GAME_STATE get() read-back and prevents post-put mutation drift', async () => {
+    const idbFactory = createTestIndexedDb();
+    const realIdb = new IndexedDbDatabase({ indexedDb: idbFactory });
+    const localStorage = createTestLocalStorage();
+    const directLocal = new LocalStorageDatabase(localStorage);
+    const writeTxGameGets: string[] = [];
+
+    const countingPrimary: ManagedDatabase = {
+      snapshotAll: () => realIdb.snapshotAll(),
+      restoreAll: (snapshot) => realIdb.restoreAll(snapshot),
+      close: () => realIdb.close(),
+      transaction: (options, work) =>
+        realIdb.transaction(options, (realTx) => {
+          if (options.mode !== DbTransactionMode.READ_WRITE) {
+            return work(realTx);
+          }
+          return work({
+            store: (name) => {
+              const realStore = realTx.store(name);
+              if (name !== ObjectStoreName.GAME_STATE) {
+                return realStore;
+              }
+              return {
+                ...realStore,
+                get: (key) => {
+                  if (key !== SYNC_META_RECORD_KEY) {
+                    writeTxGameGets.push(key);
+                  }
+                  return realStore.get(key);
+                },
+              };
+            },
+          });
+        }),
+    };
+    const db = new FallbackDatabase([countingPrimary, directLocal]);
+
+    try {
+      const mutableActive = { score: 10, nested: { count: 1 } };
+      const mutableRow = { score: 25 };
+      await db.transaction(
+        { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
+        async (tx) => {
+          const gameStore = tx.store(ObjectStoreName.GAME_STATE);
+          await gameStore.put(mutableActive, GameStateRecordKey.ACTIVE);
+          mutableActive.score = 999;
+          mutableActive.nested.count = 42;
+          await tx.store(ObjectStoreName.LEADERBOARD).add(mutableRow);
+          mutableRow.score = 777;
+        },
+      );
+
+      // Zero extra GAME_STATE.get() read-backs occur on PUT/ADD commits.
+      expect(writeTxGameGets).toEqual([]);
+
+      const expectedActive = { score: 10, nested: { count: 1 } };
+      const idbSnap = await realIdb.snapshotAll();
+      const localSnap = await directLocal.snapshotAll();
+      expect(
+        idbSnap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
+      ).toEqual(expectedActive);
+      expect(
+        localSnap[ObjectStoreName.GAME_STATE].keyed[GameStateRecordKey.ACTIVE],
+      ).toEqual(expectedActive);
+      expect(idbSnap[ObjectStoreName.LEADERBOARD].rows).toEqual([
+        { id: 1, score: 25 },
+      ]);
+      expect(localSnap[ObjectStoreName.LEADERBOARD].rows).toEqual([
+        { id: 1, score: 25 },
+      ]);
+
+      // PUT -> DELETE, PUT(undefined), and CLEAR -> PUT replicate accurately.
+      await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        async (tx) => {
+          const gameStore = tx.store(ObjectStoreName.GAME_STATE);
+          await gameStore.put(
+            { version: 1, dismissed: true },
+            GameStateRecordKey.TUTORIAL,
+          );
+          await gameStore.delete(GameStateRecordKey.ACTIVE);
+          await gameStore.put(undefined, GameStateRecordKey.SOUND);
+        },
+      );
+
+      const afterDeleteLocal = await directLocal.snapshotAll();
+      expect(
+        afterDeleteLocal[ObjectStoreName.GAME_STATE].keyed[
+          GameStateRecordKey.ACTIVE
+        ],
+      ).toBeUndefined();
+      expect(
+        Object.hasOwn(
+          afterDeleteLocal[ObjectStoreName.GAME_STATE].keyed,
+          GameStateRecordKey.SOUND,
+        ),
+      ).toBe(false);
+      expect(
+        afterDeleteLocal[ObjectStoreName.GAME_STATE].keyed[
+          GameStateRecordKey.TUTORIAL
+        ],
+      ).toEqual({ version: 1, dismissed: true });
+
+      // CLEAR drops prior PUTs while retaining keys written after CLEAR.
+      writeTxGameGets.length = 0;
+      await db.transaction(
+        {
+          stores: [ObjectStoreName.GAME_STATE],
+          mode: DbTransactionMode.READ_WRITE,
+        },
+        async (tx) => {
+          const gameStore = tx.store(ObjectStoreName.GAME_STATE);
+          await gameStore.put({ score: 50 }, GameStateRecordKey.ACTIVE);
+          await gameStore.clear();
+          await gameStore.put(
+            { version: 1, locale: 'ru' },
+            GameStateRecordKey.LOCALE,
+          );
+        },
+      );
+
+      expect(writeTxGameGets).toEqual([]);
+      const afterClearIdb = await realIdb.snapshotAll();
+      const afterClearLocal = await directLocal.snapshotAll();
+      expect(
+        afterClearIdb[ObjectStoreName.GAME_STATE].keyed[
+          GameStateRecordKey.ACTIVE
+        ],
+      ).toBeUndefined();
+      expect(
+        afterClearLocal[ObjectStoreName.GAME_STATE].keyed[
+          GameStateRecordKey.ACTIVE
+        ],
+      ).toBeUndefined();
+      expect(
+        afterClearLocal[ObjectStoreName.GAME_STATE].keyed[
+          GameStateRecordKey.TUTORIAL
+        ],
+      ).toBeUndefined();
+      expect(
+        afterClearLocal[ObjectStoreName.GAME_STATE].keyed[
+          GameStateRecordKey.LOCALE
+        ],
+      ).toEqual({ version: 1, locale: 'ru' });
+    } finally {
+      db.close();
+    }
+  });
 });

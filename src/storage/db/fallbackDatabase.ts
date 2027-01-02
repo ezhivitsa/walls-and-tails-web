@@ -245,7 +245,7 @@ async function finalizePrimaryTxBody<T>(
   }
   params.capture.committedPatch = await captureCommittedPatch(
     realTx,
-    mutations,
+    params.state,
   );
   const committedRevs = computeNextRevisions(
     params.baseRevs,

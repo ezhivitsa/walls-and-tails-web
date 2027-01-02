@@ -280,6 +280,82 @@ function createPlaySessionHarness(options: PlaySessionHarnessOptions = {}) {
   };
 }
 
+/** Recorded write dispatch captured by `createGatedPersistHarness`. */
+interface RecordedPersistDispatch {
+  readonly type: CommandType.SAVE_GAME_STATE | CommandType.RECORD_GAME_OVER;
+  readonly expectedRunId: string | null | undefined;
+  readonly runId: string | undefined;
+  readonly state: GameState;
+}
+
+/**
+ * Resumes a seeded run behind a storage spy that gates the first move write
+ * and records every dispatched `SAVE_GAME_STATE` / `RECORD_GAME_OVER` command.
+ */
+async function createGatedPersistHarness(options: {
+  readonly initialState: GameState;
+  readonly initialRunId?: string;
+  readonly gateFirstWrite?: boolean;
+}) {
+  const realStorage = createGameStorage({ database: new MemoryDatabase() });
+  await realStorage.commandBus.dispatch({
+    type: CommandType.SAVE_GAME_STATE,
+    state: options.initialState,
+    runId: options.initialRunId,
+  });
+
+  const firstWriteGate = createDeferred();
+  const dispatched: RecordedPersistDispatch[] = [];
+  const gatingStorage: GameStorage = {
+    queryBus: realStorage.queryBus,
+    commandBus: {
+      async dispatch(command) {
+        if (
+          command.type === CommandType.SAVE_GAME_STATE ||
+          command.type === CommandType.RECORD_GAME_OVER
+        ) {
+          dispatched.push({
+            type: command.type,
+            expectedRunId: command.expectedRunId,
+            runId:
+              command.type === CommandType.SAVE_GAME_STATE
+                ? command.runId
+                : undefined,
+            state: command.state,
+          });
+          if (options.gateFirstWrite && dispatched.length === 1) {
+            await firstWriteGate.promise;
+          }
+        }
+        return realStorage.commandBus.dispatch(command);
+      },
+    },
+    close: () => realStorage.close(),
+  };
+
+  const harness = createPlaySessionHarness({ storageOverride: gatingStorage });
+  await harness.session.continueSavedRun();
+  return { harness, realStorage, firstWriteGate, dispatched };
+}
+
+/** Valid 5-step PLAYING state allowing 4 deterministic open steps before reset. */
+const RAPID_STEP_STATE: GameState = {
+  ...APP_ZERO_SCORE_STATE,
+  startSteps: 5,
+  steps: [{ cell: { row: 2, col: 2 }, number: 5 }],
+  target: { cell: { row: 5, col: 5 }, type: TargetType.ADD_WALL },
+};
+
+/**
+ * Valid PLAYING state reaching `GAME_OVER` in 4 moves (`UP`, `LEFT`, `UP`,
+ * `RIGHT` into `(2, 2)` boxed by walls and tail) with reachable score `66`.
+ */
+const FOUR_MOVES_TO_GAME_OVER_STATE: GameState = {
+  ...APP_ONE_MOVE_FROM_GAME_OVER,
+  startSteps: 5,
+  steps: [{ cell: { row: 4, col: 2 }, number: 5 }],
+};
+
 /** Creates a resumed session whose queued `SAVE_GAME_STATE` always rejects. */
 async function createFailingWriteHarness(
   writeError: Error,
@@ -1060,6 +1136,268 @@ describe('PlaySessionController', () => {
 
     expect(harness.getRunConflicts()).toBe(0);
     expect(harness.errors).toEqual([]);
+  });
+
+  it('coalesces 3+ rapid intermediate saves into one trailing CAS-chained write', async () => {
+    const { harness, firstWriteGate, dispatched } =
+      await createGatedPersistHarness({
+        initialState: RAPID_STEP_STATE,
+        initialRunId: 'run-coalesce-0',
+        gateFirstWrite: true,
+      });
+
+    harness.session.handleMove(Direction.UP);
+    harness.session.handleMove(Direction.LEFT);
+    harness.session.handleMove(Direction.UP);
+    harness.session.handleMove(Direction.LEFT);
+    await flushAsyncWork();
+
+    expect(dispatched).toHaveLength(1);
+
+    firstWriteGate.resolve();
+    await harness.session.drainPendingWrites();
+
+    const saved = await harness.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    const activeState = harness.session.getActiveState();
+    const [first, second] = dispatched;
+    if (!first || !second || !activeState) {
+      throw new Error('Expected two persisted writes and an active state');
+    }
+    expect(dispatched).toHaveLength(2);
+    expect(first.type).toBe(CommandType.SAVE_GAME_STATE);
+    expect(first.expectedRunId).toBe('run-coalesce-0');
+    expect(first.runId).toBeDefined();
+    expect(second.type).toBe(CommandType.SAVE_GAME_STATE);
+    expect(second.expectedRunId).toBe(first.runId);
+    expect(second.runId).toBeDefined();
+    expect(second.runId).not.toBe(first.runId);
+    expect(second.state).toEqual(activeState);
+    expect(saved).toEqual({
+      state: activeState,
+      runId: second.runId ?? null,
+    });
+    expect(harness.getRunConflicts()).toBe(0);
+    expect(harness.errors).toEqual([]);
+  });
+
+  it('overwrites superseded intermediate saves with RECORD_GAME_OVER on lethal bursts', async () => {
+    const { harness, firstWriteGate, dispatched } =
+      await createGatedPersistHarness({
+        initialState: FOUR_MOVES_TO_GAME_OVER_STATE,
+        initialRunId: 'run-burst-go-0',
+        gateFirstWrite: true,
+      });
+
+    harness.session.handleMove(Direction.UP);
+    harness.session.handleMove(Direction.LEFT);
+    harness.session.handleMove(Direction.UP);
+    harness.session.handleMove(Direction.RIGHT);
+    await flushAsyncWork();
+
+    expect(dispatched).toHaveLength(1);
+    expect(harness.session.getActiveState()?.status).toBe(GameStatus.GAME_OVER);
+
+    firstWriteGate.resolve();
+    await harness.session.drainPendingWrites();
+
+    const [first, second] = dispatched;
+    if (!first || !second) {
+      throw new Error('Expected two persisted writes');
+    }
+    expect(dispatched).toHaveLength(2);
+    expect(first.type).toBe(CommandType.SAVE_GAME_STATE);
+    expect(first.expectedRunId).toBe('run-burst-go-0');
+    expect(second.type).toBe(CommandType.RECORD_GAME_OVER);
+    expect(second.expectedRunId).toBe(first.runId);
+    expect(second.state.status).toBe(GameStatus.GAME_OVER);
+    expect(
+      await harness.storage.queryBus.execute({
+        type: QueryType.HAS_SAVED_GAME,
+      }),
+    ).toBe(false);
+    const leaderboard = await harness.storage.queryBus.execute({
+      type: QueryType.GET_LEADERBOARD,
+    });
+    expect(leaderboard).toHaveLength(1);
+    expect(leaderboard[0]?.score).toBe(66);
+    expect(harness.getRunConflicts()).toBe(0);
+    expect(harness.errors).toEqual([]);
+  });
+
+  it('forwards legacy null expectedRunId verbatim on saves, Game Over, and CAS conflicts', async () => {
+    // Non-lethal coalesced burst starting from a legacy runId: null save.
+    const saveCase = await createGatedPersistHarness({
+      initialState: RAPID_STEP_STATE,
+      gateFirstWrite: true,
+    });
+    saveCase.harness.session.handleMove(Direction.UP);
+    saveCase.harness.session.handleMove(Direction.LEFT);
+    saveCase.firstWriteGate.resolve();
+    await saveCase.harness.session.drainPendingWrites();
+
+    expect(saveCase.dispatched).toHaveLength(2);
+    expect(saveCase.dispatched[0]?.expectedRunId).toBeNull();
+    expect(saveCase.dispatched[1]?.expectedRunId).toBe(
+      saveCase.dispatched[0]?.runId,
+    );
+    expect(saveCase.harness.getRunConflicts()).toBe(0);
+
+    // Lethal move on a legacy runId: null save forwards expectedRunId: null.
+    const gameOverCase = await createGatedPersistHarness({
+      initialState: APP_ONE_MOVE_FROM_GAME_OVER,
+    });
+    gameOverCase.harness.session.handleMove(Direction.RIGHT);
+    await gameOverCase.harness.session.drainPendingWrites();
+
+    expect(gameOverCase.dispatched).toHaveLength(1);
+    expect(gameOverCase.dispatched[0]?.type).toBe(CommandType.RECORD_GAME_OVER);
+    expect(gameOverCase.dispatched[0]?.expectedRunId).toBeNull();
+    expect(gameOverCase.harness.getRunConflicts()).toBe(0);
+
+    // Replacing a legacy runId: null save in another tab must still conflict.
+    const conflictCase = await createGatedPersistHarness({
+      initialState: APP_ZERO_SCORE_STATE,
+    });
+    await conflictCase.realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ZERO_SCORE_STATE,
+      runId: 'run-other-tab',
+    });
+    conflictCase.harness.session.handleMove(Direction.UP);
+    await conflictCase.harness.session.drainPendingWrites();
+    await flushAsyncWork();
+
+    expect(conflictCase.dispatched[0]?.expectedRunId).toBeNull();
+    expect(conflictCase.harness.getRunConflicts()).toBe(1);
+  });
+
+  it('discards a queued coalesced move immediately when the in-flight write hits RunConflictError', async () => {
+    const { harness, firstWriteGate, dispatched } =
+      await createGatedPersistHarness({
+        initialState: RAPID_STEP_STATE,
+        initialRunId: 'run-conflict-discard-0',
+        gateFirstWrite: true,
+      });
+
+    harness.session.handleMove(Direction.UP);
+    harness.session.handleMove(Direction.LEFT);
+    harness.session.handleMove(Direction.UP);
+    await flushAsyncWork();
+
+    expect(dispatched).toHaveLength(1);
+    firstWriteGate.reject(new RunConflictError());
+    await harness.session.drainPendingWrites();
+    await flushAsyncWork();
+
+    expect(dispatched).toHaveLength(1);
+    expect(harness.getRunConflicts()).toBe(1);
+    expect(harness.errors).toEqual([]);
+  });
+
+  it('preserves lastPersistedRunId on transient non-conflict errors so coalesced saves recover cleanly', async () => {
+    const realStorage = createGameStorage({ database: new MemoryDatabase() });
+    await realStorage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: RAPID_STEP_STATE,
+      runId: 'run-transient-0',
+    });
+
+    const firstWriteGate = createDeferred();
+    const transientError = new Error('Transient disk failure');
+    const dispatched: RecordedPersistDispatch[] = [];
+    const flakyStorage: GameStorage = {
+      queryBus: realStorage.queryBus,
+      commandBus: {
+        async dispatch(command) {
+          if (command.type === CommandType.SAVE_GAME_STATE) {
+            dispatched.push({
+              type: command.type,
+              expectedRunId: command.expectedRunId,
+              runId: command.runId,
+              state: command.state,
+            });
+            if (dispatched.length === 1) {
+              await firstWriteGate.promise;
+            }
+          }
+          return realStorage.commandBus.dispatch(command);
+        },
+      },
+      close: () => realStorage.close(),
+    };
+
+    const harness = createPlaySessionHarness({ storageOverride: flakyStorage });
+    await harness.session.continueSavedRun();
+
+    harness.session.handleMove(Direction.UP);
+    harness.session.handleMove(Direction.LEFT);
+    await flushAsyncWork();
+
+    firstWriteGate.reject(transientError);
+    await harness.session.drainPendingWrites();
+    await flushAsyncWork();
+
+    const saved = await harness.storage.queryBus.execute({
+      type: QueryType.GET_SAVED_RUN,
+    });
+    const activeState = harness.session.getActiveState();
+    if (!activeState) {
+      throw new Error('Expected an active state after transient write error');
+    }
+    expect(dispatched).toHaveLength(2);
+    expect(dispatched[0]?.expectedRunId).toBe('run-transient-0');
+    expect(dispatched[1]?.expectedRunId).toBe('run-transient-0');
+    expect(harness.errors).toEqual([transientError]);
+    expect(harness.getRunConflicts()).toBe(0);
+    expect(saved).toEqual({
+      state: activeState,
+      runId: dispatched[1]?.runId ?? null,
+    });
+  });
+
+  it('drops an unstarted coalesced save on destroy() and preserves CAS token during clear() drain', async () => {
+    // destroy() clears the unstarted pending slot while the first write drains.
+    const destroyCase = await createGatedPersistHarness({
+      initialState: RAPID_STEP_STATE,
+      initialRunId: 'run-destroy-slot-0',
+      gateFirstWrite: true,
+    });
+    destroyCase.harness.session.handleMove(Direction.UP);
+    destroyCase.harness.session.handleMove(Direction.LEFT);
+    await flushAsyncWork();
+
+    destroyCase.harness.session.destroy();
+    destroyCase.firstWriteGate.resolve();
+    await destroyCase.harness.session.drainPendingWrites();
+    await flushAsyncWork();
+
+    expect(destroyCase.dispatched).toHaveLength(1);
+    expect(destroyCase.harness.getRunConflicts()).toBe(0);
+    expect(destroyCase.harness.errors).toEqual([]);
+
+    // clear() during an active drain keeps lastPersistedRunId for queued writes.
+    const clearCase = await createGatedPersistHarness({
+      initialState: RAPID_STEP_STATE,
+      initialRunId: 'run-clear-drain-0',
+      gateFirstWrite: true,
+    });
+    clearCase.harness.session.handleMove(Direction.UP);
+    clearCase.harness.session.handleMove(Direction.LEFT);
+    await flushAsyncWork();
+
+    clearCase.harness.session.clear();
+    clearCase.firstWriteGate.resolve();
+    await clearCase.harness.session.drainPendingWrites();
+    await flushAsyncWork();
+
+    expect(clearCase.dispatched).toHaveLength(2);
+    expect(clearCase.dispatched[1]?.expectedRunId).toBe(
+      clearCase.dispatched[0]?.runId,
+    );
+    expect(clearCase.harness.getRunConflicts()).toBe(0);
+    expect(clearCase.harness.errors).toEqual([]);
   });
 
   it('projects coordinate-free BoardHintContext with wrap detection and clears on clear/destroy', async () => {

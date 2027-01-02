@@ -26,7 +26,10 @@ export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
    * is set and a valid active run already exists.
    */
   async handle(command: StartNewRunCommand): Promise<void> {
-    this.deps.gameStateRepo.assertPlayable(command.nextState, command.runId);
+    const prepared = this.deps.gameStateRepo.preparePlayable(
+      command.nextState,
+      command.runId,
+    );
     await this.deps.db.transaction(
       { stores: ALL_OBJECT_STORES, mode: DbTransactionMode.READ_WRITE },
       async (tx) => {
@@ -34,11 +37,7 @@ export class StartNewRunHandler implements CommandHandler<StartNewRunCommand> {
         if (command.requireEmptyActiveSlot && saved !== null) {
           throw new RunConflictError();
         }
-        await this.deps.gameStateRepo.saveInTransaction(
-          tx,
-          command.nextState,
-          command.runId,
-        );
+        await this.deps.gameStateRepo.savePreparedInTransaction(tx, prepared);
         await this.deps.gameStateRepo.dismissTutorialInTransaction(tx);
         await this.deps.leaderboardRepo.recordScoreInTransaction(
           tx,
