@@ -8,6 +8,7 @@ export {
   SketchButtonVariant,
 } from './button';
 export { ConfirmDialog, type ConfirmDialogProps } from './confirmDialog';
+export { ConsentDialog } from './consentDialog';
 export { SketchDialog, type SketchDialogProps } from './dialog';
 export { GameOverDialog } from './gameOver';
 export { GameHud, type GameHudProps } from './hud';
@@ -32,6 +33,7 @@ export {
   SettingsScreen,
 } from './settings';
 export {
+  type SettingsAnalyticsProps,
   SettingsControls,
   type SettingsControlsProps,
 } from './settingsControls';

@@ -195,12 +195,25 @@ export interface HudMessages {
 export interface SettingsMessages {
   readonly title: string;
   readonly subtitle: string;
+  readonly subtitleWithPrivacy: string;
   readonly soundLabel: string;
   readonly soundOn: string;
   readonly soundOff: string;
   readonly languageLabel: string;
+  readonly analyticsLabel: string;
+  readonly analyticsDescription: string;
+  readonly analyticsOn: string;
+  readonly analyticsOff: string;
   readonly backToMenu: string;
   readonly closeButton: string;
+}
+
+/** Localized first-visit analytics consent modal strings (`ConsentDialog`). */
+export interface AnalyticsConsentMessages {
+  readonly title: string;
+  readonly description: string;
+  readonly accept: string;
+  readonly decline: string;
 }
 
 /** Localized turn-driven Stage-Overlay capture score notice messages. */
@@ -333,6 +346,7 @@ export interface MessageCatalog {
   readonly scoreNotice: ScoreNoticeMessages;
   readonly gameOver: GameOverMessages;
   readonly confirmReset: ConfirmResetMessages;
+  readonly analyticsConsent: AnalyticsConsentMessages;
   readonly leaderboard: LeaderboardMessages;
   readonly settings: SettingsMessages;
   readonly boardGuide: BoardGuideMessages;

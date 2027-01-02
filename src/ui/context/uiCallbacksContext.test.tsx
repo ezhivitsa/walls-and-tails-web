@@ -32,7 +32,7 @@ function CallbackConsumer() {
 }
 
 describe('UiCallbacksContext', () => {
-  it('forwards all 18 callbacks, supports rebinding and clearing, and keeps reference stable', () => {
+  it('forwards all 19 callbacks, supports rebinding and clearing, and keeps reference stable', () => {
     const first = createRecordingCallbacks();
     const second = createRecordingCallbacks();
     const bridge = createUiCallbacksBridge();
@@ -45,6 +45,7 @@ describe('UiCallbacksContext', () => {
     bridge.callbacks.onCloseHint();
     bridge.callbacks.onToggleSound();
     bridge.callbacks.onChangeLocale(Locale.RU);
+    bridge.callbacks.onSetAnalyticsConsent(/* granted= */ true);
     expect(first.calls).toEqual([]);
 
     bridge.bind(first.callbacks);
@@ -68,6 +69,8 @@ describe('UiCallbacksContext', () => {
     bridge.callbacks.onBackToMenu();
     bridge.callbacks.onToggleSound();
     bridge.callbacks.onChangeLocale(Locale.RU);
+    bridge.callbacks.onSetAnalyticsConsent(/* granted= */ true);
+    bridge.callbacks.onSetAnalyticsConsent(/* granted= */ false);
 
     expect(first.calls).toEqual([
       'new',
@@ -88,12 +91,14 @@ describe('UiCallbacksContext', () => {
       'back-to-menu',
       'toggle-sound',
       'change-locale:ru',
+      'set-analytics-consent:true',
+      'set-analytics-consent:false',
     ]);
 
     bridge.bind(second.callbacks);
     expect(bridge.callbacks).toBe(stableRef);
     bridge.callbacks.onNewGame();
-    expect(first.calls).toHaveLength(18);
+    expect(first.calls).toHaveLength(20);
     expect(second.calls).toEqual(['new']);
 
     bridge.clear();

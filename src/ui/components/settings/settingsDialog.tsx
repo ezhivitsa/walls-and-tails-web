@@ -9,6 +9,9 @@ import { useSelector } from 'react-redux';
 
 import {
   SETTINGS_CLOSE_BUTTON_ID,
+  SETTINGS_DIALOG_ANALYTICS_HINT_ID,
+  SETTINGS_DIALOG_ANALYTICS_LABEL_ID,
+  SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID,
   SETTINGS_DIALOG_ELEMENT_ID,
   SETTINGS_DIALOG_HEADING_ID,
   SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
@@ -18,6 +21,8 @@ import {
 import { getMessages } from 'src/i18n';
 import { useUiCallbacks } from 'src/ui/context';
 import {
+  selectAnalyticsConfigured,
+  selectAnalyticsConsent,
   selectBusy,
   selectLocale,
   selectSettingsDialogSoundAnnouncement,
@@ -45,13 +50,29 @@ export function SettingsDialog({
   const busy = useSelector(selectBusy);
   const locale = useSelector(selectLocale);
   const soundEnabled = useSelector(selectSoundEnabled);
+  const analyticsConfigured = useSelector(selectAnalyticsConfigured);
+  const analyticsConsent = useSelector(selectAnalyticsConsent);
   const soundAnnouncement = formatSoundAnnouncement(
     useSelector(selectSettingsDialogSoundAnnouncement),
     locale,
   );
   const { settings } = getMessages(locale);
-  const { onToggleSound, onChangeLocale, onCloseSettings } = useUiCallbacks();
+  const {
+    onToggleSound,
+    onChangeLocale,
+    onSetAnalyticsConsent,
+    onCloseSettings,
+  } = useUiCallbacks();
   const soundToggleRef = useRef<HTMLButtonElement>(null);
+  const analytics = analyticsConfigured
+    ? {
+        toggleId: SETTINGS_DIALOG_ANALYTICS_TOGGLE_ID,
+        labelId: SETTINGS_DIALOG_ANALYTICS_LABEL_ID,
+        hintId: SETTINGS_DIALOG_ANALYTICS_HINT_ID,
+        enabled: analyticsConsent === true,
+        onToggle: onSetAnalyticsConsent,
+      }
+    : undefined;
 
   return (
     <SketchDialog
@@ -83,6 +104,7 @@ export function SettingsDialog({
         locale={locale}
         onToggleSound={onToggleSound}
         onChangeLocale={onChangeLocale}
+        analytics={analytics}
       />
       <footer className={styles['settings-dialog__footer']}>
         <SketchButton

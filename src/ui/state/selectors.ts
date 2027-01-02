@@ -65,6 +65,7 @@ function hasValidActiveModal(activeModal: ActiveModal | null): boolean {
   switch (activeModal) {
     case null:
       return false;
+    case ActiveModal.ANALYTICS_CONSENT:
     case ActiveModal.BOARD_GUIDE:
     case ActiveModal.CONFIRM_RESET:
     case ActiveModal.GAME_OVER:
@@ -130,6 +131,24 @@ export function selectLocale(state: UiRootState): Locale {
   return state.ui.locale;
 }
 
+/** Selects whether anonymous analytics is configured for this build. */
+export function selectAnalyticsConfigured(state: UiRootState): boolean {
+  return state.ui.analyticsConfigured;
+}
+
+/** Selects the player's current analytics consent (`true`, `false`, or `null`). */
+export function selectAnalyticsConsent(state: UiRootState): boolean | null {
+  return state.ui.analyticsConsent;
+}
+
+/** Selects whether the first-visit Analytics Consent modal is visible. */
+export function selectAnalyticsConsentVisible(state: UiRootState): boolean {
+  return (
+    state.ui.analyticsConfigured &&
+    state.ui.activeModal === ActiveModal.ANALYTICS_CONSENT
+  );
+}
+
 /** Selects whether synthesized sound effects are currently enabled. */
 export function selectSoundEnabled(state: UiRootState): boolean {
   return state.ui.soundEnabled;
@@ -140,6 +159,15 @@ export function selectShellSoundAnnouncement(
   state: UiRootState,
 ): SoundAnnouncementKind | null {
   return state.ui.soundAnnouncementModal === null
+    ? state.ui.soundAnnouncement
+    : null;
+}
+
+/** Selects semantic Analytics Consent modal sound status announcement kind. */
+export function selectAnalyticsConsentSoundAnnouncement(
+  state: UiRootState,
+): SoundAnnouncementKind | null {
+  return state.ui.soundAnnouncementModal === ActiveModal.ANALYTICS_CONSENT
     ? state.ui.soundAnnouncement
     : null;
 }

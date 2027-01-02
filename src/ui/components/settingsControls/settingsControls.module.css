@@ -34,6 +34,26 @@
   line-height: 1.25;
 }
 
+.settings-controls__label-group {
+  display: flex;
+  flex: 1 1 6.25rem;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.settings-controls__label-group > .settings-controls__label {
+  flex: none;
+}
+
+.settings-controls__hint {
+  color: var(--color-ink-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+
 .settings-controls__toggle {
   display: inline-flex;
   align-items: center;

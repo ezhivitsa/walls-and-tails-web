@@ -1,8 +1,8 @@
 /**
  * Root React UI shell rendering all non-game screens (`GameHud`,
  * `TutorialChrome`, `ScoreNotice`, `MainMenu`, `SettingsScreen`,
- * `SettingsDialog`, `BoardGuideDialog`, `ConfirmDialog`, `GameOverDialog`,
- * `LeaderboardScreen`) around the stable Canvas2D stage
+ * `SettingsDialog`, `BoardGuideDialog`, `ConfirmDialog`, `ConsentDialog`,
+ * `GameOverDialog`, `LeaderboardScreen`) around the stable Canvas2D stage
  * (`src/ui/components/shell/`).
  */
 import { memo, type RefObject, useRef } from 'react';
@@ -31,6 +31,7 @@ import { formatSoundAnnouncement } from 'src/ui/utils';
 
 import { BoardGuideDialog } from '../boardGuide';
 import { ConfirmDialog } from '../confirmDialog';
+import { ConsentDialog } from '../consentDialog';
 import { GameOverDialog } from '../gameOver';
 import { GameHud } from '../hud';
 import { LeaderboardScreen } from '../leaderboard';
@@ -158,6 +159,7 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
         newGameButtonRef={newGameButtonRef}
         reloadButtonRef={reloadButtonRef}
       />
+      <ConsentDialog />
       <GameOverDialog />
       <LeaderboardScreen />
       <ShellSoundStatus />
