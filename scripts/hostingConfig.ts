@@ -77,38 +77,35 @@ export const CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL =
 export const CLOUDFLARE_MANIFEST_CACHE_CONTROL =
   'public, max-age=0, must-revalidate';
 
-/** Required `_headers` rule block verified in `dist/_headers`. */
+/** Required `_headers` rule block verified 1-to-1 in `dist/_headers`. */
 export interface CloudflareHeaderRuleSpec {
   readonly path: string;
   readonly exact: readonly ResponseHeaderEntry[];
-  readonly forbidden: readonly string[];
 }
 
 /**
- * Required Cloudflare Static Assets `_headers` rules shared between
- * `scripts/verifyProdBundle.mjs` and the `worker/index.ts` response-header
- * helper so asset-first and Worker-first responses stay identical.
+ * Required Cloudflare Static Assets `_headers` rules verified 1-to-1 against
+ * `dist/_headers` by `scripts/verifyProdBundle.mjs`. Every non-`/*` rule path
+ * stays excluded from `run_worker_first` in `wrangler.jsonc` (pinned by
+ * `scripts/hostingConfig.test.ts`), while `worker/index.ts` attaches
+ * `CLOUDFLARE_SECURITY_HEADERS` to Worker-first responses.
  */
 export const REQUIRED_CLOUDFLARE_HEADER_RULES: readonly CloudflareHeaderRuleSpec[] =
   [
     {
       path: '/*',
       exact: CLOUDFLARE_SECURITY_HEADERS,
-      forbidden: ['cache-control'],
     },
     {
       path: '/sw.js',
       exact: [['cache-control', CLOUDFLARE_SW_CACHE_CONTROL]],
-      forbidden: [],
     },
     {
       path: '/assets/*',
       exact: [['cache-control', CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL]],
-      forbidden: [],
     },
     {
       path: '/manifest.webmanifest',
       exact: [['cache-control', CLOUDFLARE_MANIFEST_CACHE_CONTROL]],
-      forbidden: [],
     },
   ];

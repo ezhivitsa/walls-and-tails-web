@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
@@ -563,7 +564,7 @@ describe('verifyProdBundle', () => {
         label: 'Cache-Control declared on global /* block',
         mutate: (raw) =>
           raw.replace('/*\n', '/*\n  Cache-Control: public, max-age=60\n'),
-        pattern: /rule "\/\*" must not set "cache-control"/,
+        pattern: /rule "\/\*" declares unexpected header "cache-control"/,
       },
       {
         label: 'missing /sw.js rule block',
@@ -1031,13 +1032,44 @@ describe('verifyProdBundle', () => {
       }
       return buf;
     };
-    const makeValidPngFrame = (size, extraChunks = []) =>
-      buildPng([
-        makeChunk('IHDR', makeIhdr(size, size, 6)),
-        ...extraChunks,
-        makeChunk('IDAT', Buffer.from([1, 2, 3])),
-        makeChunk('IEND'),
+    const crc32Table = Array.from({ length: 256 }, (_, byte) => {
+      let crc = byte;
+      for (let bit = 0; bit < 8; bit += 1) {
+        crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+      }
+      return crc >>> 0;
+    });
+    const computeCrc32 = (bytes) => {
+      let crc = 0xffffffff;
+      for (const byte of bytes) {
+        crc = crc32Table[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    };
+    const makeValidChunk = (type, data = Buffer.alloc(0)) => {
+      const header = Buffer.alloc(8);
+      header.writeUInt32BE(data.length, 0);
+      header.write(type, 4, 4, 'ascii');
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(
+        computeCrc32(Buffer.concat([header.subarray(4), data])),
+        0,
+      );
+      return Buffer.concat([header, data, crc]);
+    };
+    const makeValidPngFrame = (size, opts = {}) => {
+      const bitDepth = opts.bitDepth ?? 8;
+      const colorType = opts.colorType ?? 6;
+      const idatPayload =
+        opts.idatData ?? deflateSync(Buffer.alloc((1 + size * 4) * size));
+      const chunkFn = opts.badCrc ? makeChunk : makeValidChunk;
+      return buildPng([
+        chunkFn('IHDR', makeIhdr(size, size, colorType, bitDepth)),
+        ...(opts.extraChunks ?? []),
+        chunkFn('IDAT', idatPayload),
+        chunkFn('IEND'),
       ]);
+    };
 
     it('rejects missing favicon.ico', () => {
       const { distDir } = createFixture();
@@ -1047,6 +1079,7 @@ describe('verifyProdBundle', () => {
 
     it('rejects non-canonical uppercase FAVICON.ICO case alias', () => {
       const { distDir } = createFixture();
+      rmSync(join(distDir, 'favicon.ico'));
       writeFileSync(join(distDir, 'FAVICON.ICO'), Buffer.alloc(6));
       expect(() => verifyPwaAssets(distDir)).toThrow(
         /unexpected non-canonical favicon ICO filename/,
@@ -1138,7 +1171,12 @@ describe('verifyProdBundle', () => {
       {
         label: 'overlapping entry payload byte ranges',
         bytes: buildIco([
-          { w: 16, h: 16, payload: makeDib(16, 16), size: 1144 },
+          {
+            w: 16,
+            h: 16,
+            payload: makeDib(16, 16),
+            size: makeDib(16, 16).length + 1,
+          },
           { w: 32, h: 32, payload: makeDib(32, 32) },
           { w: 48, h: 48, payload: makeDib(48, 48) },
         ]),
@@ -1226,14 +1264,62 @@ describe('verifyProdBundle', () => {
           {
             w: 16,
             h: 16,
-            payload: makeValidPngFrame(16, [
-              makeChunk('tEXt', Buffer.from('comment\0hi')),
-            ]),
+            payload: makeValidPngFrame(16, {
+              extraChunks: [makeValidChunk('tEXt', Buffer.from('comment\0hi'))],
+            }),
           },
           { w: 32, h: 32, payload: makeValidPngFrame(32) },
           { w: 48, h: 48, payload: makeValidPngFrame(48) },
         ]),
         pattern: /non-deterministic PNG chunk tEXt/,
+      },
+      {
+        label: 'PNG frame with invalid IHDR bit depth (0)',
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeValidPngFrame(16, { bitDepth: 0 }) },
+          { w: 32, h: 32, payload: makeValidPngFrame(32) },
+          { w: 48, h: 48, payload: makeValidPngFrame(48) },
+        ]),
+        pattern: /invalid PNG IHDR format/,
+      },
+      {
+        label: 'PNG frame with invalid chunk CRC',
+        bytes: buildIco([
+          { w: 16, h: 16, payload: makeValidPngFrame(16, { badCrc: true }) },
+          { w: 32, h: 32, payload: makeValidPngFrame(32) },
+          { w: 48, h: 48, payload: makeValidPngFrame(48) },
+        ]),
+        pattern: /invalid PNG chunk CRC/,
+      },
+      {
+        label: 'PNG frame with corrupt undecodable IDAT stream',
+        bytes: buildIco([
+          {
+            w: 16,
+            h: 16,
+            payload: makeValidPngFrame(16, {
+              idatData: Buffer.from([1, 2, 3]),
+            }),
+          },
+          { w: 32, h: 32, payload: makeValidPngFrame(32) },
+          { w: 48, h: 48, payload: makeValidPngFrame(48) },
+        ]),
+        pattern: /corrupt PNG IDAT stream/,
+      },
+      {
+        label: 'PNG frame with truncated decoded IDAT pixel data',
+        bytes: buildIco([
+          {
+            w: 16,
+            h: 16,
+            payload: makeValidPngFrame(16, {
+              idatData: deflateSync(Buffer.alloc(4)),
+            }),
+          },
+          { w: 32, h: 32, payload: makeValidPngFrame(32) },
+          { w: 48, h: 48, payload: makeValidPngFrame(48) },
+        ]),
+        pattern: /invalid PNG pixel data length/,
       },
       {
         label: 'oversized favicon.ico (> 32 KiB)',

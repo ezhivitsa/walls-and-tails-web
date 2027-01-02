@@ -1,8 +1,7 @@
 /**
  * Unit tests for `scripts/hostingConfig.ts` and `wrangler.jsonc` verifying
  * root-origin manifest identity, Cloudflare control-file precache/dist guards,
- * header rule pattern compatibility with `worker/index.ts`, and Worker asset
- * routing invariants.
+ * exact `_headers` rule definitions, and asset-first routing invariants.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -28,7 +27,15 @@ import {
 } from './hostingConfig';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const WORKER_SUPPORTED_RULE_PATH_RE = /^\/(?:[^*:]*|[^*:]*\/\*|\*)$/;
+const WRANGLER_PATH = join(REPO_ROOT, 'wrangler.jsonc');
+
+/** Parses `wrangler.jsonc` via TypeScript's JSONC parser. */
+function parseWranglerConfig() {
+  return parseConfigFileTextToJson(
+    WRANGLER_PATH,
+    readFileSync(WRANGLER_PATH, 'utf8'),
+  );
+}
 
 describe('hostingConfig constants', () => {
   it('defines root-origin manifest id and Cloudflare control exclusions', () => {
@@ -67,42 +74,31 @@ describe('hostingConfig constants', () => {
     );
   });
 
-  it('keeps REQUIRED_CLOUDFLARE_HEADER_RULES exact and Worker-matcher-compatible', () => {
+  it('declares exact REQUIRED_CLOUDFLARE_HEADER_RULES entries', () => {
     expect(REQUIRED_CLOUDFLARE_HEADER_RULES).toEqual([
       {
         path: '/*',
         exact: CLOUDFLARE_SECURITY_HEADERS,
-        forbidden: ['cache-control'],
       },
       {
         path: '/sw.js',
         exact: [['cache-control', CLOUDFLARE_SW_CACHE_CONTROL]],
-        forbidden: [],
       },
       {
         path: '/assets/*',
         exact: [['cache-control', CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL]],
-        forbidden: [],
       },
       {
         path: '/manifest.webmanifest',
         exact: [['cache-control', CLOUDFLARE_MANIFEST_CACHE_CONTROL]],
-        forbidden: [],
       },
     ]);
-    for (const rule of REQUIRED_CLOUDFLARE_HEADER_RULES) {
-      expect(rule.path).toMatch(WORKER_SUPPORTED_RULE_PATH_RE);
-    }
   });
 });
 
 describe('wrangler.jsonc Worker and Static Assets routing contract', () => {
   it('binds worker/index.ts to ASSETS with asset-first static exclusions', () => {
-    const wranglerPath = join(REPO_ROOT, 'wrangler.jsonc');
-    const parsed = parseConfigFileTextToJson(
-      wranglerPath,
-      readFileSync(wranglerPath, 'utf8'),
-    );
+    const parsed = parseWranglerConfig();
     expect(parsed.error).toBeUndefined();
     expect(parsed.config).toEqual(
       expect.objectContaining({
@@ -125,4 +121,15 @@ describe('wrangler.jsonc Worker and Static Assets routing contract', () => {
       }),
     );
   });
+
+  for (const rule of REQUIRED_CLOUDFLARE_HEADER_RULES.filter(
+    (entry) => entry.path !== '/*',
+  )) {
+    it(`keeps cache-rule path ${rule.path} asset-first in wrangler.jsonc`, () => {
+      const parsed = parseWranglerConfig();
+      expect(parsed.error).toBeUndefined();
+      const runWorkerFirst: string[] = parsed.config.assets.run_worker_first;
+      expect(runWorkerFirst).toContain(`!${rule.path}`);
+    });
+  }
 });

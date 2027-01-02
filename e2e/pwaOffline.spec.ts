@@ -117,6 +117,24 @@ function parseManifestPayload(raw: unknown): ManifestPayload {
   };
 }
 
+/** Loads `url` in an `Image` element inside Chromium and returns dimensions. */
+async function decodeIconInBrowser(
+  page: Page,
+  url: string,
+): Promise<{ width: number; height: number }> {
+  return page.evaluate(
+    (src) =>
+      new Promise<{ width: number; height: number }>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () =>
+          resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        img.onerror = () => reject(new Error(`Failed to decode ${src}`));
+        img.src = src;
+      }),
+    url,
+  );
+}
+
 /** Verifies the manifest link, JSON metadata fields, and HTTP 200 icons. */
 async function verifyManifestAndIcons(page: Page): Promise<void> {
   const manifestHref = await page
@@ -139,6 +157,9 @@ async function verifyManifestAndIcons(page: Page): Promise<void> {
   );
   expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 
+  // Headless Chromium does not perform tab-strip favicon fetches, so verify
+  // exact `<head>` icon markup order (ICO fallback before SVG) plus live
+  // browser image decoding and Content-Type for both icons here.
   const iconLinks = await page
     .locator('head link[rel="icon"]')
     .evaluateAll((elements) =>
@@ -153,10 +174,23 @@ async function verifyManifestAndIcons(page: Page): Promise<void> {
     { href: './favicon.svg', sizes: null, type: 'image/svg+xml' },
   ]);
 
+  const faviconSvgUrl = new URL('./favicon.svg', page.url()).href;
+  const faviconIcoUrl = new URL('./favicon.ico', page.url()).href;
+  const svgResponse = await page.request.get(faviconSvgUrl);
+  expect(svgResponse.status(), faviconSvgUrl).toBe(200);
+  expect(svgResponse.headers()['content-type']).toContain('image/svg+xml');
+
+  const icoSize = await decodeIconInBrowser(page, faviconIcoUrl);
+  expect(icoSize.width).toBeGreaterThan(0);
+  expect(icoSize.height).toBeGreaterThan(0);
+  expect(await decodeIconInBrowser(page, faviconSvgUrl)).toEqual({
+    width: 72,
+    height: 72,
+  });
+
   const assetUrls = [
     ...manifest.icons.map((icon) => new URL(icon.src, manifestUrl).href),
-    new URL('./favicon.ico', page.url()).href,
-    new URL('./favicon.svg', page.url()).href,
+    faviconIcoUrl,
     new URL('./icons/apple-touch-icon.png', page.url()).href,
   ];
   for (const assetUrl of assetUrls) {

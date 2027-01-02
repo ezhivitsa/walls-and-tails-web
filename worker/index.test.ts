@@ -1,17 +1,12 @@
 /**
  * Unit tests for `worker/index.ts` verifying HTTP -> HTTPS redirects, loopback
- * exemptions, security header attachment, `REQUIRED_CLOUDFLARE_HEADER_RULES`
- * parity, immutable-header cloning, conditional 304 pass-through, 404/307
- * behavior, and `ASSETS.fetch` rejection handling.
+ * exemptions, security header attachment on Worker-first responses,
+ * immutable-header cloning, conditional 304 pass-through, 404/307 behavior,
+ * and `ASSETS.fetch` rejection handling.
  */
 import { describe, expect, it } from 'bun:test';
 
-import {
-  CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL,
-  CLOUDFLARE_MANIFEST_CACHE_CONTROL,
-  CLOUDFLARE_SECURITY_HEADERS,
-  CLOUDFLARE_SW_CACHE_CONTROL,
-} from '../scripts/hostingConfig';
+import { CLOUDFLARE_SECURITY_HEADERS } from '../scripts/hostingConfig';
 import worker, { type AssetsFetcher, TEST_ONLY, type WorkerEnv } from './index';
 
 const { isLoopbackHostname } = TEST_ONLY;
@@ -59,63 +54,42 @@ describe('isLoopbackHostname', () => {
 });
 
 describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
-  it('301-redirects HTTP GET and HEAD requests to canonical HTTPS with bounded caching', async () => {
-    const { env, calls } = makeStubEnv(() => new Response('unexpected'));
+  for (const { method, from, to } of [
+    {
+      method: 'GET',
+      from: `${PROD_HTTP_ORIGIN}/?source=pwa`,
+      to: `${PROD_ORIGIN}/?source=pwa`,
+    },
+    {
+      method: 'HEAD',
+      from: `${PROD_HTTP_ORIGIN}:8080/robots.txt`,
+      to: `${PROD_ORIGIN}/robots.txt`,
+    },
+    {
+      method: 'GET',
+      from: `http://${PREVIEW_HOST}/play?x=1`,
+      to: `https://${PREVIEW_HOST}/play?x=1`,
+    },
+    {
+      method: 'GET',
+      from: 'http://localhost.evil.com/',
+      to: 'https://localhost.evil.com/',
+    },
+  ]) {
+    it(`301-redirects HTTP ${method} ${from} to HTTPS with bounded caching`, async () => {
+      const { env, calls } = makeStubEnv(() => new Response('unexpected'));
 
-    const getResponse = await worker.fetch(
-      new Request(`${PROD_HTTP_ORIGIN}/?source=pwa`, { method: 'GET' }),
-      env,
-    );
-    expect(getResponse.status).toBe(301);
-    expect(getResponse.headers.get('location')).toBe(
-      `${PROD_ORIGIN}/?source=pwa`,
-    );
-    expect(getResponse.headers.get('cache-control')).toBe(
-      REDIRECT_CACHE_CONTROL,
-    );
-    expectSecurityHeaders(getResponse);
+      const response = await worker.fetch(new Request(from, { method }), env);
 
-    const headResponse = await worker.fetch(
-      new Request(`${PROD_HTTP_ORIGIN}:8080/robots.txt`, { method: 'HEAD' }),
-      env,
-    );
-    expect(headResponse.status).toBe(301);
-    expect(headResponse.headers.get('location')).toBe(
-      `${PROD_ORIGIN}/robots.txt`,
-    );
-    expect(headResponse.headers.get('cache-control')).toBe(
-      REDIRECT_CACHE_CONTROL,
-    );
-    expectSecurityHeaders(headResponse);
-    expect(calls).toHaveLength(0);
-  });
-
-  it('301-redirects HTTP preview and non-loopback lookalike hosts', async () => {
-    const { env, calls } = makeStubEnv(() => new Response('unexpected'));
-
-    const previewResponse = await worker.fetch(
-      new Request(`http://${PREVIEW_HOST}/play?x=1`),
-      env,
-    );
-    expect(previewResponse.status).toBe(301);
-    expect(previewResponse.headers.get('location')).toBe(
-      `https://${PREVIEW_HOST}/play?x=1`,
-    );
-    expect(previewResponse.headers.get('cache-control')).toBe(
-      REDIRECT_CACHE_CONTROL,
-    );
-    expectSecurityHeaders(previewResponse);
-
-    const lookalikeResponse = await worker.fetch(
-      new Request('http://localhost.evil.com/'),
-      env,
-    );
-    expect(lookalikeResponse.status).toBe(301);
-    expect(lookalikeResponse.headers.get('location')).toBe(
-      'https://localhost.evil.com/',
-    );
-    expect(calls).toHaveLength(0);
-  });
+      expect(response.status).toBe(301);
+      expect(response.headers.get('location')).toBe(to);
+      expect(response.headers.get('cache-control')).toBe(
+        REDIRECT_CACHE_CONTROL,
+      );
+      expectSecurityHeaders(response);
+      expect(calls).toHaveLength(0);
+    });
+  }
 
   it('308-redirects non-GET/HEAD HTTP requests to preserve method', async () => {
     const { env, calls } = makeStubEnv(() => new Response('unexpected'));
@@ -124,6 +98,7 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
       new Request(`${PROD_HTTP_ORIGIN}/api/scores`, { method: 'POST' }),
       env,
     );
+
     expect(response.status).toBe(308);
     expect(response.headers.get('location')).toBe(`${PROD_ORIGIN}/api/scores`);
     expect(response.headers.get('cache-control')).toBe(REDIRECT_CACHE_CONTROL);
@@ -142,7 +117,9 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
       const { env, calls } = makeStubEnv(
         () => new Response('local-ok', { status: 200 }),
       );
+
       const response = await worker.fetch(new Request(url), env);
+
       expect(response.status).toBe(200);
       expect(await response.text()).toBe('local-ok');
       expectSecurityHeaders(response);
@@ -164,6 +141,7 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     );
 
     const response = await worker.fetch(new Request(`${PROD_ORIGIN}/`), env);
+
     expect(calls).toHaveLength(1);
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('<html>ok</html>');
@@ -174,36 +152,7 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     expectSecurityHeaders(response);
   });
 
-  for (const { path, expected } of [
-    { path: '/sw.js', expected: CLOUDFLARE_SW_CACHE_CONTROL },
-    {
-      path: '/manifest.webmanifest',
-      expected: CLOUDFLARE_MANIFEST_CACHE_CONTROL,
-    },
-    {
-      path: '/assets/index-abc123.js',
-      expected: CLOUDFLARE_IMMUTABLE_ASSETS_CACHE_CONTROL,
-    },
-  ]) {
-    it(`applies shared REQUIRED_CLOUDFLARE_HEADER_RULES Cache-Control on 200 for ${path}`, async () => {
-      const { env } = makeStubEnv(
-        () =>
-          new Response('payload', {
-            status: 200,
-            headers: { 'cache-control': 'public, max-age=0' },
-          }),
-      );
-      const response = await worker.fetch(
-        new Request(`${PROD_ORIGIN}${path}`),
-        env,
-      );
-      expect(response.status).toBe(200);
-      expect(response.headers.get('cache-control')).toBe(expected);
-      expectSecurityHeaders(response);
-    });
-  }
-
-  it('forwards conditional request headers and preserves 304 null-body with Cache-Control', async () => {
+  it('forwards conditional request headers and preserves 304 null-body on Worker-first /', async () => {
     const { env, calls } = makeStubEnv((req) => {
       if (req.headers.get('if-none-match') === '"v1"') {
         return new Response(null, { status: 304, headers: { etag: '"v1"' } });
@@ -212,17 +161,15 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     });
 
     const response = await worker.fetch(
-      new Request(`${PROD_ORIGIN}/sw.js`, {
+      new Request(`${PROD_ORIGIN}/`, {
         headers: { 'if-none-match': '"v1"' },
       }),
       env,
     );
+
     expect(calls).toHaveLength(1);
     expect(response.status).toBe(304);
     expect(response.headers.get('etag')).toBe('"v1"');
-    expect(response.headers.get('cache-control')).toBe(
-      CLOUDFLARE_SW_CACHE_CONTROL,
-    );
     expectSecurityHeaders(response);
   });
 
@@ -230,37 +177,34 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     const redirectEnv = makeStubEnv(() =>
       Response.redirect(`${PROD_ORIGIN}/`, 307),
     ).env;
+
     const response = await worker.fetch(
       new Request(`${PROD_ORIGIN}/index.html`),
       redirectEnv,
     );
+
     expect(response.status).toBe(307);
     expect(response.headers.get('location')).toBe(`${PROD_ORIGIN}/`);
     expect(response.headers.get('cache-control')).toBeNull();
     expectSecurityHeaders(response);
   });
 
-  it('attaches security headers to Worker-first 404s without applying cache rules', async () => {
-    const notFoundEnv = makeStubEnv(
-      () => new Response('Not Found', { status: 404 }),
-    ).env;
+  for (const path of ['/missing', '/api/unknown']) {
+    it(`attaches security headers to Worker-first 404 for ${path}`, async () => {
+      const notFoundEnv = makeStubEnv(
+        () => new Response('Not Found', { status: 404 }),
+      ).env;
 
-    const missingResponse = await worker.fetch(
-      new Request(`${PROD_ORIGIN}/missing`),
-      notFoundEnv,
-    );
-    expect(missingResponse.status).toBe(404);
-    expect(missingResponse.headers.get('cache-control')).toBeNull();
-    expectSecurityHeaders(missingResponse);
+      const response = await worker.fetch(
+        new Request(`${PROD_ORIGIN}${path}`),
+        notFoundEnv,
+      );
 
-    const missingSwResponse = await worker.fetch(
-      new Request(`${PROD_ORIGIN}/sw.js`),
-      notFoundEnv,
-    );
-    expect(missingSwResponse.status).toBe(404);
-    expect(missingSwResponse.headers.get('cache-control')).toBeNull();
-    expectSecurityHeaders(missingSwResponse);
-  });
+      expect(response.status).toBe(404);
+      expect(response.headers.get('cache-control')).toBeNull();
+      expectSecurityHeaders(response);
+    });
+  }
 
   it('returns 500 with security headers, no-store, and structured log on ASSETS.fetch rejection', async () => {
     const env: WorkerEnv = {
@@ -275,19 +219,21 @@ describe('Cloudflare Worker HTTPS redirect and header middleware', () => {
     console.error = (...args: unknown[]) => {
       logged.push(args);
     };
+
+    let response: Response;
     try {
-      const response = await worker.fetch(
+      response = await worker.fetch(
         new Request(`${PROD_ORIGIN}/robots.txt`),
         env,
       );
-      expect(response.status).toBe(500);
-      expect(await response.text()).toBe('Internal Server Error');
-      expect(response.headers.get('cache-control')).toBe('no-store');
-      expectSecurityHeaders(response);
     } finally {
       console.error = originalError;
     }
 
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe('Internal Server Error');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expectSecurityHeaders(response);
     expect(logged).toHaveLength(1);
     expect(JSON.parse(String(logged[0]?.[0]))).toEqual({
       message: 'ASSETS.fetch failed',

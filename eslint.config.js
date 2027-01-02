@@ -64,26 +64,32 @@ const AUDIO_ADAPTER_GLOBALS = [
     checkGlobalObject: true,
   },
 ];
-const PURE_GLOBALS = [
-  'error',
+const PURE_GLOBAL_NAMES = [
   ...BASE_RESTRICTED_GLOBALS,
   'localStorage',
   'indexedDB',
   'AudioContext',
   'webkitAudioContext',
 ];
+const PURE_GLOBALS = ['error', ...PURE_GLOBAL_NAMES];
 const WORKER_GLOBALS = [
-  ...PURE_GLOBALS,
-  'Bun',
-  'Buffer',
-  'process',
-  'location',
-  'history',
-  'XMLHttpRequest',
-  'DOMParser',
-  'alert',
-  'confirm',
-  'prompt',
+  'error',
+  {
+    globals: [
+      ...PURE_GLOBAL_NAMES,
+      'Bun',
+      'Buffer',
+      'process',
+      'location',
+      'history',
+      'XMLHttpRequest',
+      'DOMParser',
+      'alert',
+      'confirm',
+      'prompt',
+    ],
+    checkGlobalObject: true,
+  },
 ];
 const GAME_PURE_GLOBALS = [
   ...PURE_GLOBALS,

@@ -10,6 +10,7 @@
     "build:bundle": "vite build",
     "build": "bun run typecheck && bun run build:bundle",
     "verify:prod-bundle": "bun scripts/verifyProdBundle.mjs",
+    "verify:worker-routing": "bun scripts/verifyWranglerRouting.mjs",
     "preview": "vite preview",
     "typecheck": "bun run css:types && tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "lint": "eslint .",

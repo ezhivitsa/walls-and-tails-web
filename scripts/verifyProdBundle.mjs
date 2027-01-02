@@ -13,6 +13,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { inflateSync } from 'node:zlib';
 
 import { APP_LOADER_ELEMENT_ID, APP_ROOT_ELEMENT_ID } from '../src/domIds';
 import {
@@ -83,6 +84,39 @@ const PNG_IHDR_LENGTH = 13;
 const PNG_IHDR_HEIGHT_OFFSET = 4;
 const PNG_IHDR_BIT_DEPTH_OFFSET = 8;
 const PNG_IHDR_COLOR_TYPE_OFFSET = 9;
+const PNG_IHDR_COMPRESSION_OFFSET = 10;
+const PNG_IHDR_FILTER_OFFSET = 11;
+const PNG_IHDR_INTERLACE_OFFSET = 12;
+const PNG_VALID_BIT_DEPTHS = new Map([
+  [0, new Set([1, 2, 4, 8, 16])],
+  [2, new Set([8, 16])],
+  [3, new Set([1, 2, 4, 8])],
+  [4, new Set([8, 16])],
+  [6, new Set([8, 16])],
+]);
+const PNG_CHANNELS_BY_COLOR_TYPE = new Map([
+  [0, 1],
+  [2, 3],
+  [3, 1],
+  [4, 2],
+  [6, 4],
+]);
+const PNG_ADAM7_PASSES = [
+  [0, 8, 0, 8],
+  [4, 8, 0, 8],
+  [0, 4, 4, 8],
+  [2, 4, 0, 4],
+  [0, 2, 2, 4],
+  [1, 2, 0, 2],
+  [0, 1, 1, 2],
+];
+const PNG_CRC32_TABLE = Array.from({ length: 256 }, (_, byte) => {
+  let crc = byte;
+  for (let bit = 0; bit < 8; bit += 1) {
+    crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  }
+  return crc >>> 0;
+});
 const FORBIDDEN_PNG_CHUNKS = new Set(['tIME', 'tEXt', 'iTXt', 'zTXt', 'eXIf']);
 const FAVICON_ICO_FILE = 'favicon.ico';
 const EXPECTED_FAVICON_ICO_SIZES = [16, 32, 48];
@@ -298,6 +332,13 @@ function parseIhdrChunk(bytes, chunk, filePath) {
     height,
     bitDepth: bytes.readUInt8(chunk.dataStart + PNG_IHDR_BIT_DEPTH_OFFSET),
     colorType: bytes.readUInt8(chunk.dataStart + PNG_IHDR_COLOR_TYPE_OFFSET),
+    compressionMethod: bytes.readUInt8(
+      chunk.dataStart + PNG_IHDR_COMPRESSION_OFFSET,
+    ),
+    filterMethod: bytes.readUInt8(chunk.dataStart + PNG_IHDR_FILTER_OFFSET),
+    interlaceMethod: bytes.readUInt8(
+      chunk.dataStart + PNG_IHDR_INTERLACE_OFFSET,
+    ),
   };
 }
 
@@ -327,7 +368,15 @@ function parsePngMetadataBytes(bytes, label) {
     fail(`${label} is not a valid PNG file`);
   }
   const chunks = [];
-  let ihdr = { width: 0, height: 0, bitDepth: 0, colorType: -1 };
+  let ihdr = {
+    width: 0,
+    height: 0,
+    bitDepth: 0,
+    colorType: -1,
+    compressionMethod: -1,
+    filterMethod: -1,
+    interlaceMethod: -1,
+  };
   let idatBytes = 0;
   let offset = PNG_HEADER_LENGTH;
   while (offset + PNG_CHUNK_OVERHEAD <= bytes.length) {
@@ -574,7 +623,96 @@ function verifyFaviconSvg(distDir) {
   verifyStandaloneSvg(svgPath, readFileSync(svgPath, 'utf8'));
 }
 
-/** Validates a PNG-encoded ICO frame's structure, dimensions, and chunks. */
+/** Computes standard IEEE 802.3 CRC32 used by PNG chunk verification. */
+function computeCrc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc = PNG_CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** Verifies PNG IHDR color type, bit depth, encoding flags, and PLTE presence. */
+function assertValidPngIhdrFormat(meta, label) {
+  const allowedDepths = PNG_VALID_BIT_DEPTHS.get(meta.colorType);
+  if (!allowedDepths || !allowedDepths.has(meta.bitDepth)) {
+    fail(
+      `${label} has invalid PNG IHDR format ` +
+        `(colorType=${meta.colorType}, bitDepth=${meta.bitDepth})`,
+    );
+  }
+  if (
+    meta.compressionMethod !== 0 ||
+    meta.filterMethod !== 0 ||
+    meta.interlaceMethod > 1
+  ) {
+    fail(`${label} has invalid PNG IHDR format (unsupported encoding flags)`);
+  }
+  if (meta.colorType === 3 && !meta.chunks.includes('PLTE')) {
+    fail(`${label} indexed PNG is missing required PLTE chunk`);
+  }
+}
+
+/** Computes exact uncompressed scanline byte length for a valid PNG image. */
+function expectedDecodedPngBytes(meta) {
+  const channels = PNG_CHANNELS_BY_COLOR_TYPE.get(meta.colorType) ?? 0;
+  const bitsPerPixel = channels * meta.bitDepth;
+  if (meta.interlaceMethod === 0) {
+    return (1 + Math.ceil((meta.width * bitsPerPixel) / 8)) * meta.height;
+  }
+  let total = 0;
+  for (const [xStart, xStep, yStart, yStep] of PNG_ADAM7_PASSES) {
+    const passW = Math.ceil((meta.width - xStart) / xStep);
+    const passH = Math.ceil((meta.height - yStart) / yStep);
+    if (passW > 0 && passH > 0) {
+      total += (1 + Math.ceil((passW * bitsPerPixel) / 8)) * passH;
+    }
+  }
+  return total;
+}
+
+/** Verifies every PNG chunk's CRC32 and concatenates all IDAT payloads. */
+function collectVerifiedPngIdatBytes(payload, label) {
+  const idatChunks = [];
+  let offset = PNG_HEADER_LENGTH;
+  while (offset + PNG_CHUNK_OVERHEAD <= payload.length) {
+    const chunk = readNextPngChunk(payload, offset, label);
+    const crcOffset = chunk.nextOffset - PNG_CHUNK_CRC_LENGTH;
+    const expectedCrc = payload.readUInt32BE(crcOffset);
+    const actualCrc = computeCrc32(
+      payload.subarray(offset + PNG_CHUNK_TYPE_OFFSET, crcOffset),
+    );
+    if (actualCrc !== expectedCrc) {
+      fail(`${label} has invalid PNG chunk CRC in ${chunk.type}`);
+    }
+    if (chunk.type === 'IDAT') {
+      idatChunks.push(payload.subarray(chunk.dataStart, crcOffset));
+    }
+    offset = chunk.nextOffset;
+  }
+  return Buffer.concat(idatChunks);
+}
+
+/** Verifies a PNG-in-ICO frame has valid IHDR, CRCs, and decodable IDAT data. */
+function assertDecodablePngPayload(payload, meta, label) {
+  assertValidPngIhdrFormat(meta, label);
+  const idatBytes = collectVerifiedPngIdatBytes(payload, label);
+  let inflated;
+  try {
+    inflated = inflateSync(idatBytes);
+  } catch {
+    fail(`${label} has corrupt PNG IDAT stream`);
+  }
+  const expectedBytes = expectedDecodedPngBytes(meta);
+  if (inflated.length !== expectedBytes) {
+    fail(
+      `${label} has invalid PNG pixel data length ` +
+        `(${inflated.length} != ${expectedBytes} bytes)`,
+    );
+  }
+}
+
+/** Validates a PNG-encoded ICO frame's structure, dimensions, chunks, and pixels. */
 function verifyIcoPngPayload(payload, width, height, icoPath) {
   const label = `${icoPath} (${width}x${height} PNG)`;
   const meta = parsePngMetadataBytes(payload, label);
@@ -590,6 +728,7 @@ function verifyIcoPngPayload(payload, width, height, icoPath) {
   if (metadataChunk) {
     fail(`${label} contains non-deterministic PNG chunk ${metadataChunk}`);
   }
+  assertDecodablePngPayload(payload, meta, label);
 }
 
 /** Validates a 32-bit uncompressed DIB ICO frame header and pixel byte length. */
@@ -1669,16 +1808,11 @@ function assertNoExtraCloudflareHeaders(headersPath, spec, headerMap) {
   }
 }
 
-/** Asserts one required path block's exact and forbidden headers in `_headers`. */
+/** Asserts one required path block's exact headers in `_headers`. */
 function assertRequiredCloudflareRule(headersPath, rules, spec) {
   const headerMap = rules.get(spec.path);
   if (!headerMap) {
     fail(`${headersPath} is missing required rule block "${spec.path}"`);
-  }
-  for (const forbidden of spec.forbidden) {
-    if (headerMap.has(forbidden)) {
-      fail(`${headersPath} rule "${spec.path}" must not set "${forbidden}"`);
-    }
   }
   for (const [name, expectedValue] of spec.exact) {
     const values = headerMap.get(name);

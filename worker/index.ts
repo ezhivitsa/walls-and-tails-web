@@ -3,16 +3,13 @@
  *
  * Enforces canonical `http://` -> `https://` redirects on non-loopback hosts
  * (where `*.workers.dev` has no zone-level "Always Use HTTPS" toggle) and
- * delegates HTTPS requests to the Static Assets binding while applying the
- * shared `REQUIRED_CLOUDFLARE_HEADER_RULES` from `scripts/hostingConfig.ts`
+ * delegates Worker-first HTTPS requests to the Static Assets binding while
+ * attaching `CLOUDFLARE_SECURITY_HEADERS` from `scripts/hostingConfig.ts`
  * (Cloudflare does not apply `public/_headers` to `run_worker_first` Worker
- * responses).
+ * responses; paths with path-specific `Cache-Control` rules stay asset-first
+ * in `wrangler.jsonc` and are pinned by `scripts/hostingConfig.test.ts`).
  */
-import {
-  CLOUDFLARE_SECURITY_HEADERS,
-  type CloudflareHeaderRuleSpec,
-  REQUIRED_CLOUDFLARE_HEADER_RULES,
-} from '../scripts/hostingConfig';
+import { CLOUDFLARE_SECURITY_HEADERS } from '../scripts/hostingConfig';
 
 /** Structural Cloudflare Static Assets binding interface (`env.ASSETS`). */
 export interface AssetsFetcher {
@@ -29,11 +26,9 @@ const METHOD_PRESERVING_REDIRECT_STATUS = 308;
 const REDIRECT_CACHE_CONTROL = 'public, max-age=3600';
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
-/** Builds a mutable `Headers` pre-populated with shared security headers. */
-function buildSecurityHeaders(
-  extra?: Readonly<Record<string, string>>,
-): Headers {
-  const headers = new Headers(extra);
+/** Builds a mutable `Headers` with `base` entries plus shared security headers. */
+function buildSecurityHeaders(base?: HeadersInit): Headers {
+  const headers = new Headers(base);
   for (const [name, value] of CLOUDFLARE_SECURITY_HEADERS) {
     headers.set(name, value);
   }
@@ -71,45 +66,9 @@ function buildHttpsRedirect(request: Request, url: URL): Response | null {
   });
 }
 
-/** Reports whether `pathname` matches an exact or trailing-`/*` rule path. */
-function matchesHeaderRulePath(pattern: string, pathname: string): boolean {
-  if (pattern === '/*') {
-    return true;
-  }
-  if (pattern.endsWith('/*')) {
-    return pathname.startsWith(pattern.slice(0, -1));
-  }
-  return pathname === pattern;
-}
-
-/** Reports whether `status` represents a cacheable asset payload response. */
-function isCacheableAssetStatus(status: number): boolean {
-  return (status >= 200 && status < 300) || status === 304;
-}
-
-/** Applies one shared header rule's entries, gating `cache-control` by status. */
-function applyRuleHeaders(
-  headers: Headers,
-  rule: CloudflareHeaderRuleSpec,
-  cacheable: boolean,
-): void {
-  for (const [name, value] of rule.exact) {
-    if (name === 'cache-control' && !cacheable) {
-      continue;
-    }
-    headers.set(name, value);
-  }
-}
-
-/** Attaches shared security and cache rules to an `ASSETS` response. */
-function applyAssetHeaders(pathname: string, response: Response): Response {
-  const headers = new Headers(response.headers);
-  const cacheable = isCacheableAssetStatus(response.status);
-  for (const rule of REQUIRED_CLOUDFLARE_HEADER_RULES) {
-    if (matchesHeaderRulePath(rule.path, pathname)) {
-      applyRuleHeaders(headers, rule, cacheable);
-    }
-  }
+/** Attaches shared security headers to an `ASSETS` response. */
+function applyAssetHeaders(response: Response): Response {
+  const headers = buildSecurityHeaders(response.headers);
   const body = NULL_BODY_STATUSES.has(response.status) ? null : response.body;
   return new Response(body, {
     status: response.status,
@@ -132,11 +91,14 @@ async function handleWorkerRequest(
   try {
     assetResponse = await env.ASSETS.fetch(request);
   } catch (error: unknown) {
+    if (!(error instanceof Error)) {
+      throw error;
+    }
     console.error(
       JSON.stringify({
         message: 'ASSETS.fetch failed',
         pathname: url.pathname,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: error.message,
       }),
     );
     return new Response('Internal Server Error', {
@@ -144,7 +106,7 @@ async function handleWorkerRequest(
       headers: buildSecurityHeaders({ 'cache-control': 'no-store' }),
     });
   }
-  return applyAssetHeaders(url.pathname, assetResponse);
+  return applyAssetHeaders(assetResponse);
 }
 
 const worker = {

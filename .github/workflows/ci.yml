@@ -45,6 +45,9 @@ jobs:
       - name: Verify Cloudflare Worker bundle (wrangler dry-run)
         run: bunx wrangler deploy --dry-run
 
+      - name: Verify Worker and Static Assets routing (wrangler dev smoke test)
+        run: bun run verify:worker-routing
+
       - name: Upload resolved Bun lockfile for downstream jobs
         uses: actions/upload-artifact@v4
         with:
