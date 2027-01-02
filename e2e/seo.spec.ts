@@ -34,7 +34,7 @@ import {
   SEO_TITLE,
   type SeoMetaEntry,
   SITEMAP_FILE,
-} from '../scripts/seoConfig';
+} from '../packages/frontend/scripts/seoConfig';
 import {
   attachAppErrorCollector,
   waitForReadyCanvas,

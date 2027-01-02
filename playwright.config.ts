@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-import { normalizeSiteUrl } from './scripts/seoConfig';
+import { normalizeSiteUrl } from './packages/frontend/scripts/seoConfig';
 
 const PREVIEW_PORT = 4173;
 const EXPECTED_SITE_URL = normalizeSiteUrl(process.env.VITE_SITE_URL);
@@ -12,7 +12,7 @@ const PREVIEW_BASE_ARG =
     : ` --base '${SITE_PATHNAME.replaceAll("'", "'\\''")}'`;
 const PREVIEW_CMD = [
   'bun run build',
-  `bun run preview -- --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort${PREVIEW_BASE_ARG}`,
+  `bun run --cwd packages/frontend preview -- --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort${PREVIEW_BASE_ARG}`,
 ].join(' && ');
 
 export default defineConfig({

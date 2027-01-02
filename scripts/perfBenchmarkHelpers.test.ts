@@ -7,17 +7,11 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import type { Page } from '@playwright/test';
 import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
 
-import {
-  dispatchAppTestEvent,
-  matchesCanvasStageDimensions,
-  waitForAnimationFrame,
-  withHostTimeout,
-} from '../e2e/testing/browserUtils';
-import { APP_TEST_DONE_EVENT, APP_TEST_EVENT, AppTestAction } from '../src/dev';
 import {
   BASE_CAPTURE_SCORE,
   countUniqueWalls,
@@ -30,8 +24,23 @@ import {
   MoveOutcomeStatus,
   MoveTransitionKind,
   resolveMove,
-} from '../src/game';
-import { createGameStateRepository, MemoryDatabase } from '../src/storage';
+} from '@walls-and-tails/shared/game';
+
+import {
+  dispatchAppTestEvent,
+  matchesCanvasStageDimensions,
+  waitForAnimationFrame,
+  withHostTimeout,
+} from '../e2e/testing/browserUtils';
+import {
+  APP_TEST_DONE_EVENT,
+  APP_TEST_EVENT,
+  AppTestAction,
+} from '../packages/frontend/src/dev';
+import {
+  createGameStateRepository,
+  MemoryDatabase,
+} from '../packages/frontend/src/storage';
 import {
   assertObservedThrottleRatio,
   assertRealClockCalibration,
@@ -56,6 +65,22 @@ import {
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const BENCHMARK_SCRIPT_PATH = resolve(join(SCRIPTS_DIR, 'perfBenchmark.ts'));
+
+let registeredHappyDom = false;
+
+beforeAll(() => {
+  if (typeof window === 'undefined') {
+    GlobalRegistrator.register();
+    registeredHappyDom = true;
+  }
+});
+
+afterAll(async () => {
+  if (registeredHappyDom) {
+    await GlobalRegistrator.unregister();
+    registeredHappyDom = false;
+  }
+});
 
 interface ReplayResult {
   readonly finalState: GameState;

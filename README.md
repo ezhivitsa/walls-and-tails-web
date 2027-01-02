@@ -13,7 +13,7 @@ walls.
 
 <p align="center">
   <img
-    src="public/og-image.png"
+    src="packages/frontend/public/og-image.png"
     alt="Walls and Tails 6x6 torus strategy puzzle preview"
     width="760"
   />
@@ -212,10 +212,11 @@ guides, PWA/SEO verification, and developer commands live in the
 ### Quick Start
 
 ```bash
-bun install      # Install dependencies
-bun run dev      # Start local Vite dev server
-bun run test     # Run unit tests (src/ and scripts/)
-bun run build    # Typecheck and build production bundle
+bun install          # Install workspace dependencies
+bun run dev          # Start local frontend Vite dev server
+bun run dev:backend  # Start local Cloudflare Worker dev server
+bun run test         # Run unit tests across shared, backend, frontend, and scripts
+bun run build        # Typecheck all packages and build production bundle
 ```
 
 ## License

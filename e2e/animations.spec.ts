@@ -7,6 +7,14 @@
  */
 import { expect, type Page, test } from '@playwright/test';
 
+import {
+  FIELD_COLS,
+  FIELD_ROWS,
+  type WallEdge,
+  wallKey,
+  WallSide,
+} from '@walls-and-tails/shared/game';
+
 import { AppTestAction } from 'src/dev';
 import {
   BOARD_GUIDE_CLOSE_BUTTON_ID,
@@ -39,13 +47,6 @@ import {
   TUTORIAL_PROGRESS_ELEMENT_ID,
   TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
-import {
-  FIELD_COLS,
-  FIELD_ROWS,
-  type WallEdge,
-  wallKey,
-  WallSide,
-} from 'src/game';
 
 import {
   E2E_MIDGAME_STATE,

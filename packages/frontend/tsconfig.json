@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@walls-and-tails/shared/api": ["../shared/src/api/index.ts"],
+      "@walls-and-tails/shared/game": ["../shared/src/game/index.ts"],
+      "@walls-and-tails/shared/hosting": ["../shared/src/hosting/index.ts"],
+      "src/*": ["./src/*"]
+    },
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client", "bun"]
+  },
+  "include": ["src", "tests", "scripts/**/*.ts", "vite.config.ts"]
+}

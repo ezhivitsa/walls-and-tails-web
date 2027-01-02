@@ -8,6 +8,8 @@
  */
 import { expect, type Page, test } from '@playwright/test';
 
+import type { CellCoord } from '@walls-and-tails/shared/game';
+
 import { AppTestAction, BOARD_ONLY_QUERY_PARAM } from 'src/dev';
 import {
   BOARD_GUIDE_CLOSE_BUTTON_ID,
@@ -49,7 +51,6 @@ import {
   TUTORIAL_PROGRESS_ELEMENT_ID,
   TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
-import type { CellCoord } from 'src/game';
 import { Locale } from 'src/i18n';
 import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
 

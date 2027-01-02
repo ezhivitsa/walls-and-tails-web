@@ -16,6 +16,11 @@ import {
 } from '@playwright/test';
 
 import {
+  APP_MANIFEST_ID,
+  CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
+} from '@walls-and-tails/shared/hosting';
+
+import {
   HUD_ELEMENT_ID,
   HUD_MENU_BUTTON_ID,
   MAIN_MENU_ELEMENT_ID,
@@ -26,11 +31,7 @@ import {
 } from 'src/domIds';
 import { CACHE_NAME_PREFIX } from 'src/pwa';
 
-import {
-  APP_MANIFEST_ID,
-  CLOUDFLARE_PRECACHE_EXCLUDED_PATHS,
-} from '../scripts/hostingConfig';
-import { SEO_PRECACHE_EXCLUDED_PATHS } from '../scripts/seoConfig';
+import { SEO_PRECACHE_EXCLUDED_PATHS } from '../packages/frontend/scripts/seoConfig';
 import {
   attachAppErrorCollector,
   readCanvasDataUrl,

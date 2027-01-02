@@ -4,7 +4,6 @@
  * and Markdown reporting for the opt-in real wall-clock performance benchmark
  * (`scripts/perfBenchmarkHelpers.ts`).
  */
-import { isRecord } from '../src/dev';
 import {
   type CellCoord,
   cellsEqual,
@@ -21,8 +20,10 @@ import {
   type WallEdge,
   wallKey,
   WallSide,
-} from '../src/game';
-import type { BoardRenderState } from '../src/renderer';
+} from '@walls-and-tails/shared/game';
+
+import { isRecord } from '../packages/frontend/src/dev';
+import type { BoardRenderState } from '../packages/frontend/src/renderer';
 
 /** Wall count targeted for the dense late-game benchmark board (`30`). */
 export const DENSE_BENCHMARK_WALL_COUNT = MAX_ACTIVE_WALLS;

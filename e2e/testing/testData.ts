@@ -2,7 +2,13 @@
  * Static game-state and leaderboard fixtures for Playwright E2E tests
  * (`e2e/testing/testData.ts`).
  */
-import { type GameState, GameStatus, TargetType, WallSide } from 'src/game';
+import {
+  type GameState,
+  GameStatus,
+  TargetType,
+  WallSide,
+} from '@walls-and-tails/shared/game';
+
 import type { LeaderboardEntry } from 'src/storage';
 
 /** Representative midgame PLAYING state used for HUD and Reload E2E tests. */

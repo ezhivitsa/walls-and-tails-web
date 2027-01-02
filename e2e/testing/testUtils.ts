@@ -4,6 +4,15 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
+import {
+  type CellCoord,
+  type GameState,
+  isWrapWall,
+  normalizeCoord,
+  type WallEdge,
+  WallSide,
+} from '@walls-and-tails/shared/game';
+
 import { AppTestAction, BOARD_RENDER_EVENT } from 'src/dev';
 import {
   CONFIRM_RESET_CONFIRM_BUTTON_ID,
@@ -15,14 +24,6 @@ import {
   MENU_CONTINUE_BUTTON_ID,
   STAGE_ELEMENT_ID,
 } from 'src/domIds';
-import {
-  type CellCoord,
-  type GameState,
-  isWrapWall,
-  normalizeCoord,
-  type WallEdge,
-  WallSide,
-} from 'src/game';
 import {
   type BoardRenderState,
   calculateViewportLayout,
