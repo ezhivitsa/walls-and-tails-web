@@ -13,17 +13,27 @@ import {
 } from './screenHandlers';
 import { TutorialOrigin } from './tutorialController';
 
+/** Returns a defined screen handler hook or throws if unexpectedly omitted. */
+function requireHook<T>(hook: T | undefined, name: string): T {
+  if (hook === undefined) {
+    throw new Error(`Expected screen handler hook ${name}`);
+  }
+  return hook;
+}
+
 /** Builds mock sessions and callbacks wired into `createScreenHandlers`. */
 function createHandlerHarness(tutorialOrigin: TutorialOrigin | null = null) {
   let activeOrigin = tutorialOrigin;
   const playSession = {
     handleMove: mock(() => {}),
+    getHeadCell: mock(() => ({ row: 1, col: 2 })),
     clear: mock(() => {}),
     settleBoard: mock(() => {}),
     forfeitRoundSpeedBonus: mock(() => {}),
   } satisfies PlayingSceneSession;
   const tutorial = {
     handleMove: mock(() => {}),
+    getHeadCell: mock(() => ({ row: 2, col: 5 })),
     clear: mock(() => {}),
     settleBoard: mock(() => {}),
     proceed: mock(() => {}),
@@ -73,6 +83,7 @@ describe('createScreenHandlers', () => {
       },
       [BaseScreen.PLAYING]: {
         onMove: expect.any(Function),
+        getHeadCell: expect.any(Function),
         onEscape: expect.any(Function),
         onExit: expect.any(Function),
         settleBoard: expect.any(Function),
@@ -84,6 +95,7 @@ describe('createScreenHandlers', () => {
       },
       [BaseScreen.TUTORIAL]: {
         onMove: expect.any(Function),
+        getHeadCell: expect.any(Function),
         onEscape: expect.any(Function),
         onExit: expect.any(Function),
         settleBoard: expect.any(Function),
@@ -103,15 +115,18 @@ describe('createScreenHandlers', () => {
     const harness = createHandlerHarness();
     const playing = harness.screens[BaseScreen.PLAYING];
 
-    playing.onMove?.(Direction.LEFT, MoveInputSource.TOUCH);
-    playing.onEscape?.();
-    playing.onExit?.();
-    playing.settleBoard?.();
-    playing.onOpenModal?.();
-    playing.onVisibilityHidden?.();
-    playing.onOpenHint?.();
-    playing.onOpenSettings?.();
-    playing.onReloadGame?.();
+    const onMove = requireHook(playing.onMove, 'onMove');
+    onMove(Direction.LEFT, MoveInputSource.TOUCH);
+    const getHeadCell = requireHook(playing.getHeadCell, 'getHeadCell');
+    expect(getHeadCell()).toEqual({ row: 1, col: 2 });
+    requireHook(playing.onEscape, 'onEscape')();
+    requireHook(playing.onExit, 'onExit')();
+    requireHook(playing.settleBoard, 'settleBoard')();
+    requireHook(playing.onOpenModal, 'onOpenModal')();
+    requireHook(playing.onVisibilityHidden, 'onVisibilityHidden')();
+    requireHook(playing.onOpenHint, 'onOpenHint')();
+    requireHook(playing.onOpenSettings, 'onOpenSettings')();
+    requireHook(playing.onReloadGame, 'onReloadGame')();
 
     expect(harness.playSession.handleMove).toHaveBeenCalledWith(
       Direction.LEFT,
@@ -130,12 +145,19 @@ describe('createScreenHandlers', () => {
     const harness = createHandlerHarness(/* tutorialOrigin= */ null);
     const tutorial = harness.screens[BaseScreen.TUTORIAL];
 
-    tutorial.onMove?.(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
-    tutorial.onEscape?.();
-    tutorial.onExit?.();
-    tutorial.settleBoard?.();
-    tutorial.onTutorialProceed?.();
-    tutorial.onTutorialSkip?.();
+    const onMove = requireHook(tutorial.onMove, 'onMove');
+    onMove(Direction.UP, MoveInputSource.KEYBOARD_OR_MOUSE);
+    const getHeadCell = requireHook(tutorial.getHeadCell, 'getHeadCell');
+    expect(getHeadCell()).toEqual({ row: 2, col: 5 });
+    requireHook(tutorial.onEscape, 'onEscape')();
+    requireHook(tutorial.onExit, 'onExit')();
+    requireHook(tutorial.settleBoard, 'settleBoard')();
+    requireHook(tutorial.onTutorialProceed, 'onTutorialProceed')();
+    const onTutorialSkip = requireHook(
+      tutorial.onTutorialSkip,
+      'onTutorialSkip',
+    );
+    onTutorialSkip();
 
     expect(harness.tutorial.handleMove).toHaveBeenCalledWith(Direction.UP);
     expect(harness.openMainMenu).toHaveBeenCalledTimes(1);
@@ -145,7 +167,7 @@ describe('createScreenHandlers', () => {
     expect(harness.skipTutorial).not.toHaveBeenCalled();
 
     harness.setTutorialOrigin(TutorialOrigin.MENU_REPLAY);
-    tutorial.onTutorialSkip?.();
+    onTutorialSkip();
 
     expect(harness.skipTutorial).toHaveBeenCalledWith(
       TutorialOrigin.MENU_REPLAY,
@@ -155,9 +177,13 @@ describe('createScreenHandlers', () => {
   it('delegates MAIN_MENU Settings, LEADERBOARD Escape, and SETTINGS Escape cleanly', () => {
     const harness = createHandlerHarness();
 
-    harness.screens[BaseScreen.MAIN_MENU].onOpenSettings?.();
-    harness.screens[BaseScreen.LEADERBOARD].onEscape?.();
-    harness.screens[BaseScreen.SETTINGS].onEscape?.();
+    const mainMenu = harness.screens[BaseScreen.MAIN_MENU];
+    const leaderboard = harness.screens[BaseScreen.LEADERBOARD];
+    const settings = harness.screens[BaseScreen.SETTINGS];
+
+    requireHook(mainMenu.onOpenSettings, 'MAIN_MENU.onOpenSettings')();
+    requireHook(leaderboard.onEscape, 'LEADERBOARD.onEscape')();
+    requireHook(settings.onEscape, 'SETTINGS.onEscape')();
 
     expect(harness.openSettingsScreen).toHaveBeenCalledTimes(1);
     expect(harness.openMainMenu).toHaveBeenCalledTimes(2);

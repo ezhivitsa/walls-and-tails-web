@@ -18,8 +18,12 @@ import {
   classifySwipe,
   DEFAULT_SWIPE_CONFIG,
   isInEdgeGuardBand,
+  PointerGestureKind,
   SwipeGestureTracker,
+  TEST_ONLY,
 } from './swipeRecognizer';
+
+const { isTapWithinDeadzone } = TEST_ONLY;
 
 describe('classifySwipe', () => {
   for (const { end, expected } of CARDINAL_SWIPE_CASES) {
@@ -230,6 +234,7 @@ describe('SwipeGestureTracker', () => {
 
     expect(tracker.handlePointerDown(start, TEST_VIEWPORT_HEIGHT)).toBe(true);
     expect(tracker.handlePointerUp(end)).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.UP,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -275,6 +280,7 @@ describe('SwipeGestureTracker', () => {
     expect(tracker.handlePointerUp(secondaryUp)).toBeNull();
     tracker.handlePointerCancel(secondaryCancel);
     expect(tracker.handlePointerUp(primaryUp)).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.RIGHT,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -315,6 +321,7 @@ describe('SwipeGestureTracker', () => {
     ).toBe(false);
     expect(tracker.handlePointerUp(competingPrimaryUp)).toBeNull();
     expect(tracker.handlePointerUp(firstUp)).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.LEFT,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -340,7 +347,12 @@ describe('SwipeGestureTracker', () => {
       tracker.handlePointerUp(
         createPointerEvent({ pointerId: 1, clientX: 305, clientY: 400 }),
       ),
-    ).toBeNull();
+    ).toEqual({
+      kind: PointerGestureKind.TAP,
+      start: { x: 300, y: 400 },
+      end: { x: 305, y: 400 },
+      source: MoveInputSource.KEYBOARD_OR_MOUSE,
+    });
 
     // An ineligible same-ID re-press also discards the prior stale swipe.
     expect(
@@ -425,6 +437,7 @@ describe('SwipeGestureTracker', () => {
       true,
     );
     expect(tracker.handlePointerUp(nextUp)).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.DOWN,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -455,7 +468,12 @@ describe('SwipeGestureTracker', () => {
           clientY: 400,
         }),
       ),
-    ).toBeNull();
+    ).toEqual({
+      kind: PointerGestureKind.TAP,
+      start: { x: 200, y: 400 },
+      end: { x: 200 + DEFAULT_SWIPE_CONFIG.deadzonePx, y: 400 },
+      source: MoveInputSource.KEYBOARD_OR_MOUSE,
+    });
     expect(
       invalidConfigTracker.handlePointerDown(
         createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
@@ -471,6 +489,7 @@ describe('SwipeGestureTracker', () => {
         }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.RIGHT,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -490,6 +509,7 @@ describe('SwipeGestureTracker', () => {
         createPointerEvent({ pointerId: 1, clientX: 200, clientY: 30 }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.DOWN,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -515,6 +535,7 @@ describe('SwipeGestureTracker', () => {
 
       expect(tracker.handlePointerDown(down, TEST_VIEWPORT_HEIGHT)).toBe(true);
       expect(tracker.handlePointerUp(up)).toEqual({
+        kind: PointerGestureKind.SWIPE,
         direction: Direction.RIGHT,
         source: MoveInputSource.TOUCH,
       });
@@ -545,6 +566,7 @@ describe('SwipeGestureTracker', () => {
         }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.LEFT,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -560,6 +582,7 @@ describe('SwipeGestureTracker', () => {
         createPointerEvent({ pointerId: 2, clientX: 200, clientY: 300 }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.UP,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -590,6 +613,7 @@ describe('SwipeGestureTracker', () => {
           }),
         ),
       ).toEqual({
+        kind: PointerGestureKind.SWIPE,
         direction: Direction.RIGHT,
         source: MoveInputSource.KEYBOARD_OR_MOUSE,
       });
@@ -654,6 +678,7 @@ describe('SwipeGestureTracker', () => {
         }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.RIGHT,
       source: MoveInputSource.TOUCH,
     });
@@ -710,6 +735,7 @@ describe('SwipeGestureTracker', () => {
         }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.RIGHT,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -759,6 +785,7 @@ describe('SwipeGestureTracker', () => {
         }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.RIGHT,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -796,6 +823,7 @@ describe('SwipeGestureTracker', () => {
         createPointerEvent({ pointerId: 1, clientX: 200, clientY: 500 }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.DOWN,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -824,7 +852,12 @@ describe('SwipeGestureTracker', () => {
           pointerType: 'touch',
         }),
       ),
-    ).toBeNull();
+    ).toEqual({
+      kind: PointerGestureKind.TAP,
+      start: { x: 200, y: 400 },
+      end: { x: 205, y: 400 },
+      source: MoveInputSource.TOUCH,
+    });
     expect(
       tracker.handlePointerUp(
         createPointerEvent({ pointerId: 1, clientX: 300, clientY: 400 }),
@@ -852,6 +885,7 @@ describe('SwipeGestureTracker', () => {
         }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.LEFT,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
@@ -893,8 +927,175 @@ describe('SwipeGestureTracker', () => {
         }),
       ),
     ).toEqual({
+      kind: PointerGestureKind.SWIPE,
       direction: Direction.UP,
       source: MoveInputSource.KEYBOARD_OR_MOUSE,
     });
+  });
+
+  it('returns TAP within Euclidean deadzone and null for > deadzonePx diagonals or non-finite ends', () => {
+    const tracker = new SwipeGestureTracker();
+
+    // Small diagonal jitter (19, 19) -> hypot 26.87 <= 28 -> TAP.
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({
+          pointerId: 1,
+          clientX: 200,
+          clientY: 400,
+          pointerType: 'pen',
+        }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({
+          pointerId: 1,
+          clientX: 219,
+          clientY: 419,
+          pointerType: 'mouse',
+        }),
+      ),
+    ).toEqual({
+      kind: PointerGestureKind.TAP,
+      start: { x: 200, y: 400 },
+      end: { x: 219, y: 419 },
+      source: MoveInputSource.TOUCH,
+    });
+
+    // Diagonal (20, 20) -> hypot 28.28 > 28 -> null.
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({ pointerId: 2, clientX: 200, clientY: 400 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({ pointerId: 2, clientX: 220, clientY: 420 }),
+      ),
+    ).toBeNull();
+
+    // Oblique non-swipe beyond Euclidean radius -> null.
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({ pointerId: 4, clientX: 200, clientY: 400 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({ pointerId: 4, clientX: 228, clientY: 410 }),
+      ),
+    ).toBeNull();
+
+    // Non-finite pointerup clears active pointer and returns null.
+    expect(
+      tracker.handlePointerDown(
+        createPointerEvent({ pointerId: 5, clientX: 200, clientY: 400 }),
+        TEST_VIEWPORT_HEIGHT,
+      ),
+    ).toBe(true);
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({ pointerId: 5, clientX: Number.NaN, clientY: 400 }),
+      ),
+    ).toBeNull();
+    expect(
+      tracker.handlePointerUp(
+        createPointerEvent({ pointerId: 5, clientX: 200, clientY: 400 }),
+      ),
+    ).toBeNull();
+  });
+
+  for (const { dx, dy } of EXACT_DIAGONAL_DELTAS) {
+    it(`returns null for exact diagonal drag (${dx}, ${dy})`, () => {
+      const tracker = new SwipeGestureTracker();
+
+      expect(
+        tracker.handlePointerDown(
+          createPointerEvent({ pointerId: 3, clientX: 200, clientY: 400 }),
+          TEST_VIEWPORT_HEIGHT,
+        ),
+      ).toBe(true);
+      expect(
+        tracker.handlePointerUp(
+          createPointerEvent({
+            pointerId: 3,
+            clientX: 200 + dx,
+            clientY: 400 + dy,
+          }),
+        ),
+      ).toBeNull();
+    });
+  }
+});
+
+describe('isTapWithinDeadzone', () => {
+  it('evaluates circular Euclidean deadzone boundaries and rejects non-finite points', () => {
+    const deadzone = DEFAULT_SWIPE_CONFIG.deadzonePx;
+
+    expect(
+      isTapWithinDeadzone(SAFE_SWIPE_ORIGIN, SAFE_SWIPE_ORIGIN, deadzone),
+    ).toBe(true);
+    expect(
+      isTapWithinDeadzone(
+        SAFE_SWIPE_ORIGIN,
+        { x: SAFE_SWIPE_ORIGIN.x + deadzone, y: SAFE_SWIPE_ORIGIN.y },
+        deadzone,
+      ),
+    ).toBe(true);
+    expect(
+      isTapWithinDeadzone(
+        SAFE_SWIPE_ORIGIN,
+        { x: SAFE_SWIPE_ORIGIN.x + 19, y: SAFE_SWIPE_ORIGIN.y + 19 },
+        deadzone,
+      ),
+    ).toBe(true);
+    expect(
+      isTapWithinDeadzone(
+        SAFE_SWIPE_ORIGIN,
+        { x: SAFE_SWIPE_ORIGIN.x + 20, y: SAFE_SWIPE_ORIGIN.y + 20 },
+        deadzone,
+      ),
+    ).toBe(false);
+    expect(
+      isTapWithinDeadzone(
+        SAFE_SWIPE_ORIGIN,
+        { x: SAFE_SWIPE_ORIGIN.x + deadzone + 1, y: SAFE_SWIPE_ORIGIN.y },
+        deadzone,
+      ),
+    ).toBe(false);
+    expect(
+      isTapWithinDeadzone(
+        SAFE_SWIPE_ORIGIN,
+        SAFE_SWIPE_ORIGIN,
+        /* deadzonePx= */ 0,
+      ),
+    ).toBe(true);
+    expect(
+      isTapWithinDeadzone(
+        SAFE_SWIPE_ORIGIN,
+        { x: SAFE_SWIPE_ORIGIN.x + 1, y: SAFE_SWIPE_ORIGIN.y },
+        /* deadzonePx= */ 0,
+      ),
+    ).toBe(false);
+    expect(
+      isTapWithinDeadzone(
+        SAFE_SWIPE_ORIGIN,
+        { x: SAFE_SWIPE_ORIGIN.x + deadzone, y: SAFE_SWIPE_ORIGIN.y },
+        /* deadzonePx= */ -5,
+      ),
+    ).toBe(true);
+    expect(
+      isTapWithinDeadzone(SAFE_SWIPE_ORIGIN, { x: Number.NaN, y: 400 }),
+    ).toBe(false);
+    expect(
+      isTapWithinDeadzone(
+        { x: Number.NEGATIVE_INFINITY, y: 400 },
+        SAFE_SWIPE_ORIGIN,
+      ),
+    ).toBe(false);
   });
 });

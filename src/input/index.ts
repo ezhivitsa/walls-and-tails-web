@@ -13,5 +13,8 @@ export {
   type InputStageTarget,
   type InputWindowTarget,
   MoveInputSource,
+  type PointerPoint,
   type SwipeConfig,
+  type TouchEventLike,
+  type TouchListenerOptions,
 } from './types';

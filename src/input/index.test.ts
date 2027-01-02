@@ -7,6 +7,8 @@ import {
   type InputStageTarget,
   type InputWindowTarget,
   MoveInputSource,
+  type PointerPoint,
+  type TouchEventLike,
 } from './index';
 import {
   createKeyboardEvent,
@@ -14,6 +16,7 @@ import {
   FakeStageTarget,
   FakeWindowTarget,
   type RecordedMove,
+  type RecordedTap,
 } from './testing/testUtils';
 import { InputEventType, type PointerEventLike } from './types';
 
@@ -29,6 +32,7 @@ const DOM_TARGET_COMPATIBILITY:
       AssertAssignable<InputStageTarget, HTMLElement>,
       AssertAssignable<InputWindowTarget, Window>,
       AssertAssignable<PointerEventLike, PointerEvent>,
+      AssertAssignable<TouchEventLike, TouchEvent>,
     ]
   | null = null;
 
@@ -97,7 +101,9 @@ describe('src/input public facade', () => {
     });
 
     controller.attach();
-    expect(stage.listenerCount()).toBe(1);
+    expect(stage.listenerCount()).toBe(2);
+    expect(stage.listenerCount(InputEventType.POINTER_DOWN)).toBe(1);
+    expect(stage.listenerCount(InputEventType.TOUCH_END)).toBe(1);
     expect(fakeWindow.listenerCount()).toBe(4);
 
     fakeWindow.dispatch(
@@ -166,6 +172,55 @@ describe('src/input public facade', () => {
       createKeyboardEvent({ code: 'ArrowLeft' }),
     );
     expect(directions).toEqual([Direction.LEFT]);
+    controller.detach();
+  });
+
+  it('exports PointerPoint and routes within-deadzone taps through onTap', () => {
+    const fakeWindow = new FakeWindowTarget();
+    const stage = new FakeStageTarget();
+    const taps: RecordedTap[] = [];
+    const expectedPoint: PointerPoint = { x: 200, y: 400 };
+
+    const controller = createInputController({
+      stage,
+      windowTarget: fakeWindow,
+      isMoveEnabled: () => true,
+      isEscapeEnabled: () => false,
+      onMove: () => {},
+      onTap: (start, end, source) => {
+        taps.push({ start, end, source });
+      },
+      onEscape: () => {},
+      onToggleSound: () => {},
+    });
+
+    controller.attach();
+    stage.dispatch(
+      InputEventType.POINTER_DOWN,
+      createPointerEvent({
+        pointerId: 1,
+        clientX: expectedPoint.x,
+        clientY: expectedPoint.y,
+        pointerType: 'touch',
+      }),
+    );
+    fakeWindow.dispatch(
+      InputEventType.POINTER_UP,
+      createPointerEvent({
+        pointerId: 1,
+        clientX: expectedPoint.x + 4,
+        clientY: expectedPoint.y - 3,
+        pointerType: 'touch',
+      }),
+    );
+
+    expect(taps).toEqual([
+      {
+        start: expectedPoint,
+        end: { x: 204, y: 397 },
+        source: MoveInputSource.TOUCH,
+      },
+    ]);
     controller.detach();
   });
 });

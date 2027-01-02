@@ -10,6 +10,7 @@
 import {
   type BlockedMoveOutcome,
   canContinueSavedGame,
+  type CellCoord,
   countUniqueWalls,
   createInitialGameState,
   type Direction,
@@ -222,6 +223,16 @@ export class PlaySessionController {
   /** Returns the last confirmed persisted CAS `runId`, or `null`. */
   getLastPersistedRunId(): string | null {
     return this.lastPersistedRunId;
+  }
+
+  /** Returns the active head cell, or `null` when idle, destroyed, or empty. */
+  getHeadCell(): CellCoord | null {
+    if (this.destroyed || this.activeState === null) {
+      return null;
+    }
+    const { steps } = this.activeState;
+    // Guard empty steps explicitly because getHeadStep() throws RangeError.
+    return steps.length === 0 ? null : getHeadStep({ steps }).cell;
   }
 
   /** Projects the active run into coordinate-free Board Guide context. */

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 
-import { FIELD_COLS } from '../game';
+import { FIELD_COLS, FIELD_ROWS } from '../game';
 import { createMockCanvasContext } from './testing/testUtils';
 import {
   calculateViewportLayout,
+  canvasPointToCell,
   cellToCanvas,
   createOffscreenBackdropSurface,
   MAX_DEVICE_PIXEL_RATIO,
@@ -160,6 +161,103 @@ describe('cellToCanvas', () => {
 
     expect(nextCell.x).toBe(layout.fieldX + 3 * layout.cellSize);
     expect(nextCell.y).toBe(layout.fieldY + 2 * layout.cellSize);
+  });
+});
+
+describe('canvasPointToCell', () => {
+  const roundTripLayout = calculateViewportLayout(
+    /* rawWidth= */ 600,
+    /* rawHeight= */ 600,
+    /* rawDpr= */ 2,
+  );
+
+  for (let row = 0; row < FIELD_ROWS; row += 1) {
+    for (let col = 0; col < FIELD_COLS; col += 1) {
+      it(`round-trips cell center (${row}, ${col})`, () => {
+        const rect = cellToCanvas(roundTripLayout, row, col);
+        expect(canvasPointToCell(roundTripLayout, rect.cx, rect.cy)).toEqual({
+          row,
+          col,
+        });
+      });
+    }
+  }
+
+  it('handles inclusive top-left and exclusive right/bottom outer edges', () => {
+    const layout = calculateViewportLayout(
+      /* rawWidth= */ 600,
+      /* rawHeight= */ 600,
+      /* rawDpr= */ 2,
+    );
+
+    // Top-left field boundary is inclusive; right/bottom outer edge is exclusive.
+    expect(canvasPointToCell(layout, layout.fieldX, layout.fieldY)).toEqual({
+      row: 0,
+      col: 0,
+    });
+    expect(
+      canvasPointToCell(
+        layout,
+        layout.fieldX + layout.fieldSize - 0.01,
+        layout.fieldY + layout.fieldSize - 0.01,
+      ),
+    ).toEqual({ row: FIELD_ROWS - 1, col: FIELD_COLS - 1 });
+    expect(
+      canvasPointToCell(
+        layout,
+        layout.fieldX + layout.fieldSize,
+        layout.fieldY + 10,
+      ),
+    ).toBeNull();
+    expect(
+      canvasPointToCell(
+        layout,
+        layout.fieldX + 10,
+        layout.fieldY + layout.fieldSize,
+      ),
+    ).toBeNull();
+  });
+
+  it('returns null for out-of-bounds margins, non-finite inputs, and invalid layouts', () => {
+    const layout = calculateViewportLayout(
+      /* rawWidth= */ 600,
+      /* rawHeight= */ 600,
+      /* rawDpr= */ 1,
+    );
+
+    expect(
+      canvasPointToCell(layout, layout.fieldX - 1, layout.fieldY + 10),
+    ).toBeNull();
+    expect(
+      canvasPointToCell(layout, layout.fieldX + 10, layout.fieldY - 1),
+    ).toBeNull();
+    expect(
+      canvasPointToCell(layout, Number.NaN, layout.fieldY + 10),
+    ).toBeNull();
+    expect(
+      canvasPointToCell(layout, layout.fieldX + 10, Number.POSITIVE_INFINITY),
+    ).toBeNull();
+    expect(
+      canvasPointToCell(
+        { ...layout, fieldSize: 0 },
+        layout.fieldX + 10,
+        layout.fieldY + 10,
+      ),
+    ).toBeNull();
+    expect(
+      canvasPointToCell(
+        { ...layout, cellSize: 0 },
+        layout.fieldX + 10,
+        layout.fieldY + 10,
+      ),
+    ).toBeNull();
+    expect(
+      canvasPointToCell(
+        { ...layout, fieldX: Number.NaN },
+        layout.fieldX + 10,
+        layout.fieldY + 10,
+      ),
+    ).toBeNull();
   });
 });
 

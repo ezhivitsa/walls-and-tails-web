@@ -2,9 +2,9 @@
  * Playwright accessibility E2E tests covering active-screen `<h1>` hierarchy,
  * live computed `:root` WCAG AA contrast, `<canvas role="img">`, empty
  * leaderboard screen-reader ARIA snapshots, keyboard `#stage` focus continuity
- * (without stealing modal `returnFocusRef`), and light/dark
- * `forced-colors: active` chrome adaptation across `mobile-portrait`,
- * `mobile-landscape`, and `laptop`.
+ * (without stealing modal `returnFocusRef`), single-pointer tap-adjacent-cell
+ * movement (WCAG 2.5.1), and light/dark `forced-colors: active` chrome
+ * adaptation across `mobile-portrait`, `mobile-landscape`, and `laptop`.
  */
 import { expect, type Page, test } from '@playwright/test';
 
@@ -17,6 +17,7 @@ import {
   CONFIRM_RESET_ELEMENT_ID,
   GAME_CANVAS_ELEMENT_ID,
   GAME_OVER_ELEMENT_ID,
+  GAME_OVER_MENU_BUTTON_ID,
   GAME_OVER_TRY_AGAIN_BUTTON_ID,
   HUD_ELEMENT_ID,
   HUD_HINT_BUTTON_ID,
@@ -48,12 +49,14 @@ import {
   TUTORIAL_PROGRESS_ELEMENT_ID,
   TUTORIAL_SKIP_BUTTON_ID,
 } from 'src/domIds';
+import type { CellCoord } from 'src/game';
 import { Locale } from 'src/i18n';
 import { DATE_PLACEHOLDER, SCORE_PLACEHOLDER } from 'src/ui';
 
 import {
   E2E_LEADERBOARD_ENTRIES,
   E2E_ONE_MOVE_FROM_GAME_OVER,
+  E2E_ONE_MOVE_FROM_GAME_OVER_UNDER_DIALOG,
   E2E_WRAP_AND_CAPTURE_STATE,
 } from './testing/testData';
 import {
@@ -61,7 +64,9 @@ import {
   assertNoHorizontalOverflow,
   attachAppErrorCollector,
   dispatchAppTestEvent,
+  getCellClipRect,
   openSeededPlayState,
+  readCanvasDataUrl,
   waitForAnimationFrame,
   waitForCanvasStageMatch,
   waitForReadyCanvas,
@@ -85,6 +90,9 @@ const BROWSER_RGB_RE =
   /^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)$/;
 const PAPER_RGB_CSS = 'rgb(250, 249, 245)';
 const COMPACT_LANDSCAPE_MAX_HEIGHT = 500;
+const CROSS_CELL_DRIFT_HALF_PX = 6;
+const EDGE_GUARD_SLIVER_Y_PX = 26;
+const LETHAL_TAP_LANDSCAPE_BOTTOM_INSET_PX = 5;
 
 enum BorderSide {
   TOP = 'top',
@@ -371,13 +379,107 @@ async function expectForcedDialogChrome(
   await assertNoHorizontalOverflow(page, dialogId);
 }
 
-/** Checks HUD orientation edge border and visible separator border in HCM. */
-async function expectForcedHudBorders(page: Page): Promise<void> {
+/** Taps viewport coordinates via real touch when `hasTouch`, else mouse click. */
+async function tapViewportPoint(
+  page: Page,
+  x: number,
+  y: number,
+  hasTouch: boolean,
+): Promise<void> {
+  if (hasTouch) {
+    await page.touchscreen.tap(x, y);
+  } else {
+    await page.mouse.click(x, y);
+  }
+  await waitForAnimationFrame(page);
+}
+
+/** Taps the center of a 6x6 board cell with touch or mouse input. */
+async function tapBoardCell(
+  page: Page,
+  cell: CellCoord,
+  hasTouch: boolean,
+): Promise<void> {
+  const rect = await getCellClipRect(page, cell);
+  await tapViewportPoint(
+    page,
+    rect.x + rect.width / 2,
+    rect.y + rect.height / 2,
+    hasTouch,
+  );
+}
+
+/**
+ * Drags across the right seam of `leftCell` within the 28 px deadzone so
+ * `startCell !== endCell` (or release falls outside the right field edge when
+ * `leftCell.col === 5`) without crossing the swipe threshold.
+ */
+async function dragAcrossCellSeamWithinDeadzone(
+  page: Page,
+  leftCell: CellCoord,
+): Promise<void> {
+  const rect = await getCellClipRect(page, leftCell);
+  const seamX = rect.x + rect.width;
+  const centerY = rect.y + rect.height / 2;
+  await page.mouse.move(seamX - CROSS_CELL_DRIFT_HALF_PX, centerY);
+  await page.mouse.down();
+  await page.mouse.move(seamX + CROSS_CELL_DRIFT_HALF_PX, centerY);
+  await page.mouse.up();
+  await waitForAnimationFrame(page);
+}
+
+/** Reports whether `page` is sized to a compact landscape viewport. */
+function isCompactLandscapeViewport(page: Page): boolean {
   const viewport = page.viewportSize();
-  const isCompactLandscape =
+  return (
     viewport !== null &&
     viewport.width > viewport.height &&
-    viewport.height <= COMPACT_LANDSCAPE_MAX_HEIGHT;
+    viewport.height <= COMPACT_LANDSCAPE_MAX_HEIGHT
+  );
+}
+
+/** Taps inside `cell`'s top OS edge-guard sliver on compact landscape only. */
+async function tapCompactLandscapeEdgeGuardSliver(
+  page: Page,
+  cell: CellCoord,
+  hasTouch: boolean,
+): Promise<void> {
+  if (!isCompactLandscapeViewport(page)) {
+    return;
+  }
+  const rect = await getCellClipRect(page, cell);
+  expect(rect.y).toBeLessThan(EDGE_GUARD_SLIVER_Y_PX);
+  expect(rect.y + rect.height).toBeGreaterThan(EDGE_GUARD_SLIVER_Y_PX);
+  await tapViewportPoint(
+    page,
+    rect.x + rect.width / 2,
+    EDGE_GUARD_SLIVER_Y_PX,
+    hasTouch,
+  );
+}
+
+/**
+ * Taps an interior point of lethal `cell` that lands directly underneath one
+ * of the Game Over action buttons across portrait, landscape, and laptop,
+ * returning the tapped viewport coordinates for overlap verification.
+ */
+async function tapLethalCellOverGameOverAction(
+  page: Page,
+  cell: CellCoord,
+  hasTouch: boolean,
+): Promise<{ readonly x: number; readonly y: number }> {
+  const rect = await getCellClipRect(page, cell);
+  const x = rect.x + rect.width / 2;
+  const y = isCompactLandscapeViewport(page)
+    ? rect.y + rect.height - LETHAL_TAP_LANDSCAPE_BOTTOM_INSET_PX
+    : rect.y + rect.height / 4;
+  await tapViewportPoint(page, x, y, hasTouch);
+  return { x, y };
+}
+
+/** Checks HUD orientation edge border and visible separator border in HCM. */
+async function expectForcedHudBorders(page: Page): Promise<void> {
+  const isCompactLandscape = isCompactLandscapeViewport(page);
   const hudSide = isCompactLandscape ? BorderSide.RIGHT : BorderSide.BOTTOM;
   await expectVisibleBorder(page, `#${HUD_ELEMENT_ID}`, 'Playing HUD', hudSide);
 
@@ -831,3 +933,98 @@ for (const colorScheme of [ColorScheme.LIGHT, ColorScheme.DARK]) {
     expect(appErrors).toEqual([]);
   });
 }
+
+test('moves by tapping orthogonally adjacent interior and wrap-edge cells across play and tutorial', async ({
+  page,
+  hasTouch,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.goto(APP_URL);
+  await openSeededPlayState(page, E2E_WRAP_AND_CAPTURE_STATE);
+
+  const hudScore = page.locator(`#${HUD_SCORE_ELEMENT_ID}`);
+  const scoreNotice = page.locator(`#${SCORE_NOTICE_ELEMENT_ID}`);
+  const initialCanvas = await readCanvasDataUrl(page);
+
+  // Self-tap on head (1, 0), non-adjacent tap on (4, 4), interior seam drift
+  // (1, 0) -> (1, 1), and off-field release (1, 5) -> outside right border all
+  // produce zero moves.
+  await tapBoardCell(page, { row: 1, col: 0 }, hasTouch);
+  await tapBoardCell(page, { row: 4, col: 4 }, hasTouch);
+  await dragAcrossCellSeamWithinDeadzone(page, { row: 1, col: 0 });
+  await dragAcrossCellSeamWithinDeadzone(page, { row: 1, col: 5 });
+  await tapCompactLandscapeEdgeGuardSliver(page, { row: 0, col: 0 }, hasTouch);
+  expect(await readCanvasDataUrl(page)).toBe(initialCanvas);
+  await expect(hudScore).toHaveText('50');
+
+  // Torus wrap-edge tap on (1, 5) wraps LEFT from (1, 0) to (1, 5).
+  await tapBoardCell(page, { row: 1, col: 5 }, hasTouch);
+  const wrappedCanvas = await readCanvasDataUrl(page);
+  expect(wrappedCanvas).not.toBe(initialCanvas);
+  await expect(hudScore).toHaveText('50');
+
+  // Interior adjacent tap on (1, 4) moves LEFT and captures target (+11 depth-scaled base).
+  await tapBoardCell(page, { row: 1, col: 4 }, hasTouch);
+  await expect(hudScore).toHaveText('61');
+  await expect(scoreNotice).toBeVisible();
+
+  // Interactive tutorial Board 1: head starts at (2, 5) -> UP (1, 5) ->
+  // RIGHT wrap (1, 0) -> DOWN capture (2, 0).
+  await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await page.locator(`#${MENU_HOW_TO_PLAY_BUTTON_ID}`).click();
+  await expect(page.locator(`#${TUTORIAL_CHROME_ELEMENT_ID}`)).toBeVisible();
+  await waitForCanvasStageMatch(page);
+
+  const tutorialFeedback = page.locator(`#${TUTORIAL_FEEDBACK_ELEMENT_ID}`);
+  const tutorialNext = page.locator(`#${TUTORIAL_NEXT_BUTTON_ID}`);
+  const tutorialStartCanvas = await readCanvasDataUrl(page);
+
+  // Self-tap and non-adjacent tap are silent no-ops in tutorial.
+  await tapBoardCell(page, { row: 2, col: 5 }, hasTouch);
+  await tapBoardCell(page, { row: 4, col: 2 }, hasTouch);
+  expect(await readCanvasDataUrl(page)).toBe(tutorialStartCanvas);
+  await expect(tutorialFeedback).toHaveCount(0);
+  await expect(tutorialNext).toBeDisabled();
+
+  await tapBoardCell(page, { row: 1, col: 5 }, hasTouch);
+  const afterTutorialUp = await readCanvasDataUrl(page);
+  expect(afterTutorialUp).not.toBe(tutorialStartCanvas);
+  await expect(tutorialFeedback).toHaveCount(0);
+  await expect(tutorialNext).toBeDisabled();
+
+  await tapBoardCell(page, { row: 1, col: 0 }, hasTouch);
+  const afterTutorialWrap = await readCanvasDataUrl(page);
+  expect(afterTutorialWrap).not.toBe(afterTutorialUp);
+  await expect(tutorialNext).toBeDisabled();
+
+  await tapBoardCell(page, { row: 2, col: 0 }, hasTouch);
+  await expect(tutorialNext).toBeEnabled();
+  await expect(tutorialNext).toBeFocused();
+
+  // Extra adjacent tap on the completed tutorial board shows completed feedback
+  // while keeping Next enabled.
+  await tapBoardCell(page, { row: 1, col: 0 }, hasTouch);
+  await expect(tutorialFeedback).toBeVisible();
+  await expect(tutorialNext).toBeEnabled();
+
+  // Lethal tap on (3, 2) opens Game Over directly under the tap point without
+  // follow-up touch mouse/click events dismissing or restarting the dialog.
+  await openSeededPlayState(page, E2E_ONE_MOVE_FROM_GAME_OVER_UNDER_DIALOG);
+  const lethalPoint = await tapLethalCellOverGameOverAction(
+    page,
+    { row: 3, col: 2 },
+    hasTouch,
+  );
+  await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
+  await expect(page.locator(`#${GAME_OVER_TRY_AGAIN_BUTTON_ID}`)).toBeFocused();
+  const overlappedButtonId = await page.evaluate(
+    ({ x, y }) =>
+      document.elementFromPoint(x, y)?.closest('button')?.id ?? null,
+    lethalPoint,
+  );
+  expect([GAME_OVER_TRY_AGAIN_BUTTON_ID, GAME_OVER_MENU_BUTTON_ID]).toContain(
+    overlappedButtonId,
+  );
+  expect(appErrors).toEqual([]);
+});

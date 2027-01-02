@@ -6,7 +6,7 @@
  * screen-scoped UI actions so `WallsAndTailsApp` stays a thin transition and
  * modal coordinator without scattered `baseScreen === ...` checks.
  */
-import type { Direction } from '../game';
+import type { CellCoord, Direction } from '../game';
 import type { MoveInputSource } from '../input';
 import { BaseScreen } from '../ui';
 import type { PlaySessionController } from './playSession';
@@ -18,13 +18,22 @@ import type {
 /** Narrow gameplay session surface controlled by the `PLAYING` scene. */
 export type PlayingSceneSession = Pick<
   PlaySessionController,
-  'handleMove' | 'clear' | 'settleBoard' | 'forfeitRoundSpeedBonus'
+  | 'handleMove'
+  | 'getHeadCell'
+  | 'clear'
+  | 'settleBoard'
+  | 'forfeitRoundSpeedBonus'
 >;
 
 /** Narrow tutorial session surface controlled by the `TUTORIAL` scene. */
 export type TutorialSceneSession = Pick<
   TutorialSessionController,
-  'handleMove' | 'clear' | 'settleBoard' | 'proceed' | 'getOrigin'
+  | 'handleMove'
+  | 'getHeadCell'
+  | 'clear'
+  | 'settleBoard'
+  | 'proceed'
+  | 'getOrigin'
 >;
 
 /**
@@ -46,6 +55,8 @@ export type TutorialSceneSession = Pick<
 export interface ScreenHandler {
   /** Routes an unobstructed directional move, or `undefined` when disabled. */
   readonly onMove?: (direction: Direction, source: MoveInputSource) => void;
+  /** Returns the active head cell for adjacent-cell tap resolution, if any. */
+  readonly getHeadCell?: () => CellCoord | null;
   /** Handles unobstructed `Escape`, or `undefined` when disabled. */
   readonly onEscape?: () => void;
   /** Cleans up screen-owned session state when navigating to another screen. */
@@ -106,6 +117,7 @@ export function createScreenHandlers(
       onMove: (direction, source) => {
         playSession.handleMove(direction, source);
       },
+      getHeadCell: () => playSession.getHeadCell(),
       onEscape: openMainMenu,
       onExit: () => {
         playSession.clear();
@@ -127,6 +139,7 @@ export function createScreenHandlers(
       onMove: (direction) => {
         tutorial.handleMove(direction);
       },
+      getHeadCell: () => tutorial.getHeadCell(),
       onEscape: openMainMenu,
       onExit: () => {
         tutorial.clear();

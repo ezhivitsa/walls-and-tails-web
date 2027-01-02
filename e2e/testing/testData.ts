@@ -63,6 +63,34 @@ export const E2E_ONE_MOVE_FROM_GAME_OVER: GameState = {
 };
 
 /**
+ * Valid PLAYING state one RIGHT move from `(3, 1)` into `(3, 2)` away from
+ * trapping the head underneath the Game Over action buttons on mobile and
+ * desktop so touch-tap E2E verifies no follow-up ghost-click dismisses the
+ * modal.
+ */
+export const E2E_ONE_MOVE_FROM_GAME_OVER_UNDER_DIALOG: GameState = {
+  status: GameStatus.PLAYING,
+  score: 138,
+  captures: 12,
+  captureStreak: 0,
+  bestStreak: 4,
+  round: 16,
+  startSteps: 4,
+  steps: [
+    { cell: { row: 4, col: 2 }, number: 4 },
+    { cell: { row: 4, col: 1 }, number: 3 },
+    { cell: { row: 3, col: 1 }, number: 2 },
+  ],
+  target: { cell: { row: 0, col: 5 }, type: TargetType.ADD_WALL },
+  activeWalls: [
+    { row: 3, col: 2, side: WallSide.TOP },
+    { row: 3, col: 2, side: WallSide.RIGHT },
+    { row: 0, col: 1, side: WallSide.TOP },
+    { row: 2, col: 5, side: WallSide.RIGHT },
+  ],
+};
+
+/**
  * Valid PLAYING state at head `0` with an active streak of `3` (`+1` HUD pill)
  * where pressing `ArrowRight` triggers a `0`-step reset and breaks
  * `captureStreak` back to `0`.

@@ -3,9 +3,13 @@
  * in pure Bun without DOM or canvas dependencies (`src/app/testing/`).
  */
 import type { SoundEvent, SoundPlayer } from 'src/audio';
-import type { Direction, MoveOutcome, Target } from 'src/game';
+import type { CellCoord, Direction, MoveOutcome, Target } from 'src/game';
 import { DEFAULT_LOCALE, type Locale } from 'src/i18n';
-import { type InputController, MoveInputSource } from 'src/input';
+import {
+  type InputController,
+  MoveInputSource,
+  type PointerPoint,
+} from 'src/input';
 import type { BoardCanvas, BoardOverlay, BoardRenderState } from 'src/renderer';
 import type { CommandType, GameStorage, QueryType } from 'src/storage';
 import {
@@ -76,12 +80,17 @@ export interface MockUiHarness {
   };
 }
 
+/** Hit-test callback signature matching `BoardCanvas.hitTestCell`. */
+type HitTestCellFn = (clientX: number, clientY: number) => CellCoord | null;
+
 /** Captured state of the mock BoardCanvas. */
 export interface MockBoardHarness {
   readonly board: BoardCanvas;
   readonly renders: BoardRenderState[];
   readonly animatedOutcomes: MoveOutcome<Target | null>[];
   readonly animatedOverlays: Array<readonly BoardOverlay[] | undefined>;
+  readonly hitTestCalls: PointerPoint[];
+  setHitTestCell(resolver: HitTestCellFn): void;
   isDestroyed(): boolean;
 }
 
@@ -103,6 +112,17 @@ export interface MockInputHarness {
   readonly getResetCount: () => number;
   readonly isAttached: () => boolean;
   triggerMove(direction: Direction, source?: MoveInputSource): void;
+  triggerPointerStart(start: PointerPoint): void;
+  triggerTapRelease(
+    start: PointerPoint,
+    end?: PointerPoint,
+    source?: MoveInputSource,
+  ): void;
+  triggerTap(
+    start: PointerPoint,
+    end?: PointerPoint,
+    source?: MoveInputSource,
+  ): void;
   triggerEscape(): void;
   triggerToggleSound(): void;
 }
@@ -112,11 +132,17 @@ export function createMockBoard(): MockBoardHarness {
   const renders: BoardRenderState[] = [];
   const animatedOutcomes: MoveOutcome<Target | null>[] = [];
   const animatedOverlays: Array<readonly BoardOverlay[] | undefined> = [];
+  const hitTestCalls: PointerPoint[] = [];
+  let hitTestResolver: HitTestCellFn = () => null;
   let destroyed = false;
   return {
     renders,
     animatedOutcomes,
     animatedOverlays,
+    hitTestCalls,
+    setHitTestCell: (resolver) => {
+      hitTestResolver = resolver;
+    },
     isDestroyed: () => destroyed,
     board: {
       render(state) {
@@ -125,6 +151,10 @@ export function createMockBoard(): MockBoardHarness {
       animateMove(outcome, options) {
         animatedOutcomes.push(outcome);
         animatedOverlays.push(options?.overlays);
+      },
+      hitTestCell(clientX, clientY) {
+        hitTestCalls.push({ x: clientX, y: clientY });
+        return hitTestResolver(clientX, clientY);
       },
       destroy() {
         destroyed = true;
@@ -394,6 +424,30 @@ export function createMockInput(
     triggerMove: (direction, source = MoveInputSource.KEYBOARD_OR_MOUSE) => {
       if (attached && callbacks.isMoveEnabled()) {
         callbacks.onMove(direction, source);
+      }
+    },
+    triggerPointerStart: (start) => {
+      if (attached && callbacks.isMoveEnabled()) {
+        callbacks.onPointerStart?.(start);
+      }
+    },
+    triggerTapRelease: (
+      start,
+      end = start,
+      source = MoveInputSource.KEYBOARD_OR_MOUSE,
+    ) => {
+      if (attached && callbacks.isMoveEnabled()) {
+        callbacks.onTap?.(start, end, source);
+      }
+    },
+    triggerTap: (
+      start,
+      end = start,
+      source = MoveInputSource.KEYBOARD_OR_MOUSE,
+    ) => {
+      if (attached && callbacks.isMoveEnabled()) {
+        callbacks.onPointerStart?.(start);
+        callbacks.onTap?.(start, end, source);
       }
     },
     triggerEscape: () => {
