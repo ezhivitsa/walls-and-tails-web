@@ -22,9 +22,10 @@ export const APP_ZERO_SCORE_STATE: GameState = {
 
 /**
  * Valid PLAYING run where moving RIGHT into `(2, 2)` leaves the head at `1`
- * surrounded on all 4 sides -> immediate `GAME_OVER` with reachable v2 score
- * `66` (streaks `[3, 2, 1]`: `10 + 10 + 11` slow, reset, `10 + 12` fast,
- * reset, `11 + 2` fast across 8 completed rounds).
+ * surrounded on all 4 sides -> immediate `GAME_OVER` with valid loadable
+ * pre-rebalance v2 counters (score `66`, `6` captures, best streak `3`,
+ * `captureStreak: 0`, `round: 9` — two 33-point 3-capture groups under `#56`,
+ * each followed by a `0`-step reset).
  */
 export const APP_ONE_MOVE_FROM_GAME_OVER: GameState = {
   status: GameStatus.PLAYING,

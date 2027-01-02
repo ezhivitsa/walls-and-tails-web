@@ -11,9 +11,9 @@
  * - Hidden step-scaled time bonus: flat `+2` points (`TIME_BONUS_POINTS`) when
  *   `elapsedMs <= computeParDurationMs(startSteps, profile)`, else `0`.
  *
- * Capping total per-capture score at `24` (`20 + 2 + 2`) aligns higher payouts
- * with denser late-game boards and guarantees careful survival dominates
- * reckless rushing.
+ * Each capture pays at most `24` (`20 + 2 + 2`), aligning higher payouts with
+ * denser late-game boards. See `scoring.test.ts` for the break-even crossover
+ * points between longer careful runs and shorter fast runs.
  */
 import { type RoundTiming, type ScoreBreakdown, TimingProfile } from '../types';
 

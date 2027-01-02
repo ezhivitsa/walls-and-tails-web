@@ -69,7 +69,10 @@ const INITIAL_ROUND = 1;
 export const INITIAL_START_STEPS = 3;
 /** Maximum head number that can capture a target (1 or 2; 0 resets). */
 export const MAX_SEIZABLE_STEP = 2;
-/** Base score awarded when capturing an open green target (`BASE_CAPTURE_SCORE`). */
+/**
+ * Opening base score (captures 1..5), used for Tutorial Board 1 copy. For live
+ * runs use `computeBaseCaptureScore(captures)`.
+ */
 export const CAPTURE_SCORE_DELTA = BASE_CAPTURE_SCORE;
 const ZERO_STEP_RESET_START_DELTA = 1;
 
