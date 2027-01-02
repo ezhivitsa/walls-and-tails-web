@@ -483,6 +483,7 @@ export const EN_MESSAGES: MessageCatalog = {
     title: 'Leaderboard',
     subtitle: 'Top 10 Scores',
     listAriaLabel: 'Top 10 scores',
+    emptyRowLabel: 'Empty',
     backToMenu: 'Main Menu',
     datePlaceholder: '--/--/----',
   },

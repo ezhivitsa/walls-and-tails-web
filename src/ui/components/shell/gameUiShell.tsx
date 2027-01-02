@@ -14,13 +14,18 @@ import {
   STAGE_ELEMENT_ID,
 } from 'src/domIds';
 import { getMessages } from 'src/i18n';
+import { useScreenFocus } from 'src/ui/hooks';
 import {
   selectBusy,
+  selectHudVisible,
   selectLocale,
   selectPlayingLayout,
   selectShellSoundAnnouncement,
   selectStageCovered,
+  selectStageFocusToken,
+  selectStageInert,
 } from 'src/ui/state';
+import visuallyHiddenStyles from 'src/ui/styles/visuallyHidden.module.css';
 import { formatSoundAnnouncement } from 'src/ui/utils';
 
 import { BoardGuideDialog } from '../boardGuide';
@@ -41,6 +46,7 @@ export interface GameUiShellProps {
 
 interface GameCanvasStageProps {
   readonly stageCovered: boolean;
+  readonly stageInert: boolean;
   readonly canvasAriaLabel: string;
   readonly stageRef: RefObject<HTMLDivElement | null>;
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -49,6 +55,7 @@ interface GameCanvasStageProps {
 /** Memoized Canvas2D host so unrelated UI updates never touch canvas DOM. */
 const GameCanvasStage = memo(function GameCanvasStage({
   stageCovered,
+  stageInert,
   canvasAriaLabel,
   stageRef,
   canvasRef,
@@ -58,14 +65,15 @@ const GameCanvasStage = memo(function GameCanvasStage({
       id={STAGE_ELEMENT_ID}
       ref={stageRef}
       className={styles.game__stage}
-      inert={stageCovered}
+      tabIndex={-1}
+      inert={stageInert}
       aria-hidden={stageCovered || undefined}
     >
       <canvas
         id={GAME_CANVAS_ELEMENT_ID}
         ref={canvasRef}
         className={styles.game__canvas}
-        role="application"
+        role="img"
         aria-label={canvasAriaLabel}
       />
     </div>
@@ -82,7 +90,7 @@ function ShellSoundStatus() {
   return (
     <p
       id={SOUND_STATUS_ELEMENT_ID}
-      className={styles['game__sr-only']}
+      className={visuallyHiddenStyles['sr-only']}
       role="status"
       aria-live="polite"
       aria-atomic="true"
@@ -95,8 +103,11 @@ function ShellSoundStatus() {
 /** Reads layout state from Redux and renders all screens around canvas. */
 export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
   const playingLayout = useSelector(selectPlayingLayout);
+  const hudVisible = useSelector(selectHudVisible);
   const busy = useSelector(selectBusy);
   const stageCovered = useSelector(selectStageCovered);
+  const stageInert = useSelector(selectStageInert);
+  const stageFocusToken = useSelector(selectStageFocusToken);
   const locale = useSelector(selectLocale);
   const { canvas } = getMessages(locale);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -104,6 +115,14 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
   const rootClass = playingLayout
     ? `${styles.game} ${styles['game--playing']}`
     : styles.game;
+
+  useScreenFocus({
+    visible: hudVisible && !stageCovered,
+    inert: stageInert,
+    focusToken: stageFocusToken,
+    targetRef: stageRef,
+    preventScroll: true,
+  });
 
   return (
     <main
@@ -119,6 +138,7 @@ export function GameUiShell({ stageRef, canvasRef }: GameUiShellProps) {
       <div className={styles['game__stage-slot']}>
         <GameCanvasStage
           stageCovered={stageCovered}
+          stageInert={stageInert}
           canvasAriaLabel={canvas.ariaLabel}
           stageRef={stageRef}
           canvasRef={canvasRef}

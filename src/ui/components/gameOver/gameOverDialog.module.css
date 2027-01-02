@@ -134,3 +134,9 @@
     overflow-wrap: anywhere;
   }
 }
+
+@media (forced-colors: active) {
+  .game-over__title {
+    color: canvastext;
+  }
+}

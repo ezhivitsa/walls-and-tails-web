@@ -207,6 +207,7 @@ export interface LeaderboardMessages {
   readonly title: string;
   readonly subtitle: string;
   readonly listAriaLabel: string;
+  readonly emptyRowLabel: string;
   readonly backToMenu: string;
   readonly datePlaceholder: string;
 }

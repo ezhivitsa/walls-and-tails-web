@@ -68,6 +68,7 @@ export interface MockUiHarness {
     leaderboardEntries: readonly LeaderboardEntryDto[];
     leaderboardFocusCount: number;
     settingsFocusCount: number;
+    stageFocusCount: number;
     destroyed: boolean;
   };
 }
@@ -198,6 +199,7 @@ function createInitialMockUiState(
     leaderboardEntries: [],
     leaderboardFocusCount: 0,
     settingsFocusCount: 0,
+    stageFocusCount: 0,
     destroyed: false,
   };
 }
@@ -229,12 +231,19 @@ function createMockHudView(state: MockUiHarness['state']): GameUi['hud'] {
   };
 }
 
-/** Builds mock HUD and Main Menu views wired to `state`. */
+/** Builds mock HUD, Stage, and Main Menu views wired to `state`. */
 function createMockPrimaryViews(
   state: MockUiHarness['state'],
-): Pick<GameUi, 'hud' | 'menu'> {
+): Pick<GameUi, 'hud' | 'stage' | 'menu'> {
   return {
     hud: createMockHudView(state),
+    stage: {
+      focus: () => {
+        if (!state.busy) {
+          state.stageFocusCount += 1;
+        }
+      },
+    },
     menu: {
       setCanContinue: (canContinue) => {
         state.canContinue = canContinue;

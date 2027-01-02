@@ -2,7 +2,7 @@
  * Unit tests for the root `GameUiShell` React component
  * (`src/ui/components/shell/gameUiShell.tsx`).
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { act, fireEvent } from '@testing-library/react';
 import { createRef } from 'react';
 
@@ -29,6 +29,7 @@ import {
   SETTINGS_SCREEN_ELEMENT_ID,
   SETTINGS_SCREEN_SOUND_TOGGLE_ID,
   SOUND_STATUS_ELEMENT_ID,
+  STAGE_ELEMENT_ID,
   TUTORIAL_CHROME_ELEMENT_ID,
   TUTORIAL_NEXT_BUTTON_ID,
   TUTORIAL_SKIP_BUTTON_ID,
@@ -63,6 +64,8 @@ describe('GameUiShell', () => {
     const hud = getRequiredElement(container, HUD_ELEMENT_ID);
     const initialCanvas = canvasRef.current;
     expect(initialCanvas).not.toBeNull();
+    expect(initialCanvas?.getAttribute('role')).toBe('img');
+    expect(stageRef.current?.tabIndex).toBe(-1);
     expect(root.classList.contains(styles.game)).toBe(true);
     expect(root.classList.contains(styles['game--playing'])).toBe(false);
     expect(stageRef.current?.inert).toBe(true);
@@ -488,5 +491,108 @@ describe('GameUiShell', () => {
     });
     expect(settingsScreen.hidden).toBe(false);
     expect(document.activeElement).toBe(screenSoundToggle);
+  });
+
+  it('focuses #stage on explicit ui.stage.focus() when playing is idle without stealing modal return focus or tutorial focus', () => {
+    const stageRef = createRef<HTMLDivElement>();
+    const canvasRef = createRef<HTMLCanvasElement>();
+    const { container, ui } = renderWithUiStore(
+      <GameUiShell stageRef={stageRef} canvasRef={canvasRef} />,
+    );
+
+    const hintBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      HUD_HINT_BUTTON_ID,
+    );
+    const settingsBtn = getRequiredElement<HTMLButtonElement>(
+      container,
+      HUD_SETTINGS_BUTTON_ID,
+    );
+
+    // Defers stage focus while busy (with stage DOM inert) and applies once idle.
+    const stage = getRequiredElement<HTMLDivElement>(
+      container,
+      STAGE_ELEMENT_ID,
+    );
+    expect(stageRef.current).toBe(stage);
+    const focusSpy = spyOn(stage, 'focus');
+    try {
+      act(() => {
+        ui.setBusy(true);
+        ui.setView(BaseScreen.PLAYING);
+        ui.stage.focus();
+      });
+      expect(stage.inert).toBe(true);
+      expect(document.activeElement).not.toBe(stage);
+
+      act(() => {
+        ui.setBusy(false);
+      });
+      expect(stage.inert).toBe(false);
+      expect(document.activeElement).toBe(stage);
+      expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      focusSpy.mockRestore();
+    }
+
+    // Opening and closing Board Guide keeps return focus on #hud-hint.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(hintBtn);
+
+    // Opening and closing SettingsDialog keeps return focus on #hud-settings.
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.SETTINGS);
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(settingsBtn);
+
+    // Try Again (GAME_OVER -> PLAYING + ui.stage.focus()) returns focus to #stage.
+    act(() => {
+      ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+      ui.stage.focus();
+    });
+    expect(document.activeElement).toBe(stageRef.current);
+
+    // Entering TUTORIAL focuses the lesson heading and discards any off-screen
+    // stage focus request so a later modal close still restores #hud-hint.
+    act(() => {
+      ui.tutorial.setState(UI_TUTORIAL_AWAITING_STATE);
+      ui.setView(BaseScreen.TUTORIAL);
+      ui.stage.focus();
+    });
+    expect(document.activeElement).toBe(
+      getRequiredElement(container, TUTORIAL_TITLE_ELEMENT_ID),
+    );
+
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(hintBtn);
+
+    // Stage focus requested while a modal covers PLAYING is also discarded.
+    act(() => {
+      ui.hint.setContext(UI_HINT_CONTEXT_CAPTURE);
+      ui.setView(BaseScreen.PLAYING, ActiveModal.BOARD_GUIDE);
+      ui.stage.focus();
+    });
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(hintBtn);
   });
 });

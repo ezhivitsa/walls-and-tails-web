@@ -44,6 +44,7 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   leaderboardEntries: [],
   leaderboardFocusToken: 0,
   settingsFocusToken: 0,
+  stageFocusToken: 0,
 };
 
 /** Maps a boolean sound state to its semantic announcement kind. */
@@ -190,6 +191,9 @@ const uiSlice = createSlice({
     },
     requestSettingsFocus(state) {
       state.settingsFocusToken += 1;
+    },
+    requestStageFocus(state) {
+      state.stageFocusToken += 1;
     },
   },
 });

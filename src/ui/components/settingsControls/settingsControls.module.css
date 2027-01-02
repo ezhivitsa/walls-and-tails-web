@@ -120,3 +120,27 @@
     padding: 0.5rem 0.7rem;
   }
 }
+
+@media (forced-colors: active) {
+  .settings-controls__select {
+    border-color: buttonborder;
+    background-color: field;
+    color: fieldtext;
+    box-shadow: none;
+  }
+
+  .settings-controls__select-chevron {
+    color: fieldtext;
+  }
+
+  .settings-controls__select:hover {
+    border-color: highlight;
+    background-color: field;
+    box-shadow: none;
+  }
+
+  .settings-controls__select:focus-visible {
+    outline: 2px solid highlight;
+    outline-offset: 3px;
+  }
+}

@@ -25,7 +25,10 @@ import {
   type GameUi,
   type GameUiCallbacks,
 } from '../ui';
-import { PlaySessionController } from './playSession';
+import {
+  PlaySessionController,
+  type StartFreshRunOptions,
+} from './playSession';
 import {
   createPlayHudListener,
   createPlaySoundListener,
@@ -519,11 +522,29 @@ class WallsAndTailsApp implements GameApp {
     return () => this.ui.menu.focusPrimary();
   }
 
+  /** Starts a fresh run and returns a post-busy stage focus callback if live. */
+  private async enterFreshPlayingRun(
+    options?: StartFreshRunOptions,
+  ): Promise<(() => void) | void> {
+    await this.playSession.startFreshRun(options);
+    return this.resolveStageFocusCallback();
+  }
+
+  /** Returns a post-busy stage focus callback when active play is unobstructed. */
+  private resolveStageFocusCallback(): (() => void) | undefined {
+    if (
+      this.destroyed ||
+      this.baseScreen !== BaseScreen.PLAYING ||
+      this.activeModal !== null
+    ) {
+      return undefined;
+    }
+    return () => this.ui.stage.focus();
+  }
+
   /** Starts a fresh run via `PlaySessionController` inside a transition. */
   private async startFreshRun(): Promise<void> {
-    await this.runTransition(async () => {
-      await this.playSession.startFreshRun();
-    });
+    await this.runTransition(() => this.enterFreshPlayingRun());
   }
 
   /** Persists tutorial dismissal without trapping the player on write error. */
@@ -550,7 +571,7 @@ class WallsAndTailsApp implements GameApp {
         this.tutorial.start(TutorialOrigin.FIRST_RUN_NEW_GAME);
         return;
       }
-      await this.playSession.startFreshRun();
+      return this.enterFreshPlayingRun();
     });
   }
 
@@ -571,7 +592,7 @@ class WallsAndTailsApp implements GameApp {
   /** Starts the first live run, returning to menu if another tab saved one. */
   private async startFirstRunAfterTutorial(): Promise<(() => void) | void> {
     try {
-      await this.playSession.startFreshRun({ requireEmptyActiveSlot: true });
+      return await this.enterFreshPlayingRun({ requireEmptyActiveSlot: true });
     } catch (error) {
       if (error instanceof RunConflictError) {
         return this.destroyed ? undefined : this.loadMainMenu();
@@ -622,8 +643,11 @@ class WallsAndTailsApp implements GameApp {
   private async continueSavedRun(): Promise<void> {
     await this.runTransition(async () => {
       const resumed = await this.playSession.continueSavedRun();
-      if (this.destroyed || resumed) {
+      if (this.destroyed) {
         return;
+      }
+      if (resumed) {
+        return this.resolveStageFocusCallback();
       }
       this.ui.menu.setCanContinue(false);
       return () => this.ui.menu.focusPrimary();

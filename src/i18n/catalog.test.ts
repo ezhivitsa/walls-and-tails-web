@@ -350,6 +350,7 @@ describe('English catalog parity with baseline UI copy', () => {
     ).toBe('Plus 15 points, streak 4, fast bonus');
     expect(en.gameOver.tryAgain).toBe('Try Again');
     expect(en.gameOver.goToMenu).toBe('Go to Menu');
+    expect(en.leaderboard.emptyRowLabel).toBe('Empty');
     expect(en.leaderboard.datePlaceholder).toBe('--/--/----');
   });
 
@@ -1020,6 +1021,7 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
   });
 
   it('uses DD.MM.YYYY placeholder, Russian settings copy, and Game Over button labels', () => {
+    expect(ru.leaderboard.emptyRowLabel).toBe('Пусто');
     expect(ru.leaderboard.datePlaceholder).toBe('--.--.----');
     expect(ru.menu.settings).toBe('Настройки');
     expect(ru.hud.openSettingsLabel).toBe('Открыть настройки');

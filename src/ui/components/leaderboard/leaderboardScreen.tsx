@@ -26,6 +26,7 @@ import {
   selectLeaderboardVisible,
   selectLocale,
 } from 'src/ui/state';
+import visuallyHiddenStyles from 'src/ui/styles/visuallyHidden.module.css';
 import {
   type LeaderboardRowViewModel,
   projectLeaderboardRows,
@@ -43,16 +44,22 @@ function LeaderboardHeader({
 }) {
   return (
     <header className={styles.leaderboard__header}>
-      <h2 id={LEADERBOARD_HEADING_ID} className={styles.leaderboard__title}>
+      <h1 id={LEADERBOARD_HEADING_ID} className={styles.leaderboard__title}>
         {messages.title}
-      </h2>
+      </h1>
       <p className={styles.leaderboard__subtitle}>{messages.subtitle}</p>
     </header>
   );
 }
 
 /** Renders one numbered score or placeholder row inside the leaderboard. */
-function LeaderboardRow({ row }: { readonly row: LeaderboardRowViewModel }) {
+function LeaderboardRow({
+  row,
+  emptyRowLabel,
+}: {
+  readonly row: LeaderboardRowViewModel;
+  readonly emptyRowLabel: string;
+}) {
   const rowClass = row.isEmpty
     ? `${styles.leaderboard__row} ${styles['leaderboard__row--empty']}`
     : styles.leaderboard__row;
@@ -68,15 +75,20 @@ function LeaderboardRow({ row }: { readonly row: LeaderboardRowViewModel }) {
         className={styles.leaderboard__score}
         data-testid={LEADERBOARD_SCORE_TEST_ID}
         title={row.isEmpty ? undefined : row.scoreText}
+        aria-hidden={row.isEmpty || undefined}
       >
         {row.scoreText}
       </span>
       <span
         className={styles.leaderboard__date}
         data-testid={LEADERBOARD_DATE_TEST_ID}
+        aria-hidden={row.isEmpty || undefined}
       >
         {row.dateText}
       </span>
+      {row.isEmpty && (
+        <span className={visuallyHiddenStyles['sr-only']}>{emptyRowLabel}</span>
+      )}
     </li>
   );
 }
@@ -85,9 +97,11 @@ function LeaderboardRow({ row }: { readonly row: LeaderboardRowViewModel }) {
 function LeaderboardList({
   rows,
   ariaLabel,
+  emptyRowLabel,
 }: {
   readonly rows: readonly LeaderboardRowViewModel[];
   readonly ariaLabel: string;
+  readonly emptyRowLabel: string;
 }) {
   return (
     <ol
@@ -97,7 +111,11 @@ function LeaderboardList({
       aria-label={ariaLabel}
     >
       {rows.map((row) => (
-        <LeaderboardRow key={row.rank} row={row} />
+        <LeaderboardRow
+          key={row.rank}
+          row={row}
+          emptyRowLabel={emptyRowLabel}
+        />
       ))}
     </ol>
   );
@@ -147,7 +165,11 @@ export function LeaderboardScreen({
     >
       <div className={styles.leaderboard__panel}>
         <LeaderboardHeader messages={leaderboard} />
-        <LeaderboardList rows={rows} ariaLabel={leaderboard.listAriaLabel} />
+        <LeaderboardList
+          rows={rows}
+          ariaLabel={leaderboard.listAriaLabel}
+          emptyRowLabel={leaderboard.emptyRowLabel}
+        />
         <SketchButton
           id={LEADERBOARD_BACK_BUTTON_ID}
           ref={backButtonRef}

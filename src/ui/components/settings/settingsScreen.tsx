@@ -68,12 +68,12 @@ export function SettingsScreen(): ReactElement {
     >
       <div className={styles.settings__panel}>
         <header className={styles.settings__header}>
-          <h2
+          <h1
             id={SETTINGS_SCREEN_HEADING_ID}
             className={styles.settings__title}
           >
             {settings.title}
-          </h2>
+          </h1>
           <p className={styles.settings__subtitle}>{settings.subtitle}</p>
         </header>
         <SettingsControls

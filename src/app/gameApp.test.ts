@@ -1307,6 +1307,7 @@ describe('createGameApp', () => {
     tabB.getUi().callbacks.onTutorialSkip();
     await flushAsyncWork();
     expect(tabB.app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(tabB.getUi().state.stageFocusCount).toBe(1);
     expect(tabB.board.renders).toHaveLength(tabBRendersBeforeSkip + 1);
     expect(tabB.board.renders[tabB.board.renders.length - 1]?.overlays).toBe(
       undefined,
@@ -1325,6 +1326,7 @@ describe('createGameApp', () => {
     expect(tabA.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabA.getUi().state.canContinue).toBe(true);
     expect(tabA.getUi().state.menuFocusCount).toBe(focusBeforeA + 1);
+    expect(tabA.getUi().state.stageFocusCount).toBe(0);
     expectSettledLastAnimatedBoard(tabA.board, tabARendersBeforeSkip);
     expect(errorsA).toEqual([]);
 
@@ -1337,6 +1339,7 @@ describe('createGameApp', () => {
     expect(tabC.app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
     expect(tabC.getUi().state.canContinue).toBe(true);
     expect(tabC.getUi().state.menuFocusCount).toBe(focusBeforeC + 1);
+    expect(tabC.getUi().state.stageFocusCount).toBe(0);
     expectSettledLastAnimatedBoard(tabC.board, tabCRendersBeforeProceed);
     expect(errorsC).toEqual([]);
 
@@ -2827,6 +2830,103 @@ describe('createGameApp', () => {
     expect(await createGameStateRepository(db).findActive()).toEqual(
       app.getActiveState(),
     );
+    app.destroy();
+  });
+
+  it('requests post-busy stage focus on every PLAYING entry without firing on modal close or non-playing screens', async () => {
+    const db = new MemoryDatabase();
+    const { app, storage, getUi, getInput } = mountTestApp(db);
+    await app.init();
+    expect(getUi().state.stageFocusCount).toBe(0);
+
+    // First-run New Game enters Tutorial without focusing stage.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+    expect(getUi().state.stageFocusCount).toBe(0);
+
+    // Completing first-run Tutorial into PLAYING focuses stage once post-busy.
+    completeAllTutorialBoards(getInput(), getUi());
+    getUi().callbacks.onTutorialProceed();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(getUi().state.stageFocusCount).toBe(1);
+
+    // Opening and closing Board Guide or SettingsDialog never steals focus to stage.
+    getUi().callbacks.onOpenHint();
+    expect(app.getActiveModal()).toBe(ActiveModal.BOARD_GUIDE);
+    getUi().callbacks.onCloseHint();
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.stageFocusCount).toBe(1);
+
+    getUi().callbacks.onOpenSettings();
+    expect(app.getActiveModal()).toBe(ActiveModal.SETTINGS);
+    getUi().callbacks.onCloseSettings();
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.stageFocusCount).toBe(1);
+
+    // HUD Restart re-enters PLAYING and focuses stage post-busy.
+    getUi().callbacks.onReloadGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(getUi().state.stageFocusCount).toBe(2);
+
+    // Returning to Main Menu focuses menu, not stage.
+    getUi().callbacks.onOpenMenu();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(getUi().state.stageFocusCount).toBe(2);
+
+    // Main Menu -> New Game (tutorial already dismissed) focuses stage.
+    getUi().callbacks.onNewGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(getUi().state.stageFocusCount).toBe(3);
+
+    // Return to menu, seed one-move-from-game-over, Continue -> focuses stage.
+    getUi().callbacks.onOpenMenu();
+    await flushAsyncWork();
+    await storage.commandBus.dispatch({
+      type: CommandType.SAVE_GAME_STATE,
+      state: APP_ONE_MOVE_FROM_GAME_OVER,
+    });
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(getUi().state.stageFocusCount).toBe(4);
+
+    // Trigger Game Over -> Try Again focuses stage even though baseScreen stays PLAYING.
+    getInput().triggerMove(Direction.RIGHT, MoveInputSource.KEYBOARD_OR_MOUSE);
+    await flushAsyncWork();
+    expect(app.getActiveModal()).toBe(ActiveModal.GAME_OVER);
+    expect(getUi().state.stageFocusCount).toBe(4);
+
+    getUi().callbacks.onTryAgain();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.PLAYING);
+    expect(app.getActiveModal()).toBeNull();
+    expect(getUi().state.stageFocusCount).toBe(5);
+
+    // Continue with no playable save focuses Main Menu instead of stage.
+    getUi().callbacks.onOpenMenu();
+    await flushAsyncWork();
+    await createGameStateRepository(db).delete();
+    const menuFocusBefore = getUi().state.menuFocusCount;
+    getUi().callbacks.onContinueGame();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(getUi().state.stageFocusCount).toBe(5);
+    expect(getUi().state.menuFocusCount).toBe(menuFocusBefore + 1);
+
+    // Replay How to Play -> Skip returns to Main Menu without requesting stage focus.
+    getUi().callbacks.onOpenTutorial();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.TUTORIAL);
+    getUi().callbacks.onTutorialSkip();
+    await flushAsyncWork();
+    expect(app.getBaseScreen()).toBe(BaseScreen.MAIN_MENU);
+    expect(getUi().state.stageFocusCount).toBe(5);
+
     app.destroy();
   });
 });

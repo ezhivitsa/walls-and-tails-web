@@ -148,6 +148,10 @@ describe('TutorialChrome', () => {
     expect(progress.textContent).toBe('1 / 3');
     expect(progress.getAttribute('role')).toBe('img');
     expect(progress.getAttribute('aria-label')).toBe('Board 1 of 3');
+    expect(title.tagName).toBe('H1');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Wrap edges & capture' }),
+    ).toBe(title);
     expect(title.textContent).toBe('Wrap edges & capture');
     expect(title.tabIndex).toBe(-1);
     expect(prompt.textContent).toBe(

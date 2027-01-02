@@ -5,6 +5,7 @@
  */
 
 .hud {
+  position: relative;
   container-type: inline-size;
   display: flex;
   align-items: center;
@@ -307,5 +308,12 @@
       width: 24px;
       height: 24px;
     }
+  }
+}
+
+@media (forced-colors: active) {
+  .hud__separator {
+    background-color: transparent;
+    border-left: 1.5px solid canvastext;
   }
 }

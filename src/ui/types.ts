@@ -180,9 +180,15 @@ export interface SettingsView {
   focusPrimary(): void;
 }
 
+/** Mounted Canvas2D stage view controller for playing focus continuity. */
+export interface StageView {
+  focus(): void;
+}
+
 /** Unified UI facade controlled by `GameApp` across base screens and modals. */
 export interface GameUi {
   readonly hud: GameHudView;
+  readonly stage: StageView;
   readonly menu: MainMenuView;
   readonly hint: BoardGuideView;
   readonly tutorial: TutorialView;
@@ -226,6 +232,7 @@ export interface GameUiState {
   readonly leaderboardEntries: readonly LeaderboardEntryDto[];
   readonly leaderboardFocusToken: number;
   readonly settingsFocusToken: number;
+  readonly stageFocusToken: number;
 }
 
 /** Optional mount-time state overrides for `mountReactGameUi`. */

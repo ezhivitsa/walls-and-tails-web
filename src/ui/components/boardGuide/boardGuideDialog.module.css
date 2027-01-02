@@ -363,3 +363,14 @@
     gap: 0.55rem;
   }
 }
+
+@media (forced-colors: active) {
+  .board-guide__section--wrap-highlight {
+    border-left-style: dashed;
+  }
+
+  .board-guide__body:focus-visible {
+    outline: 2px solid highlight;
+    outline-offset: -2px;
+  }
+}

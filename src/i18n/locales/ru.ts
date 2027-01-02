@@ -550,6 +550,7 @@ export const RU_MESSAGES: MessageCatalog = {
     title: 'Рекорды',
     subtitle: 'Топ-10 результатов',
     listAriaLabel: 'Топ-10 результатов',
+    emptyRowLabel: 'Пусто',
     backToMenu: 'Главное меню',
     datePlaceholder: '--.--.----',
   },

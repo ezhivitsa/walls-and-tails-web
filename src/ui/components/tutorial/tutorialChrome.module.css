@@ -394,3 +394,20 @@
 .tutorial--hidden {
   display: none;
 }
+
+@media (forced-colors: active) {
+  .tutorial__feedback--hint {
+    border-left-color: highlight;
+    border-left-style: dashed;
+  }
+
+  .tutorial__title:focus-visible {
+    outline: 2px solid highlight;
+    outline-offset: 2px;
+  }
+
+  .tutorial__copy:focus-visible {
+    outline: 2px solid highlight;
+    outline-offset: -2px;
+  }
+}

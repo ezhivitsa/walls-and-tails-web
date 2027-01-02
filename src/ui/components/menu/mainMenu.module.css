@@ -166,3 +166,9 @@
     padding-inline: 0.85rem;
   }
 }
+
+@media (forced-colors: active) {
+  .menu {
+    background: canvas;
+  }
+}
