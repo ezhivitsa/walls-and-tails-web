@@ -185,6 +185,12 @@ export interface FixedWorkMedianParams {
   readonly iterations: number;
   readonly expectedChecksum: number;
   readonly labelPrefix: string;
+  /**
+   * Accepts `0` ms samples when every sample is finite and `>= 0` and the
+   * batch median is below the 10 ms baseline floor, so the caller can rescale
+   * (an all-zero batch returns `0`). A `0` ms sample in a `>= 10` ms median
+   * batch still throws. Default `false` (all samples must be `> 0`).
+   */
   readonly allowSubResolutionBaseline?: boolean;
 }
 
@@ -711,6 +717,22 @@ export function assertRealClockCalibration({
   return matched;
 }
 
+/** Formats a failing ratio pair so rounding never hides `ratio < expected`. */
+function formatFailedThrottleRatios(
+  ratio: number,
+  minExpectedRatio: number,
+): { readonly observed: string; readonly expected: string } {
+  const roundedRatio = ratio.toFixed(3);
+  const observed =
+    Number(roundedRatio) >= minExpectedRatio ? String(ratio) : roundedRatio;
+  const roundedExpected = minExpectedRatio.toFixed(3);
+  const expected =
+    Number(roundedExpected) <= Number(observed)
+      ? String(minExpectedRatio)
+      : roundedExpected;
+  return { observed, expected };
+}
+
 /**
  * Verifies that fixed CPU work slowed measurably under CDP CPU throttling
  * (scaling required slowdown above `1x` for every rate `> 1`) and returns the
@@ -738,13 +760,14 @@ export function assertObservedThrottleRatio({
   const minExpectedRatio =
     1 + (requestedRate - 1) * CALIBRATION_MIN_THROTTLE_FRACTION;
   if (requestedRate > 1 && ratio < minExpectedRatio) {
-    const roundedRatio = ratio.toFixed(3);
-    const observedRatio =
-      Number(roundedRatio) >= minExpectedRatio ? String(ratio) : roundedRatio;
+    const { observed, expected } = formatFailedThrottleRatios(
+      ratio,
+      minExpectedRatio,
+    );
     throw new Error(
       `Profile "${profileName}" requested ${requestedRate}x CPU throttle ` +
-        `but fixed-work median slowed by only ${observedRatio}x, ` +
-        `expected at least ${minExpectedRatio.toFixed(3)}x ` +
+        `but fixed-work median slowed by only ${observed}x, ` +
+        `expected at least ${expected}x ` +
         `(${baselineMedianMs.toFixed(2)} ms -> ${throttledMedianMs.toFixed(2)} ms).`,
     );
   }
@@ -752,7 +775,7 @@ export function assertObservedThrottleRatio({
 }
 
 /** Computes the next fixed-work iteration count toward the 20 ms target. */
-export function nextCalibrationIterations(
+function nextCalibrationIterations(
   iterations: number,
   elapsedMs: number,
 ): number {
@@ -761,6 +784,22 @@ export function nextCalibrationIterations(
     Math.ceil(CALIBRATION_THROTTLE_BASE_MS / elapsedMs),
   );
   return Math.min(iterations * multiplier, MAX_CALIBRATION_ITERATIONS);
+}
+
+/**
+ * Returns a sub-10 ms baseline median (allowing `0` ms coarse-timer samples)
+ * so the retry path can rescale, or `null` when strict `> 0` checks apply.
+ */
+function readSubResolutionMedianMs(samples: readonly number[]): number | null {
+  if (!samples.every((ms) => Number.isFinite(ms) && ms >= 0)) {
+    return null;
+  }
+  const candidateMedianMs = samples.every((ms) => ms === 0)
+    ? 0
+    : summarizeDurations(samples, { allowZero: true }).p50Ms;
+  return candidateMedianMs < CALIBRATION_MIN_BASELINE_MS
+    ? candidateMedianMs
+    : null;
 }
 
 /** Collects fixed-work calibration samples at `iterations` and returns median. */
@@ -782,16 +821,12 @@ export async function sampleFixedWorkMedian({
     }
     samples.push(sample.elapsedMs);
   }
-  if (
-    allowSubResolutionBaseline &&
-    samples.every(
-      (ms) =>
-        Number.isFinite(ms) && ms >= 0 && ms < CALIBRATION_MIN_BASELINE_MS,
-    )
-  ) {
-    return samples.every((ms) => ms === 0)
-      ? 0
-      : summarizeDurations(samples, { allowZero: true }).p50Ms;
+  // Only a sub-10 ms unthrottled baseline batch can retry after a 0 ms sample.
+  if (allowSubResolutionBaseline) {
+    const subResolutionMedianMs = readSubResolutionMedianMs(samples);
+    if (subResolutionMedianMs !== null) {
+      return subResolutionMedianMs;
+    }
   }
   return summarizeDurations(samples).p50Ms;
 }

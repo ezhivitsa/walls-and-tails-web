@@ -48,7 +48,6 @@ import {
   type FixedCalibrationSample,
   formatBenchmarkMarkdown,
   MAX_CALIBRATION_ITERATIONS,
-  nextCalibrationIterations,
   parseBenchmarkCliArgs,
   readBrowserIndexedDbRecord,
   sampleFixedWorkMedian,
@@ -574,6 +573,14 @@ describe('perfBenchmarkHelpers', () => {
     ).toThrow(/slowed by only 1\.7495x, expected at least 1\.750x/);
     expect(() =>
       assertObservedThrottleRatio({
+        requestedRate: 1.125,
+        baselineMedianMs: 20,
+        throttledMedianMs: 20.62,
+        profileName: 'fractional-profile',
+      }),
+    ).toThrow(/slowed by only 1\.031x, expected at least 1\.03125x/);
+    expect(() =>
+      assertObservedThrottleRatio({
         requestedRate: 2,
         baselineMedianMs: 20,
         throttledMedianMs: 20,
@@ -624,24 +631,16 @@ describe('perfBenchmarkHelpers', () => {
       };
     }
 
-    it('scales nextCalibrationIterations with 8x cap, mid-range step, and iteration cap', () => {
-      expect(nextCalibrationIterations(1024, 0)).toBe(8192);
-      expect(nextCalibrationIterations(10_000, 7)).toBe(30_000);
-      expect(nextCalibrationIterations(200_000_000, 5)).toBe(
-        MAX_CALIBRATION_ITERATIONS,
-      );
-    });
-
-    it('rescales after a slow warmup followed by a sub-10 ms median and refreshes checksum', async () => {
+    it('rescales using the median after a slow warmup and outlier frame, refreshing checksum', async () => {
       const sampler = createScriptedSampler([
         { elapsedMs: 12, checksum: 111 },
         { elapsedMs: 4, checksum: 111 },
         { elapsedMs: 5, checksum: 111 },
-        { elapsedMs: 6, checksum: 111 },
+        { elapsedMs: 51, checksum: 111 },
         { elapsedMs: 20, checksum: 222 },
         { elapsedMs: 19, checksum: 222 },
         { elapsedMs: 20, checksum: 222 },
-        { elapsedMs: 21, checksum: 222 },
+        { elapsedMs: 41, checksum: 222 },
       ]);
       const result = await collectScaledBaseline({
         runSample: sampler.runSample,
@@ -659,7 +658,31 @@ describe('perfBenchmarkHelpers', () => {
       ]);
     });
 
-    it('rescales 0 ms sub-resolution baseline samples instead of throwing prematurely', async () => {
+    it('clamps rescaled iterations at MAX_CALIBRATION_ITERATIONS', async () => {
+      const sampler = createScriptedSampler([
+        { elapsedMs: 5, checksum: 10 },
+        { elapsedMs: 5, checksum: 10 },
+        { elapsedMs: 5, checksum: 10 },
+        { elapsedMs: 5, checksum: 10 },
+        { elapsedMs: 14, checksum: 20 },
+        { elapsedMs: 14, checksum: 20 },
+        { elapsedMs: 15, checksum: 20 },
+        { elapsedMs: 16, checksum: 20 },
+      ]);
+      const result = await collectScaledBaseline({
+        runSample: sampler.runSample,
+        initialIterations: 200_000_000,
+        profileName: 'mobile-throttled',
+      });
+
+      expect(result).toEqual({
+        iterations: MAX_CALIBRATION_ITERATIONS,
+        baselineMedianMs: 15,
+        checksum: 20,
+      });
+    });
+
+    it('rescales 0 ms sub-resolution baseline batches including single jitter spikes', async () => {
       const sampler = createScriptedSampler([
         { elapsedMs: 0, checksum: 10 },
         { elapsedMs: 0, checksum: 10 },
@@ -667,12 +690,12 @@ describe('perfBenchmarkHelpers', () => {
         { elapsedMs: 0, checksum: 10 },
         { elapsedMs: 0.1, checksum: 20 },
         { elapsedMs: 0, checksum: 20 },
-        { elapsedMs: 0.1, checksum: 20 },
         { elapsedMs: 0, checksum: 20 },
+        { elapsedMs: 12, checksum: 20 },
         { elapsedMs: 15, checksum: 30 },
         { elapsedMs: 14, checksum: 30 },
         { elapsedMs: 15, checksum: 30 },
-        { elapsedMs: 16, checksum: 30 },
+        { elapsedMs: 29, checksum: 30 },
       ]);
       const result = await collectScaledBaseline({
         runSample: sampler.runSample,
@@ -687,7 +710,7 @@ describe('perfBenchmarkHelpers', () => {
       });
     });
 
-    it('rejects a 0 ms glitch beside >= 10 ms baseline samples and rejects 0 ms throttled samples', async () => {
+    it('rejects a 0 ms glitch in a >= 10 ms baseline median and rejects 0 ms throttled samples', async () => {
       const glitch = createScriptedSampler([
         { elapsedMs: 0, checksum: 7 },
         { elapsedMs: 15, checksum: 7 },
@@ -718,14 +741,20 @@ describe('perfBenchmarkHelpers', () => {
       ).rejects.toThrow(/finite and > 0/);
     });
 
-    it('rejects when baseline stays below 10 ms at caps or starts with non-positive iterations', async () => {
+    it('rejects independently at the iteration cap, 10-attempt cap, and non-positive start', async () => {
+      const atIterationCap = createScriptedSampler([
+        { elapsedMs: 5, checksum: 1 },
+        { elapsedMs: 5, checksum: 1 },
+        { elapsedMs: 5, checksum: 1 },
+        { elapsedMs: 5, checksum: 1 },
+      ]);
       await expect(
         collectScaledBaseline({
-          runSample: () => Promise.resolve({ elapsedMs: 5, checksum: 1 }),
+          runSample: atIterationCap.runSample,
           initialIterations: MAX_CALIBRATION_ITERATIONS,
           profileName: 'mobile-throttled',
         }),
-      ).rejects.toThrow(/remained below 10 ms/);
+      ).rejects.toThrow(/remained below 10 ms after 500000000 iterations/);
 
       await expect(
         collectScaledBaseline({
@@ -733,7 +762,20 @@ describe('perfBenchmarkHelpers', () => {
           initialIterations: 1,
           profileName: 'mobile-throttled',
         }),
-      ).rejects.toThrow(/remained below 10 ms/);
+      ).rejects.toThrow(/remained below 10 ms after 500000000 iterations/);
+
+      let attemptCalls = 0;
+      await expect(
+        collectScaledBaseline({
+          runSample: () => {
+            attemptCalls += 1;
+            return Promise.resolve({ elapsedMs: 7, checksum: 1 });
+          },
+          initialIterations: 1,
+          profileName: 'mobile-throttled',
+        }),
+      ).rejects.toThrow(/remained below 10 ms after 59049 iterations/);
+      expect(attemptCalls).toBe(44);
 
       await expect(
         collectScaledBaseline({
