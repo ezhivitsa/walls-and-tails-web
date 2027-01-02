@@ -570,7 +570,9 @@ function verifyFaviconSvg(distDir) {
 function verifyIcoEntryPayload(bytes, entry, dataStart, icoPath) {
   const { width, height, size, offset } = entry;
   if (size <= 0 || offset < dataStart || offset + size > bytes.length) {
-    fail(`${icoPath} has out-of-bounds icon entry payload (${width}x${height})`);
+    fail(
+      `${icoPath} has out-of-bounds icon entry payload (${width}x${height})`,
+    );
   }
   const payload = bytes.subarray(offset, offset + size);
   if (
