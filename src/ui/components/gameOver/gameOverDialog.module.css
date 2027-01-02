@@ -125,4 +125,12 @@
     width: auto;
     min-width: 0;
   }
+
+  .game-over__button:lang(ru),
+  .game-over__button:lang(es),
+  .game-over__button:lang(pt),
+  .game-over__button:lang(de),
+  .game-over__button:lang(fr) {
+    overflow-wrap: anywhere;
+  }
 }

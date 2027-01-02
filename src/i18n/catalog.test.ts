@@ -1049,6 +1049,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
   it('formats neutral Spanish copy, 2-form plurals, and DD/MM/YYYY placeholder', () => {
     const es = getMessages(Locale.ES);
     expect(es.document.title).toBe('Walls and Tails — Puzle 6×6');
+    expect(es.menu.subtitle).toBe('Puzle toroidal 6×6');
     expect(es.menu.newGame).toBe('Nueva partida');
     expect(es.hud.scoreLabel).toBe('Puntos:');
     expect(es.scoreNotice.fastLabel).toBe('Rápido');
@@ -1117,6 +1118,15 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         minStartSteps: MIN_START_STEPS,
       }),
     ).toContain('(2 activas ahora)');
+    expect(
+      es.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: true,
+      }).description,
+    ).toContain('la guía anula el bono de velocidad');
     expect(
       es.tutorial.chrome.formatProgressAriaLabel({
         boardNumber: 2,
@@ -1202,6 +1212,17 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
       }),
     ).toContain('(2 ativas agora)');
     expect(
+      pt.boardGuide.formatActiveTargetDescription({
+        wallDelta: -2,
+        startStepsDelta: 1,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 4,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('2 paredes vermelhas quando houver');
+    expect(
       pt.tutorial.chrome.formatProgressAriaLabel({
         boardNumber: 1,
         totalBoards: 3,
@@ -1256,30 +1277,41 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         nextStart: 3,
       }),
     ).toBe('0 Wände entfernt');
+    const deCaptureWithTarget = de.boardGuide.formatStepPhase({
+      phase: StepPhase.CAPTURE,
+      headNumber: 1,
+      basePoints: CAPTURE_SCORE_DELTA,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+      hasTarget: true,
+    }).description;
+    expect(deCaptureWithTarget).toContain('plus möglichem Serienbonus');
+    expect(deCaptureWithTarget).toContain('streicht den Tempobonus');
+    const deCaptureWithoutTarget = de.boardGuide.formatStepPhase({
+      phase: StepPhase.CAPTURE,
+      headNumber: 1,
+      basePoints: CAPTURE_SCORE_DELTA,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+      hasTarget: false,
+    }).description;
+    expect(deCaptureWithoutTarget).toContain('plus möglichem Serienbonus');
+    expect(deCaptureWithoutTarget).toContain('streicht den Tempobonus');
     expect(
-      de.boardGuide.formatStepPhase({
-        phase: StepPhase.CAPTURE,
-        headNumber: 1,
-        basePoints: CAPTURE_SCORE_DELTA,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: true,
-      }).description,
-    ).toContain('plus möglichem Serienbonus');
-    expect(
-      de.boardGuide.formatStepPhase({
-        phase: StepPhase.CAPTURE,
-        headNumber: 1,
-        basePoints: CAPTURE_SCORE_DELTA,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-        hasTarget: false,
-      }).description,
-    ).toContain('plus möglichem Serienbonus');
+      de.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain('falls vorhanden');
     expect(
       de.tutorial.chrome.formatProgressAriaLabel({
         boardNumber: 3,
         totalBoards: 3,
       }),
-    ).toBe('Feld 3 von 3');
+    ).toBe('Spielfeld 3 von 3');
   });
 
   it('formats standard French copy with CLDR 0/1 singular and 2+ plural nouns', () => {
@@ -1353,6 +1385,26 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
         minStartSteps: MIN_START_STEPS,
       }),
     ).toContain('(2 actifs actuellement)');
+    expect(
+      fr.boardGuide.formatStepPhase({
+        phase: StepPhase.CAPTURE,
+        headNumber: 1,
+        basePoints: CAPTURE_SCORE_DELTA,
+        maxSeizableStep: MAX_SEIZABLE_STEP,
+        hasTarget: true,
+      }).description,
+    ).toContain('le guide annule le bonus de vitesse');
+    expect(
+      fr.boardGuide.formatActiveTargetDescription({
+        wallDelta: -1,
+        startStepsDelta: 0,
+        activeWallCount: 0,
+        maxActiveWalls: MAX_ACTIVE_WALLS,
+        startSteps: 3,
+        nextStart: 3,
+        minStartSteps: MIN_START_STEPS,
+      }),
+    ).toContain("s'il y en a");
     expect(
       fr.tutorial.chrome.formatProgressAriaLabel({
         boardNumber: 2,

@@ -171,7 +171,7 @@ function formatCapturePhase(
       title: `${params.headNumber} — Zone de capture`,
       description:
         `Lorsqu'une cible verte est sur le plateau, marcher dessus à ${range} ` +
-        `rapporte ${pointsLabel} plus tout bonus de série (le guide ignore ` +
+        `rapporte ${pointsLabel} plus tout bonus de série (le guide annule ` +
         'le bonus de vitesse de cette manche). Cela efface votre ' +
         'queue\u00A0; les murs et votre queue bloquent.',
     };
@@ -180,7 +180,7 @@ function formatCapturePhase(
     title: `${params.headNumber} — Cible ouverte`,
     description:
       `Marchez sur la cible pour gagner ${pointsLabel} plus tout bonus de ` +
-      'série (le guide ignore le bonus de vitesse de cette manche). Cela ' +
+      'série (le guide annule le bonus de vitesse de cette manche). Cela ' +
       'efface votre queue\u00A0; les murs et votre queue bloquent.',
   };
 }
@@ -325,7 +325,7 @@ function describeRemoveWallMutation(
   const removed = Math.abs(wallDelta);
   if (activeWallCount === 0) {
     return (
-      `retire ${removed} ${pluralizeRedWalls(removed)} dès que possible ` +
+      `retire ${removed} ${pluralizeRedWalls(removed)} s'il y en a ` +
       '(aucun actif pour le moment)'
     );
   }

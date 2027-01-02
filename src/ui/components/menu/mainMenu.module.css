@@ -150,6 +150,14 @@
     padding: 0.55rem 1rem;
   }
 
+  .menu__button:lang(ru),
+  .menu__button:lang(es),
+  .menu__button:lang(pt),
+  .menu__button:lang(de),
+  .menu__button:lang(fr) {
+    overflow-wrap: anywhere;
+  }
+
   .menu__subtle-button:lang(ru),
   .menu__subtle-button:lang(es),
   .menu__subtle-button:lang(pt),

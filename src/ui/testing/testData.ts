@@ -160,7 +160,7 @@ export const UI_GAME_OVER_STATS: GameOverStats = {
  */
 export const UI_FORBIDDEN_COPY_JARGON: readonly RegExp[] = [
   /\btorus\b/i,
-  /(?:^|[^\p{L}])tor(?:o|oide|e|ique|oïde|us\p{L}*)(?=$|[^\p{L}])/iu,
+  /(?:^|[^\p{L}])tor(?:os?|es?|iques?|isch\p{L}*|o[iï]d\p{L}*|us\p{L}*)(?=$|[^\p{L}])/iu,
   /(?:^|[^\p{L}])тор(?:е|а|у|ом|ус\p{L}*|оид\p{L}*)?(?=$|[^\p{L}])/iu,
   /\bAddTail/i,
   /\bRemoveTail/i,

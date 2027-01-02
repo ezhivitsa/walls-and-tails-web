@@ -108,23 +108,8 @@ describe('SettingsScreen', () => {
     const optionLabels = Array.from(languageSelect.options).map(
       (option) => option.textContent,
     );
-    expect(optionValues).toEqual([
-      Locale.EN,
-      Locale.RU,
-      Locale.ES,
-      Locale.PT,
-      Locale.DE,
-      Locale.FR,
-    ]);
+    expect(optionValues).toEqual([...SUPPORTED_LOCALES]);
     expect(optionLangs).toEqual([...SUPPORTED_LOCALES]);
-    expect(optionLabels).toEqual([
-      'English',
-      'Русский',
-      'Español',
-      'Português',
-      'Deutsch',
-      'Français',
-    ]);
     expect(optionLabels).toEqual(
       SUPPORTED_LOCALES.map((loc) => LOCALE_AUTONYMS[loc]),
     );

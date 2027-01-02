@@ -171,7 +171,7 @@ function formatCapturePhase(
       title: `${params.headNumber} — Rango de captura`,
       description:
         `Cuando hay un objetivo verde en el tablero, pisarlo en ${range} ` +
-        `da ${pointsLabel} más cualquier bono de racha (la guía omite el ` +
+        `da ${pointsLabel} más cualquier bono de racha (la guía anula el ` +
         'bono de velocidad de esta ronda). Limpia tu cola; paredes y cola ' +
         'bloquean.',
     };
@@ -180,7 +180,7 @@ function formatCapturePhase(
     title: `${params.headNumber} — Objetivo abierto`,
     description:
       `Pisa el objetivo para ganar ${pointsLabel} más cualquier bono de ` +
-      'racha (la guía omite el bono de velocidad de esta ronda). Limpia tu ' +
+      'racha (la guía anula el bono de velocidad de esta ronda). Limpia tu ' +
       'cola; paredes y cola bloquean.',
   };
 }
@@ -201,7 +201,7 @@ function formatCountdownPhase(
     title: `${params.headNumber} — Baja primero el número`,
     description:
       `${subject} hasta que tu número activo llegue a ${range}. Avanza por ` +
-      'casillas libres para descontar; las paredes rojas y tu cola también ' +
+      'casillas libres para bajarlo; las paredes rojas y tu cola también ' +
       'bloquean.',
   };
 }
@@ -492,7 +492,7 @@ export const ES_MESSAGES: MessageCatalog = {
   },
   menu: {
     brandTitle: 'Walls and Tails',
-    subtitle: 'Puzle en toro 6×6',
+    subtitle: 'Puzle toroidal 6×6',
     sectionAriaLabel: 'Menú principal',
     actionsAriaLabel: 'Acciones principales',
     newGame: 'Nueva partida',
@@ -602,7 +602,7 @@ export const ES_MESSAGES: MessageCatalog = {
         'la flecha.',
       offPath: {
         wrapCountdown:
-          'Muévete primero hacia arriba para descontar cerca del borde.',
+          'Muévete primero hacia arriba para bajar el número cerca del borde.',
         wrapCrossEdge:
           'Muévete a la derecha más allá del borde exterior para cruzar al ' +
           'lado opuesto.',

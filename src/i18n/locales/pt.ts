@@ -212,7 +212,7 @@ function formatCountdownPhase(
     title: `${params.headNumber} — Reduza o número primeiro`,
     description:
       `${subject} até que seu número ativo chegue a ${range}. Avance por ` +
-      'casas livres para descontar; paredes vermelhas e sua própria cauda ' +
+      'casas livres para reduzi-lo; paredes vermelhas e sua própria cauda ' +
       'também bloqueiam.',
   };
 }
@@ -336,7 +336,7 @@ function describeRemoveWallMutation(
   const removed = Math.abs(wallDelta);
   if (activeWallCount === 0) {
     return (
-      `remove ${removed} ${pluralizeRedWalls(removed)} quando disponível ` +
+      `remove ${removed} ${pluralizeRedWalls(removed)} quando houver ` +
       '(nenhuma ativa ainda)'
     );
   }
@@ -611,7 +611,8 @@ export const PT_MESSAGES: MessageCatalog = {
         'Sua própria cauda bloqueia enquanto seu número for 1 ou maior — ' +
         'siga a seta.',
       offPath: {
-        wrapCountdown: 'Mova para cima primeiro para descontar perto da borda.',
+        wrapCountdown:
+          'Mova para cima primeiro para reduzir o número perto da borda.',
         wrapCrossEdge:
           'Mova para a direita além da borda externa para ir ao lado oposto.',
         wrapCapture: 'Mova para baixo sobre o alvo verde para capturá-lo.',

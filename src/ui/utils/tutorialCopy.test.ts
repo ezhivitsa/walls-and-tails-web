@@ -87,7 +87,7 @@ const FORBIDDEN_COPY_PATTERNS: readonly RegExp[] = [
   /\bswipe\b/i,
   /свайп/iu,
   /desliz/iu,
-  /wisch/iu,
+  /(?:^|[^\p{L}])(?:ge)?wisch/iu,
   /gliss/iu,
   /balay/iu,
 ];
@@ -691,6 +691,29 @@ describe('tutorialCopy', () => {
         pattern.test(combined),
       );
       expect(matched).toEqual([]);
+    });
+  }
+
+  for (const badSample of [
+    'Wischen zum Bewegen',
+    'gewischt',
+    'toroidal',
+    'toroides',
+    'toriques',
+    'torisch',
+  ]) {
+    it(`rejects localized swipe/torus inflection ${JSON.stringify(badSample)}`, () => {
+      expect(
+        FORBIDDEN_COPY_PATTERNS.some((pattern) => pattern.test(badSample)),
+      ).toBe(true);
+    });
+  }
+
+  for (const allowedSample of ['zwischen zwei Feldern', 'Ziel erwischen']) {
+    it(`allows unrelated German phrase ${JSON.stringify(allowedSample)}`, () => {
+      expect(
+        FORBIDDEN_COPY_PATTERNS.some((pattern) => pattern.test(allowedSample)),
+      ).toBe(false);
     });
   }
 

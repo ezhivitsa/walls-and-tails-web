@@ -164,9 +164,9 @@ function formatCapturePhase(
     return {
       title: `${params.headNumber} — Fangbereich`,
       description:
-        `Liegt ein grünes Ziel auf dem Feld, bringt der Schritt darauf bei ` +
-        `${range} ${pointsLabel} plus möglichem Serienbonus (die Hilfe ` +
-        'überspringt den Tempobonus dieser Runde). Deine Spur wird geleert; ' +
+        'Liegt ein grünes Ziel auf dem Spielfeld, bringt der Schritt darauf ' +
+        `bei ${range} ${pointsLabel} plus möglichem Serienbonus (die Hilfe ` +
+        'streicht den Tempobonus dieser Runde). Deine Spur wird geleert; ' +
         'Wände und Spur blockieren.',
     };
   }
@@ -174,7 +174,7 @@ function formatCapturePhase(
     title: `${params.headNumber} — Ziel offen`,
     description:
       `Ziehe auf das Ziel für ${pointsLabel} plus möglichem Serienbonus ` +
-      '(die Hilfe überspringt den Tempobonus dieser Runde). Deine Spur wird ' +
+      '(die Hilfe streicht den Tempobonus dieser Runde). Deine Spur wird ' +
       'geleert; Wände und Spur blockieren.',
   };
 }
@@ -319,7 +319,7 @@ function describeRemoveWallMutation(
   const removed = Math.abs(wallDelta);
   if (activeWallCount === 0) {
     return (
-      `entfernt ${removed} ${pluralizeRedWalls(removed)}, sobald vorhanden ` +
+      `entfernt ${removed} ${pluralizeRedWalls(removed)}, falls vorhanden ` +
       '(noch keine aktiv)'
     );
   }
@@ -391,20 +391,20 @@ function formatWrapReminder(
     title: 'Ränder sind verbunden',
     description: params.hasWrapWalls
       ? 'Ein Zug über einen Außenrand führt zur gegenüberliegenden Seite ' +
-        'des Felds. Eine rote Wand am Außenrand erscheint auf beiden ' +
+        'des Spielfelds. Eine rote Wand am Außenrand erscheint auf beiden ' +
         'gegenüberliegenden Rändern und blockiert dort den Übergang.'
       : 'Ein Zug über einen Außenrand führt zur gegenüberliegenden Seite ' +
-        'des Felds, solange keine rote Wand dieses Randfeld blockiert.',
+        'des Spielfelds, solange keine rote Wand dieses Randfeld blockiert.',
   };
 }
 
-/** Formats accessible German tutorial progress copy (`Feld 1 von 3`). */
+/** Formats accessible German tutorial progress copy (`Spielfeld 1 von 3`). */
 function formatTutorialProgressAriaLabel(
   params: TutorialProgressParams,
 ): string {
   assertMinInteger(params.boardNumber, /* min= */ 1, 'boardNumber');
   assertMinInteger(params.totalBoards, params.boardNumber, 'totalBoards');
-  return `Feld ${params.boardNumber} von ${params.totalBoards}`;
+  return `Spielfeld ${params.boardNumber} von ${params.totalBoards}`;
 }
 
 /** Formats German tutorial Board 1 initial countdown prompt. */
@@ -597,7 +597,7 @@ export const DE_MESSAGES: MessageCatalog = {
           'Ziehe nach links in das Eckfeld, um 1 mit dem 0-Reset zu ' +
           'vergleichen.',
       },
-      boardComplete: 'Dieses Feld ist fertig — weiter zum nächsten Feld.',
+      boardComplete: 'Dieses Spielfeld ist fertig — weiter zum nächsten.',
       tutorialComplete: 'Tutorial abgeschlossen — keine weiteren Züge nötig.',
     },
   },
