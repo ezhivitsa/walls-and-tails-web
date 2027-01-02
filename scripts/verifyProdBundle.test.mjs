@@ -1259,7 +1259,7 @@ describe('verifyProdBundle', () => {
       {
         label: 'mismatched <title>',
         replace: [
-          '<title>Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game</title>',
+          '<title>Walls and Tails — 6×6 Torus Puzzle Game</title>',
           '<title>Walls and Tails</title>',
         ],
         pattern: /<title> must equal/,
@@ -1267,8 +1267,8 @@ describe('verifyProdBundle', () => {
       {
         label: 'duplicate <title>',
         replace: [
-          '<title>Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game</title>',
-          '<title>Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game</title><title>Extra</title>',
+          '<title>Walls and Tails — 6×6 Torus Puzzle Game</title>',
+          '<title>Walls and Tails — 6×6 Torus Puzzle Game</title><title>Extra</title>',
         ],
         pattern: /exactly one <title> element/,
       },
@@ -1393,7 +1393,7 @@ describe('verifyProdBundle', () => {
       },
       {
         label: 'JSON-LD script containing HTML comment marker',
-        replace: ['"Reverse Snake",', '"Reverse Snake <!--",'],
+        replace: ['"Walls and Tails",', '"Walls and Tails <!--",'],
         pattern: /JSON-LD script must not contain "<!--"/,
       },
       {

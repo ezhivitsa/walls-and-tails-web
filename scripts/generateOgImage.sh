@@ -5,7 +5,7 @@
 # Synthesizes a standalone 1200x630 hand-drawn notebook-paper SVG depicting a
 # V4-legal 6x6 torus board excerpt (blue grid, red walls including mirrored
 # wrap edges, numbered countdown trail 4->3->2->1, and green + target) beside
-# the "Walls and Tails" title and "6×6 Torus Puzzle · Reverse Snake" subtitle.
+# the "Walls and Tails" title and "6×6 Torus Strategy Puzzle" subtitle.
 #
 # Uses scripts/svgRasterizer.sh (rsvg-convert -> resvg -> headless Chrome Skia;
 # bare ImageMagick MSVG is never used). Reference environment for the checked-in
@@ -343,7 +343,7 @@ parts.extend([
     'letter-spacing="-1.0">Walls and Tails</text>',
     f'  <text x="{TEXT_X}" y="304" fill="{UI_INK_DEEP}" fill-opacity="1" '
     f'font-family="{FONT_STACK}" font-size="29" font-weight="600">'
-    '6×6 Torus Puzzle · Reverse Snake</text>',
+    '6×6 Torus Strategy Puzzle</text>',
 ])
 
 # Hand-drawn notebook divider under subtitle.

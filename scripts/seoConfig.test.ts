@@ -16,7 +16,6 @@ import {
   OG_IMAGE_MAX_BYTES,
   OG_IMAGE_WIDTH,
   ROBOTS_FILE,
-  SEO_ALTERNATE_NAME,
   SEO_DESCRIPTION,
   SEO_GENRES,
   SEO_PRECACHE_EXCLUDED_PATHS,
@@ -32,10 +31,7 @@ describe('seoConfig constants', () => {
     );
     expect(EXPECTED_SEO_URL_OCCURRENCES).toBe(6);
     expect(SEO_SITE_NAME).toBe('Walls and Tails');
-    expect(SEO_ALTERNATE_NAME).toBe('Reverse Snake');
-    expect(SEO_TITLE).toBe(
-      'Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game',
-    );
+    expect(SEO_TITLE).toBe('Walls and Tails — 6×6 Torus Puzzle Game');
     expect(getMessages(Locale.EN).document.title).toBe(SEO_TITLE);
 
     expect(SEO_DESCRIPTION.length).toBeGreaterThanOrEqual(120);
@@ -59,8 +55,8 @@ describe('seoConfig constants', () => {
   describe('SEO_DESCRIPTION includes required keywords', () => {
     const requiredPhrases = [
       'Walls and Tails',
-      'reverse-snake',
-      '6x6 torus puzzle',
+      '6x6 torus',
+      'strategy puzzle',
       'free browser game',
       'offline',
     ];

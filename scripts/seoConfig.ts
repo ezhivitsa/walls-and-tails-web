@@ -18,21 +18,17 @@ export const EXPECTED_SEO_URL_OCCURRENCES = 6;
 /** Canonical application name shared across Open Graph and JSON-LD metadata. */
 export const SEO_SITE_NAME = 'Walls and Tails';
 
-/** Alternate game name listed in `VideoGame` JSON-LD structured data. */
-export const SEO_ALTERNATE_NAME = 'Reverse Snake';
-
 /** Document `<title>` and social share card title (synced with `en.ts`). */
-export const SEO_TITLE =
-  'Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game';
+export const SEO_TITLE = 'Walls and Tails — 6×6 Torus Puzzle Game';
 
 /**
- * Meta, social card, JSON-LD, and web manifest description (~142 chars) naming
- * the title, 6x6 torus puzzle, reverse-snake genre, free browser play, and
- * offline support.
+ * Meta, social card, JSON-LD, and web manifest description (~143 chars) naming
+ * the title, 6x6 torus strategy puzzle, free browser play, shifting walls,
+ * blocking countdown tails, and offline support.
  */
 export const SEO_DESCRIPTION =
-  'Play Walls and Tails, a hand-drawn 6x6 torus puzzle and reverse-snake ' +
-  'free browser game with shifting walls, blocking tails, and offline play.';
+  'Play Walls and Tails, a hand-drawn 6x6 torus strategy puzzle free browser ' +
+  'game with shifting walls, blocking countdown tails, and offline play.';
 
 /** Relative filename of the static 1200x630 Open Graph PNG24 preview card. */
 export const OG_IMAGE_FILE = 'og-image.png';

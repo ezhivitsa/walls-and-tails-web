@@ -221,9 +221,7 @@ describe('English catalog parity with baseline UI copy', () => {
   const en = getMessages(Locale.EN);
 
   it('matches Main Menu, HUD, Score Notice, Game Over, Leaderboard, and Shell strings', () => {
-    expect(en.document.title).toBe(
-      'Walls and Tails — 6×6 Torus Reverse-Snake Puzzle Game',
-    );
+    expect(en.document.title).toBe('Walls and Tails — 6×6 Torus Puzzle Game');
     expect(en.canvas.ariaLabel).toBe('Walls and Tails game field');
     expect(en.sound).toEqual({
       announcementOn: 'Sound effects on',

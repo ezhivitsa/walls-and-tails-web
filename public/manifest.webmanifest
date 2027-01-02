@@ -2,7 +2,7 @@
   "id": "/walls-and-tails-web/",
   "name": "Walls and Tails",
   "short_name": "Walls & Tails",
-  "description": "Play Walls and Tails, a hand-drawn 6x6 torus puzzle and reverse-snake free browser game with shifting walls, blocking tails, and offline play.",
+  "description": "Play Walls and Tails, a hand-drawn 6x6 torus strategy puzzle free browser game with shifting walls, blocking countdown tails, and offline play.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
