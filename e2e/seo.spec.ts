@@ -55,7 +55,7 @@ function readExpectedSiteUrl(): string {
   return normalizeSiteUrl(configured);
 }
 
-/** Requests `robots.txt` as `text/plain` to bypass Vite's `*/*` SPA fallback. */
+/** Requests `robots.txt` as `text/plain` to bypass Vite's wildcard SPA fallback. */
 function fetchRobotsTxt(request: APIRequestContext): Promise<APIResponse> {
   return request.get(`./${ROBOTS_FILE}`, {
     headers: { accept: 'text/plain' },
