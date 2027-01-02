@@ -57,6 +57,18 @@ interface EmittedSeoAsset {
   readonly source: string;
 }
 
+/** Extracts a callable handler from a Vite function or `{ handler }` hook. */
+function extractHookHandler<T>(hook: unknown, label: string): T {
+  const fn =
+    typeof hook === 'function'
+      ? hook
+      : (hook as { readonly handler?: unknown } | undefined)?.handler;
+  if (typeof fn !== 'function') {
+    throw new Error(`Expected ${label} hook handler.`);
+  }
+  return fn as T;
+}
+
 /** Runs `configResolved`, `transformIndexHtml`, and `generateBundle` hooks. */
 function runSeoPlugin(params: {
   readonly options?: SeoPluginOptions;
@@ -69,24 +81,19 @@ function runSeoPlugin(params: {
   readonly emitted: readonly EmittedSeoAsset[];
 } {
   const plugin = seoPlugin(params.options);
-  const configHook = plugin.configResolved;
-  const configFn =
-    typeof configHook === 'function' ? configHook : configHook?.handler;
-  if (typeof configFn === 'function') {
-    configFn.call(
-      {} as never,
-      {
-        publicDir: params.publicDir ?? '',
-        build: { copyPublicDir: params.copyPublicDir ?? true },
-      } as ResolvedConfig,
-    );
-  }
+  const configFn = extractHookHandler<(config: ResolvedConfig) => void>(
+    plugin.configResolved,
+    'configResolved',
+  );
+  configFn.call({} as never, {
+    publicDir: params.publicDir ?? '',
+    build: { copyPublicDir: params.copyPublicDir ?? true },
+  } as ResolvedConfig);
 
-  const htmlHook = plugin.transformIndexHtml;
-  const htmlFn = typeof htmlHook === 'function' ? htmlHook : htmlHook?.handler;
-  if (typeof htmlFn !== 'function') {
-    throw new Error('Expected transformIndexHtml hook handler.');
-  }
+  const htmlFn = extractHookHandler<(html: string, ctx: never) => unknown>(
+    plugin.transformIndexHtml,
+    'transformIndexHtml',
+  );
   const transformed = htmlFn.call(
     {} as never,
     params.html ?? ROOT_INDEX_HTML,
@@ -97,12 +104,9 @@ function runSeoPlugin(params: {
   }
 
   const emitted: EmittedSeoAsset[] = [];
-  const bundleHook = plugin.generateBundle;
-  const bundleFn =
-    typeof bundleHook === 'function' ? bundleHook : bundleHook?.handler;
-  if (typeof bundleFn !== 'function') {
-    throw new Error('Expected generateBundle hook handler.');
-  }
+  const bundleFn = extractHookHandler<
+    (options: never, bundle: never, isWrite: boolean) => void
+  >(plugin.generateBundle, 'generateBundle');
   bundleFn.call(
     {
       emitFile(file: EmittedSeoAsset) {
