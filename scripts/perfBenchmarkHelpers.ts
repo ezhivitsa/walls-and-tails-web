@@ -42,6 +42,13 @@ export const CALIBRATION_TARGET_MS = 50;
 /** Target 1x baseline duration (ms) for fixed-work CPU-throttle calibration. */
 export const CALIBRATION_THROTTLE_BASE_MS = 20;
 
+/** Hard upper cap on fixed-work calibration loop iterations. */
+export const MAX_CALIBRATION_ITERATIONS = 500_000_000;
+
+const CALIBRATION_MIN_BASELINE_MS = CALIBRATION_THROTTLE_BASE_MS * 0.5;
+const CALIBRATION_THROTTLE_SAMPLES = 3;
+const MAX_CALIBRATION_SCALE_ATTEMPTS = 10;
+
 const BENCHMARK_BASE_SCORE = 240;
 const BENCHMARK_CAPTURES = 20;
 const BENCHMARK_CAPTURE_STREAK = 2;
@@ -158,6 +165,41 @@ export interface ThrottleRatioParams {
   readonly baselineMedianMs: number;
   readonly throttledMedianMs: number;
   readonly profileName: string;
+}
+
+/** Output of one fixed-work calibration loop inside `requestAnimationFrame`. */
+export interface FixedCalibrationSample {
+  readonly elapsedMs: number;
+  readonly checksum: number;
+}
+
+/** Async adapter executing one fixed-work calibration frame for `iterations`. */
+export type FixedWorkSampler = (
+  iterations: number,
+  label: string,
+) => Promise<FixedCalibrationSample>;
+
+/** Named inputs for `sampleFixedWorkMedian`. */
+export interface FixedWorkMedianParams {
+  readonly runSample: FixedWorkSampler;
+  readonly iterations: number;
+  readonly expectedChecksum: number;
+  readonly labelPrefix: string;
+  readonly allowSubResolutionBaseline?: boolean;
+}
+
+/** Named inputs for `collectScaledBaseline`. */
+export interface CollectScaledBaselineParams {
+  readonly runSample: FixedWorkSampler;
+  readonly initialIterations: number;
+  readonly profileName: string;
+}
+
+/** Validated 1x fixed-work baseline used to verify CPU throttling slowdown. */
+export interface ScaledBaselineResult {
+  readonly iterations: number;
+  readonly baselineMedianMs: number;
+  readonly checksum: number;
 }
 
 /** Parameters serialized into the browser for `readBrowserIndexedDbRecord`. */
@@ -696,14 +738,120 @@ export function assertObservedThrottleRatio({
   const minExpectedRatio =
     1 + (requestedRate - 1) * CALIBRATION_MIN_THROTTLE_FRACTION;
   if (requestedRate > 1 && ratio < minExpectedRatio) {
+    const roundedRatio = ratio.toFixed(3);
+    const observedRatio =
+      Number(roundedRatio) >= minExpectedRatio ? String(ratio) : roundedRatio;
     throw new Error(
       `Profile "${profileName}" requested ${requestedRate}x CPU throttle ` +
-        `but fixed-work median slowed by only ${ratio.toFixed(2)}x, ` +
+        `but fixed-work median slowed by only ${observedRatio}x, ` +
         `expected at least ${minExpectedRatio.toFixed(3)}x ` +
         `(${baselineMedianMs.toFixed(2)} ms -> ${throttledMedianMs.toFixed(2)} ms).`,
     );
   }
   return ratio;
+}
+
+/** Computes the next fixed-work iteration count toward the 20 ms target. */
+export function nextCalibrationIterations(
+  iterations: number,
+  elapsedMs: number,
+): number {
+  const multiplier = Math.min(
+    8,
+    Math.ceil(CALIBRATION_THROTTLE_BASE_MS / elapsedMs),
+  );
+  return Math.min(iterations * multiplier, MAX_CALIBRATION_ITERATIONS);
+}
+
+/** Collects fixed-work calibration samples at `iterations` and returns median. */
+export async function sampleFixedWorkMedian({
+  runSample,
+  iterations,
+  expectedChecksum,
+  labelPrefix,
+  allowSubResolutionBaseline = false,
+}: FixedWorkMedianParams): Promise<number> {
+  const samples: number[] = [];
+  for (let i = 0; i < CALIBRATION_THROTTLE_SAMPLES; i += 1) {
+    const sample = await runSample(
+      iterations,
+      `${labelPrefix} sample ${i + 1}`,
+    );
+    if (sample.checksum !== expectedChecksum) {
+      throw new Error(`${labelPrefix} checksum drift.`);
+    }
+    samples.push(sample.elapsedMs);
+  }
+  if (
+    allowSubResolutionBaseline &&
+    samples.every(
+      (ms) =>
+        Number.isFinite(ms) && ms >= 0 && ms < CALIBRATION_MIN_BASELINE_MS,
+    )
+  ) {
+    return samples.every((ms) => ms === 0)
+      ? 0
+      : summarizeDurations(samples, { allowZero: true }).p50Ms;
+  }
+  return summarizeDurations(samples).p50Ms;
+}
+
+/** Scales and validates a warmed fixed-work baseline median >= 10 ms. */
+export async function collectScaledBaseline({
+  runSample,
+  initialIterations,
+  profileName,
+}: CollectScaledBaselineParams): Promise<ScaledBaselineResult> {
+  if (!Number.isInteger(initialIterations) || initialIterations <= 0) {
+    throw new RangeError(
+      `initialIterations must be a positive integer, got ${String(initialIterations)}.`,
+    );
+  }
+  const labelPrefix = `${profileName} baseline`;
+  const measure = async (
+    iterations: number,
+    warmupLabel: string,
+  ): Promise<ScaledBaselineResult> => {
+    const warmup = await runSample(iterations, warmupLabel);
+    const baselineMedianMs = await sampleFixedWorkMedian({
+      runSample,
+      iterations,
+      expectedChecksum: warmup.checksum,
+      labelPrefix,
+      allowSubResolutionBaseline: true,
+    });
+    return { iterations, baselineMedianMs, checksum: warmup.checksum };
+  };
+
+  let baseline = await measure(
+    initialIterations,
+    `${profileName} fixed-work warmup`,
+  );
+  for (
+    let attempt = 0;
+    attempt < MAX_CALIBRATION_SCALE_ATTEMPTS &&
+    baseline.baselineMedianMs < CALIBRATION_MIN_BASELINE_MS &&
+    baseline.iterations < MAX_CALIBRATION_ITERATIONS;
+    attempt += 1
+  ) {
+    const nextIterations = nextCalibrationIterations(
+      baseline.iterations,
+      baseline.baselineMedianMs,
+    );
+    baseline = await measure(
+      nextIterations,
+      `${labelPrefix} rescale warmup ${attempt + 1}`,
+    );
+  }
+  if (baseline.baselineMedianMs < CALIBRATION_MIN_BASELINE_MS) {
+    throw new Error(
+      `Profile "${profileName}" baseline median ` +
+        `${baseline.baselineMedianMs.toFixed(2)} ms remained below ` +
+        `${CALIBRATION_MIN_BASELINE_MS} ms after ` +
+        `${baseline.iterations} iterations.`,
+    );
+  }
+  return baseline;
 }
 
 /**
