@@ -1179,6 +1179,35 @@ async function verifyWave2Leaderboard(
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
 }
 
+/** Opens, verifies overflow/touch-target geometry, and cancels `ConfirmDialog`. */
+async function verifyConfirmDialogGeometry(
+  page: Page,
+  triggerId: string,
+  label: string,
+  horizontalOnly = false,
+): Promise<void> {
+  await page.locator(`#${triggerId}`).click();
+  const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
+  await expect(confirmDialog).toBeVisible();
+  if (horizontalOnly) {
+    await assertNoCardHorizontalOverflow(page, CONFIRM_RESET_ELEMENT_ID, label);
+  } else {
+    await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
+  }
+  await assertMinTouchTargets(
+    page,
+    [CONFIRM_RESET_CANCEL_BUTTON_ID, CONFIRM_RESET_CONFIRM_BUTTON_ID],
+    label,
+  );
+  assertBoxesDisjoint(
+    await readElementBox(page, CONFIRM_RESET_CANCEL_BUTTON_ID),
+    await readElementBox(page, CONFIRM_RESET_CONFIRM_BUTTON_ID),
+    `${label} buttons`,
+  );
+  await page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`).click();
+  await expect(confirmDialog).toBeHidden();
+}
+
 /** Verifies live HUD, Settings dialog, and Board Guide at the current viewport. */
 async function verifyWave2PlayDialogs(
   page: Page,
@@ -1240,22 +1269,11 @@ async function verifyWave2PlayDialogs(
   await page.locator(`#${BOARD_GUIDE_CLOSE_BUTTON_ID}`).click();
   await expect(guideDialog).toBeHidden();
 
-  await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
-  const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
-  await expect(confirmDialog).toBeVisible();
-  await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
-  await assertMinTouchTargets(
+  await verifyConfirmDialogGeometry(
     page,
-    [CONFIRM_RESET_CANCEL_BUTTON_ID, CONFIRM_RESET_CONFIRM_BUTTON_ID],
+    HUD_RELOAD_BUTTON_ID,
     `${spec.locale} ${viewportLabel} ConfirmRestart`,
   );
-  assertBoxesDisjoint(
-    await readElementBox(page, CONFIRM_RESET_CANCEL_BUTTON_ID),
-    await readElementBox(page, CONFIRM_RESET_CONFIRM_BUTTON_ID),
-    `${spec.locale} ${viewportLabel} ConfirmRestart buttons`,
-  );
-  await page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`).click();
-  await expect(confirmDialog).toBeHidden();
 
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
@@ -1338,22 +1356,11 @@ async function verifyWave2AllScreens(
 
   await verifyWave2SettingsScreen(page, `${spec.locale} ${viewportLabel}`);
 
-  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
-  const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
-  await expect(confirmDialog).toBeVisible();
-  await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
-  await assertMinTouchTargets(
+  await verifyConfirmDialogGeometry(
     page,
-    [CONFIRM_RESET_CANCEL_BUTTON_ID, CONFIRM_RESET_CONFIRM_BUTTON_ID],
+    MENU_NEW_GAME_BUTTON_ID,
     `${spec.locale} ${viewportLabel} ConfirmNewGame`,
   );
-  assertBoxesDisjoint(
-    await readElementBox(page, CONFIRM_RESET_CANCEL_BUTTON_ID),
-    await readElementBox(page, CONFIRM_RESET_CONFIRM_BUTTON_ID),
-    `${spec.locale} ${viewportLabel} ConfirmNewGame buttons`,
-  );
-  await page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`).click();
-  await expect(confirmDialog).toBeHidden();
 
   await verifyWave2Leaderboard(page, spec, viewportLabel);
   await verifyLocalizedTutorialFlow(page, spec.tutorial, viewportLabel);
@@ -1399,6 +1406,12 @@ async function verifyScaledLandscapePanels(
     document.documentElement.style.fontSize = `${fontPx}px`;
   }, viewport.rootFontPx);
   await waitForAnimationFrame(page);
+  await verifyConfirmDialogGeometry(
+    page,
+    HUD_RELOAD_BUTTON_ID,
+    `${label} ConfirmRestart`,
+    /* horizontalOnly= */ true,
+  );
   await page.keyboard.press(ARROW_RIGHT_KEY);
   await expect(page.locator(`#${GAME_OVER_ELEMENT_ID}`)).toBeVisible();
   await assertNoCardHorizontalOverflow(page, GAME_OVER_ELEMENT_ID, label);

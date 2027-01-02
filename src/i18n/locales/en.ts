@@ -438,8 +438,8 @@ function formatLockedTargetFeedback(
 function formatRestartDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
   return (
-    `Your current game (score ${score}) will end and be saved to the ` +
-    'Leaderboard.'
+    `Your current game (score ${score}) will end. Its score is saved to the ` +
+    'Leaderboard if it makes the Top 10.'
   );
 }
 
@@ -447,8 +447,8 @@ function formatRestartDescription(score: number): string {
 function formatNewGameDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
   return (
-    `Your saved game (score ${score}) will end and be saved to the ` +
-    'Leaderboard.'
+    `Your saved game (score ${score}) will end. Its score is saved to the ` +
+    'Leaderboard if it makes the Top 10.'
   );
 }
 

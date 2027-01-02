@@ -504,13 +504,19 @@ function formatLockedTargetFeedback(
 /** Formats Russian restart-confirmation body prose for a positive score. */
 function formatRestartDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
-  return `Текущая игра (счёт ${score}) завершится и сохранится в рекордах.`;
+  return (
+    `Текущая игра (счёт ${score}) завершится. Результат попадёт в рекорды, ` +
+    'если войдёт в топ-10.'
+  );
 }
 
 /** Formats Russian new-game confirmation body prose for a positive saved score. */
 function formatNewGameDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
-  return `Сохранённая игра (счёт ${score}) завершится и сохранится в рекордах.`;
+  return (
+    `Сохранённая игра (счёт ${score}) завершится. Результат попадёт в ` +
+    'рекорды, если войдёт в топ-10.'
+  );
 }
 
 /** Static compile-time-verified Russian (`ru`) message catalog. */

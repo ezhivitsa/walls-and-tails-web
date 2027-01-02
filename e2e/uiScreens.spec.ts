@@ -2908,6 +2908,7 @@ test('guards in-game Restart for score > 0 with focus recovery, speed-bonus forf
   await pauseClockNow(page);
   await reloadBtn.click();
   await expect(confirmDialog).toBeHidden();
+  await expect(page.locator(`#${STAGE_ELEMENT_ID}`)).toBeFocused();
   await expect(hudScore).toHaveText('0');
 
   // Round 1 fast capture earns +12 -> score > 0.
@@ -2942,14 +2943,27 @@ test('guards in-game Restart for score > 0 with focus recovery, speed-bonus forf
   await expect(hudScore).toHaveText('23');
   await expect(scoreNotice).toHaveText('+11 · ×2');
 
-  // Confirming archives score 23 and focuses #stage (never leaving #hud-reload focused).
+  // Confirming archives score 23 and focuses #stage without ever focusing #hud-reload.
   await reloadBtn.click();
   await expect(confirmDialog).toBeVisible();
+  await reloadBtn.evaluate((el) => {
+    const win = window as Window & { __reloadFocusCount?: number };
+    win.__reloadFocusCount = 0;
+    el.addEventListener('focus', () => {
+      win.__reloadFocusCount = (win.__reloadFocusCount ?? 0) + 1;
+    });
+  });
   await confirmBtn.click();
   await expect(confirmDialog).toBeHidden();
   await expect(hudScore).toHaveText('0');
   await expect(page.locator(`#${STAGE_ELEMENT_ID}`)).toBeFocused();
   await expect(reloadBtn).not.toBeFocused();
+  const reloadFocusCount = await page.evaluate(
+    () =>
+      (window as Window & { __reloadFocusCount?: number }).__reloadFocusCount ??
+      0,
+  );
+  expect(reloadFocusCount).toBe(0);
 
   await page.clock.resume();
   await page.locator(`#${HUD_MENU_BUTTON_ID}`).click();
@@ -2963,20 +2977,60 @@ test('guards in-game Restart for score > 0 with focus recovery, speed-bonus forf
   expect(appErrors).toEqual([]);
 });
 
-test('keeps ConfirmDialog overflow-free at 320x568 and 844x390 across EN and RU for both reset kinds', async ({
-  page,
-}) => {
-  const appErrors = attachAppErrorCollector(page);
+/** Verifies ConfirmDialog overflow, touch targets, and disjoint buttons. */
+async function assertConfirmDialogViewportGeometry(
+  page: Page,
+  contextLabel: string,
+): Promise<void> {
   const confirmDialog = page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`);
   const cancelBtn = page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`);
   const confirmBtn = page.locator(`#${CONFIRM_RESET_CONFIRM_BUTTON_ID}`);
-  const viewports = [
-    { width: 320, height: 568 },
-    { width: 844, height: 390 },
-  ] as const;
 
-  for (const locale of [Locale.EN, Locale.RU]) {
-    for (const viewport of viewports) {
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmBtn).toBeVisible();
+  await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
+  const cancelBox = await readElementBox(page, CONFIRM_RESET_CANCEL_BUTTON_ID);
+  const confirmBox = await readElementBox(
+    page,
+    CONFIRM_RESET_CONFIRM_BUTTON_ID,
+  );
+  expect(
+    cancelBox.width,
+    `${contextLabel} Cancel width`,
+  ).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  expect(
+    cancelBox.height,
+    `${contextLabel} Cancel height`,
+  ).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  expect(
+    confirmBox.width,
+    `${contextLabel} Confirm width`,
+  ).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  expect(
+    confirmBox.height,
+    `${contextLabel} Confirm height`,
+  ).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
+  assertBoxesDisjoint(cancelBox, confirmBox, `${contextLabel} buttons`);
+  await cancelBtn.click();
+  await expect(confirmDialog).toBeHidden();
+}
+
+const CONFIRM_DIALOG_EDGE_VIEWPORTS = [
+  { width: 320, height: 568 },
+  { width: 844, height: 390 },
+] as const;
+
+for (const locale of Object.values(Locale)) {
+  test(`keeps ConfirmDialog overflow-free at 320x568 and 844x390 in ${locale} for both reset kinds`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'mobile-portrait',
+      'Explicit narrow-portrait and compact-landscape viewports run once on mobile-portrait.',
+    );
+    const appErrors = attachAppErrorCollector(page);
+
+    for (const viewport of CONFIRM_DIALOG_EDGE_VIEWPORTS) {
       await page.setViewportSize(viewport);
       await page.goto(APP_URL);
       await dispatchAppTestEvent(page, {
@@ -2985,70 +3039,24 @@ test('keeps ConfirmDialog overflow-free at 320x568 and 844x390 across EN and RU 
       });
       await page.reload();
 
-      if (locale === Locale.RU) {
+      if (locale !== Locale.EN) {
         await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
         await page
           .locator(`#${SETTINGS_SCREEN_LANGUAGE_SELECT_ID}`)
-          .selectOption(Locale.RU);
+          .selectOption(locale);
         await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
         await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
       }
 
-      // Main Menu NEW_GAME confirmation modal.
+      const label = `${locale} ${viewport.width}x${viewport.height}`;
       await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
-      await expect(confirmDialog).toBeVisible();
-      await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
-      const newGameCancelBox = await readElementBox(
-        page,
-        CONFIRM_RESET_CANCEL_BUTTON_ID,
-      );
-      const newGameConfirmBox = await readElementBox(
-        page,
-        CONFIRM_RESET_CONFIRM_BUTTON_ID,
-      );
-      expect(newGameCancelBox.height).toBeGreaterThanOrEqual(
-        MIN_TOUCH_TARGET_PX,
-      );
-      expect(newGameConfirmBox.height).toBeGreaterThanOrEqual(
-        MIN_TOUCH_TARGET_PX,
-      );
-      assertBoxesDisjoint(
-        newGameCancelBox,
-        newGameConfirmBox,
-        `${locale} ${viewport.width}x${viewport.height} NEW_GAME buttons`,
-      );
-      await cancelBtn.click();
-      await expect(confirmDialog).toBeHidden();
+      await assertConfirmDialogViewportGeometry(page, `${label} NEW_GAME`);
 
-      // In-game RESTART_RUN confirmation modal.
       await page.locator(`#${MENU_CONTINUE_BUTTON_ID}`).click();
       await expect(page.locator(`#${HUD_ELEMENT_ID}`)).toBeVisible();
       await page.locator(`#${HUD_RELOAD_BUTTON_ID}`).click();
-      await expect(confirmDialog).toBeVisible();
-      await assertNoCardOverflowBothAxes(page, CONFIRM_RESET_ELEMENT_ID);
-      const restartCancelBox = await readElementBox(
-        page,
-        CONFIRM_RESET_CANCEL_BUTTON_ID,
-      );
-      const restartConfirmBox = await readElementBox(
-        page,
-        CONFIRM_RESET_CONFIRM_BUTTON_ID,
-      );
-      expect(restartCancelBox.height).toBeGreaterThanOrEqual(
-        MIN_TOUCH_TARGET_PX,
-      );
-      expect(restartConfirmBox.height).toBeGreaterThanOrEqual(
-        MIN_TOUCH_TARGET_PX,
-      );
-      assertBoxesDisjoint(
-        restartCancelBox,
-        restartConfirmBox,
-        `${locale} ${viewport.width}x${viewport.height} RESTART_RUN buttons`,
-      );
-      await expect(confirmBtn).toBeVisible();
-      await cancelBtn.click();
-      await expect(confirmDialog).toBeHidden();
+      await assertConfirmDialogViewportGeometry(page, `${label} RESTART_RUN`);
     }
-  }
-  expect(appErrors).toEqual([]);
-});
+    expect(appErrors).toEqual([]);
+  });
+}

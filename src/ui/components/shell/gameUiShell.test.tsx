@@ -677,8 +677,9 @@ describe('GameUiShell', () => {
     });
     expect(document.activeElement).toBe(reloadBtn);
 
-    // Playing Restart -> Confirm (busy -> setView(PLAYING) -> !busy + stage.focus)
-    // focuses #stage without leaking focus back to #hud-reload.
+    // Playing Restart -> Confirm focuses #stage without ever calling #hud-reload.focus(),
+    // even when setBusy(true), setView(PLAYING), setBusy(false), and stage.focus() batch.
+    const reloadFocusSpy = spyOn(reloadBtn, 'focus');
     act(() => {
       ui.confirmReset.setContext(UI_CONFIRM_RESTART_CONTEXT);
       ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
@@ -687,15 +688,12 @@ describe('GameUiShell', () => {
     expect(calls).toEqual(['cancel-confirm-reset', 'confirm-reset']);
     act(() => {
       ui.setBusy(true);
-    });
-    act(() => {
       ui.setView(BaseScreen.PLAYING);
-    });
-    act(() => {
       ui.setBusy(false);
       ui.stage.focus();
     });
     expect(confirmDialog.open).toBe(false);
+    expect(reloadFocusSpy).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(stageRef.current);
   });
 });

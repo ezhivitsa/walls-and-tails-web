@@ -28,8 +28,8 @@ import {
   type ConfirmResetContext,
 } from 'src/ui/types';
 
+import buttonStyles from '../button/sketchButton.module.css';
 import { ConfirmDialog } from './confirmDialog';
-import styles from './confirmDialog.module.css';
 
 const CANCEL_EVENT = 'cancel';
 
@@ -100,15 +100,16 @@ describe('ConfirmDialog', () => {
     expect(
       getRequiredElement(container, CONFIRM_RESET_BODY_ID).textContent,
     ).toBe(
-      'Your current game (score 70) will end and be saved to the Leaderboard.',
+      'Your current game (score 70) will end. Its score is saved to the ' +
+        'Leaderboard if it makes the Top 10.',
     );
     expect(cancelBtn.textContent).toBe('Keep Playing');
     expect(confirmBtn.textContent).toBe('Restart');
     expect(
-      confirmBtn.classList.contains(styles['confirm-dialog__confirm']),
+      confirmBtn.classList.contains(buttonStyles['sketch-button--danger']),
     ).toBe(true);
     expect(
-      cancelBtn.classList.contains(styles['confirm-dialog__confirm']),
+      cancelBtn.classList.contains(buttonStyles['sketch-button--danger']),
     ).toBe(false);
     expect(document.activeElement).toBe(cancelBtn);
 
@@ -139,7 +140,8 @@ describe('ConfirmDialog', () => {
     expect(
       getRequiredElement(container, CONFIRM_RESET_BODY_ID).textContent,
     ).toBe(
-      'Your saved game (score 120) will end and be saved to the Leaderboard.',
+      'Your saved game (score 120) will end. Its score is saved to the ' +
+        'Leaderboard if it makes the Top 10.',
     );
     expect(cancelBtn.textContent).toBe('Cancel');
     expect(confirmBtn.textContent).toBe('Start New Game');
@@ -213,7 +215,7 @@ describe('ConfirmDialog', () => {
     });
     expect(document.activeElement).toBe(reloadRef.current);
 
-    // Busy-transition Confirm suppresses deferred return focus to #hud-reload.
+    // Busy-transition Confirm suppresses return focus even when batched in one act().
     const reloadFocusSpy = spyOn(reloadRef.current!, 'focus');
     act(() => {
       ui.confirmReset.setContext(UI_CONFIRM_RESTART_CONTEXT);
@@ -221,11 +223,7 @@ describe('ConfirmDialog', () => {
     });
     act(() => {
       ui.setBusy(true);
-    });
-    act(() => {
       ui.setView(BaseScreen.PLAYING);
-    });
-    act(() => {
       ui.setBusy(false);
     });
     expect(dialog.open).toBe(false);
@@ -243,6 +241,17 @@ describe('ConfirmDialog', () => {
       ui.setBusy(false);
     });
     expect(dialog.open).toBe(true);
+    act(() => {
+      ui.setView(BaseScreen.PLAYING);
+    });
+    expect(document.activeElement).toBe(reloadRef.current);
+
+    // Reopening with identical kind/score still restores trigger focus on Cancel.
+    act(() => {
+      ui.confirmReset.setContext({ ...UI_CONFIRM_RESTART_CONTEXT });
+      ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
+    });
+    expect(document.activeElement).toBe(cancelBtn);
     act(() => {
       ui.setView(BaseScreen.PLAYING);
     });
@@ -270,7 +279,10 @@ describe('ConfirmDialog', () => {
     ).toBe('Начать заново?');
     expect(
       getRequiredElement(container, CONFIRM_RESET_BODY_ID).textContent,
-    ).toBe('Текущая игра (счёт 70) завершится и сохранится в рекордах.');
+    ).toBe(
+      'Текущая игра (счёт 70) завершится. Результат попадёт в рекорды, если ' +
+        'войдёт в топ-10.',
+    );
     expect(cancelBtn.textContent).toBe('Продолжить');
     expect(confirmBtn.textContent).toBe('Начать заново');
     expect(status?.textContent).toBe('');

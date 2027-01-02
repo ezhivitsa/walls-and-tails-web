@@ -361,13 +361,15 @@ describe('English catalog parity with baseline UI copy', () => {
     expect(en.confirmReset.restartConfirm).toBe('Restart');
     expect(en.confirmReset.restartCancel).toBe('Keep Playing');
     expect(en.confirmReset.formatRestartDescription(/* score= */ 70)).toBe(
-      'Your current game (score 70) will end and be saved to the Leaderboard.',
+      'Your current game (score 70) will end. Its score is saved to the ' +
+        'Leaderboard if it makes the Top 10.',
     );
     expect(en.confirmReset.newGameTitle).toBe('Start a new game?');
     expect(en.confirmReset.newGameConfirm).toBe('Start New Game');
     expect(en.confirmReset.newGameCancel).toBe('Cancel');
     expect(en.confirmReset.formatNewGameDescription(/* score= */ 120)).toBe(
-      'Your saved game (score 120) will end and be saved to the Leaderboard.',
+      'Your saved game (score 120) will end. Its score is saved to the ' +
+        'Leaderboard if it makes the Top 10.',
     );
     expect(en.leaderboard.emptyRowLabel).toBe('Empty');
     expect(en.leaderboard.datePlaceholder).toBe('--/--/----');
@@ -1061,13 +1063,15 @@ describe('Russian catalog grammatical case and Slavic pluralization', () => {
     expect(ru.confirmReset.restartConfirm).toBe('Начать заново');
     expect(ru.confirmReset.restartCancel).toBe('Продолжить');
     expect(ru.confirmReset.formatRestartDescription(/* score= */ 70)).toBe(
-      'Текущая игра (счёт 70) завершится и сохранится в рекордах.',
+      'Текущая игра (счёт 70) завершится. Результат попадёт в рекорды, если ' +
+        'войдёт в топ-10.',
     );
     expect(ru.confirmReset.newGameTitle).toBe('Начать новую игру?');
     expect(ru.confirmReset.newGameConfirm).toBe('Начать новую игру');
     expect(ru.confirmReset.newGameCancel).toBe('Отмена');
     expect(ru.confirmReset.formatNewGameDescription(/* score= */ 120)).toBe(
-      'Сохранённая игра (счёт 120) завершится и сохранится в рекордах.',
+      'Сохранённая игра (счёт 120) завершится. Результат попадёт в рекорды, ' +
+        'если войдёт в топ-10.',
     );
     expect(
       ru.tutorial.chrome.formatProgressAriaLabel({
@@ -1180,8 +1184,14 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     expect(es.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
       '(1 punto)',
     );
+    expect(es.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      'si entra en el top 10',
+    );
     expect(es.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
       '(70 puntos)',
+    );
+    expect(es.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      'si entra en el top 10',
     );
   });
 
@@ -1283,8 +1293,14 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     expect(pt.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
       '(1 ponto)',
     );
+    expect(pt.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      'se entrar no top 10',
+    );
     expect(pt.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
       '(70 pontos)',
+    );
+    expect(pt.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      'se entrar no top 10',
     );
   });
 
@@ -1375,8 +1391,14 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     expect(de.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
       '(1 Punkt)',
     );
+    expect(de.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      'wenn es die Top 10 erreicht',
+    );
     expect(de.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
       '(70 Punkte)',
+    );
+    expect(de.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      'wenn es die Top 10 erreicht',
     );
   });
 
@@ -1491,8 +1513,14 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     expect(fr.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
       '(1 point)',
     );
+    expect(fr.confirmReset.formatRestartDescription(/* score= */ 1)).toContain(
+      "s'il atteint le top 10",
+    );
     expect(fr.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
       '(70 points)',
+    );
+    expect(fr.confirmReset.formatNewGameDescription(/* score= */ 70)).toContain(
+      "s'il atteint le top 10",
     );
   });
 });

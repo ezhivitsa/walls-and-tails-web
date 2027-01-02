@@ -470,8 +470,8 @@ function formatLockedTargetFeedback(
 function formatRestartDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
   return (
-    `Dein aktuelles Spiel (${score} ${pluralizePoints(score)}) endet und ` +
-    'wird in der Bestenliste gespeichert.'
+    `Dein aktuelles Spiel (${score} ${pluralizePoints(score)}) endet. Dein ` +
+    'Ergebnis kommt in die Bestenliste, wenn es die Top 10 erreicht.'
   );
 }
 
@@ -479,8 +479,8 @@ function formatRestartDescription(score: number): string {
 function formatNewGameDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
   return (
-    `Dein gespeichertes Spiel (${score} ${pluralizePoints(score)}) endet ` +
-    'und wird in der Bestenliste gespeichert.'
+    `Dein gespeichertes Spiel (${score} ${pluralizePoints(score)}) endet. ` +
+    'Dein Ergebnis kommt in die Bestenliste, wenn es die Top 10 erreicht.'
   );
 }
 

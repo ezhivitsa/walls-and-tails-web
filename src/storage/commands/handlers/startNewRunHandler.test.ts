@@ -295,4 +295,178 @@ describe('StartNewRunHandler', () => {
       saveInTxSpy.mockRestore();
     }
   });
+
+  it('enforces expectedRunId CAS matching (string and legacy null) and rejects mismatches without mutating storage', async () => {
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+    await gameStateRepo.save(VALID_MIDGAME_STATE, 'run-expected');
+
+    await expect(
+      handler.handle({
+        type: CommandType.START_NEW_RUN,
+        nextState: VALID_ZERO_SCORE_STATE,
+        runId: 'run-stale',
+        expectedRunId: 'run-other',
+      }),
+    ).rejects.toThrow(RunConflictError);
+    expect(await gameStateRepo.findActiveRun()).toEqual({
+      state: VALID_MIDGAME_STATE,
+      runId: 'run-expected',
+    });
+    expect(await leaderboardRepo.findTop()).toEqual([]);
+
+    await handler.handle({
+      type: CommandType.START_NEW_RUN,
+      nextState: VALID_ZERO_SCORE_STATE,
+      runId: 'run-next',
+      expectedRunId: 'run-expected',
+    });
+    expect(await gameStateRepo.findActiveRun()).toEqual({
+      state: VALID_ZERO_SCORE_STATE,
+      runId: 'run-next',
+    });
+    expect(await leaderboardRepo.findTop()).toEqual([
+      { score: VALID_MIDGAME_STATE.score, endedAt: SAMPLE_TIMESTAMPS[0]! },
+    ]);
+
+    // Legacy untagged save (`runId: null`) matches `expectedRunId: null` only.
+    await db.transaction(
+      {
+        stores: [ObjectStoreName.GAME_STATE],
+        mode: DbTransactionMode.READ_WRITE,
+      },
+      async (tx) => {
+        await tx
+          .store(ObjectStoreName.GAME_STATE)
+          .put(LEGACY_V1_MIDGAME_RECORD, GameStateRecordKey.ACTIVE);
+      },
+    );
+    await expect(
+      handler.handle({
+        type: CommandType.START_NEW_RUN,
+        nextState: VALID_ZERO_SCORE_STATE,
+        runId: 'run-mismatch',
+        expectedRunId: 'run-next',
+      }),
+    ).rejects.toThrow(RunConflictError);
+    await handler.handle({
+      type: CommandType.START_NEW_RUN,
+      nextState: VALID_ZERO_SCORE_STATE,
+      runId: 'run-from-legacy',
+      expectedRunId: null,
+    });
+    expect(await gameStateRepo.findActiveRun()).toEqual({
+      state: VALID_ZERO_SCORE_STATE,
+      runId: 'run-from-legacy',
+    });
+  });
+
+  it('supports allowEmptyActiveSlot alongside expectedRunId while rejecting different occupied runs', async () => {
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+
+    // Empty slot succeeds when allowEmptyActiveSlot is true.
+    await handler.handle({
+      type: CommandType.START_NEW_RUN,
+      nextState: VALID_ZERO_SCORE_STATE,
+      runId: 'run-from-empty',
+      expectedRunId: 'run-cleared',
+      allowEmptyActiveSlot: true,
+    });
+    expect(await gameStateRepo.findActiveRun()).toEqual({
+      state: VALID_ZERO_SCORE_STATE,
+      runId: 'run-from-empty',
+    });
+
+    // Different occupied run still rejects with RunConflictError.
+    await gameStateRepo.save(VALID_MIDGAME_STATE, 'run-other-tab');
+    await expect(
+      handler.handle({
+        type: CommandType.START_NEW_RUN,
+        nextState: VALID_ZERO_SCORE_STATE,
+        runId: 'run-should-fail',
+        expectedRunId: 'run-from-empty',
+        allowEmptyActiveSlot: true,
+      }),
+    ).rejects.toThrow(RunConflictError);
+    expect(await gameStateRepo.findActiveRun()).toEqual({
+      state: VALID_MIDGAME_STATE,
+      runId: 'run-other-tab',
+    });
+    expect(await leaderboardRepo.findTop()).toEqual([]);
+  });
+
+  it('applies archiveScoreOverride only on strict expectedRunId match and rejects invalid option combos up front', async () => {
+    clock.pin(SAMPLE_TIMESTAMPS[0]!);
+    const db = new MemoryDatabase();
+    const gameStateRepo = createGameStateRepository(db);
+    const leaderboardRepo = createLeaderboardRepository(db);
+    const handler = new StartNewRunHandler({
+      db,
+      gameStateRepo,
+      leaderboardRepo,
+    });
+    await gameStateRepo.save(VALID_MIDGAME_STATE, 'run-live');
+
+    const txSpy = spyOn(db, 'transaction');
+    for (const badOptions of [
+      { requireEmptyActiveSlot: true, expectedRunId: 'run-live' },
+      { allowEmptyActiveSlot: true },
+      { archiveScoreOverride: 90 },
+      {
+        expectedRunId: 'run-live',
+        allowEmptyActiveSlot: true,
+        archiveScoreOverride: 90,
+      },
+      { expectedRunId: 'run-live', archiveScoreOverride: -1 },
+      { expectedRunId: 'run-live', archiveScoreOverride: 1.5 },
+    ]) {
+      await expect(
+        handler.handle({
+          type: CommandType.START_NEW_RUN,
+          nextState: VALID_ZERO_SCORE_STATE,
+          ...badOptions,
+        }),
+      ).rejects.toThrow(RangeError);
+    }
+    expect(txSpy).not.toHaveBeenCalled();
+    txSpy.mockRestore();
+
+    // Mismatched expectedRunId rejects before archiving archiveScoreOverride.
+    await expect(
+      handler.handle({
+        type: CommandType.START_NEW_RUN,
+        nextState: VALID_ZERO_SCORE_STATE,
+        expectedRunId: 'run-stale',
+        archiveScoreOverride: VALID_MIDGAME_STATE.score + 10,
+      }),
+    ).rejects.toThrow(RunConflictError);
+    expect(await leaderboardRepo.findTop()).toEqual([]);
+
+    // Matching expectedRunId archives the higher live score override atomically.
+    const liveScore = VALID_MIDGAME_STATE.score + 10;
+    await handler.handle({
+      type: CommandType.START_NEW_RUN,
+      nextState: VALID_ZERO_SCORE_STATE,
+      runId: 'run-after-override',
+      expectedRunId: 'run-live',
+      archiveScoreOverride: liveScore,
+    });
+    expect(await leaderboardRepo.findTop()).toEqual([
+      { score: liveScore, endedAt: SAMPLE_TIMESTAMPS[0]! },
+    ]);
+  });
 });

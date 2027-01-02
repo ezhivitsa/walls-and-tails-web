@@ -11,6 +11,7 @@ export {
   selectCaptureNotice,
   selectConfirmResetContext,
   selectConfirmResetSoundAnnouncement,
+  selectConfirmResetSuppressReturnFocus,
   selectConfirmResetVisible,
   selectGameOverScore,
   selectGameOverSoundAnnouncement,

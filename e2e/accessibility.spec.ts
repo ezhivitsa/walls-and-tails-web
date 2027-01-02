@@ -419,6 +419,23 @@ async function expectForcedOverlayScreens(page: Page): Promise<void> {
   );
   await assertNoHorizontalOverflow(page, MAIN_MENU_ELEMENT_ID);
 
+  await page.locator(`#${MENU_NEW_GAME_BUTTON_ID}`).click();
+  await expectForcedDialogChrome(
+    page,
+    CONFIRM_RESET_ELEMENT_ID,
+    'Confirm New Game',
+  );
+  await expectHoverUsesHighlightPair(
+    page,
+    `#${CONFIRM_RESET_CONFIRM_BUTTON_ID}`,
+  );
+  await expectHoverUsesHighlightPair(
+    page,
+    `#${CONFIRM_RESET_CANCEL_BUTTON_ID}`,
+  );
+  await page.locator(`#${CONFIRM_RESET_CANCEL_BUTTON_ID}`).click();
+  await expect(page.locator(`#${CONFIRM_RESET_ELEMENT_ID}`)).toBeHidden();
+
   await page.locator(`#${MENU_LEADERBOARD_BUTTON_ID}`).click();
   const leaderboard = page.locator(`#${LEADERBOARD_ELEMENT_ID}`);
   await expect(leaderboard).toBeVisible();

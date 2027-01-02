@@ -247,6 +247,7 @@ export interface GameUiState {
   readonly menuFocusToken: number;
   readonly hintContext: BoardHintContext | null;
   readonly confirmResetContext: ConfirmResetContext | null;
+  readonly confirmResetSuppressReturnFocus: boolean;
   readonly tutorialState: TutorialViewState | null;
   readonly tutorialFocusToken: number;
   readonly gameOverScore: number;

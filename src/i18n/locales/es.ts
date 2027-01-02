@@ -482,8 +482,8 @@ function formatLockedTargetFeedback(
 function formatRestartDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
   return (
-    `Tu partida actual (${score} ${pluralizePoints(score)}) terminará y se ` +
-    'guardará en la clasificación.'
+    `Tu partida actual (${score} ${pluralizePoints(score)}) terminará. La ` +
+    'puntuación se guardará en la clasificación si entra en el top 10.'
   );
 }
 
@@ -491,8 +491,8 @@ function formatRestartDescription(score: number): string {
 function formatNewGameDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
   return (
-    `Tu partida guardada (${score} ${pluralizePoints(score)}) terminará y se ` +
-    'guardará en la clasificación.'
+    `Tu partida guardada (${score} ${pluralizePoints(score)}) terminará. La ` +
+    'puntuación se guardará en la clasificación si entra en el top 10.'
   );
 }
 

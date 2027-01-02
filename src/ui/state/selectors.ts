@@ -341,6 +341,13 @@ export function selectConfirmResetContext(
   return state.ui.confirmResetContext;
 }
 
+/** Selects whether closing `ConfirmDialog` must suppress trigger focus. */
+export function selectConfirmResetSuppressReturnFocus(
+  state: UiRootState,
+): boolean {
+  return state.ui.confirmResetSuppressReturnFocus;
+}
+
 /** Selects whether the interactive `TUTORIAL` chrome is visible. */
 export function selectTutorialVisible(state: UiRootState): boolean {
   return state.ui.baseScreen === BaseScreen.TUTORIAL;

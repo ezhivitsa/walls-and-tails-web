@@ -39,6 +39,7 @@ export const INITIAL_GAME_UI_STATE: GameUiState = {
   menuFocusToken: 0,
   hintContext: null,
   confirmResetContext: null,
+  confirmResetSuppressReturnFocus: false,
   tutorialState: null,
   tutorialFocusToken: 0,
   gameOverScore: 0,
@@ -71,14 +72,44 @@ function resolveOpenModal(state: GameUiState): ActiveModal | null {
   return state.activeModal;
 }
 
+/**
+ * Computes whether closing `CONFIRM_RESET` suppresses trigger return focus
+ * (true on busy, cross-screen, or modal-switch closes; false on idle Cancel or
+ * when entering `CONFIRM_RESET`).
+ */
+function resolveConfirmResetSuppressFocus(
+  state: GameUiState,
+  prevBaseScreen: BaseScreen,
+  prevActiveModal: ActiveModal | null,
+): boolean {
+  if (state.activeModal === ActiveModal.CONFIRM_RESET) {
+    return false;
+  }
+  if (prevActiveModal === ActiveModal.CONFIRM_RESET) {
+    return (
+      state.busy ||
+      state.baseScreen !== prevBaseScreen ||
+      state.activeModal !== null
+    );
+  }
+  return state.confirmResetSuppressReturnFocus;
+}
+
 const uiSlice = createSlice({
   name: 'ui',
   initialState: INITIAL_GAME_UI_STATE,
   reducers: {
     setView(state, action: PayloadAction<UiViewState>) {
       const prevOpenModal = resolveOpenModal(state);
+      const prevBaseScreen = state.baseScreen;
+      const prevActiveModal = state.activeModal;
       state.baseScreen = action.payload.baseScreen;
       state.activeModal = action.payload.activeModal;
+      state.confirmResetSuppressReturnFocus = resolveConfirmResetSuppressFocus(
+        state,
+        prevBaseScreen,
+        prevActiveModal,
+      );
       if (action.payload.activeModal !== ActiveModal.BOARD_GUIDE) {
         state.hintContext = null;
       }

@@ -19,13 +19,14 @@ import {
   selectBusy,
   selectConfirmResetContext,
   selectConfirmResetSoundAnnouncement,
+  selectConfirmResetSuppressReturnFocus,
   selectConfirmResetVisible,
   selectLocale,
 } from 'src/ui/state';
 import { type ConfirmResetContext, ConfirmResetKind } from 'src/ui/types';
 import { formatSoundAnnouncement } from 'src/ui/utils';
 
-import { SketchButton } from '../button';
+import { SketchButton, SketchButtonVariant } from '../button';
 import { SketchDialog } from '../dialog';
 import styles from './confirmDialog.module.css';
 
@@ -51,8 +52,6 @@ interface ConfirmDialogActionsProps {
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
 }
-
-const CONFIRM_BUTTON_CLASS = `${styles['confirm-dialog__button']} ${styles['confirm-dialog__confirm']}`;
 
 const EMPTY_CONFIRM_COPY: ConfirmDialogCopy = {
   title: '',
@@ -90,12 +89,21 @@ function resolveConfirmCopy(
   }
 }
 
-/** Retains the last non-null context to prevent blank flashes during close. */
+/**
+ * Retains the last non-null context so `resolveTriggerRef` still knows the
+ * originating trigger on the closing render after Redux clears
+ * `confirmResetContext`.
+ */
 function useRetainedConfirmContext(
   context: ConfirmResetContext | null,
 ): ConfirmResetContext | null {
   const [retained, setRetained] = useState<ConfirmResetContext | null>(null);
-  if (context !== null && context !== retained) {
+  if (
+    context !== null &&
+    (retained === null ||
+      context.kind !== retained.kind ||
+      context.score !== retained.score)
+  ) {
     setRetained(context);
   }
   return context ?? retained;
@@ -109,9 +117,18 @@ function resolveTriggerRef(
   if (context === null) {
     return undefined;
   }
-  return context.kind === ConfirmResetKind.NEW_GAME
-    ? refs.newGameButtonRef
-    : refs.reloadButtonRef;
+  switch (context.kind) {
+    case ConfirmResetKind.NEW_GAME:
+      return refs.newGameButtonRef;
+    case ConfirmResetKind.RESTART_RUN:
+      return refs.reloadButtonRef;
+    default: {
+      const unexpected: never = context.kind;
+      throw new RangeError(
+        `Unexpected confirm reset kind: ${String(unexpected)}`,
+      );
+    }
+  }
 }
 
 /** Renders safe Cancel and danger-tinted Confirm actions inside the card. */
@@ -134,7 +151,8 @@ function ConfirmDialogActions({
       </SketchButton>
       <SketchButton
         id={CONFIRM_RESET_CONFIRM_BUTTON_ID}
-        className={CONFIRM_BUTTON_CLASS}
+        variant={SketchButtonVariant.DANGER}
+        className={styles['confirm-dialog__button']}
         onClick={onConfirm}
       >
         {confirmLabel}
@@ -150,6 +168,9 @@ export function ConfirmDialog({
 }: ConfirmDialogProps = {}): ReactElement {
   const visible = useSelector(selectConfirmResetVisible);
   const context = useSelector(selectConfirmResetContext);
+  const suppressReturnFocus = useSelector(
+    selectConfirmResetSuppressReturnFocus,
+  );
   const busy = useSelector(selectBusy);
   const locale = useSelector(selectLocale);
   const { confirmReset } = getMessages(locale);
@@ -168,6 +189,10 @@ export function ConfirmDialog({
     newGameButtonRef,
     reloadButtonRef,
   });
+  // Busy, cross-screen, and modal-switch closes focus the destination screen;
+  // only an idle synchronous Cancel restores focus to the trigger.
+  const returnFocusRef =
+    busy || suppressReturnFocus ? undefined : activeTriggerRef;
 
   return (
     <SketchDialog
@@ -178,7 +203,7 @@ export function ConfirmDialog({
       inert={busy}
       cardClassName={styles['confirm-dialog__card']}
       initialFocusRef={cancelButtonRef}
-      returnFocusRef={busy ? undefined : activeTriggerRef}
+      returnFocusRef={returnFocusRef}
       onCancel={onCancelConfirmReset}
       statusAnnouncement={soundAnnouncement}
     >

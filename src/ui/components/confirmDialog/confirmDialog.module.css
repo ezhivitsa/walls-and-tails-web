@@ -43,17 +43,6 @@
   letter-spacing: 0.03em;
 }
 
-.confirm-dialog__confirm {
-  border-color: var(--color-wall-ink);
-  background-color: var(--color-danger-tint);
-  color: var(--color-ink-strong);
-}
-
-/* Matches .sketch-button:hover:not(:disabled) (0, 3, 0) specificity. */
-.confirm-dialog__confirm:hover:not(:disabled) {
-  background-color: var(--color-danger-tint-hover);
-}
-
 @media (orientation: landscape) and (height <= 500px) {
   .confirm-dialog__card {
     gap: 0.8rem;
@@ -86,19 +75,5 @@
   .confirm-dialog__button:lang(de),
   .confirm-dialog__button:lang(fr) {
     overflow-wrap: anywhere;
-  }
-}
-
-@media (forced-colors: active) {
-  .confirm-dialog__confirm {
-    border-color: highlight;
-    background-color: buttonface;
-    color: buttontext;
-  }
-
-  .confirm-dialog__confirm:hover:not(:disabled) {
-    border-color: highlight;
-    background-color: highlight;
-    color: highlighttext;
   }
 }

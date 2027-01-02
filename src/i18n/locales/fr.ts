@@ -486,8 +486,8 @@ function formatLockedTargetFeedback(
 function formatRestartDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
   return (
-    `Votre partie en cours (${score} ${pluralizePoints(score)}) prendra fin ` +
-    'et sera enregistrée dans le classement.'
+    `Votre partie en cours (${score} ${pluralizePoints(score)}) prendra fin. ` +
+    "Le score entrera au classement s'il atteint le top 10."
   );
 }
 
@@ -496,7 +496,7 @@ function formatNewGameDescription(score: number): string {
   assertMinInteger(score, /* min= */ 1, 'score');
   return (
     `Votre partie sauvegardée (${score} ${pluralizePoints(score)}) prendra ` +
-    'fin et sera enregistrée dans le classement.'
+    "fin. Le score entrera au classement s'il atteint le top 10."
   );
 }
 

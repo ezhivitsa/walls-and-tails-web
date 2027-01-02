@@ -28,6 +28,7 @@ import {
   selectCaptureNotice,
   selectConfirmResetContext,
   selectConfirmResetSoundAnnouncement,
+  selectConfirmResetSuppressReturnFocus,
   selectConfirmResetVisible,
   selectGameOverScore,
   selectGameOverSoundAnnouncement,
@@ -1028,5 +1029,52 @@ describe('Redux Toolkit UI store', () => {
 
     ui.gameOver.setStats({ ...UI_GAME_OVER_STATS });
     expect(selectUiState(store.getState())).toBe(statsState);
+  });
+
+  it('tracks confirmResetSuppressReturnFocus deterministically across idle cancel, busy confirm, cross-screen, and failed confirm flows', () => {
+    const store = createGameUiStore();
+    const ui = createGameUiAdapter(store);
+
+    expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(false);
+
+    // Idle Cancel back to same screen keeps return-focus enabled.
+    ui.confirmReset.setContext(UI_CONFIRM_RESTART_CONTEXT);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
+    expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(false);
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(false);
+
+    // Busy Confirm suppresses return focus even after setBusy(false) runs.
+    ui.confirmReset.setContext(UI_CONFIRM_RESTART_CONTEXT);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
+    ui.setBusy(true);
+    ui.setView(BaseScreen.PLAYING);
+    ui.setBusy(false);
+    expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(true);
+
+    // Reopening CONFIRM_RESET resets suppression even while busy (New Game flow).
+    ui.setBusy(true);
+    ui.confirmReset.setContext(UI_CONFIRM_NEW_GAME_CONTEXT);
+    ui.setView(BaseScreen.MAIN_MENU, ActiveModal.CONFIRM_RESET);
+    ui.setBusy(false);
+    expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(false);
+
+    // Failed confirm (busy -> !busy without closing) preserves Cancel return focus.
+    ui.setBusy(true);
+    ui.setBusy(false);
+    expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(false);
+    ui.setView(BaseScreen.MAIN_MENU);
+    expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(false);
+
+    // Cross-screen close or direct modal switch suppresses return focus even if idle.
+    ui.confirmReset.setContext(UI_CONFIRM_NEW_GAME_CONTEXT);
+    ui.setView(BaseScreen.MAIN_MENU, ActiveModal.CONFIRM_RESET);
+    ui.setView(BaseScreen.PLAYING);
+    expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(true);
+
+    ui.confirmReset.setContext(UI_CONFIRM_RESTART_CONTEXT);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.CONFIRM_RESET);
+    ui.setView(BaseScreen.PLAYING, ActiveModal.GAME_OVER);
+    expect(selectConfirmResetSuppressReturnFocus(store.getState())).toBe(true);
   });
 });
