@@ -215,7 +215,7 @@ describe('seoPlugin', () => {
     expect(typeof plugin.generateBundle).toBe('function');
   });
 
-  it('emits sitemap.xml and robots.txt for default Cloudflare Pages root builds', () => {
+  it('emits sitemap.xml and robots.txt for default Cloudflare Workers root builds', () => {
     const { html, emitted } = withSiteUrlEnv(undefined, () => runSeoPlugin({}));
 
     expect(html).toBe(ROOT_INDEX_HTML);

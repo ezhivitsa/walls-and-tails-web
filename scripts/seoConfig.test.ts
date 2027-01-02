@@ -32,7 +32,9 @@ import {
 
 describe('seoConfig constants', () => {
   it('defines canonical SEO constants and English catalog title parity', () => {
-    expect(DEFAULT_SITE_URL).toBe('https://walls-and-tails-web.pages.dev/');
+    expect(DEFAULT_SITE_URL).toBe(
+      'https://walls-and-tails.j-zhivitsa.workers.dev/',
+    );
     expect(EXPECTED_SEO_URL_OCCURRENCES).toBe(6);
     expect(SEO_SITE_NAME).toBe('Walls and Tails');
     expect(SEO_TITLE).toBe('Walls and Tails — 6×6 Torus Puzzle Game');
@@ -86,9 +88,9 @@ describe('normalizeSiteUrl', () => {
     expect(normalizeSiteUrl('https://wallsandtails.example/')).toBe(
       'https://wallsandtails.example/',
     );
-    expect(normalizeSiteUrl('HTTPS://WALLS-AND-TAILS-WEB.PAGES.DEV:443')).toBe(
-      DEFAULT_SITE_URL,
-    );
+    expect(
+      normalizeSiteUrl('HTTPS://WALLS-AND-TAILS.J-ZHIVITSA.WORKERS.DEV:443'),
+    ).toBe(DEFAULT_SITE_URL);
     expect(
       normalizeSiteUrl('https://play.example.com:8443/v1.0/foo..bar'),
     ).toBe('https://play.example.com:8443/v1.0/foo..bar/');

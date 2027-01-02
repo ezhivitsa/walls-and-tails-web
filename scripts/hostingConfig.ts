@@ -1,19 +1,19 @@
 /**
- * Pure shared hosting constants for Cloudflare Pages static asset deployment
- * and root-origin PWA manifest identity (`scripts/hostingConfig.ts`).
+ * Pure shared hosting constants for Cloudflare Workers Static Assets
+ * deployment and root-origin PWA manifest identity (`scripts/hostingConfig.ts`).
  *
  * Kept free of Vite or Node imports so Vite build plugins, Playwright E2E
  * specs, and Bun-executed bundle verification scripts
  * (`scripts/verifyProdBundle.mjs`) share one source of truth.
  */
 
-/** Canonical root-origin PWA Web App Manifest `id` for Cloudflare Pages. */
+/** Canonical root-origin PWA Web App Manifest `id` for Cloudflare hosting. */
 export const APP_MANIFEST_ID = '/';
 
-/** Cloudflare Pages static response headers control file. */
+/** Cloudflare Static Assets response headers control file. */
 export const CLOUDFLARE_HEADERS_FILE = '_headers';
 
-/** Cloudflare Pages static redirects control file. */
+/** Cloudflare Static Assets redirects control file. */
 export const CLOUDFLARE_REDIRECTS_FILE = '_redirects';
 
 /** Cloudflare Pages Functions invocation routing control file. */
@@ -23,9 +23,9 @@ export const CLOUDFLARE_ROUTES_FILE = '_routes.json';
 export const CLOUDFLARE_WORKER_FILE = '_worker.js';
 
 /**
- * Lowercase root-relative Cloudflare Pages control files excluded from Service
- * Worker precaching because Cloudflare consumes them at deploy time and does
- * not serve them publicly.
+ * Lowercase root-relative Cloudflare control files excluded from Service Worker
+ * precaching because Cloudflare consumes them at deploy time and does not serve
+ * them publicly.
  */
 export const CLOUDFLARE_PRECACHE_EXCLUDED_PATHS: ReadonlySet<string> = new Set([
   CLOUDFLARE_HEADERS_FILE.toLowerCase(),
@@ -34,8 +34,8 @@ export const CLOUDFLARE_PRECACHE_EXCLUDED_PATHS: ReadonlySet<string> = new Set([
   CLOUDFLARE_WORKER_FILE.toLowerCase(),
 ]);
 
-/** Cloudflare Pages hard maximum rule-block count allowed in `_headers`. */
+/** Cloudflare Static Assets hard maximum rule-block count allowed in `_headers`. */
 export const CLOUDFLARE_HEADERS_MAX_RULES = 100;
 
-/** Cloudflare Pages hard maximum character count per line in `_headers`. */
+/** Cloudflare Static Assets hard maximum character count per line in `_headers`. */
 export const CLOUDFLARE_HEADERS_MAX_LINE_LENGTH = 2000;

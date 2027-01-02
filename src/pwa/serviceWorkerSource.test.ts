@@ -10,7 +10,7 @@ import {
   CACHE_NAME_PREFIX,
 } from './serviceWorkerSource';
 
-const CF_PAGES_SCOPE = 'https://walls-and-tails-web.pages.dev/';
+const CF_WORKERS_SCOPE = 'https://walls-and-tails.j-zhivitsa.workers.dev/';
 const SUBPATH_SCOPE = 'https://example.com/walls-and-tails-web/';
 const SUBPATH_SCOPE_NO_SLASH = 'https://example.com/walls-and-tails-web';
 const LOCAL_SCOPE = 'http://127.0.0.1:4173/';
@@ -323,7 +323,7 @@ interface SwHarnessOptions {
 function mountServiceWorker(options: SwHarnessOptions = {}) {
   const cacheName = options.cacheName ?? CACHE_V2;
   const precachePaths = options.precachePaths ?? DEFAULT_PRECACHE_PATHS;
-  const scope = options.scope ?? CF_PAGES_SCOPE;
+  const scope = options.scope ?? CF_WORKERS_SCOPE;
   const source = buildServiceWorkerSource({ cacheName, precachePaths });
 
   const failingSet = new Set(options.failingUrls ?? []);
@@ -494,7 +494,7 @@ describe('buildServiceWorkerSource', () => {
   });
 
   describe('install lifecycle', () => {
-    for (const scope of [CF_PAGES_SCOPE, SUBPATH_SCOPE, LOCAL_SCOPE]) {
+    for (const scope of [CF_WORKERS_SCOPE, SUBPATH_SCOPE, LOCAL_SCOPE]) {
       it(`precaches scope-resolved entries with cache: reload and fetches index.html via scope root for ${scope}`, async () => {
         const sw = mountServiceWorker({ scope });
 
@@ -541,9 +541,9 @@ describe('buildServiceWorkerSource', () => {
 
     it('strips the redirected flag from redirected responses during precaching', async () => {
       const sw = mountServiceWorker({
-        scope: CF_PAGES_SCOPE,
+        scope: CF_WORKERS_SCOPE,
         networkResponses: {
-          [CF_PAGES_SCOPE]: new FakeResponse('<html>clean-shell</html>', {
+          [CF_WORKERS_SCOPE]: new FakeResponse('<html>clean-shell</html>', {
             status: 200,
             statusText: 'OK',
             headers: {
@@ -559,7 +559,7 @@ describe('buildServiceWorkerSource', () => {
 
       const stored = sw.caches.stores
         .get(CACHE_V2)
-        ?.entries.get(`${CF_PAGES_SCOPE}index.html`);
+        ?.entries.get(`${CF_WORKERS_SCOPE}index.html`);
       expect(stored).toBeDefined();
       expect(stored?.redirected).toBe(false);
       expect(stored?.status).toBe(200);
@@ -572,9 +572,9 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('handles redirected null-body 204 responses without throwing', async () => {
-      const assetUrl = `${CF_PAGES_SCOPE}assets/index-123.js`;
+      const assetUrl = `${CF_WORKERS_SCOPE}assets/index-123.js`;
       const sw = mountServiceWorker({
-        scope: CF_PAGES_SCOPE,
+        scope: CF_WORKERS_SCOPE,
         precachePaths: ['assets/index-123.js'],
         networkResponses: {
           [assetUrl]: new FakeResponse(null, {
@@ -593,9 +593,9 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('rejects non-OK HTTP responses atomically and deletes the new empty cache', async () => {
-      const missingUrl = `${CF_PAGES_SCOPE}icons/icon-192.png`;
+      const missingUrl = `${CF_WORKERS_SCOPE}icons/icon-192.png`;
       const sw = mountServiceWorker({
-        scope: CF_PAGES_SCOPE,
+        scope: CF_WORKERS_SCOPE,
         networkResponses: {
           [missingUrl]: new FakeResponse('Not Found', { status: 404 }),
         },
@@ -611,7 +611,7 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('deletes a newly created empty cache and skips skipWaiting on precache failure', async () => {
-      const failingUrl = `${CF_PAGES_SCOPE}icons/icon-192.png`;
+      const failingUrl = `${CF_WORKERS_SCOPE}icons/icon-192.png`;
       const sw = mountServiceWorker({ failingUrls: [failingUrl] });
 
       await expect(sw.dispatchInstall()).rejects.toThrow(failingUrl);
@@ -622,9 +622,9 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('deletes a newly created cache if cache.put rejects partway through install', async () => {
-      const failingPutUrl = `${CF_PAGES_SCOPE}icons/icon-192.png`;
+      const failingPutUrl = `${CF_WORKERS_SCOPE}icons/icon-192.png`;
       const sw = mountServiceWorker({
-        scope: CF_PAGES_SCOPE,
+        scope: CF_WORKERS_SCOPE,
         initialCaches: { [CACHE_V2]: {} },
       });
       const store = sw.caches.stores.get(CACHE_V2);
@@ -642,7 +642,7 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('preserves the original precache error when cache cleanup also rejects', async () => {
-      const failingUrl = `${CF_PAGES_SCOPE}icons/icon-192.png`;
+      const failingUrl = `${CF_WORKERS_SCOPE}icons/icon-192.png`;
       const sw = mountServiceWorker({ failingUrls: [failingUrl] });
       sw.caches.failDelete = true;
 
@@ -653,8 +653,8 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('preserves a pre-populated cache when a reused cacheName fails to reinstall', async () => {
-      const failingUrl = `${CF_PAGES_SCOPE}icons/icon-192.png`;
-      const indexUrl = `${CF_PAGES_SCOPE}index.html`;
+      const failingUrl = `${CF_WORKERS_SCOPE}icons/icon-192.png`;
+      const indexUrl = `${CF_WORKERS_SCOPE}index.html`;
       const existingIndex = new FakeResponse('working-index', { status: 200 });
       const sw = mountServiceWorker({
         initialCaches: {
@@ -701,10 +701,10 @@ describe('buildServiceWorkerSource', () => {
 
   describe('fetch cache-first and fallback behavior', () => {
     const NAV_HIT_URLS = [
-      CF_PAGES_SCOPE,
-      `${CF_PAGES_SCOPE}index.html`,
-      `${CF_PAGES_SCOPE}?source=pwa`,
-      `${CF_PAGES_SCOPE}index.html?source=pwa`,
+      CF_WORKERS_SCOPE,
+      `${CF_WORKERS_SCOPE}index.html`,
+      `${CF_WORKERS_SCOPE}?source=pwa`,
+      `${CF_WORKERS_SCOPE}index.html?source=pwa`,
     ];
 
     for (const navUrl of NAV_HIT_URLS) {
@@ -712,9 +712,10 @@ describe('buildServiceWorkerSource', () => {
         const sw = mountServiceWorker({
           initialCaches: {
             'sibling-repo-cache-v1': {
-              [`${CF_PAGES_SCOPE}index.html`]: new FakeResponse('stale-other', {
-                status: 200,
-              }),
+              [`${CF_WORKERS_SCOPE}index.html`]: new FakeResponse(
+                'stale-other',
+                { status: 200 },
+              ),
             },
           },
         });
@@ -726,13 +727,13 @@ describe('buildServiceWorkerSource', () => {
         );
 
         expect(result.responded).toBe(true);
-        expect(result.response?.body).toBe(`network:${CF_PAGES_SCOPE}`);
+        expect(result.response?.body).toBe(`network:${CF_WORKERS_SCOPE}`);
         expect(result.response?.redirected).toBe(false);
         expect(sw.fetchCalls).toHaveLength(fetchCountBefore);
         expect(sw.caches.stores.get(CACHE_V2)?.matchCalls).toEqual([
           {
-            key: `${CF_PAGES_SCOPE}index.html`,
-            url: `${CF_PAGES_SCOPE}index.html`,
+            key: `${CF_WORKERS_SCOPE}index.html`,
+            url: `${CF_WORKERS_SCOPE}index.html`,
             options: { ignoreVary: true },
           },
         ]);
@@ -740,9 +741,9 @@ describe('buildServiceWorkerSource', () => {
     }
 
     it('sanitizes pre-existing redirected cached responses when serving navigations', async () => {
-      const indexUrl = `${CF_PAGES_SCOPE}index.html`;
+      const indexUrl = `${CF_WORKERS_SCOPE}index.html`;
       const sw = mountServiceWorker({
-        scope: CF_PAGES_SCOPE,
+        scope: CF_WORKERS_SCOPE,
         initialCaches: {
           [CACHE_V2]: {
             [indexUrl]: new FakeResponse('<html>legacy-redirected</html>', {
@@ -756,7 +757,7 @@ describe('buildServiceWorkerSource', () => {
       });
 
       const result = await sw.dispatchFetch(
-        new FakeRequest(CF_PAGES_SCOPE, { mode: 'navigate' }),
+        new FakeRequest(CF_WORKERS_SCOPE, { mode: 'navigate' }),
       );
 
       expect(result.responded).toBe(true);
@@ -768,7 +769,7 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('serves precached static assets cache-first with ignoreVary', async () => {
-      const assetUrl = `${CF_PAGES_SCOPE}assets/index-123.js`;
+      const assetUrl = `${CF_WORKERS_SCOPE}assets/index-123.js`;
       const sw = mountServiceWorker();
       await sw.dispatchInstall();
       const fetchCountBefore = sw.fetchCalls.length;
@@ -786,7 +787,7 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('handles same-origin only-if-cached precached requests from cache', async () => {
-      const assetUrl = `${CF_PAGES_SCOPE}assets/index-123.js`;
+      const assetUrl = `${CF_WORKERS_SCOPE}assets/index-123.js`;
       const sw = mountServiceWorker();
       await sw.dispatchInstall();
       const fetchCountBefore = sw.fetchCalls.length;
@@ -807,12 +808,12 @@ describe('buildServiceWorkerSource', () => {
       const navNetworkResp = new FakeResponse('live-index', { status: 200 });
       const sw = mountServiceWorker({
         precachePaths: ['assets/index-123.js'],
-        networkResponses: { [CF_PAGES_SCOPE]: navNetworkResp },
+        networkResponses: { [CF_WORKERS_SCOPE]: navNetworkResp },
       });
       await sw.dispatchInstall();
 
       const navResult = await sw.dispatchFetch(
-        new FakeRequest(CF_PAGES_SCOPE, { mode: 'navigate' }),
+        new FakeRequest(CF_WORKERS_SCOPE, { mode: 'navigate' }),
       );
 
       expect(navResult.responded).toBe(true);
@@ -820,7 +821,7 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('falls back to network fetch when a precached static entry is evicted', async () => {
-      const assetUrl = `${CF_PAGES_SCOPE}assets/index-123.js`;
+      const assetUrl = `${CF_WORKERS_SCOPE}assets/index-123.js`;
       const liveResp = new FakeResponse('live-refetch', { status: 200 });
       const sw = mountServiceWorker({
         precachePaths: ['assets/index-123.js'],
@@ -840,7 +841,7 @@ describe('buildServiceWorkerSource', () => {
     });
 
     it('falls back to network fetch when CacheStorage open fails', async () => {
-      const assetUrl = `${CF_PAGES_SCOPE}assets/index-123.js`;
+      const assetUrl = `${CF_WORKERS_SCOPE}assets/index-123.js`;
       const sw = mountServiceWorker({ precachePaths: ['assets/index-123.js'] });
       await sw.dispatchInstall();
       const fetchCountBefore = sw.fetchCalls.length;
@@ -864,44 +865,44 @@ describe('buildServiceWorkerSource', () => {
     }[] = [
       {
         label: 'nested navigation subpath',
-        request: new FakeRequest(`${CF_PAGES_SCOPE}nested/page`, {
+        request: new FakeRequest(`${CF_WORKERS_SCOPE}nested/page`, {
           mode: 'navigate',
         }),
       },
       {
         label: 'direct asset navigation',
-        request: new FakeRequest(`${CF_PAGES_SCOPE}icons/icon-192.png`, {
+        request: new FakeRequest(`${CF_WORKERS_SCOPE}icons/icon-192.png`, {
           mode: 'navigate',
         }),
       },
       {
         label: 'non-precached in-scope static asset',
-        request: new FakeRequest(`${CF_PAGES_SCOPE}extra.json`, {
+        request: new FakeRequest(`${CF_WORKERS_SCOPE}extra.json`, {
           mode: 'cors',
         }),
       },
       {
         label: 'query-busted static asset',
-        request: new FakeRequest(`${CF_PAGES_SCOPE}assets/index-123.js?v=2`, {
+        request: new FakeRequest(`${CF_WORKERS_SCOPE}assets/index-123.js?v=2`, {
           mode: 'cors',
         }),
       },
       {
         label: 'only-if-cached non-same-origin request',
-        request: new FakeRequest(`${CF_PAGES_SCOPE}assets/index-123.js`, {
+        request: new FakeRequest(`${CF_WORKERS_SCOPE}assets/index-123.js`, {
           mode: 'cors',
           cache: 'only-if-cached',
         }),
       },
       {
         label: 'POST request',
-        request: new FakeRequest(`${CF_PAGES_SCOPE}index.html`, {
+        request: new FakeRequest(`${CF_WORKERS_SCOPE}index.html`, {
           method: 'POST',
         }),
       },
       {
         label: 'HEAD request',
-        request: new FakeRequest(`${CF_PAGES_SCOPE}index.html`, {
+        request: new FakeRequest(`${CF_WORKERS_SCOPE}index.html`, {
           method: 'HEAD',
         }),
       },
@@ -936,11 +937,11 @@ describe('buildServiceWorkerSource', () => {
       },
       {
         label: 'sw.js script',
-        request: new FakeRequest(`${CF_PAGES_SCOPE}sw.js`),
+        request: new FakeRequest(`${CF_WORKERS_SCOPE}sw.js`),
       },
       {
         label: 'sw.js script with query string',
-        request: new FakeRequest(`${CF_PAGES_SCOPE}sw.js?v=2`),
+        request: new FakeRequest(`${CF_WORKERS_SCOPE}sw.js?v=2`),
       },
       {
         label: 'sw.js script with trailing-slash-less scope',

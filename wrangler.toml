@@ -1,6 +1,14 @@
-# Cloudflare Pages project configuration.
-# D1 bindings and compatibility flags for /api/* Functions will be added in
+# Cloudflare Workers + Static Assets configuration.
+# D1 bindings and Worker API entrypoint (`main`) for `/api/*` will be added in
 # follow-up #77 PRs.
-name = "walls-and-tails-web"
+name = "walls-and-tails"
 compatibility_date = "2026-12-01"
-pages_build_output_dir = "dist"
+workers_dev = true
+preview_urls = true
+
+[assets]
+directory = "./dist"
+not_found_handling = "none"
+
+[observability]
+enabled = true

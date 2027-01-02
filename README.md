@@ -1,6 +1,6 @@
 # Walls and Tails
 
-Play online: https://walls-and-tails-web.pages.dev/
+Play online: https://walls-and-tails.j-zhivitsa.workers.dev/
 
 Hand-drawn 6x6 torus puzzle game in TypeScript, Vite, Bun, HTML5 Canvas, React,
 and Redux Toolkit (for non-game UI screens).
@@ -326,8 +326,8 @@ synchronous resting `board.render(state)`:
 ## Offline & PWA Support
 
 Walls and Tails ships as a standalone, offline-first Progressive Web App hosted
-at the root origin on Cloudflare Pages (and still compatible with subpath
-deployments via `base: './'` and `VITE_SITE_URL`):
+at the root origin on Cloudflare Workers Static Assets (and still compatible
+with subpath deployments via `base: './'` and `VITE_SITE_URL`):
 
 - **Installability & icons:** `public/manifest.webmanifest`,
   `public/favicon.svg`, and PNG icons (rounded RGBA `any`, plus opaque `#faf9f5`
@@ -365,11 +365,11 @@ deployments via `base: './'` and `VITE_SITE_URL`):
   (skipped in `vite dev` and, in test-hook builds only, `?e2e=board`, and
   tolerant of blocked `navigator.serviceWorker` getters in sandboxed frames).
   Updates precache atomically—fetching `index.html` through the scope root
-  (`./`) and sanitizing any redirected `Response` so Cloudflare Pages'
-  `/index.html` → `/` clean-URL `308` redirect never poisons cached navigation
-  responses—evict only older `walls-and-tails-cache-*` caches, and serve offline
-  reloads for both `/` and `/?source=pwa` while IndexedDB/`localStorage` keep
-  game saves intact.
+  (`./`) and sanitizing any redirected `Response` so Cloudflare's
+  `/index.html` → `/` clean-URL `307`/`308` redirect never poisons cached
+  navigation responses—evict only older `walls-and-tails-cache-*` caches, and
+  serve offline reloads for both `/` and `/?source=pwa` while
+  IndexedDB/`localStorage` keep game saves intact.
 - **Verification:** `bun run verify:prod-bundle` requires `dist/sw.js` alongside
   an application JS bundle, verifies `dist/sw.js` `PRECACHE_PATHS` (including
   `index.html`, zero `.css`/SEO/Cloudflare-control entries, and existing files
@@ -433,41 +433,43 @@ Note: `bun run bench:perf` replaces `dist/` with an instrumented
 `bun run build && bun run verify:prod-bundle` with `VITE_ENABLE_TEST_HOOK`
 unset before previewing or publishing production files.
 
-## Deployment (Cloudflare Pages)
+## Deployment (Cloudflare Workers + Static Assets)
 
-Production and PR preview builds deploy through Cloudflare Pages native Git
-integration configured alongside root `wrangler.toml` (`name =
-"walls-and-tails-web"`, `pages_build_output_dir = "dist"`):
+Production and PR preview builds deploy through Cloudflare Workers Builds
+(native Git integration) configured by root `wrangler.toml` (`name =
+"walls-and-tails"`, `[assets] directory = "./dist"`, `not_found_handling =
+"none"`):
 
-- **Project settings (Cloudflare Dashboard):**
-  - **Project name:** `walls-and-tails-web` (serves at
-    `https://walls-and-tails-web.pages.dev/`)
+- **Workers Builds settings (Cloudflare Dashboard):**
+  - **Worker name:** `walls-and-tails` (serves at
+    `https://walls-and-tails.j-zhivitsa.workers.dev/`)
   - **Production branch:** `main`
-  - **Build system version:** `v3` (latest)
-  - **Environment variables (Production & Preview):**
+  - **Environment variables (Production & Preview triggers):**
     `SKIP_DEPENDENCY_INSTALL=true` (the repository uses Bun without a committed
     lockfile, so skipping auto-install prevents Cloudflare from running
     `npm install`)
   - **Build command:** `bun install && bun run build && bun run verify:prod-bundle`
-  - **Build output directory:** `dist`
+  - **Deploy command (`main`):** `npx wrangler deploy`
+  - **Non-production / Preview command:** `npx wrangler versions upload`
 - **Static response headers (`public/_headers`):** Applies baseline security
   headers on `/*`, `Cache-Control: no-cache` on `/sw.js`, immutable 1-year
   caching on `/assets/*`, and revalidation on `/manifest.webmanifest`.
-  Cloudflare Pages automatically injects `X-Robots-Tag: noindex` on preview
-  URLs while leaving production indexable.
+  Cloudflare automatically injects `X-Robots-Tag: noindex` on `*.workers.dev`
+  Preview URLs while leaving production indexable.
 - **PWA manifest `id` & custom domain migration:** `public/manifest.webmanifest`
   uses root-origin `"id": "/"` (migrated from GitHub Pages'
   `"/walls-and-tails-web/"`). Because browser `IndexedDB`/`localStorage` saves
   and installed PWA identities are strictly origin-scoped, changing origins
-  (GitHub Pages → `*.pages.dev`, or later `*.pages.dev` → custom domain) starts
-  a fresh browser origin. To attach a custom root domain later, bind the domain
-  in Cloudflare Pages, set `VITE_SITE_URL=https://<your-domain>/` (or update
-  `DEFAULT_SITE_URL` and `index.html`), and add a `https://*.pages.dev/*`
-  `X-Robots-Tag: noindex` rule to `public/_headers`.
+  (GitHub Pages → `*.workers.dev`, or later `*.workers.dev` → custom domain)
+  starts a fresh browser origin. To attach a custom root domain later, bind a
+  Custom Domain on the Worker, set `VITE_SITE_URL=https://<your-domain>/` (or
+  update `DEFAULT_SITE_URL` and `index.html`), and disable `workers_dev` (or
+  add a `https://*.workers.dev/*` `X-Robots-Tag: noindex` rule to
+  `public/_headers`).
 
 To deploy to another origin locally or in CI, set `VITE_SITE_URL` (an `https://`
-URL, defaulting to `https://walls-and-tails-web.pages.dev/`) for both the build
-and verification:
+URL, defaulting to `https://walls-and-tails.j-zhivitsa.workers.dev/`) for both
+the build and verification:
 
 ```bash
 export VITE_SITE_URL=https://example.com/

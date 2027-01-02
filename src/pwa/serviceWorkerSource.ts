@@ -68,8 +68,8 @@ async function toCleanResponse(response) {
 async function fetchPrecacheEntry(relPath, scopeUrl) {
   const cacheUrl = new URL(relPath, scopeUrl).href;
   // Request the scope root (./) for index.html so hosts with clean-URL
-  // redirects (such as Cloudflare Pages' /index.html -> / 308) return a
-  // direct 200 without an extra redirect hop.
+  // redirects (such as Cloudflare's /index.html -> / 307/308) return a direct
+  // 200 without an extra redirect hop.
   const fetchUrl = relPath === INDEX_HTML_NAME ? scopeUrl.href : cacheUrl;
   const response = await fetch(new Request(fetchUrl, { cache: 'reload' }));
   if (!response.ok) {

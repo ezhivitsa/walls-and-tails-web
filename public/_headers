@@ -1,5 +1,5 @@
-# Cloudflare Pages static asset headers (consumed at deploy time, never served
-# publicly; excluded from dist/sw.js precache).
+# Cloudflare Workers Static Assets response headers (consumed at deploy time,
+# never served publicly; excluded from dist/sw.js precache).
 
 /*
   X-Content-Type-Options: nosniff
