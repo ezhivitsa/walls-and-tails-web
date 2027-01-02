@@ -691,7 +691,7 @@ describe('tutorialCopy', () => {
   }
 
   it('rejects unsupported locales upfront with RangeError in projectTutorialCopy', () => {
-    const invalidLocale = 'fr' as Locale;
+    const invalidLocale = 'ja' as Locale;
     const invalidBoardState = {
       ...UI_TUTORIAL_AWAITING_STATE,
       boardId: 'unknown' as TutorialBoardId,

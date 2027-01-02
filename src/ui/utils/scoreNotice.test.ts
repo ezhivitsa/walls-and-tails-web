@@ -155,7 +155,7 @@ describe('scoreNotice formatting helpers', () => {
   });
 
   it('rejects unsupported locales upfront even when timeBonus is zero or notice is invalid', () => {
-    const invalidLocale = 'fr' as Locale;
+    const invalidLocale = 'ja' as Locale;
     const invalidNotice = makeNotice({ total: -1, streak: 0 });
     expect(() =>
       formatCaptureNoticeText(UI_CAPTURE_NOTICE_BASE, invalidLocale),

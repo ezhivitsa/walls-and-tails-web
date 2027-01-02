@@ -94,6 +94,9 @@ const ARROW_RIGHT_KEY = 'ArrowRight';
 const ENTER_KEY = 'Enter';
 const ESCAPE_KEY = 'Escape';
 const NARROW_HUD_VIEWPORT = { width: 360, height: 640 } as const;
+const PHONE_375_VIEWPORT = { width: 375, height: 667 } as const;
+const PROBE_LONG_AUTONYMS = ['Português', 'Nederlands'] as const;
+const FIT_CHECK_AUTONYM = 'Português';
 const COMPACT_LANDSCAPE_NOTICE_CASES = [
   { width: 640, height: 360, rootFontPx: 32 },
   { width: 640, height: 360, rootFontPx: 24 },
@@ -120,6 +123,13 @@ interface LocaleFlashHistory {
 
 interface LocaleFlashWindow {
   __localeFlashHistory?: LocaleFlashHistory;
+}
+
+interface SelectWidthProbeResult {
+  readonly widthBefore: number;
+  readonly widthAfter: number;
+  readonly textPx: number;
+  readonly availableTextPx: number;
 }
 
 /** Returns a Playwright layout value or throws loudly when absent. */
@@ -262,6 +272,88 @@ function readLocaleFlashHistory(
   return page.evaluate(
     () => (window as Window & LocaleFlashWindow).__localeFlashHistory,
   );
+}
+
+/** Measures `<select>` width invariance and rendered fit for long autonyms. */
+async function assertLanguageSelectWidthStable(
+  page: Page,
+  selectId: string,
+  label: string,
+): Promise<void> {
+  const result = await page.evaluate(
+    ({ id, probeAutonyms, fitLabel }): SelectWidthProbeResult => {
+      const select = document.getElementById(id);
+      if (!(select instanceof HTMLSelectElement)) {
+        throw new Error(`Expected HTMLSelectElement #${id}`);
+      }
+      const widthBefore = select.getBoundingClientRect().width;
+      const computed = getComputedStyle(select);
+      const availableTextPx =
+        select.clientWidth -
+        Number.parseFloat(computed.paddingLeft) -
+        Number.parseFloat(computed.paddingRight);
+
+      const span = document.createElement('span');
+      span.style.position = 'fixed';
+      span.style.visibility = 'hidden';
+      span.style.whiteSpace = 'nowrap';
+      span.style.font = computed.font;
+      span.style.letterSpacing = computed.letterSpacing;
+      span.textContent = fitLabel;
+
+      const addedOptions: HTMLOptionElement[] = [];
+      try {
+        document.body.appendChild(span);
+        const textPx = span.getBoundingClientRect().width;
+        for (const autonym of probeAutonyms) {
+          const option = document.createElement('option');
+          option.value = autonym;
+          option.textContent = autonym;
+          select.appendChild(option);
+          addedOptions.push(option);
+        }
+        const widthAfter = select.getBoundingClientRect().width;
+        return { widthBefore, widthAfter, textPx, availableTextPx };
+      } finally {
+        span.remove();
+        for (const option of addedOptions) {
+          option.remove();
+        }
+      }
+    },
+    {
+      id: selectId,
+      probeAutonyms: PROBE_LONG_AUTONYMS,
+      fitLabel: FIT_CHECK_AUTONYM,
+    },
+  );
+  expect(result.widthAfter, `${label} width stays fixed`).toBe(
+    result.widthBefore,
+  );
+  expect(
+    result.textPx,
+    `${label} fits ${FIT_CHECK_AUTONYM} without clipping`,
+  ).toBeLessThanOrEqual(result.availableTextPx);
+}
+
+/** Asserts the language label and `<select>` remain side-by-side on one row. */
+async function assertLanguageRowSingleLine(
+  page: Page,
+  selectId: string,
+  label: string,
+): Promise<void> {
+  const labelBox = requireValue(
+    await page.locator(`label[for="${selectId}"]`).boundingBox(),
+    `${label} language label box`,
+  );
+  const selectBox = await readElementBox(page, selectId);
+  expect(selectBox.y, `${label} select stays beside label`).toBeLessThan(
+    labelBox.y + labelBox.height - 1,
+  );
+  expect(
+    labelBox.x + labelBox.width,
+    `${label} label stays left of select`,
+  ).toBeLessThanOrEqual(selectBox.x + 1);
 }
 
 /** Asserts all 4 HUD icon buttons meet 44px sizing and fit inside `#hud`. */
@@ -716,6 +808,49 @@ test('keeps Russian Main Menu, Settings, HUD (incl. 360x640), Board Guide, and 3
   await assertNoCardOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
   await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
   await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  expect(appErrors).toEqual([]);
+});
+
+test('keeps Settings language select width fixed across longer autonyms and single-row at 375x667', async ({
+  page,
+}) => {
+  const appErrors = attachAppErrorCollector(page);
+  await page.goto(APP_URL);
+
+  await page.locator(`#${MENU_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_SCREEN_ELEMENT_ID}`)).toBeVisible();
+  await assertLanguageSelectWidthStable(
+    page,
+    SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
+    'SettingsScreen',
+  );
+  await assertNoCardOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
+
+  await page.setViewportSize(PHONE_375_VIEWPORT);
+  await waitForAnimationFrame(page);
+  await assertLanguageRowSingleLine(
+    page,
+    SETTINGS_SCREEN_LANGUAGE_SELECT_ID,
+    'SettingsScreen 375x667',
+  );
+  await assertNoCardOverflowBothAxes(page, SETTINGS_SCREEN_ELEMENT_ID);
+
+  await page.locator(`#${SETTINGS_BACK_BUTTON_ID}`).click();
+  await expect(page.locator(`#${MAIN_MENU_ELEMENT_ID}`)).toBeVisible();
+  await openSeededPlayState(page, E2E_MIDGAME_STATE);
+  await page.locator(`#${HUD_SETTINGS_BUTTON_ID}`).click();
+  await expect(page.locator(`#${SETTINGS_DIALOG_ELEMENT_ID}`)).toBeVisible();
+  await assertLanguageSelectWidthStable(
+    page,
+    SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
+    'SettingsDialog 375x667',
+  );
+  await assertLanguageRowSingleLine(
+    page,
+    SETTINGS_DIALOG_LANGUAGE_SELECT_ID,
+    'SettingsDialog 375x667',
+  );
+  await assertNoCardOverflowBothAxes(page, SETTINGS_DIALOG_ELEMENT_ID);
   expect(appErrors).toEqual([]);
 });
 

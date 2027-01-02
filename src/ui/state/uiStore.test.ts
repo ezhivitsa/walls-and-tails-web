@@ -391,7 +391,7 @@ describe('Redux Toolkit UI store', () => {
     expect(selectUiState(defaultStore.getState())).toBe(initial);
 
     // Unsupported locales throw RangeError in both store init and setLocale.
-    expect(() => createGameUiStore({ initialLocale: 'fr' as Locale })).toThrow(
+    expect(() => createGameUiStore({ initialLocale: 'ja' as Locale })).toThrow(
       RangeError,
     );
     expect(() => defaultUi.setLocale('ru-RU' as Locale)).toThrow(RangeError);

@@ -2456,7 +2456,7 @@ describe('createGameApp', () => {
     const db = new MemoryDatabase();
     expect(() =>
       mountTestAppWithOptions(db, {
-        initialLocale: 'de' as Locale,
+        initialLocale: 'ja' as Locale,
       }),
     ).toThrow(RangeError);
   });

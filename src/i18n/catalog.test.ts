@@ -28,6 +28,17 @@ import {
 
 const ALL_ENUM_LOCALES: readonly Locale[] = Object.values(Locale);
 
+// 2026-12-20T00:00:00.000Z in UTC epoch ms (avoids restricted global `Date`).
+const SAMPLE_UTC_DATE_MS = 1797724800000;
+const EXPECTED_DATE_PLACEHOLDER_LENGTH = 10;
+const EXPECTED_COMPACT_DATE_DIGIT_COUNT = 8;
+const COMPACT_UTC_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  timeZone: 'UTC',
+};
+
 const FORBIDDEN_ENGLISH_JARGON = [
   /\btorus\b/i,
   /\bAddTail/i,
@@ -38,6 +49,11 @@ const FORBIDDEN_ENGLISH_JARGON = [
   /\bcapture lock\b/i,
   /\bswipe\b/i,
 ];
+
+interface BoardGuideSamples {
+  readonly allTexts: readonly string[];
+  readonly descriptions: readonly string[];
+}
 
 /** Recursively collects all static string leaves inside a catalog subtree. */
 function collectStaticStrings(
@@ -55,18 +71,20 @@ function collectStaticStrings(
   return [];
 }
 
-/** Asserts that prose stays within the Board Guide 3-sentence budget. */
+/** Asserts that non-empty prose stays within the Board Guide 3-sentence budget. */
 function expectAtMostThreeSentences(description: string): void {
   const sentences = description
-    .split('.')
+    .split(/[.!?]+/)
     .filter((segment) => segment.trim().length > 0);
+  expect(sentences.length).toBeGreaterThanOrEqual(1);
   expect(sentences.length).toBeLessThanOrEqual(3);
 }
 
-/** Collects all dynamic English Board Guide strings for jargon scanning. */
-function collectEnglishBoardGuideDynamicSamples(): string[] {
-  const { boardGuide } = getMessages(Locale.EN);
-  const samples: string[] = [];
+/** Collects dynamic Board Guide strings and prose descriptions for a locale. */
+function collectBoardGuideSamples(locale: Locale): BoardGuideSamples {
+  const { boardGuide } = getMessages(locale);
+  const allTexts: string[] = [];
+  const descriptions: string[] = [];
 
   for (const hasTarget of [true, false]) {
     const hints = [
@@ -90,18 +108,20 @@ function collectEnglishBoardGuideDynamicSamples(): string[] {
       }),
     ];
     for (const hint of hints) {
-      samples.push(hint.title, hint.description);
+      allTexts.push(hint.title, hint.description);
+      descriptions.push(hint.description);
     }
   }
 
   for (const hasWrapWalls of [true, false]) {
     const wrap = boardGuide.formatWrapReminder({ hasWrapWalls });
-    samples.push(wrap.title, wrap.description);
+    allTexts.push(wrap.title, wrap.description);
+    descriptions.push(wrap.description);
   }
 
   for (const targetType of TARGET_TYPES) {
     const effect = getTargetEffect(targetType);
-    samples.push(
+    allTexts.push(
       boardGuide.formatTargetLabel(targetType, Math.abs(effect.wallDelta)),
       boardGuide.formatNominalTargetSummary(effect),
     );
@@ -125,13 +145,35 @@ function collectEnglishBoardGuideDynamicSamples(): string[] {
         nextStart,
         minStartSteps: MIN_START_STEPS,
       };
-      samples.push(
+      const activeDescription =
+        boardGuide.formatActiveTargetDescription(params);
+      allTexts.push(
         boardGuide.formatEffectiveTargetSummary(params),
-        boardGuide.formatActiveTargetDescription(params),
+        activeDescription,
       );
+      descriptions.push(activeDescription);
     }
   }
-  return samples;
+  return { allTexts, descriptions };
+}
+
+/** Collects dynamic tutorial builder samples for jargon scanning. */
+function collectTutorialDynamicSamples(locale: Locale): string[] {
+  const { tutorial } = getMessages(locale);
+  return [
+    tutorial.chrome.formatProgressAriaLabel({
+      boardNumber: 1,
+      totalBoards: 3,
+    }),
+    tutorial.prompts.wrapCountdown(MAX_SEIZABLE_STEP),
+    tutorial.prompts.wrapComplete(CAPTURE_SCORE_DELTA),
+    tutorial.prompts.resetComplete({ fromStartSteps: 3, toStartSteps: 4 }),
+    tutorial.prompts.trapEnterCorner(/* startSteps= */ 4),
+    tutorial.feedback.lockedTarget({
+      headNumber: 3,
+      maxSeizableStep: MAX_SEIZABLE_STEP,
+    }),
+  ];
 }
 
 describe('localeMetadata and catalog registry', () => {
@@ -156,7 +198,7 @@ describe('localeMetadata and catalog registry', () => {
       expect(getMessages(locale).menu.brandTitle).toBe('Walls and Tails');
     });
 
-    it(`provides non-empty static leaves and <=3-sentence step hints for ${locale}`, () => {
+    it(`provides non-empty static leaves and <=3-sentence Board Guide copy for ${locale}`, () => {
       const catalog = getMessages(locale);
       const staticEntries = collectStaticStrings(catalog, '');
       expect(staticEntries.length).toBeGreaterThan(40);
@@ -165,30 +207,45 @@ describe('localeMetadata and catalog registry', () => {
       );
       expect(emptyEntries).toEqual([]);
 
-      expectAtMostThreeSentences(
-        catalog.boardGuide.formatStepPhase({
-          phase: StepPhase.RESET,
-          nextStart: 4,
-          hasTarget: true,
-        }).description,
+      const { descriptions } = collectBoardGuideSamples(locale);
+      expect(descriptions.length).toBeGreaterThan(0);
+      for (const description of descriptions) {
+        expectAtMostThreeSentences(description);
+      }
+    });
+
+    it(`keeps all ${locale} Board Guide and tutorial prose free of internal English jargon`, () => {
+      const catalog = getMessages(locale);
+      const samples: string[] = [
+        ...collectStaticStrings(catalog.boardGuide, 'boardGuide').map(
+          ([, text]) => text,
+        ),
+        ...collectStaticStrings(catalog.tutorial, 'tutorial').map(
+          ([, text]) => text,
+        ),
+        ...collectBoardGuideSamples(locale).allTexts,
+        ...collectTutorialDynamicSamples(locale),
+      ];
+      const combined = samples.join(' ');
+      const matched = FORBIDDEN_ENGLISH_JARGON.filter((pattern) =>
+        pattern.test(combined),
       );
-      expectAtMostThreeSentences(
-        catalog.boardGuide.formatStepPhase({
-          phase: StepPhase.CAPTURE,
-          headNumber: 1,
-          basePoints: CAPTURE_SCORE_DELTA,
-          maxSeizableStep: MAX_SEIZABLE_STEP,
-          hasTarget: true,
-        }).description,
+      expect(matched).toEqual([]);
+    });
+
+    it(`matches 10-character UTC date separator pattern in leaderboard.datePlaceholder for ${locale}`, () => {
+      const placeholder = getMessages(locale).leaderboard.datePlaceholder;
+      const formatted = new Intl.DateTimeFormat(
+        LOCALE_INTL_TAGS[locale],
+        COMPACT_UTC_DATE_OPTIONS,
+      ).format(SAMPLE_UTC_DATE_MS);
+
+      expect(placeholder).toHaveLength(EXPECTED_DATE_PLACEHOLDER_LENGTH);
+      expect(formatted).toHaveLength(EXPECTED_DATE_PLACEHOLDER_LENGTH);
+      expect(formatted.replace(/\D/g, '')).toHaveLength(
+        EXPECTED_COMPACT_DATE_DIGIT_COUNT,
       );
-      expectAtMostThreeSentences(
-        catalog.boardGuide.formatStepPhase({
-          phase: StepPhase.COUNTDOWN,
-          headNumber: 3,
-          maxSeizableStep: MAX_SEIZABLE_STEP,
-          hasTarget: true,
-        }).description,
-      );
+      expect(placeholder).toBe(formatted.replace(/\d/g, '-'));
     });
   }
 
@@ -197,7 +254,7 @@ describe('localeMetadata and catalog registry', () => {
     'RU',
     'en-US',
     'ru-RU',
-    'fr',
+    'ja',
     '',
     null,
     undefined,
@@ -210,7 +267,7 @@ describe('localeMetadata and catalog registry', () => {
     });
   }
 
-  for (const invalid of ['fr', '', 'toString', 'constructor']) {
+  for (const invalid of ['ja', '', 'toString', 'constructor']) {
     it(`rejects invalid locale ${JSON.stringify(invalid)} in getMessages`, () => {
       expect(() => getMessages(invalid as Locale)).toThrow(RangeError);
     });
@@ -547,31 +604,6 @@ describe('English catalog parity with baseline UI copy', () => {
         maxSeizableStep: MAX_SEIZABLE_STEP,
       }),
     ).toBe('Blocked while your number is 3 — count down to 2 or 1 first.');
-  });
-
-  it('keeps all English Board Guide and tutorial prose free of internal jargon', () => {
-    const samples: string[] = [
-      ...collectStaticStrings(en.boardGuide, 'boardGuide').map(([, s]) => s),
-      ...collectStaticStrings(en.tutorial, 'tutorial').map(([, s]) => s),
-      ...collectEnglishBoardGuideDynamicSamples(),
-      en.tutorial.chrome.formatProgressAriaLabel({
-        boardNumber: 1,
-        totalBoards: 3,
-      }),
-      en.tutorial.prompts.wrapCountdown(MAX_SEIZABLE_STEP),
-      en.tutorial.prompts.wrapComplete(CAPTURE_SCORE_DELTA),
-      en.tutorial.prompts.resetComplete({ fromStartSteps: 3, toStartSteps: 4 }),
-      en.tutorial.prompts.trapEnterCorner(/* startSteps= */ 4),
-      en.tutorial.feedback.lockedTarget({
-        headNumber: 3,
-        maxSeizableStep: MAX_SEIZABLE_STEP,
-      }),
-    ];
-    const combined = samples.join(' ');
-    const matched = FORBIDDEN_ENGLISH_JARGON.filter((pattern) =>
-      pattern.test(combined),
-    );
-    expect(matched).toEqual([]);
   });
 });
 

@@ -142,7 +142,7 @@ describe('GetStartupStateHandler', () => {
       (tx) =>
         tx
           .store(ObjectStoreName.GAME_STATE)
-          .put({ version: 1, locale: 'de' }, GameStateRecordKey.LOCALE),
+          .put({ version: 1, locale: 'ja' }, GameStateRecordKey.LOCALE),
     );
 
     expect(await handler.handle()).toEqual({

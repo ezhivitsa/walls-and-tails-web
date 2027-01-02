@@ -122,7 +122,7 @@ describe('getPluralCategory & selectPluralForm', () => {
     });
   }
 
-  for (const badLocale of ['fr', 'toString', '']) {
+  for (const badLocale of ['ja', 'toString', '']) {
     it(`rejects unsupported locale ${JSON.stringify(badLocale)} with RangeError`, () => {
       expect(() =>
         getPluralCategory(badLocale as Locale, /* count= */ 1),
