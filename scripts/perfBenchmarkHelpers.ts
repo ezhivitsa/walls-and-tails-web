@@ -788,12 +788,10 @@ function nextCalibrationIterations(
 
 /**
  * Returns a sub-10 ms baseline median (allowing `0` ms coarse-timer samples)
- * so the retry path can rescale, or `null` when strict `> 0` checks apply.
+ * so the retry path can rescale, or `null` when the median is `>= 10` ms and
+ * strict `> 0` checks apply. Throws on non-finite or negative samples.
  */
 function readSubResolutionMedianMs(samples: readonly number[]): number | null {
-  if (!samples.every((ms) => Number.isFinite(ms) && ms >= 0)) {
-    return null;
-  }
   const candidateMedianMs = samples.every((ms) => ms === 0)
     ? 0
     : summarizeDurations(samples, { allowZero: true }).p50Ms;
@@ -822,7 +820,7 @@ export async function sampleFixedWorkMedian({
     samples.push(sample.elapsedMs);
   }
   // Only a sub-10 ms unthrottled baseline batch can retry after a 0 ms sample.
-  if (allowSubResolutionBaseline) {
+  if (allowSubResolutionBaseline && samples.includes(0)) {
     const subResolutionMedianMs = readSubResolutionMedianMs(samples);
     if (subResolutionMedianMs !== null) {
       return subResolutionMedianMs;

@@ -575,7 +575,7 @@ describe('perfBenchmarkHelpers', () => {
       assertObservedThrottleRatio({
         requestedRate: 1.125,
         baselineMedianMs: 20,
-        throttledMedianMs: 20.62,
+        throttledMedianMs: 20.618,
         profileName: 'fractional-profile',
       }),
     ).toThrow(/slowed by only 1\.031x, expected at least 1\.03125x/);
@@ -692,6 +692,10 @@ describe('perfBenchmarkHelpers', () => {
         { elapsedMs: 0, checksum: 20 },
         { elapsedMs: 0, checksum: 20 },
         { elapsedMs: 12, checksum: 20 },
+        { elapsedMs: 5, checksum: 25 },
+        { elapsedMs: 5, checksum: 25 },
+        { elapsedMs: 0, checksum: 25 },
+        { elapsedMs: 12, checksum: 25 },
         { elapsedMs: 15, checksum: 30 },
         { elapsedMs: 14, checksum: 30 },
         { elapsedMs: 15, checksum: 30 },
@@ -704,7 +708,7 @@ describe('perfBenchmarkHelpers', () => {
       });
 
       expect(result).toEqual({
-        iterations: 65_536,
+        iterations: 262_144,
         baselineMedianMs: 15,
         checksum: 30,
       });
@@ -713,7 +717,7 @@ describe('perfBenchmarkHelpers', () => {
     it('rejects a 0 ms glitch in a >= 10 ms baseline median and rejects 0 ms throttled samples', async () => {
       const glitch = createScriptedSampler([
         { elapsedMs: 0, checksum: 7 },
-        { elapsedMs: 15, checksum: 7 },
+        { elapsedMs: 10, checksum: 7 },
         { elapsedMs: 16, checksum: 7 },
       ]);
       await expect(
