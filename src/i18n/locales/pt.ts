@@ -537,6 +537,7 @@ export const PT_MESSAGES: MessageCatalog = {
     title: 'Recordes',
     subtitle: 'Top 10 pontuações',
     listAriaLabel: 'Top 10 pontuações',
+    emptyRowLabel: 'Vazio',
     backToMenu: 'Menu principal',
     datePlaceholder: '--/--/----',
   },

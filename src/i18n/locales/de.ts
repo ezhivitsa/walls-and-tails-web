@@ -515,6 +515,7 @@ export const DE_MESSAGES: MessageCatalog = {
     title: 'Bestenliste',
     subtitle: 'Top 10 Punkte',
     listAriaLabel: 'Top 10 Punkte',
+    emptyRowLabel: 'Leer',
     backToMenu: 'Hauptmenü',
     datePlaceholder: '--.--.----',
   },

@@ -531,6 +531,7 @@ export const FR_MESSAGES: MessageCatalog = {
     title: 'Classement',
     subtitle: 'Top 10 scores',
     listAriaLabel: 'Top 10 scores',
+    emptyRowLabel: 'Vide',
     backToMenu: 'Menu principal',
     datePlaceholder: '--/--/----',
   },

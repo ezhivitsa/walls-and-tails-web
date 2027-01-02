@@ -1055,6 +1055,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     expect(es.menu.newGame).toBe('Nueva partida');
     expect(es.hud.scoreLabel).toBe('Puntos:');
     expect(es.scoreNotice.fastLabel).toBe('Rápido');
+    expect(es.leaderboard.emptyRowLabel).toBe('Vacío');
     expect(es.leaderboard.datePlaceholder).toBe('--/--/----');
     expect(es.hud.formatStreakAriaLabel(/* streak= */ 1)).toBe(
       'Racha de 1 objetivo',
@@ -1152,6 +1153,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     expect(pt.menu.newGame).toBe('Novo jogo');
     expect(pt.hud.scoreLabel).toBe('Pontos:');
     expect(pt.scoreNotice.fastLabel).toBe('Rápido');
+    expect(pt.leaderboard.emptyRowLabel).toBe('Vazio');
     expect(pt.leaderboard.datePlaceholder).toBe('--/--/----');
     expect(pt.hud.formatStreakAriaLabel(/* streak= */ 1)).toBe(
       'Sequência de 1 alvo',
@@ -1247,6 +1249,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     expect(de.menu.newGame).toBe('Neues Spiel');
     expect(de.hud.scoreLabel).toBe('Punkte:');
     expect(de.scoreNotice.fastLabel).toBe('Schnell');
+    expect(de.leaderboard.emptyRowLabel).toBe('Leer');
     expect(de.leaderboard.datePlaceholder).toBe('--.--.----');
     expect(de.hud.formatStreakAriaLabel(/* streak= */ 1)).toBe('Serie: 1 Ziel');
     expect(de.hud.formatStreakAriaLabel(/* streak= */ 4)).toBe(
@@ -1331,6 +1334,7 @@ describe('Spanish, Portuguese, German, and French catalog grammar and pluralizat
     expect(fr.menu.newGame).toBe('Nouvelle partie');
     expect(fr.hud.scoreLabel).toBe('Score\u00A0:');
     expect(fr.scoreNotice.fastLabel).toBe('Rapide');
+    expect(fr.leaderboard.emptyRowLabel).toBe('Vide');
     expect(fr.leaderboard.datePlaceholder).toBe('--/--/----');
     expect(fr.hud.formatStreakAriaLabel(/* streak= */ 1)).toBe(
       'Série\u00A0: 1 cible',
